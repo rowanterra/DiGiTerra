@@ -44,8 +44,11 @@ from python_scripts.reporting.artifact import serialized_size as artifact_serial
 
 logger = logging.getLogger(__name__)
 
-BUNDLE_FORMAT = "digiterra-bundle/2"
+BUNDLE_FORMAT = "digiterra-bundle/3"
 LEGACY_BUNDLE_FORMAT = "digiterra-bundle/1"
+# Format 2 signed the fitted objects but not the run record, so an edited
+# manifest.json still imported (probe of 2026-12-18). Format 3 also signs the record.
+UNSIGNED_RECORD_FORMATS = ("digiterra-bundle/2", LEGACY_BUNDLE_FORMAT)
 # A bundle is a small, known set of files. Anything else in the zip, or a part
 # larger than these caps, is refused from the directory before a byte is
 # inflated, because the signature can only be checked after model.joblib is read.
@@ -129,6 +132,16 @@ def key_id(key: bytes) -> str:
 
 def sign_bytes(data: bytes, key: bytes) -> str:
     return hmac.new(key, data, hashlib.sha256).hexdigest()
+
+
+def record_bytes(manifest: dict) -> bytes:
+    """The run record in the canonical form that is signed: sorted keys, no spaces,
+    and without the record signature itself."""
+    record = json.loads(json.dumps(manifest, default=str))
+    artifact = record.get("artifact")
+    if isinstance(artifact, dict):
+        artifact.pop("record_signature", None)
+    return json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
 
 
 def signature_valid(data: bytes, signature: str | None, key: bytes | None) -> bool:
@@ -626,6 +639,11 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
         "signature_algorithm": "HMAC-SHA256" if key else None,
         "key_id": key_id(key) if key else None,
     }
+    manifest["format"] = BUNDLE_FORMAT
+    # The record is signed after it is complete, so a change to any field of it
+    # (seed, data hash, metrics, versions) fails the check on import.
+    manifest = json.loads(json.dumps(manifest, default=str))
+    manifest["artifact"]["record_signature"] = sign_bytes(record_bytes(manifest), key) if key else None
     manifest_path.write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
     (vis_dir / CARD_JSON_NAME).write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
     (vis_dir / CARD_HTML_NAME).write_text(render_model_card(manifest), encoding="utf-8")
@@ -701,7 +719,7 @@ def read_manifest(bundle_path: str | Path) -> dict:
         except (UnicodeDecodeError, json.JSONDecodeError) as e:
             raise BundleError("manifest.json is not readable JSON; it is not a DiGiTerra bundle.") from e
     fmt = manifest.get("format") if isinstance(manifest, dict) else None
-    if fmt not in (BUNDLE_FORMAT, LEGACY_BUNDLE_FORMAT):
+    if fmt not in (BUNDLE_FORMAT, *UNSIGNED_RECORD_FORMATS):
         raise BundleError(f"Unsupported bundle format {fmt!r}; expected {BUNDLE_FORMAT}.")
     return manifest
 
@@ -756,6 +774,22 @@ def load_bundle(bundle_path: str | Path, *, force: bool = False, trust_unsigned:
                 f"(bundle key {theirs}, this key {mine}). DiGiTerra refused the bundle before it read "
                 f"the artifact.{risk} "
                 "Load a bundle exported by this installation, or by one that shares its DIGITERRA_BUNDLE_KEY."
+            )
+        fmt = manifest.get("format")
+        if fmt == LEGACY_BUNDLE_FORMAT and member == LEGACY_MODEL_NAME:
+            # Format 1 is a pickle, refused below unless DIGITERRA_ALLOW_LEGACY_PICKLE
+            # is set; an operator who sets it has chosen to trust those files whole.
+            pass
+        elif fmt in UNSIGNED_RECORD_FORMATS:
+            raise BundleError(
+                "The bundle was exported by an earlier DiGiTerra that did not sign the run record, so an edit to "
+                "manifest.json could not be detected. Train the model again and export a new bundle. "
+                "A trusted file can still be scored from the command line with --trust-unsigned."
+            )
+        elif not signature_valid(record_bytes(manifest), artifact_meta.get("record_signature"), key):
+            raise BundleError(
+                "The bundle's run record (manifest.json) does not match its signature. The record was altered "
+                "after export. DiGiTerra refused the bundle before it read the artifact."
             )
     try:
         objects = artifact_loads(model_bytes) if member == MODEL_NAME else artifact_loads_legacy(model_bytes)

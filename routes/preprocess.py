@@ -22,6 +22,22 @@ def _column_letter(index: int) -> str:
     return letters
 
 
+def _bad_column_indices(value, n_cols: int):
+    """Return the first unusable column selection, or None when every one is usable.
+
+    A selection is a whole number from 0 to n_cols - 1, alone or in a list. A string,
+    a bool, a fraction or a negative number is refused: a negative index would
+    silently count from the right-hand end of the file.
+    """
+    items = value if isinstance(value, (list, tuple)) else [value]
+    for item in items:
+        if isinstance(item, bool) or not isinstance(item, (int, np.integer)):
+            return item
+        if not 0 <= int(item) < n_cols:
+            return item
+    return None
+
+
 @bp.route("/preprocess", methods=["POST"])
 def preprocess():
     """Preprocess data and return selected column names."""
@@ -41,6 +57,18 @@ def preprocess():
         return jsonify({"error": f"Missing required fields: {', '.join(missing_fields)}"}), HTTP_BAD_REQUEST
 
     df = store["data"]
+    n_cols = len(df.columns)
+    for field in ("indicators", "predictors"):
+        bad = _bad_column_indices(data[field], n_cols)
+        if bad is not None:
+            return jsonify(
+                {
+                    "error": (
+                        f"{field} has a column selection DiGiTerra cannot use: {bad!r}. The file has {n_cols} "
+                        f"columns (A to {_column_letter(n_cols - 1)}). Column letters are written like A-D or A-D,F,H."
+                    )
+                }
+            ), HTTP_BAD_REQUEST
     try:
         selected_indicators = data["indicators"]
         selected_predictors = data["predictors"]

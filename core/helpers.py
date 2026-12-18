@@ -162,16 +162,72 @@ def _preflight_parquet(pf, max_decoded_bytes: int):
         raise FrameTooLarge(f"The file decodes to {mb:.0f} MB. The limit is {limit_mb:.0f} MB.")
 
 
+CSV_SAMPLE_BYTES = 64 * 1024
+
+
+def _csv_options(filepath) -> dict:
+    """Pick the encoding, separator and decimal mark a CSV was written with.
+
+    Excel on Windows saves "CSV" in Windows-1252, and in many European locales it
+    separates fields with semicolons and writes a decimal comma. UTF-8 (with or
+    without a byte-order mark) is tried first; Windows-1252 is the fallback. Bytes
+    that neither decodes, or a NUL byte, still raise, so a binary file is refused.
+    """
+    import codecs
+    import csv
+    import re
+
+    def _decodes(name: str) -> bool:
+        # Read in blocks so that the check holds one block in memory, not the file.
+        decoder = codecs.getincrementaldecoder(name)()
+        with open(filepath, "rb") as fh:
+            try:
+                while block := fh.read(1024 * 1024):
+                    decoder.decode(block)
+                decoder.decode(b"", final=True)
+            except UnicodeDecodeError:
+                return False
+        return True
+
+    with open(filepath, "rb") as fh:
+        head = fh.read(CSV_SAMPLE_BYTES)
+    if b"\x00" in head:
+        raise ValueError(
+            "The file contains binary data, not text. Save it as CSV (comma delimited) and upload it again."
+        )
+    if _decodes("utf-8"):
+        encoding = "utf-8-sig"
+    elif _decodes("cp1252"):
+        encoding = "cp1252"
+    else:
+        raise ValueError(
+            "DiGiTerra cannot tell how the file's text is encoded. Save it as CSV UTF-8 and upload it again."
+        )
+    sample = head.decode(encoding, errors="replace")
+    first_line = sample.lstrip("\ufeff").splitlines()[0] if sample.strip() else ""
+    options = {"encoding": encoding}
+    if "," not in first_line and any(d in first_line for d in ";\t|"):
+        try:
+            sep = csv.Sniffer().sniff(sample[: 16 * 1024], delimiters=";\t|").delimiter
+        except csv.Error:
+            sep = next(d for d in ";\t|" if d in first_line)
+        options["sep"] = sep
+        if sep == ";" and re.search(r"(^|;)\s*-?\d+,\d+\s*(;|$)", sample, flags=re.MULTILINE):
+            options["decimal"] = ","
+    return options
+
+
 def _read_csv(filepath, max_cells: int):
     import pandas as pd
 
-    header = pd.read_csv(filepath, nrows=0)
+    opts = _csv_options(filepath)
+    header = pd.read_csv(filepath, nrows=0, **opts)
     n_cols = len(header.columns)
     _check_width(n_cols, max_cells)
     if not max_cells:
-        return pd.read_csv(filepath)
+        return pd.read_csv(filepath, **opts)
     max_rows = max(1, max_cells // n_cols)
-    data = pd.read_csv(filepath, nrows=max_rows + 1)
+    data = pd.read_csv(filepath, nrows=max_rows + 1, **opts)
     if len(data) > max_rows:
         del data
         raise _too_many_rows(max_rows, n_cols, max_cells)

@@ -107,7 +107,11 @@ def main() -> int:
         if moved:
             print("the platform changed since the recorded run; see the note above", file=sys.stderr)
         return 1
-    print("all recorded metrics reproduced")
+    sigfig = request.get("sigfig")
+    print(
+        "all recorded metrics reproduced"
+        + (f" at the recorded precision ({sigfig} significant figures)" if sigfig not in (None, "") else "")
+    )
     return 0
 
 

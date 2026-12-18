@@ -494,9 +494,20 @@ def plot_classification_bundle(art: dict, svctrue: bool):
 
         # 4) Calibration curves (require predict_proba; decision_function scores not in [0,1])
         if not svctrue and hasattr(model, "predict_proba"):
-            for i, cls in enumerate(classes):
+            # A class seen in the file but not in the training rows has no probability
+            # column, so only the columns both arrays have are drawn (probe of
+            # 2026-12-18: a 5-row file stopped here with an index error).
+            fitted = list(getattr(getattr(model, "best_estimator_", model), "classes_", classes))
+            pairs = [
+                (i, fitted.index(cls), cls)
+                for i, cls in enumerate(classes)
+                if cls in fitted and i < y_bin.shape[1] and fitted.index(cls) < y_score.shape[1]
+            ]
+            for i, (col_true, col_prob, cls) in enumerate(pairs):
                 fig_cal, ax_cal = plt.subplots(figsize=(6, 5))
-                CalibrationDisplay.from_predictions(y_true=y_bin[:, i], y_prob=y_score[:, i], n_bins=10, ax=ax_cal)
+                CalibrationDisplay.from_predictions(
+                    y_true=y_bin[:, col_true], y_prob=y_score[:, col_prob], n_bins=10, ax=ax_cal
+                )
                 ax_cal.set_title(f"{art.get('model_name', 'Model')} | Calibration: {cls}")
                 ax_cal.grid(False)
                 plt.tight_layout()

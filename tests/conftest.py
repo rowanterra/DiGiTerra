@@ -20,3 +20,35 @@ _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _root not in sys.path:
     sys.path.insert(0, _root)
 os.chdir(_root)
+
+
+# The browser tests skip themselves when Playwright, a Chromium or axe-core is
+# absent, which suits a laptop. CI installs all three and sets
+# DIGITERRA_REQUIRE_BROWSER, so there a skip means the accessibility and
+# Advanced-form checks did not run, and it is reported as a failure.
+_REQUIRE_BROWSER = os.environ.get("DIGITERRA_REQUIRE_BROWSER") == "1"
+
+
+def _is_browser_test(nodeid: str) -> bool:
+    return "test_browser_" in nodeid
+
+
+import pytest  # noqa: E402
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    report = outcome.get_result()
+    if _REQUIRE_BROWSER and report.skipped and _is_browser_test(report.nodeid):
+        report.outcome = "failed"
+        report.longrepr = f"{report.longrepr}\nDIGITERRA_REQUIRE_BROWSER is set, so a skipped browser test fails."
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_make_collect_report(collector):
+    outcome = yield
+    report = outcome.get_result()
+    if _REQUIRE_BROWSER and report.skipped and _is_browser_test(report.nodeid):
+        report.outcome = "failed"
+        report.longrepr = f"{report.longrepr}\nDIGITERRA_REQUIRE_BROWSER is set, so a skipped browser test fails."

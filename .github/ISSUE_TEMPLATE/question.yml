@@ -1,0 +1,15 @@
+name: Question
+description: A question about how to use a page, a model or a setting.
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What was tried, and what was expected.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: DiGiTerra version

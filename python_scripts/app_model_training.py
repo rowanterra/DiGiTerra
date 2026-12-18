@@ -109,9 +109,14 @@ def validate_training_request(data: dict) -> None:
     if model_name == "TerraFORMER" or model_name not in MODEL_REGISTRY or MODEL_REGISTRY[model_name][0] is None:
         raise ValueError(f"Invalid or unsupported model: {model_name!r}.")
     _float_in_range(data.get("testSize", "0.20"), "testSize", MIN_TEST_SIZE, MAX_TEST_SIZE, 0.2)
+    parse_seed(data.get("seedValue"))
+    cv_type = data.get("crossValidationType", "None")
+    if cv_type not in CROSS_VALIDATION_TYPES:
+        allowed = ", ".join(sorted(t for t in CROSS_VALIDATION_TYPES if t))
+        raise ValueError(f"crossValidationType {cv_type!r} is not one DiGiTerra offers. Use one of: {allowed}.")
     # Folds matter only when cross-validation runs; a cleared field with it off
     # must not block the run (browser review of 2026-09-24).
-    if str(data.get("crossValidationType", "None")) != "None":
+    if cv_type not in ("None", "", None):
         _int_in_range(
             data.get("crossValidationFolds", DEFAULT_CV_FOLDS),
             "crossValidationFolds",
@@ -127,6 +132,44 @@ def validate_training_request(data: dict) -> None:
         MAX_SEARCH_ITERATIONS,
         DEFAULT_SEARCH_ITERATIONS,
     )
+
+
+# The values the classic and guided pages send. A blank is what the classic page
+# sends when the Advanced list was left unset, and it means no cross-validation.
+CROSS_VALIDATION_TYPES = frozenset(
+    {
+        "None",
+        "",
+        None,
+        "KFold",
+        "StratifiedKFold",
+        "RepeatedKFold",
+        "RepeatedStratifiedKFold",
+        "ShuffleSplit",
+        "StratifiedShuffleSplit",
+    }
+)
+MAX_SEED = 2**32 - 1
+
+
+def parse_seed(raw_value) -> int | None:
+    """Return the seed as an int, or None for a blank. Raises ValueError for anything else.
+
+    scikit-learn accepts 0 to 2**32 - 1 as a random_state, so the same range is
+    checked here, where the message can name the field.
+    """
+    if raw_value in (None, ""):
+        return None
+    message = f"seedValue must be a whole number from 0 to {MAX_SEED}."
+    if isinstance(raw_value, bool):
+        raise ValueError(message)
+    try:
+        value = float(raw_value)
+    except (TypeError, ValueError):
+        raise ValueError(message) from None
+    if not value.is_integer() or not 0 <= value <= MAX_SEED:
+        raise ValueError(message)
+    return int(value)
 
 
 def _float_in_range(raw_value, name: str, minimum: float, maximum: float, default: float) -> float:
@@ -308,9 +351,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # A cleared field arrives as "", null or 0 depending on the form; 0 decimal
         # places is a choice only when typed, so the blank forms fall to the default.
         sigfig = _int_in_range(data["sigfig"], "sigfig", 0, 15, 3)
-        seed = data["seedValue"]
         # Seed 0 is a seed. Only a blank or null means "draw one" (review of 2026-09-24).
-        seed = None if seed in (None, "") else int(seed)
+        seed = parse_seed(data["seedValue"])
         testSize = _float_in_range(data.get("testSize", "0.20"), "testSize", MIN_TEST_SIZE, MAX_TEST_SIZE, 0.2)
         stratifyBool = data["stratifyBool"]
         drop_missing = data["dropMissing"]
@@ -328,6 +370,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         useTransformer = data["useTransformer"]
         transformerCols = data["transformerCols"]
         cross_validation_type = data.get("crossValidationType", "None")
+        if cross_validation_type in ("", None):
+            cross_validation_type = "None"
         cross_validation_folds = _int_in_range(
             data.get("crossValidationFolds", DEFAULT_CV_FOLDS) if cross_validation_type != "None" else None,
             "crossValidationFolds",

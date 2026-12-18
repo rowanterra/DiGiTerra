@@ -34,6 +34,9 @@ def _free_port():
 
 
 def _chromium_executable():
+    """A Chromium for Playwright: DIGITERRA_CHROMIUM first, then a pinned browsers folder."""
+    if os.environ.get("DIGITERRA_CHROMIUM"):
+        return os.environ["DIGITERRA_CHROMIUM"]
     root = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
     for pattern in ("chromium-*/chrome-linux/chrome", "chromium_headless_shell-*/chrome-linux/headless_shell"):
         hits = sorted(glob.glob(os.path.join(root, pattern)))

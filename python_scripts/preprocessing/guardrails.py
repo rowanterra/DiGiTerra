@@ -26,6 +26,10 @@ MISSING_WARN_FRAC = 0.5
 IMBALANCE_WARN_FRAC = 0.10
 MIN_ROWS = 30
 MIN_TEST_ROWS = 10
+# A numeric classification target with more distinct values than this, and with
+# distinct values on more than this share of rows, is a measurement, not a label.
+MAX_CLASSES_NUMERIC = 20
+CONTINUOUS_CLASS_FRAC = 0.2
 
 
 @dataclass
@@ -178,6 +182,15 @@ def run_guardrails(
     if problem_type == "regression" and targets:
         for t in targets:
             y = _numeric(df[t])
+            if y.notna().sum() >= 2 and y.nunique(dropna=True) <= 1:
+                report.add(
+                    "constant_target",
+                    "block",
+                    f"The target '{t}' has one value in every row, so there is nothing to predict and R² is "
+                    "undefined. Choose a target that varies, then train again.",
+                    [t],
+                )
+                continue
             if y.notna().sum() < 3:
                 continue
             for c in features:
@@ -218,6 +231,28 @@ def run_guardrails(
         y = df[t].astype(str)
         counts = y.value_counts()
         n_classes = int(len(counts))
+        if n_classes < 2:
+            report.add(
+                "single_class",
+                "block",
+                f"The target '{t}' has one class, so a classifier has nothing to tell apart. "
+                "Choose a target with two or more classes, then train again.",
+                [t],
+            )
+        numeric_target = _numeric(df[t])
+        if (
+            n_classes > MAX_CLASSES_NUMERIC
+            and numeric_target.notna().mean() > 0.95
+            and n_classes > CONTINUOUS_CLASS_FRAC * n
+        ):
+            report.add(
+                "continuous_target_as_classes",
+                "block",
+                f"The target '{t}' is numeric with {n_classes} distinct values in {n} rows, so each value would be "
+                "its own class and most test classes would never appear in training. Choose Regression for a "
+                "measured quantity, or bin the target into classes, then train again.",
+                [t],
+            )
         if n_classes >= 2:
             minority = counts.iloc[-1]
             frac = float(minority / n)
@@ -264,7 +299,9 @@ def run_guardrails(
                 )
                 continue
             k = s.nunique(dropna=True)
-            if 1 < k <= max(2 * n_classes, 4):
+            # Only a value seen at least twice is evidence of a mapping; with one row
+            # per value every column maps one to one (probe of 2026-12-18, 5 rows).
+            if 1 < k <= max(2 * n_classes, 4) and n >= 2 * k:
                 per_value = df.groupby(s.astype(str), observed=True)[t].nunique()
                 if int(per_value.max()) == 1 and n_classes > 1:
                     report.add(

@@ -1,4 +1,4 @@
-# DiGiTerra 0.1.0
+# DiGiTerra 0.1.1
 
 [![tests](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml/badge.svg)](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-forestgreen.svg)](https://github.com/rowanterra/DiGiTerra/blob/main/LICENSE)
@@ -103,12 +103,12 @@ preprocessing and split, metrics, the baseline comparison, data-check findings, 
 versions. The result page links the model card and `GET /export-bundle`, a zip of the record
 with the fitted objects. `scripts/score_bundle.py BUNDLE.zip NEW_ROWS.csv` scores a file from
 a bundle without the web app and writes the same columns as the web app, novelty and range included; `scripts/rerun_bundle.py BUNDLE.zip DATA.csv` checks the data
-hash, replays the recorded request, and reports whether the metrics reproduce. Loading a
+hash, replays the recorded request, and reports whether the metrics reproduce at the precision the run recorded them (the decimal setting, 3 significant figures by default). Loading a
 bundle builds fitted objects from a file, so the artifact is written in a format that
 stores them as data with their types named and refuses to build a type outside an
 exact allowlist (`python_scripts/reporting/artifact_allowlist.txt`, written by
 `scripts/artifact_type_census.py` from every registered estimator), and every bundle is signed under the installation's key as well: import refuses
-one that is unsigned, altered, or signed elsewhere, and installations that share
+one that is unsigned, altered (the fitted objects or the run record in `manifest.json`), or signed elsewhere, and installations that share
 `DIGITERRA_BUNDLE_KEY` can exchange bundles. `scripts/check_artifact_roundtrip.py` trains
 every registered estimator and compares its predictions before and after the round trip;
 `docs/artifact_roundtrip_2026-09-24.json` is the record, with the numbers in it. The in-app

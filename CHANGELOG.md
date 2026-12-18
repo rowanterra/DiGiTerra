@@ -5,6 +5,33 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.1] - unreleased
+
+Found by a test of 2026-12-18 that installed the repository in a new environment, reran the verification scripts, and sent about 100 malformed or unusual inputs to the routes. Regression tests are in `tests/unit/test_fixes_2026_12_18.py`.
+
+### Security
+
+- The bundle signature covered `model.skops` only, so a bundle whose `manifest.json` was edited (seed, data hash, metrics or versions) still imported. Bundle format 3 also signs the run record: a second HMAC-SHA256 over the manifest in canonical JSON. Import refuses a record that does not verify, a record without the signature, and a format 2 bundle. A format 2 bundle can still be scored with `scripts/score_bundle.py --trust-unsigned`.
+- Werkzeug 3.1.8 is raised to 3.1.9 for advisory PYSEC-2026-4312 (`safe_join` and Windows device names), which applies to `send_from_directory` in the Windows build.
+
+### Fixed
+
+- `/predict` answered 500 with the estimator's message when a feature column of the new file contained text or a blank. The route now answers 400 and names the column and the file rows.
+- `/preprocess` answered 500 for a column selection sent as text. A selection that is text, a fraction, a bool, negative or outside the file is now refused with 400. A negative index was accepted before and counted from the last column.
+- `/process` passed a seed of "x", -1 or 2^40 to the run, which stopped with a Python or scikit-learn message. The seed is now checked before the run starts (a whole number from 0 to 2^32 - 1, or blank).
+- An unknown `crossValidationType` ran K-fold cross-validation without a message. The value is now checked against the types the two pages offer. A blank value means no cross-validation, as the classic page intends.
+- A regression target with one value trained and reported R² of 1.000 on the training and test rows. A constant target is now a blocking data check, as is a classification target with one class.
+- A numeric target with more than 20 distinct values on more than a fifth of the rows, run as classification, fitted and then stopped in the plotting step with an index error. The data checks now stop the run first and name Regression or binning as the choices.
+- On a file of 5 rows, the one-to-one leakage check blocked the run, because every column with distinct values maps one to one onto any target. The check now needs each value of the column to occur twice on average.
+- A CSV saved by Excel in Windows-1252 was refused with a decode error, and a semicolon-separated CSV was read as one column. The reader now falls back from UTF-8 to Windows-1252, and detects a semicolon, tab or bar separator and a decimal comma.
+- `scripts/rerun_bundle.py` compares the metrics at the precision the run recorded them, and now states that precision in the result line.
+
+### Changed
+
+- CI installs a Chromium with Playwright and runs the browser and axe-core accessibility tests with `DIGITERRA_REQUIRE_BROWSER=1`, so a skipped browser test fails the job. Before this change both browser test files skipped in every CI run. Playwright is in `requirements-dev.txt` and axe-core in `package.json`. `tests/integration/test_browser_advanced.py` reads `DIGITERRA_CHROMIUM`.
+- `requires-python` is `>=3.11,<3.13`, the versions CI tests.
+- `CONTRIBUTING.md` states where to report a problem and ask a question, and the repository has issue forms for both. `scripts/README.md` lists all 15 scripts.
+
 ## [0.1.0] - 2026-09-27
 
 ### Fixed

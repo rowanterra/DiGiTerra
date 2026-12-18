@@ -153,6 +153,9 @@ def run_predict(
                 },
                 400,
             )
+        problem = _feature_value_problem(df, required_features, store.get("data"))
+        if problem:
+            return ({"error": problem}, 400)
         y_scaler = store.get("y_scaler", None)
         target_names = store.get("predictor_names", None)
         if target_names is not None and hasattr(target_names, "tolist"):
@@ -326,10 +329,73 @@ def run_predict(
             },
             200,
         )
+    except ValueError as e:
+        # The estimator refuses blank or infinite input with a ValueError; that is the
+        # file's fault, so it is a 400 that names the columns, not a server error.
+        blank_msg = _blank_cells_message(df, list(store.get("feature_order") or []))
+        if blank_msg and "NaN" in str(e):
+            return ({"error": blank_msg}, 400)
+        if "infinity" in str(e) or "too large" in str(e):
+            return (
+                {
+                    "error": "The prediction file has a value too large for the model (infinite or beyond float64). "
+                    "Fix the cell, then upload the file again."
+                },
+                400,
+            )
+        logger.error("Error in predict: %s", e, exc_info=True)
+        return ({"error": str(e) or "An error occurred during prediction."}, 500)
     except Exception as e:
         logger.error("Error in predict: %s", e, exc_info=True)
         err_msg = str(e) if e else "An error occurred during prediction."
         return ({"error": err_msg}, 500)
+
+
+def _feature_value_problem(df, required_features, training_frame) -> str | None:
+    """Describe values in the prediction file the model cannot take, or return None.
+
+    A column that was numeric in the training file must be numeric here, and a
+    blank reaches the model only when the model accepts blanks. Without this check
+    the estimator's own message came back as a server error (probe of 2026-12-18).
+    """
+    numeric_in_training = set()
+    if training_frame is not None and hasattr(training_frame, "columns"):
+        numeric_in_training = {
+            c
+            for c in required_features
+            if c in training_frame.columns and pd.api.types.is_numeric_dtype(training_frame[c])
+        }
+    text_cells = []
+    for col in required_features:
+        if col not in numeric_in_training or col not in df.columns:
+            continue
+        values = df[col]
+        if pd.api.types.is_numeric_dtype(values):
+            continue
+        coerced = pd.to_numeric(values, errors="coerce")
+        bad = values[coerced.isna() & values.notna()]
+        if len(bad):
+            rows = ", ".join(str(int(i) + 2) for i in bad.index[:5])
+            text_cells.append(f"'{col}' (file rows {rows}: {str(bad.iloc[0])[:20]!r})")
+    if text_cells:
+        return (
+            "The prediction file has text where the model expects numbers: "
+            + "; ".join(text_cells[:5])
+            + ". Fix those cells, then upload the file again."
+        )
+    return None
+
+
+def _blank_cells_message(df, required_features) -> str | None:
+    """Name the feature columns that hold blanks, for a model that cannot take them."""
+    blanks = [(c, int(df[c].isna().sum())) for c in required_features if c in df.columns and df[c].isna().any()]
+    if not blanks:
+        return None
+    listed = "; ".join(f"'{c}' ({n} blank)" for c, n in blanks[:5])
+    return (
+        f"The prediction file has blank cells in {listed}, and this model cannot predict from a blank. "
+        "Fill the cells, remove those rows, or train with a missing-value option, then run the prediction again."
+    )
 
 
 def _score_against_measured(pred_df, target_names, model_type):
