@@ -233,7 +233,7 @@ _METRIC_LABELS = {
     "trainmae": "MAE (training)",
     "valmae": "MAE (validation)",
     "train_n": "Training rows",
-    "test_n": "Validation rows",
+    "test_n": "Test rows",
     "accuracy": "Accuracy",
     "precision": "Precision (weighted)",
     "recall": "Recall (weighted)",
@@ -241,7 +241,7 @@ _METRIC_LABELS = {
     "macro_precision": "Precision (macro)",
     "macro_recall": "Recall (macro)",
     "macro_f1score": "F1 (macro)",
-    "support": "Validation rows",
+    "support": "Test rows",
     "best_k": "Clusters",
     "train_silhouette": "Silhouette (training)",
     "test_silhouette": "Silhouette (validation)",
@@ -388,8 +388,8 @@ def render_model_card(manifest: dict) -> str:
         uncertainty_html = (
             f"<p>Each prediction carries a {uncertainty['coverage'] * 100:.0f} percent interval from split "
             f"conformal, with alpha {uncertainty['alpha']:.2f}. The half-width is the quantile of the absolute "
-            f"residuals on the {uncertainty['n_validation']} validation rows, in target units: {widths}.</p>"
-            "<p>Split conformal assumes the new rows are exchangeable with the validation rows. Where they are "
+            f"residuals on the {uncertainty['n_validation']} test rows, in target units: {widths}.</p>"
+            "<p>Split conformal assumes the new rows are exchangeable with the test rows. Where they are "
             "not, the interval does not hold. The novelty score under Applicability is the check on that "
             "assumption: a row reported as unlike the training data is a row whose interval should not be "
             "relied on.</p>"
@@ -438,7 +438,7 @@ def render_model_card(manifest: dict) -> str:
         baseline_html = (
             f"<p>{html.escape(str(baseline.get('description')))} scores "
             f"{html.escape(str(baseline.get('baseline_value')))} {html.escape(str(baseline.get('metric')))} on the "
-            f"validation split; the model scores {html.escape(str(baseline.get('model_value')))}. {verdict}</p>"
+            f"test set; the model scores {html.escape(str(baseline.get('model_value')))}. {verdict}</p>"
         )
 
     metric_rows = _rows((_METRIC_LABELS.get(k, k), v) for k, v in metrics.items())
@@ -457,7 +457,7 @@ def render_model_card(manifest: dict) -> str:
 
     intended = (
         "This card describes one training run of one estimator on one file. The scores are from a single "
-        "train/validation split at the seed shown; they are not a claim about other data, other sites, or "
+        "train/test split at the seed shown; they are not a claim about other data, other sites, or "
         "other time periods. Predictions on rows outside the training ranges are extrapolations."
     )
 

@@ -155,6 +155,24 @@ function narrativeBuildShell() {
     views.className = 'narrative-views';
     while (main.firstChild) views.appendChild(main.firstChild);
 
+    // Shown by CSS only when the window is narrower than the layout was designed for.
+    const note = document.createElement('div');
+    note.id = 'narrowWindowNote';
+    note.className = 'narrow-window-note';
+    note.setAttribute('role', 'note');
+    note.innerHTML = `
+        <p>DiGiTerra is laid out for windows at least 900 pixels wide. At this width the page list moves to the top and some tables and plots are cramped. A wider window or a lower browser zoom restores the side rail.</p>
+        <button type="button" class="narrow-window-close" aria-label="Hide this note">Hide</button>
+    `;
+    try {
+        if (window.sessionStorage.getItem('digiterra-narrow-note') === 'hidden') note.hidden = true;
+    } catch (e) { /* storage blocked */ }
+    note.querySelector('button').addEventListener('click', () => {
+        note.hidden = true;
+        try { window.sessionStorage.setItem('digiterra-narrow-note', 'hidden'); } catch (e) { /* storage blocked */ }
+    });
+    views.insertBefore(note, views.firstChild);
+
     page.appendChild(rail);
     page.appendChild(views);
     main.appendChild(page);
@@ -354,7 +372,7 @@ function narrativeColumnLine() {
     };
     const parts = [];
     if (target) parts.push(`Target ${target.trim().toUpperCase()}${named(target)}`);
-    if (indicators) parts.push(`indicators ${indicators.trim().toUpperCase()}`);
+    if (indicators) parts.push(`features ${indicators.trim().toUpperCase()}`);
     return parts.join(', ');
 }
 
@@ -400,7 +418,7 @@ const CHOICE_PAGES = [
             const drop = document.getElementById('dropMissing');
             const impute = document.getElementById('imputeStrategy');
             if (!drop) return '';
-            const scope = { indicatorAndTarget: 'indicators and target', indicator: 'indicators', target: 'target', all: 'all columns' }[drop.value];
+            const scope = { indicatorAndTarget: 'features and target', indicator: 'features', target: 'target', all: 'all columns' }[drop.value];
             if (!scope) return 'kept';
             const fill = impute && impute.value && impute.value !== 'none' ? (/^[0-9.]+$/.test(impute.value) ? `filled with ${impute.value}` : `filled with the ${impute.value}`) : 'rows removed';
             return `${fill} (${scope})`;

@@ -19,6 +19,7 @@ import python_scripts.plotting.plot_style  # noqa: F401
 from python_scripts.config import VIS_DIR
 from python_scripts.estimator_params import apply_estimator_params
 from python_scripts.plotting.bundles import export_plots
+from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.preprocessing.applicability import record_applicability, set_applicability
 from python_scripts.preprocessing.outlier_handling import apply_outlier_handling
@@ -203,7 +204,7 @@ def run_clustering(
         existing_cols = [col for col in indicator_cols if col in train_data.columns]
         if not existing_cols:
             raise ValueError(
-                f"None of the indicator columns {indicator_cols} exist in train_data. Available columns: "
+                f"None of the feature columns {indicator_cols} exist in train_data. Available columns: "
                 f"{list(train_data.columns)}"
             )
         # Use .loc to ensure we get a DataFrame, not a Series or dict
@@ -244,6 +245,7 @@ def run_clustering(
             )
         # The spread of each raw predictor in the training rows, for the inference page.
         write_training_spread(X_train_raw[[c for c in nump if c in X_train_raw.columns]], VIS_DIR)
+        write_training_map(X_train_raw[[c for c in nump if c in X_train_raw.columns]], None, VIS_DIR)
         if not isinstance(X_test_raw, pd.DataFrame):
             X_test_raw = pd.DataFrame(X_test_raw) if hasattr(X_test_raw, "__array__") else pd.DataFrame([X_test_raw])
     else:

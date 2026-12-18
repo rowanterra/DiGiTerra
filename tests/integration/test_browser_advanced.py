@@ -520,7 +520,7 @@ def test_try_an_example_loads_penguins_and_opens_exploration(session):
     p = session.page
     assert p.query_selector("#tryExampleButton"), "no Try an Example control"
     with p.expect_response(lambda r: r.url.endswith("/upload")) as up:
-        p.click("#tryExampleButton")
+                p.click("#tryExampleButton")
     assert up.value.status == 200, f"example upload failed: {up.value.status}"
     p.wait_for_timeout(1200)
     assert p.evaluate("() => uploadedFileName") == "penguins.csv"
@@ -541,7 +541,7 @@ def test_pairplot_same_column_and_its_errors_stay_in_the_pairplot_panel(session)
     """2026-09-25: X and Y set to one column failed, and the message went to the Modeling form."""
     p = session.page
     with p.expect_response(lambda r: r.url.endswith("/upload")):
-        p.click("#tryExampleButton")
+                p.click("#tryExampleButton")
     p.wait_for_timeout(1200)
     with p.expect_response(lambda r: r.url.endswith("/correlationMatrices"), timeout=60000):
         p.click("#columnsection button[type=submit]")
@@ -591,7 +591,7 @@ def test_try_an_example_fills_the_run_in(session):
     """A reader should not have to type nine settings before anything will run."""
     p = session.page
     with p.expect_response(lambda r: r.url.endswith("/upload")):
-        p.click("#tryExampleButton")
+                p.click("#tryExampleButton")
     p.wait_for_timeout(1500)
     p.evaluate("() => { if (window.showTab) showTab('model-preprocessing'); }")
     p.wait_for_timeout(800)
@@ -624,10 +624,12 @@ def test_a_persons_own_file_is_not_prefilled(session):
     p.wait_for_timeout(1200)
     p.evaluate("() => { if (window.showTab) showTab('model-preprocessing'); }")
     p.wait_for_timeout(600)
-    for field in ("indicators", "predictors", "seedValue"):
+    for field in ("indicators", "predictors"):
         assert p.evaluate("(id) => document.getElementById(id).value", field) == "", (
             f"{field} was filled for a file the app knows nothing about"
         )
+    # The seed is not an example value: both pages default to 33 for any file.
+    assert p.evaluate("() => document.getElementById('seedValue').value") == "33"
     assert not session.errors, session.errors
 
 
@@ -635,7 +637,7 @@ def test_the_page_states_what_the_detection_found(session):
     """Model Preprocessing reports blanks and text columns without a button."""
     p = session.page
     with p.expect_response(lambda r: r.url.endswith("/upload")):
-        p.click("#tryExampleButton")
+                p.click("#tryExampleButton")
     p.wait_for_timeout(1500)
     p.evaluate("() => { if (window.showTab) showTab('model-preprocessing'); }")
     p.wait_for_selector("#preprocessFindings .preprocess-finding", timeout=30000)
@@ -660,7 +662,7 @@ def test_the_example_path_runs_from_the_welcome_screen_to_a_prediction(live_sess
     s = live_session
     p = s.page
     with p.expect_response(lambda r: r.url.endswith("/upload")):
-        p.click("#tryExampleButton")
+                p.click("#tryExampleButton")
     p.wait_for_timeout(1500)
 
     p.evaluate("() => { if (window.showTab) showTab('model-preprocessing'); }")

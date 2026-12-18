@@ -13,11 +13,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>DiGiTerra</title>
+    <script>try{if(localStorage.getItem('digiterra-theme')==='dark')document.documentElement.classList.add('dark-mode');}catch(e){}</script>
     <link rel="stylesheet" href="{{ static_root }}/style.css">
     <link rel="icon" type="image/png" href="{{ static_root }}/Terra_Axe_Logo.png">
     {% if use_js_bundle %}
     {% else %}
-    <script src="{{ static_root }}/js/init.js?v=5"></script>
+    <script src="{{ static_root }}/js/init.js?v=6"></script>
     {% endif %}
 </head>
 <body>
@@ -36,6 +37,7 @@
         </nav>
         <div class="header-links">
             <button type="button" class="tab-button documentation-button" data-tab="documentation" id="documentationButton">Documentation</button>
+            <button type="button" class="theme-toggle" id="themeToggle" aria-pressed="false" title="Switch to the dark theme">Dark mode</button>
         </div>
         <div class="right"></div>
     </header>
@@ -57,12 +59,7 @@
                     <button class="welcomebutton" id='startModelingButton' aria-label="Start modeling process">Start Modeling</button>
                 </div>
                 <div class="welcome-action">
-                    <button type="button" class="welcomebutton welcomebutton--secondary" id="tryExampleButton" aria-label="Load the example penguin dataset" aria-describedby="welcomeExampleNote">Try an Example</button>
-                    <p class="welcome-example-note" id="welcomeExampleNote">Loads <code>penguins.csv</code>, 344 rows of Palmer penguin measurements, and opens Data Exploration. Nothing is uploaded from this computer.</p>
-                </div>
-                <div class="welcome-action">
-                    <button type="button" class="welcomebutton welcomebutton--secondary" id="tryPresetButton" aria-describedby="welcomePresetNote">Mine Drainage Example</button>
-                    <p class="welcome-example-note" id="welcomePresetNote">Choose one of the rare earth tables from the study package (regression or classes). The table is not included with DiGiTerra; the columns are recognized and the run is filled in.</p>
+                    <button type="button" class="welcomebutton welcomebutton--secondary" id="tryExampleButton" aria-label="Try an example with the built-in penguins data set">Try an Example</button>
                 </div>
             </div>
         </div>
@@ -108,113 +105,14 @@
                 </summary>
                 <div class="doc-section-body">
             <p>DiGiTerra is a browser tool for exploring a tabular dataset, training a model on the dataset, and reviewing the results.</p>
-                    <p>The interface says <em>Model</em> throughout. The documentation and the code say <em>estimator</em> in one place, and the two mean different things. An estimator is the registry entry a person selects. A model is what exists after that estimator is fitted to data.</p>
-                <svg class="dg-flow" viewBox="0 0 1080 1150" role="img" aria-labelledby="dgFlowTitle dgFlowDesc" xmlns="http://www.w3.org/2000/svg">
-                  <title id="dgFlowTitle">How one DiGiTerra run moves through the application</title>
-                  <desc id="dgFlowDesc">A two-lane flow chart. The left lane contains the steps a user takes and the right lane contains the steps the application takes. A shaded band behind each group of steps names the page they belong to: Upload, Data Exploration, Model Preprocessing, Modeling, and Inference on New Data. Rectangles are steps and diamonds are decisions. A blocking data check stops the run, a run with no free training slot is queued, and a prediction file whose columns do not match is refused.</desc>
-                  <defs>
-                    <marker id="dgArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                      <path class="dg-arrowhead" d="M 0 0 L 10 5 L 0 10 z"/>
-                    </marker>
-                    <marker id="dgArrowStop" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                      <path class="dg-arrowhead dg-arrowhead--stop" d="M 0 0 L 10 5 L 0 10 z"/>
-                    </marker>
-                  </defs>
-                  <rect class="dg-band dg-band--upload" x="10" y="55" width="1060" height="282"/>
-                  <text class="dg-band-label" x="55" y="196"><tspan x="55" dy="0">Upload</tspan></text>
-                  <rect class="dg-band dg-band--explore" x="10" y="337" width="1060" height="72"/>
-                  <text class="dg-band-label" x="55" y="366.5"><tspan x="55" dy="0">Data</tspan><tspan x="55" dy="13">Exploration</tspan></text>
-                  <rect class="dg-band dg-band--prep" x="10" y="409" width="1060" height="144"/>
-                  <text class="dg-band-label" x="55" y="474.5"><tspan x="55" dy="0">Model</tspan><tspan x="55" dy="13">Preprocessing</tspan></text>
-                  <rect class="dg-band dg-band--model" x="10" y="553" width="1060" height="288"/>
-                  <text class="dg-band-label" x="55" y="697"><tspan x="55" dy="0">Modeling</tspan></text>
-                  <rect class="dg-band dg-band--infer" x="10" y="841" width="1060" height="284"/>
-                  <text class="dg-band-label" x="55" y="976.5"><tspan x="55" dy="0">Inference on</tspan><tspan x="55" dy="13">New Data</tspan></text>
-                  <line class="dg-divider" x1="505" y1="55" x2="505" y2="1125"/>
-                  <line class="dg-divider" x1="92" y1="55" x2="92" y2="1125"/>
-                  <text class="dg-lane" x="300" y="36">User</text>
-                  <text class="dg-lane" x="670" y="36">DiGiTerra</text>
-                  <rect class="dg-data" x="220" y="62" width="160" height="46" rx="23"/>
-                  <text class="dg-label" x="300" y="85" font-size="13">Start</text>
-                  <line class="dg-edge" x1="300" y1="108" x2="300" y2="134" marker-end="url(#dgArrow)"/>
-                  <rect class="dg-data" x="155" y="134" width="290" height="46" rx="2"/>
-                  <text class="dg-label" x="300" y="157" font-size="13">Upload a file (CSV, XLSX, Parquet)</text>
-                  <line class="dg-edge" x1="300" y1="180" x2="300" y2="193"/>
-                  <line class="dg-edge" x1="300" y1="193" x2="670" y2="193"/>
-                  <line class="dg-edge" x1="670" y1="193" x2="670" y2="206" marker-end="url(#dgArrow)"/>
-                  <rect class="dg-data" x="525" y="206" width="290" height="46" rx="2"/>
-                  <text class="dg-label" x="670" y="229" font-size="12">Parse in an isolated process; run the data checks</text>
-                  <line class="dg-edge" x1="670" y1="252" x2="670" y2="270" marker-end="url(#dgArrow)"/>
-                  <polygon class="dg-decision" points="670,270 815,301 670,332 525,301"/>
-                  <text class="dg-label" x="670" y="301" font-size="12">Blocking finding?</text>
-                  <line class="dg-edge dg-edge--stop" x1="815" y1="301" x2="855" y2="301" marker-end="url(#dgArrowStop)"/>
-                  <text class="dg-tag dg-tag--stop" x="833" y="293">Y</text>
-                  <rect class="dg-terminal" x="855" y="278" width="210" height="46" rx="2"/>
-                  <text class="dg-label" x="960" y="301" font-size="12">Run stops; reasons returned</text>
-                  <line class="dg-edge" x1="670" y1="332" x2="670" y2="350" marker-end="url(#dgArrow)"/>
-                  <text class="dg-tag" x="682" y="346">N</text>
-                  <rect class="dg-data" x="525" y="350" width="290" height="46" rx="2"/>
-                  <text class="dg-label" x="670" y="373" font-size="12">Compute statistics, correlations, pair plots</text>
-                  <line class="dg-edge" x1="670" y1="396" x2="670" y2="409"/>
-                  <line class="dg-edge" x1="670" y1="409" x2="300" y2="409"/>
-                  <line class="dg-edge" x1="300" y1="409" x2="300" y2="422" marker-end="url(#dgArrow)"/>
-                  <rect class="dg-data" x="155" y="422" width="290" height="46" rx="2"/>
-                  <text class="dg-label" x="300" y="445" font-size="11">Choose predictors, target, encoding, scaling, holdout</text>
-                  <line class="dg-edge" x1="300" y1="468" x2="300" y2="481"/>
-                  <line class="dg-edge" x1="300" y1="481" x2="670" y2="481"/>
-                  <line class="dg-edge" x1="670" y1="481" x2="670" y2="494" marker-end="url(#dgArrow)"/>
-                  <rect class="dg-data" x="525" y="494" width="290" height="46" rx="2"/>
-                  <text class="dg-label" x="670" y="517" font-size="13">Build the design matrix and split</text>
-                  <line class="dg-edge" x1="670" y1="540" x2="670" y2="553"/>
-                  <line class="dg-edge" x1="670" y1="553" x2="300" y2="553"/>
-                  <line class="dg-edge" x1="300" y1="553" x2="300" y2="566" marker-end="url(#dgArrow)"/>
-                  <rect class="dg-data" x="155" y="566" width="290" height="46" rx="2"/>
-                  <text class="dg-label" x="300" y="589" font-size="11">Choose AutoML, Simple or Advanced; set the estimator</text>
-                  <line class="dg-edge" x1="300" y1="612" x2="300" y2="621"/>
-                  <line class="dg-edge" x1="300" y1="621" x2="670" y2="621"/>
-                  <line class="dg-edge" x1="670" y1="621" x2="670" y2="630" marker-end="url(#dgArrow)"/>
-                  <polygon class="dg-decision" points="670,630 815,661 670,692 525,661"/>
-                  <text class="dg-label" x="670" y="661" font-size="12">Training slot free?</text>
-                  <line class="dg-edge" x1="815" y1="661" x2="855" y2="661" marker-end="url(#dgArrow)"/>
-                  <text class="dg-tag" x="833" y="653">N</text>
-                  <rect class="dg-data" x="855" y="638" width="210" height="46" rx="2"/>
-                  <text class="dg-label" x="960" y="661" font-size="12">Queued; position returned</text>
-                  <line class="dg-edge" x1="960" y1="684" x2="960" y2="733"/>
-                  <line class="dg-edge" x1="960" y1="733" x2="815" y2="733" marker-end="url(#dgArrow)"/>
-                  <line class="dg-edge" x1="670" y1="692" x2="670" y2="710" marker-end="url(#dgArrow)"/>
-                  <text class="dg-tag" x="640" y="706">Y</text>
-                  <rect class="dg-data" x="525" y="710" width="290" height="46" rx="2"/>
-                  <text class="dg-label" x="670" y="733" font-size="12">Fit the model and score against a baseline</text>
-                  <line class="dg-edge" x1="670" y1="756" x2="670" y2="782" marker-end="url(#dgArrow)"/>
-                  <rect class="dg-data" x="525" y="782" width="290" height="46" rx="2"/>
-                  <text class="dg-label" x="670" y="805" font-size="12">Write the manifest, model card and signed bundle</text>
-                  <line class="dg-edge" x1="670" y1="828" x2="670" y2="841"/>
-                  <line class="dg-edge" x1="670" y1="841" x2="300" y2="841"/>
-                  <line class="dg-edge" x1="300" y1="841" x2="300" y2="854" marker-end="url(#dgArrow)"/>
-                  <rect class="dg-data" x="155" y="854" width="290" height="46" rx="2"/>
-                  <text class="dg-label" x="300" y="877" font-size="13">Upload a second file</text>
-                  <line class="dg-edge" x1="300" y1="900" x2="300" y2="909"/>
-                  <line class="dg-edge" x1="300" y1="909" x2="670" y2="909"/>
-                  <line class="dg-edge" x1="670" y1="909" x2="670" y2="918" marker-end="url(#dgArrow)"/>
-                  <polygon class="dg-decision" points="670,918 815,949 670,980 525,949"/>
-                  <text class="dg-label" x="670" y="949" font-size="12">Columns match?</text>
-                  <line class="dg-edge dg-edge--stop" x1="815" y1="949" x2="855" y2="949" marker-end="url(#dgArrowStop)"/>
-                  <text class="dg-tag dg-tag--stop" x="833" y="941">N</text>
-                  <rect class="dg-terminal" x="855" y="926" width="210" height="46" rx="2"/>
-                  <text class="dg-label" x="960" y="949" font-size="12">Prediction refused</text>
-                  <line class="dg-edge" x1="670" y1="980" x2="670" y2="998" marker-end="url(#dgArrow)"/>
-                  <text class="dg-tag" x="682" y="994">Y</text>
-                  <rect class="dg-data" x="525" y="998" width="290" height="46" rx="2"/>
-                  <text class="dg-label" x="670" y="1021" font-size="12">Write predictions (CSV, XLSX)</text>
-                  <line class="dg-edge" x1="670" y1="1044" x2="670" y2="1057"/>
-                  <line class="dg-edge" x1="670" y1="1057" x2="300" y2="1057"/>
-                  <line class="dg-edge" x1="300" y1="1057" x2="300" y2="1070" marker-end="url(#dgArrow)"/>
-                  <rect class="dg-data" x="220" y="1070" width="160" height="46" rx="23"/>
-                  <text class="dg-label" x="300" y="1093" font-size="13">End</text>
-                </svg>
-            <p>A run moves through the five pages in the figure: upload, data exploration, model preprocessing, modeling, and inference on new data. The rail on the left of every page after upload lists them in that order.</p>
+                    <p>The interface uses the word <em>model</em>, and the documentation and the code also use <em>estimator</em>. An estimator is the entry a person selects from the model list, and a model is that estimator after DiGiTerra fits the estimator to data.</p>
+                <figure class="dg-flow-figure">
+                  <img class="dg-flow" src="{{ static_root }}/docs/digiterra_run_flow.svg" alt="Flow chart of one DiGiTerra run in 19 steps, in two lanes, User and DiGiTerra, across colored bands for the pages Upload, Data Exploration, Model Preprocessing, Modeling, and Inference on New Data. A run with no free training slot is queued, a blocking data check stops the run, and a prediction file whose columns do not match is refused.">
+                  <figcaption>One DiGiTerra run in 19 steps. The left lane shows the user actions, and the right lane shows the application steps. A colored band marks each page. A blocking data check stops the run before a model is fitted.</figcaption>
+                </figure>
+            <p>A run passes through the five pages in the figure, which are Upload, Data Exploration, Model Preprocessing, Modeling, and Inference on New Data. After upload, the rail on the left of the window lists these pages in that order.</p>
             <div class="doc-warning-content welcome-disclaimer-box">
-                <p class="caution-note"><strong>Disclaimer.</strong> DiGiTerra is an exploration tool, not a production system. Results from the application are not claimed to be reliable for decision making. Findings should be checked with a statistician for model assumptions, performance in context, and interpretation. The tool supports expert analysis and does not replace the analysis.</p>
+                <p class="caution-note"><strong>Disclaimer.</strong> DiGiTerra is an exploration tool and is not intended for production use. Results from the application are not claimed to be reliable for decision making, and findings should be checked with a statistician for model assumptions, performance in context, and interpretation. DiGiTerra is intended to support expert analysis.</p>
             </div>
         </div>
             </details>
@@ -228,54 +126,43 @@
                     <h3>Tutorial</h3>
                 </summary>
                 <div class="doc-section-body">
-                    <p>This tutorial trains one classifier on <code>examples/penguins.csv</code>, a file included with DiGiTerra. It contains 344 rows of Palmer penguin measurements in 7 columns. The target is the species. Two columns contain text and eleven rows have a missing value, so the run uses one-hot encoding, missing-value handling and a stratified split.</p>
-                    <p>Column A is <code>species</code>, the target. B is <code>island</code>, text. C to F are the measurements. G is <code>sex</code>, text.</p>
+                    <figure class="doc-demo">
+                        <img src="{{ static_root }}/docs/penguins_example.gif" alt="Screen recording of the Penguins example: Try an Example, Data Exploration and Evaluate, Model Preprocessing, Run This Model, the results, and predictions for the example rows with the feature-space map." loading="lazy" width="800" height="500">
+                        <figcaption>The Penguins example from the welcome screen to the predictions, at 1.4 times real speed.</figcaption>
+                    </figure>
+                    <p>The tutorial trains a classifier on <code>examples/penguins.csv</code>, 344 penguins in 7 columns, with species as the target.</p>
+
 
                     <h4>1. Load the file</h4>
-                    <p class="doc-step">Click <strong>Try an Example</strong> on the welcome screen.</p>
-                    <p class="doc-note">The rail appears on the left. Its Data panel reads <em>penguins.csv, 344 &times; 7</em>. DiGiTerra fills in the task, columns, cleaning, transform, stratified split and seed. Every field stays editable, and step 8 shows where to change one.</p>
+                    <p class="doc-step">Click <strong>Try an Example</strong>.</p>
+                    <p class="doc-note">DiGiTerra fills in the task, columns, cleaning, split, and seed. All fields can be changed.</p>
 
-                    <h4>2. Look at the data</h4>
-                    <p class="doc-step">Click <strong>Data Exploration</strong> in the rail. Click <strong>Evaluate</strong>.</p>
-                    <p class="doc-note">The correlation columns are preset to C-F, the four measurements. A heat map and the descriptive statistics appear. Flipper length and body mass correlate most.</p>
+                    <h4>2. Explore the data</h4>
+                    <p class="doc-step">Click <strong>Data Exploration</strong> in the rail, then <strong>Evaluate</strong>.</p>
+                    <p class="doc-note">A correlation heat map and summary statistics appear for the four measurements.</p>
 
-                    <h4>3. Read what the data needs</h4>
+                    <h4>3. Review preprocessing</h4>
                     <p class="doc-step">Click <strong>Model Preprocessing</strong> in the rail.</p>
-                    <p class="doc-note">The page checks the columns itself and states what it found: <em>11 rows have a blank. DiGiTerra will remove them.</em> and <em>island and sex are text. DiGiTerra will one-hot encode them.</em> The task reads Classification, the indicators B-G and the target A.</p>
+                    <p class="doc-note">DiGiTerra removes the 11 rows with blanks, one-hot encodes island and sex, and uses a stratified split. The <strong>change</strong> link beside a sentence opens that setting.</p>
 
-                    <h4>4. Optional: change an action</h4>
-                    <p class="doc-step">Click <strong>change</strong> beside a sentence.</p>
-                    <p class="doc-note">The controls behind that sentence appear. The blanks can be filled with a mean or a median instead of the rows being removed. Leave them as they are to follow the tutorial.</p>
+                    <h4>4. Train the model</h4>
+                    <p class="doc-step">Click <strong>Continue to Modeling</strong>, then <strong>Run This Model</strong>.</p>
+                    <p class="doc-note">Random Forest reaches an accuracy near 0.99, compared with 0.44 for a baseline that predicts Adelie for all rows. The values change with the seed.</p>
 
-                    <h4>5. Check the split</h4>
-                    <p class="doc-step">Click <strong>change</strong> beside the stratify sentence.</p>
-                    <p class="doc-note">Stratify is set to Yes on column A. The classes are uneven, at 152, 124 and 68, and a stratified split keeps those proportions in the training rows and the test rows, so the smallest class is not left out of one of them. Quantiles and bins are not offered, because they cut a continuous column into groups and the species column is text. The seed reads 33.</p>
+                    <h4>5. Predict on new rows</h4>
+                    <p class="doc-step">Click <strong>Continue to Inference on New Data</strong>, then <strong>Use the Example Rows</strong>.</p>
+                    <p class="doc-note">DiGiTerra predicts a species for 22 synthetic rows and reports how many rows differ from the training data.</p>
 
-                    <h4>6. Train the model</h4>
-                    <p class="doc-step">Click <strong>Continue to Modeling</strong> at the foot of the rail.</p>
-                    <p class="doc-step">The example arrives with <strong>Random Forest Classifier</strong> chosen; any model in the <strong>Select Model</strong> list can take its place. Click <strong>Run This Model</strong>.</p>
-                    <p class="doc-note">The strip at the top moves to Run and then to Results. The result gives an accuracy near 0.99 on the test rows, a confusion matrix over the three species, and a comparison with the baseline. The baseline predicts Adelie every time and reaches about 0.44, so the model earns its place. The exact numbers move with the seed.</p>
+                    <h4>Columns in the prediction file</h4>
+                    <ul class="doc-list">
+                        <li><code>novelty_score</code> and <code>novel_row</code>: an IsolationForest score from the training rows. A row is novel below the first percentile of the training scores.</li>
+                        <li><code>out_of_range_columns</code>: numeric columns with a value outside the training range.</li>
+                        <li><code>lower_90</code> and <code>upper_90</code> (regression): a 90 percent split conformal interval. The interval is not reliable for a novel row.</li>
+                        <li>One probability column per class and <code>max_probability</code> (classification), when the estimator computes probabilities.</li>
+                    </ul>
 
-                    <h4>7. Predict on new rows</h4>
-                    <p class="doc-step">Click <strong>Continue to Inference on New Data</strong> at the foot of the rail, once a run has finished.</p>
-                    <p class="doc-step">Click <strong>Use the Example Rows</strong>.</p>
-                    <p class="doc-note">DiGiTerra scores <code>examples/penguins_new.csv</code>, 22 rows drawn from the three species with no blanks. One predicted species comes back for each row, and a line under the summary says how many match the species each row was drawn from. The rows are synthetic, so the count is a check on the run rather than a score.</p>
-                    <p class="doc-note">Two more lines say how much to trust the predictions. One reports how many rows score as unlike the training data and how many have a value outside the training range; the other reports the lowest class probability. The results file contains <code>novelty_score</code>, <code>novel_row</code> and <code>out_of_range_columns</code> for every row, and one probability column per class. The next section explains them.</p>
-
-                    <h4>How far the new rows are from the training data</h4>
-                    <p>A model returns a prediction for any row whose columns parse, including a row nothing like the data it was trained on. Two sets of columns in the results file say which of those a prediction is.</p>
-                    <p><code>novelty_score</code> comes from an IsolationForest fitted on the training rows, on the same features the model reads. A higher score means a row more like the training rows. <code>novel_row</code> is true when the score falls below the first percentile of the training rows' own scores. That threshold is recorded when the model is trained and is not recomputed from the new file, because a file of unusual rows would otherwise look ordinary against itself. <code>out_of_range_columns</code> lists the numeric columns whose value for that row falls outside the range seen in training.</p>
-                    <p>A regression run also writes <code>lower_90</code> and <code>upper_90</code>, a 90 percent interval from split conformal, in the units of the target. The interval contains the observed value for at least nine rows in ten, provided the new rows are exchangeable with the validation rows. The novelty score is the check on that: a row reported as unlike the training data is a row whose interval should not be relied on.</p>
-                    <p>A classification run writes one probability column per class and <code>max_probability</code>. An estimator with no probability of its own writes neither, and the model card records that it could not.</p>
-                    <p>The results page states both in one line each, and the model card records the detector, the threshold, the training ranges, alpha and the validation size.</p>
-
-                    <h4>8. Watch a data check stop a run</h4>
-                    <p>A data check refuses a run whose result would mislead. This step causes one on purpose.</p>
-                    <p class="doc-step">Open <code>examples/penguins.csv</code> in a spreadsheet. Copy column A into a new column at the end. Name the new column <code>leak</code>. Save the file under a new name.</p>
-                    <p class="doc-step">Click <strong>Replace</strong> beside the file name in the rail, and upload the new file. Set the task type to <em>Classification</em>. Enter <code>B-H</code> in <strong>Indicator Columns</strong> and <code>A</code> in <strong>Target Columns</strong>. Continue, select a model, and run it.</p>
-                    <p class="doc-note">The run stops. The page reads: <em>DiGiTerra stopped the run. The data checks found a problem that makes the result misleading. Every value of &#39;leak&#39; maps to exactly one class of &#39;species&#39;. The column is the target in another form. Remove the column, then train again.</em></p>
-                    <p>The message is correct. A column that copies the target predicts it perfectly, and a score from that column says nothing about new data. Remove the column and run the model again.</p>
-                    <p class="doc-note">The desktop build allows a run past a data check. On the Modeling page, open <strong>Advanced</strong>, then <strong>Data Checks</strong>, and give a reason. A served installation does not allow it unless the operator turns it on. A run that skips a check is recorded as not valid for decision use.</p>
+                    <h4>Data checks</h4>
+                    <p>A data check stops a run with a misleading result, for example when a column is a copy of the target. The message names the column. The desktop build can override a check under <strong>Advanced</strong>, <strong>Data Checks</strong>, with a written reason, and the run is then recorded as not valid for decision use.</p>
                 </div>
             </details>
         </div>
@@ -292,7 +179,7 @@
                 <div class="doc-tip-item">
                     <div>
                         <strong>Accepted files</strong>
-                        <p>DiGiTerra reads <code>.csv</code>, <code>.xlsx</code>, <code>.xlsm</code>, and <code>.parquet</code>. An Excel workbook contributes its first sheet.</p>
+                        <p>DiGiTerra reads <code>.csv</code>, <code>.xlsx</code>, <code>.xlsm</code>, and <code>.parquet</code>. DiGiTerra reads only the first sheet of an Excel workbook.</p>
                     </div>
                 </div>
                 <div class="doc-tip-item">
@@ -303,8 +190,8 @@
                 </div>
                 <div class="doc-tip-item">
                     <div>
-                        <strong>Targets vs indicators</strong>
-                        <p>Indicators are the input columns, such as geochemical or environmental measurements. Targets are the columns to predict, such as species or concentration.</p>
+                        <strong>Features and targets</strong>
+                        <p>Features are the input columns, such as geochemical or environmental measurements. The target is the column to predict, such as species or concentration.</p>
                     </div>
                 </div>
             </div>
@@ -325,8 +212,8 @@
                 <thead>
                     <tr>
                         <th></th>
-                        <th>Regression <span class="doc-count">(32 estimators)</span></th>
-                        <th>Classification <span class="doc-count">(23 estimators)</span></th>
+                        <th>Regression <span class="doc-count">(33 estimators)</span></th>
+                        <th>Classification <span class="doc-count">(24 estimators)</span></th>
                         <th>Clustering <span class="doc-count">(12 estimators)</span></th>
                     </tr>
                 </thead>
@@ -335,19 +222,19 @@
                         <td>Target</td>
                         <td>A continuous numeric column, such as concentration or yield.</td>
                         <td>A categorical column, such as species or sample type. Two classes or more.</td>
-                        <td>None. Rows are grouped by similarity of the indicator values.</td>
+                        <td>None. Rows are grouped by similarity of the feature values.</td>
                     </tr>
                     <tr>
                         <td>Fits</td>
-                        <td>The relation between the indicators and the target, then predicts the target for new rows.</td>
+                        <td>The relation between the features and the target, which is then used to predict the target for new rows.</td>
                         <td>A rule that assigns each row to one of the classes in the target column.</td>
                         <td>Groups of rows that resemble one another.</td>
                     </tr>
                     <tr>
                         <td>Reports</td>
-                        <td>R&sup2;, MSE, RMSE, MAE; predicted against actual; residuals.</td>
-                        <td>Accuracy, precision, recall, F1; ROC curves; confusion matrix.</td>
-                        <td>Silhouette, Calinski-Harabasz, Davies-Bouldin; labels on PCA axes; labels to CSV.</td>
+                        <td>R&sup2;, MSE, RMSE, and MAE, with plots of predicted and actual values and of residuals.</td>
+                        <td>Accuracy, precision, recall, and F1, with ROC curves and a confusion matrix.</td>
+                        <td>Silhouette, Calinski-Harabasz, and Davies-Bouldin scores, with cluster labels plotted on PCA axes and written to CSV.</td>
                     </tr>
                 </tbody>
             </table>
@@ -355,7 +242,7 @@
             <!-- Types Not Supported -->
             <div class="doc-not-supported">
                 <h4 class="doc-not-supported-header">Not included</h4>
-                <p>DiGiTerra fits tabular models only. Time series forecasting has no ARIMA or sequence model; a regression on lagged columns is the available substitute. Deep learning stops at the multilayer perceptron, so there is no CNN, RNN, or transformer architecture (the preprocessing transformers that encode text columns are unrelated and are included). Reinforcement learning and recommendation systems are not included. The outlier step removes or caps training rows with Isolation Forest or LOF; it is not an anomaly detector for new data.</p>
+                <p>DiGiTerra fits models to tabular data only. For time series forecasting, DiGiTerra has no ARIMA or sequence model, and a regression on lagged columns can be used in place of one. The only neural network is the multilayer perceptron, so DiGiTerra has no CNN, RNN, or transformer network. The preprocessing transformers that encode text columns are a different method and are included. Reinforcement learning and recommendation systems are not included. The outlier step removes or caps training rows with Isolation Forest or LOF, and new rows are checked separately by the novelty score described in the Tutorial.</p>
             </div>
         </div>
             </details>
@@ -369,11 +256,11 @@
                     <h3>Modeling Approaches</h3>
                 </summary>
                 <div class="doc-section-body">
-                    <p>The registry contains 69 trainable estimators: 33 for regression, 24 for classification and 12 for clustering. Every mode offers all of them for its task, so the model list contains 33, 24 or 12 with the task type. <code>tests/unit/test_catalog_reachable.py</code> reads the sweep record and fails when an estimator trains but no select offers it.</p>
-            <p>Regression and classification offer three modeling modes after Model Preprocessing. The modes are independent, and clustering has one interface with no mode selection.</p>
-            <p><strong>AutoML</strong> selects and tunes the model without manual configuration. It chooses the estimator (or takes the one named), selects features by recursive feature elimination, removes outliers with Isolation Forest, tunes hyperparameters by randomized search, and scores by cross-validation.</p>
-            <p><strong>Simple Modeling</strong> fits one chosen estimator with its main hyperparameters and reports the score against a baseline.</p>
-            <p><strong>Advanced Modeling</strong> keeps every Simple setting and adds feature selection, outlier handling, hyperparameter optimization, and cross-validation, each set by hand.</p>
+                    <p>DiGiTerra includes 69 trainable estimators, with 33 for regression, 24 for classification, and 12 for clustering. All modes offer all estimators for the selected task, so the model list has 33, 24, or 12 entries.</p>
+            <p>For regression and classification, the Modeling page offers three modes. Clustering has one interface and no mode selection.</p>
+            <p><strong>AutoML</strong> selects and tunes the model with no manual settings. AutoML chooses an estimator or uses the estimator that was selected, selects features by recursive feature elimination, removes outliers with Isolation Forest, tunes hyperparameters by randomized search, and scores the model by cross-validation.</p>
+            <p><strong>Simple Modeling</strong> fits one selected estimator with its main hyperparameters and compares the score with a baseline.</p>
+            <p><strong>Advanced Modeling</strong> includes the Simple settings and adds manual settings for feature selection, outlier handling, hyperparameter search, and cross-validation.</p>
         </div>
             </details>
             </div>
@@ -388,7 +275,7 @@
                 <div class="doc-section-body">
             <div class="doc-concepts-grid">
                 <div class="doc-concept-item">
-                    <strong>Indicators</strong>
+                    <strong>Features</strong>
                     <p>Input columns used to predict targets</p>
                 </div>
                 <div class="doc-concept-item">
@@ -401,11 +288,11 @@
                 </div>
                 <div class="doc-concept-item">
                     <strong>Data Cleaning</strong>
-                    <p>Missing values, zeros, and outliers</p>
+                    <p>Handling of missing values, zeros, and outliers</p>
                 </div>
                 <div class="doc-concept-item">
                     <strong>Stratification</strong>
-                    <p>Groups rows so the train and test split keeps the group proportions</p>
+                    <p>Splits rows so that the training and test sets have the same class proportions</p>
                 </div>
             </div>
         </div>
@@ -420,7 +307,7 @@
                     <h3>Advanced Options</h3>
                 </summary>
                 <div class="doc-section-body">
-            <p class="doc-intro-text">Advanced mode adds cross-validation, feature selection, outlier handling, and SHAP. Each option increases run time.</p>
+            <p class="doc-intro-text">Advanced mode adds cross-validation, feature selection, outlier handling, and SHAP, and all of these options increase run time.</p>
             
             <div class="doc-advanced-features">
                 <div class="doc-feature-card">
@@ -450,7 +337,7 @@
                 <div class="doc-feature-card">
                     <div>
                         <h4>Calibration Curves</h4>
-                        <p>Predicted probability against observed frequency for classifiers.</p>
+                        <p>Predicted probability plotted on observed frequency, for classifiers.</p>
                     </div>
                 </div>
                 <div class="doc-feature-card">
@@ -466,7 +353,7 @@
                 <h4 class="doc-subsection-header">
                     Feature Selection
                 </h4>
-                <p class="doc-subsection-intro">Feature selection keeps a subset of the indicator columns.</p>
+                <p class="doc-subsection-intro">Feature selection keeps a subset of the feature columns.</p>
                 <div class="doc-method-grid">
                     <div class="doc-method-card">
                         <strong>Select K Best</strong>
@@ -503,15 +390,15 @@
                     </div>
                     <div class="doc-method-card">
                         <strong>Isolation Forest</strong>
-                        <p>Scores each row by the depth needed to isolate the row in random trees.</p>
+                        <p>Scores a row by the depth needed to isolate the row in random trees.</p>
                     </div>
                     <div class="doc-method-card">
                         <strong>Local Outlier Factor (LOF)</strong>
-                        <p>Compares the local density of each row with the density of the neighbors of the row.</p>
+                        <p>Compares the local density of a row with the density of the neighbors of that row.</p>
                     </div>
                 </div>
                 <div class="doc-action-note">
-                    Marked rows are then either removed from the training data or capped, which clips the marked values to the threshold.
+                    Marked rows are then removed from the training data, or the marked values are capped at the threshold.
                 </div>
             </div>
 
@@ -520,11 +407,11 @@
                 <h4 class="doc-subsection-header">
                     Hyperparameter Search
                 </h4>
-                <p class="doc-subsection-intro">The search replaces the manual hyperparameter values.</p>
+                <p class="doc-subsection-intro">A hyperparameter search replaces the values set by hand.</p>
                 <div class="doc-method-grid">
                     <div class="doc-method-card">
                         <strong>Grid Search</strong>
-                        <p>Fits every combination in the grid, so it is the slowest of the three.</p>
+                        <p>Fits all combinations in the grid and is the slowest of the three methods.</p>
                     </div>
                     <div class="doc-method-card">
                         <strong>Randomized Search</strong>
@@ -532,7 +419,7 @@
                     </div>
                     <div class="doc-method-card">
                         <strong>Bayesian Optimization</strong>
-                        <p>Selects each next combination from a probabilistic model of the scores, so it reaches a good setting in the fewest fits. Requires an extra dependency.</p>
+                        <p>Selects the next combination from a probabilistic model of the earlier scores and usually needs fewer fits than grid search. Requires an extra dependency.</p>
                     </div>
                 </div>
                 <div class="doc-warning-box">
@@ -661,16 +548,21 @@
                                 <option value="Cluster">Cluster</option>
                             </select>
                             <div><br></div>
-                            <label for ="indicators">Indicator Columns <span class="requiredAsterisk" aria-label="required">*</span></label>
+                            <label for ="indicators">Feature Columns <span class="requiredAsterisk" aria-label="required">*</span></label>
                             <input type="text" id="indicators" name="indicators" placeholder="Ex: A-D" required aria-required="true" aria-describedby="indicators-help">
                             <span id="indicators-help" class="sr-only">Column letters separated by commas, as in A-C,E,G</span>
                             <div><br></div>
                             <div class="target-input-row">
                                 <label for ="predictors">Target Columns <span class="requiredAsterisk" aria-label="required">*</span></label>
                                 <input type="text" id="predictors" name="predictors" placeholder="Ex: A" aria-required="true" aria-describedby="predictors-help">
-                                <span id="predictors-help" class="sr-only">Enter column letters for target variables</span>
+                                <span id="predictors-help" class="sr-only">Column letters of the target, as in A</span>
                                 <span id="clusterTargetMessage" class="hidden cluster-target-message">Cluster models do not have targets.</span>
                             </div>
+                            <div class="column-entry-mode" role="radiogroup" aria-label="Column entry">
+                                <label><input type="radio" name="columnEntryMode" value="letters" checked> Type letters</label>
+                                <label><input type="radio" name="columnEntryMode" value="list"> Pick from list</label>
+                            </div>
+                            <div id="columnPicker" class="column-picker" hidden></div>
                         </div>
 
                         <h3 class="preprocess-section-title">Text columns</h3>
@@ -694,7 +586,7 @@
                                     <input type="text" id="transformerColumn" name="transformerColumn" placeholder="Ex: A-D" style="flex: 1;">
                                     <button type="button" id="autoDetectTransformers" class="button-secondary" style="white-space: nowrap; padding: 8px 16px; font-size: 0.9em;" hidden>Auto-detect</button>
                                 </div>
-                                <small style="display: block; margin-top: 4px; font-size: 0.85em;">Selects non-numeric and low-cardinality numeric indicator columns</small>
+                                <small style="display: block; margin-top: 4px; font-size: 0.85em;">Selects non-numeric and low-cardinality numeric feature columns</small>
                             </div>
                         </div>
                     </div>
@@ -711,14 +603,14 @@
                         <div id="dataCleaningMissingWrapper" class="scaling-container">
                             <div class="field-label-block" style="margin-bottom: 6px; font-weight: 600;">Missing values (blanks)</div>
                             <div class="cleaning-scope-checkboxes" style="display: flex; flex-wrap: nowrap; gap: 10px; align-items: center; margin-bottom: 8px; font-size: 0.82rem; white-space: nowrap;">
-                                <label style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="missScopeInd"> Indicators</label>
+                                <label style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="missScopeInd"> Features</label>
                                 <label id="missScopeTgtLabel" style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="missScopeTgt"> Targets</label>
                                 <label style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="missScopeAll"> All numeric</label>
                             </div>
                             <select name="dropMissing" id="dropMissing" class="sr-only" aria-hidden="true" tabindex="-1">
                                 <option value="none">Don't apply</option>
-                                <option value="indicatorAndTarget">Indicator and target columns</option>
-                                <option value="indicator">Indicator columns only</option>
+                                <option value="indicatorAndTarget">Feature and target columns</option>
+                                <option value="indicator">Feature columns only</option>
                                 <option value="target">Target columns only</option>
                                 <option value="all">All columns</option>
                             </select>
@@ -736,7 +628,7 @@
                         <div id="dataCleaningZerosWrapper" class="scaling-container" style="margin-top: 8px;">
                             <div class="field-label-block" style="margin-bottom: 6px; font-weight: 600;">Zeros</div>
                             <div class="cleaning-scope-checkboxes" style="display: flex; flex-wrap: nowrap; gap: 10px; align-items: center; margin-bottom: 8px; font-size: 0.82rem; white-space: nowrap;">
-                                <label style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="zeroScopeInd"> Indicators</label>
+                                <label style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="zeroScopeInd"> Features</label>
                                 <label id="zeroScopeTgtLabel" style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="zeroScopeTgt"> Targets</label>
                                 <label style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="zeroScopeAll"> All numeric</label>
                             </div>
@@ -751,8 +643,8 @@
                             </select>
                             <select name="drop0" id="drop0" class="sr-only" aria-hidden="true" tabindex="-1">
                                 <option value="none">Don't apply</option>
-                                <option value="indicatorAndTarget">Indicator and target columns</option>
-                                <option value="indicator">Indicator columns only</option>
+                                <option value="indicatorAndTarget">Feature and target columns</option>
+                                <option value="indicator">Feature columns only</option>
                                 <option value="target">Target columns only</option>
                                 <option value="all">All columns</option>
                             </select>
@@ -822,7 +714,7 @@
                         </div><div id="preprocessSeed" class="preprocess-setting"><h3 class="preprocess-section-title">Seed</h3>
                         <div class="scaling-container">
                             <label for="seedValue">Select Seed</label>
-                            <input type="number" id="seedValue" name="seedValue" placeholder="Ex: 33">
+                            <input type="number" id="seedValue" name="seedValue" value="33" placeholder="Ex: 33">
                         </div>
 
                         </div><div id="preprocessSplit" class="preprocess-setting"><h3 class="preprocess-section-title">Train/Test Split</h3>
@@ -5766,7 +5658,7 @@
                                 
                                 <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: #000000;">Feature Selection</h4>
                                                                 <div class="scaling-container">
-                                    <label for="featureSelectionMethod" data-help="Keeps a subset of the indicator columns.">Feature Selection Method</label>
+                                    <label for="featureSelectionMethod" data-help="Keeps a subset of the feature columns.">Feature Selection Method</label>
                                     <select name="featureSelectionMethod" id="featureSelectionMethod">
                                         <option value="none">None</option>
                                         <option value="SelectKBest">Select K Best (Filter)</option>

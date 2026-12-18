@@ -16,6 +16,7 @@ import python_scripts.plotting.plot_style  # noqa: F401 - apply soft seaborn-lik
 from python_scripts.config import VIS_DIR
 from python_scripts.estimator_params import apply_estimator_params
 from python_scripts.plotting.bundles import export_plots
+from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.preprocessing.applicability import record_applicability, set_applicability
 from python_scripts.preprocessing.baseline import classification_baseline
@@ -233,6 +234,7 @@ def run_classification(
     X_train_raw = ddf.loc[X_train.index, nump + catp + textp].copy()
     # The spread of each raw predictor in the training rows, for the inference page.
     write_training_spread(X_train_raw[nump], VIS_DIR)
+    write_training_map(X_train_raw[nump], y_train, VIS_DIR)
     X_test_raw = ddf.loc[X_test.index, nump + catp + textp].copy()
 
     # Transform

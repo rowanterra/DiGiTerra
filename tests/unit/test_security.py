@@ -167,6 +167,23 @@ def test_every_response_has_the_security_headers(client, monkeypatch):
         assert r.headers["X-Frame-Options"] == "SAMEORIGIN"
 
 
+def test_desktop_csp_allows_eval_for_the_pywebview_bridge(client, monkeypatch):
+    # pywebview builds window.pywebview.api with new Function; without
+    # 'unsafe-eval' the desktop Save dialog has no API to call.
+    monkeypatch.setenv("DIGITERRA_PROFILE", "desktop")
+    csp = client.get("/").headers["Content-Security-Policy"]
+    script_src = next(d for d in csp.split("; ") if d.startswith("script-src"))
+    assert "'unsafe-eval'" in script_src
+
+
+def test_server_csp_blocks_eval(client, monkeypatch):
+    monkeypatch.setenv("DIGITERRA_PROFILE", "server")
+    monkeypatch.setenv("DIGITERRA_REQUIRE_AUTH", "0")
+    csp = client.get("/health").headers["Content-Security-Policy"]
+    assert "'unsafe-eval'" not in csp
+    assert "script-src 'self' 'unsafe-inline'" in csp
+
+
 def test_health_answers_without_identity_in_the_server_profile(client, monkeypatch):
     monkeypatch.setenv("DIGITERRA_PROFILE", "server")
     monkeypatch.delenv("DIGITERRA_TRUSTED_PROXIES", raising=False)

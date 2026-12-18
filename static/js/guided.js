@@ -21,33 +21,33 @@
     modeGroup: 'Guided fills every setting with a default and shows only the four steps. Full opens every setting the training route accepts, in the same steps. The choice is remembered in this browser.',
     file: 'A table with one header row. CSV, Excel (.xlsx, .xlsm) and Parquet are read. Nothing is sent anywhere except this server.',
     target: 'The column the model predicts. A text column or a number with few distinct values is treated as a class; other numbers as a quantity to regress.',
-    predictors: 'The columns the model reads. All columns except the target are used unless changed here. Identifier columns and anything that leaks the target should be removed.',
+    predictors: 'Columns used as model inputs. All columns except the target are used unless changed here. Identifier columns and anything that leaks the target should be removed.',
     task: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The page proposes one from the target column; change it if the proposal is wrong.',
     model: 'The estimator to fit, from scikit-learn. The Guided default is a random forest, which needs little tuning. Every model in the list is trained through the same route.',
-    hyperTable: 'The parameters of the chosen estimator, read from scikit-learn itself. A blank keeps the default shown, which is the scikit-learn default; random_state takes the run seed. A value typed here reaches the estimator and is recorded in the run manifest.',
+    hyperTable: 'The parameters of the chosen estimator, as defined in scikit-learn. A blank keeps the default shown, which is the scikit-learn default; random_state takes the run seed. A value typed here reaches the estimator and is recorded in the run manifest.',
     splitMethod: 'How rows are divided into training and test halves. Random is the usual choice. Time-ordered keeps the latest rows for the test. Grouped keeps every row of a group on one side, for data where several rows come from one site or sample.',
-    splitColumn: 'The column a time-ordered or grouped split reads. Not used by the random split.',
+    splitColumn: 'The column used for a time-ordered or grouped split. Not used by the random split.',
     testSize: 'The fraction of rows held out as the test set. 0.20 keeps one row in five for testing.',
     stratify: 'Keeps the class mix of the chosen column the same in both halves of a random split. Off unless a column is chosen.',
-    scaler: 'Rescales the predictors before fitting. Trees do not need it; distance and linear models often do. Standard centres to mean zero and unit variance; min-max maps to 0 to 1; robust uses the median and quartiles; quantile maps to a uniform distribution.',
+    scaler: 'Rescales the features before fitting. Trees do not need it; distance and linear models often do. Standard centres to mean zero and unit variance; min-max maps to 0 to 1; robust uses the median and quartiles; quantile maps to a uniform distribution.',
     dropMissing: 'What to do with rows that have a blank in a modeling column: remove them, or fill the blank with the column mean, median or mode computed on the training rows only.',
     zeroHandle: 'What to do with zeros in the modeling columns, for data where zero means "not measured": keep them, remove the rows, or fill them with the mean or median.',
     seed: 'The random seed. The same seed and settings give the same split and the same fit. It is written to the run record.',
     sigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
-    featureSelection: 'Keeps a subset of predictors before fitting: the k with the strongest univariate score, recursive elimination, or the ones a model weights. The chosen columns are named in the result.',
-    featureK: 'How many predictors to keep when feature selection is on.',
+    featureSelection: 'Keeps a subset of features before fitting: the k with the strongest univariate score, recursive elimination, or the ones a model weights. The chosen columns are named in the result.',
+    featureK: 'How many features to keep when feature selection is on.',
     outlierMethod: 'Finds and removes outlying training rows before fitting, by interquartile range, z-score, an isolation forest or the local outlier factor. The count removed is reported.',
     cvType: 'Cross-validation on the training rows, reported beside the single test score. Stratified K-fold keeps the class mix in every fold.',
     cvFolds: 'How many folds the cross-validation uses.',
     search: 'Searches over hyperparameter values with cross-validation and keeps the best set. Randomized tries a sample of combinations; grid tries all of them. The chosen values are written to the run record.',
-    runBtn: 'Fits the model with the settings on this page. A blocking data check stops the run and says why.',
+    runBtn: 'Fits the model with the settings on this page. A blocking data check stops the run and reports the reason.',
     result: 'The metrics on the held-out test rows, the baseline on the same rows, the data checks, and the parameters as fitted. The bundle link downloads the run record and the model.',
-    predictFile: 'A table with the same predictor columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
+    predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
     stepsNav: 'The four steps. A step opens when the one before it is done; any opened step can be revisited.',
   };
   const MODEL_HELP = {
-    classification: 'Predicts a class label from the predictors.',
-    regression: 'Predicts a number from the predictors.',
+    classification: 'Predicts a class label from the features.',
+    regression: 'Predicts a number from the features.',
     cluster: 'Groups rows by similarity; the number of groups is a setting of the model.',
   };
   const PARAM_HELP = {
@@ -320,7 +320,7 @@
       hyperparameters: full && state.passthrough ? state.hyper : {}, nonreq: full && state.passthrough && Object.keys(state.hyper).length > 0,
       estimatorParams: full ? state.hyper : {},
       scaler: full ? $('scaler').value : 'none', units: '', sigfig: full ? numOrNull($('sigfig').value) : 3,
-      seedValue: full ? numOrNull($('seed').value) : 42, testSize: full ? String($('testSize').value) : '0.20',
+      seedValue: full ? numOrNull($('seed').value) : 33, testSize: full ? String($('testSize').value) : '0.20',
       stratifyBool: full && $('stratify').value !== '',
       dropMissing: 'indicatorAndTarget', imputeStrategy: missing === 'none' ? 'none' : missing,
       dropZero: zeros === 'none' ? 'none' : 'indicatorAndTarget', zeroHandle: zeros === 'none' ? 'none' : (zeros === 'drop' ? 'drop' : zeros),
@@ -419,7 +419,7 @@
       (dc.warnings || []).forEach((c) => out.push('<li><span class="warn-sev">warning</span>: ' + esc(c.message) + '</li>'));
       out.push('</ul>');
     } else if (dc) {
-      out.push('<p>Data checks: no findings on ' + esc(dc.n_rows) + ' rows and ' + esc(dc.n_features) + ' predictors.</p>');
+      out.push('<p>Data checks: no findings on ' + esc(dc.n_rows) + ' rows and ' + esc(dc.n_features) + ' features.</p>');
     }
     if (res.model_params) {
       out.push('<details><summary>Estimator parameters as fitted</summary><table><thead><tr><th scope="col">Parameter</th><th scope="col">Value</th></tr></thead><tbody>');

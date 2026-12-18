@@ -147,9 +147,9 @@ predictionForm.addEventListener('submit', async (e) => {
                     if (inferenceVizUrl) {
                         return `
                         <div style="position: relative; display: inline-block; max-width: 100%;">
-                            <img src="${inferenceVizUrl}" alt="Predicted vs Actual (train, test, inference)" class="inference-model-graphic-img inference-training-plot-img" style="display: block; max-height: 300px; width: auto;">
+                            <img src="${inferenceVizUrl}" alt="Predicted and measured values for the training, test, and new rows" class="inference-model-graphic-img inference-training-plot-img" style="display: block; max-height: 300px; width: auto;">
                         </div>
-                        <p style="margin: 4px 0 0 0; font-size: 0.8rem; color: #555;">Pink points = inference (predicted values only; we have no actuals for new data). Distribution to the right.</p>`;
+                        <p style="margin: 4px 0 0 0; font-size: 0.8rem; color: var(--app-soft);">Pink points are the new rows. A row with a measured value in the file is drawn at its measured and predicted values, with the 90% interval as a bar. The right panel shows every new row on the predicted axis.</p>`;
                     }
                     const imgUrl = trainingPlotWithOverlayUrl || trainingVizUrl;
                     const toNormX = v => 10 + ((v - lo) / range) * 80;
@@ -164,14 +164,14 @@ predictionForm.addEventListener('submit', async (e) => {
                             <img src="${imgUrl}" alt="Training Predicted vs Actual" class="inference-model-graphic-img inference-training-plot-img" style="display: block; max-height: 300px; width: auto;">
                             <svg class="inference-overlay-svg" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none;" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">${overlayPoints}</svg>
                         </div>
-                        <p style="margin: 4px 0 0 0; font-size: 0.8rem; color: #555;">Same plot as Modeling page; inference points (gray) on diagonal.</p>`;
+                        <p style="margin: 4px 0 0 0; font-size: 0.8rem; color: var(--app-soft);">Same plot as Modeling page; inference points (gray) on diagonal.</p>`;
                 })() : '';
                 const inferenceDistLabel = 'Inference distribution';
                 previewChartHtml = `
                     <h4 style="margin: 0 0 8px 0;">Inference visuals (${escapeHtml(firstCol)})</h4>
-                    <p style="margin: 0 0 10px 0; font-size: 0.9rem; color: #666;">Training Predicted vs Actual with inference points overlaid (left); inference distribution (right).</p>
+                    <p style="margin: 0 0 10px 0; font-size: 0.9rem; color: var(--app-muted);">Predicted and measured values of the training and test rows and the new rows, and the distribution of the predicted values.</p>
                     <div class="inference-visuals-row" style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start;">
-                        ${(trainingViz || inferenceVizUrl) ? `<div class="inference-training-plot-wrap" style="flex: 0 1 320px; min-width: 200px;"><p style="margin: 0 0 6px 0; font-size: 0.85rem; font-weight: 600;">${inferenceVizUrl ? 'Predicted vs Actual (training + inference)' : 'Training plot + inference overlay'}</p>${leftPlotHtml}</div>` : ''}
+                        ${(trainingViz || inferenceVizUrl) ? `<div class="inference-training-plot-wrap" style="flex: 0 1 440px; min-width: 240px;"><p style="margin: 0 0 6px 0; font-size: 0.85rem; font-weight: 600;">${inferenceVizUrl ? 'Predicted and measured values' : 'Training plot + inference overlay'}</p>${leftPlotHtml}</div>` : ''}
                         <div class="inference-dist-wrap" style="flex: 1 1 280px; min-width: 200px;">
                             <p style="margin: 0 0 6px 0; font-size: 0.85rem; font-weight: 600;">${inferenceDistLabel}</p>
                             <svg width="${histW}" height="${histH}" viewBox="0 0 ${histW} ${histH}" class="inference-dist-svg" style="max-width: 100%; height: auto;">
@@ -186,7 +186,7 @@ predictionForm.addEventListener('submit', async (e) => {
                             </svg>
                         </div>
                     </div>
-                    <p style="margin-top: 8px; font-size: 0.85rem; color: #666;">Range: ${min.toFixed(4)} – ${max.toFixed(4)} (${vals.length} points)</p>
+                    <p style="margin-top: 8px; font-size: 0.85rem; color: var(--app-muted);">Range: ${min.toFixed(4)} – ${max.toFixed(4)} (${vals.length} points)</p>
                 `;
             }
             // Classification: predicted class counts are already in the summary table; no duplicate "Inference distribution" block
@@ -195,7 +195,7 @@ predictionForm.addEventListener('submit', async (e) => {
             const trainingSummaryForPanel = data.training_target_summary && data.training_target_summary.summary;
 
             const classificationNote = modelType === 'classification' ? `
-                <p class="inference-classification-note" style="margin: 0 0 12px 0; font-size: 0.9rem; color: #555; font-style: italic;">No true labels for new data, so we only show predicted class counts below and the model's test-set performance (confusion matrix) on the right.</p>
+                <p class="inference-classification-note" style="margin: 0 0 12px 0; font-size: 0.9rem; color: var(--app-soft); font-style: italic;">The new rows have no measured labels, so the table lists the predicted class counts. The test-set performance of the model is in the Graphic list.</p>
             ` : '';
 
             function renderSummaryTable(rows, numericKeys) {
@@ -222,7 +222,7 @@ predictionForm.addEventListener('submit', async (e) => {
             const _numericKeys = ['column', 'n', 'min', 'max', 'mean', 'std', '25', '50', '75', '100'];
             const trainingSummaryTableHtml = trainingSummaryForPanel && trainingSummaryForPanel.length ? `
                 <h3 style="margin: 0 0 8px 0;">Training data (target)</h3>
-                <p style="margin: 0 0 12px 0; font-size: 0.95rem; color: #666;">Spread the model was built on.</p>
+                <p style="margin: 0 0 12px 0; font-size: 0.95rem; color: var(--app-muted);">Distribution of the target in the training rows.</p>
                 <div class="model-stats-table-wrapper" style="margin-bottom: 20px;">${renderSummaryTable(trainingSummaryForPanel, numericKeysForPanels)}</div>
             ` : '';
             // Two graphics share one frame: the trained model's performance, and the
@@ -232,11 +232,15 @@ predictionForm.addEventListener('submit', async (e) => {
                 ? withApiRoot('/user-visualizations/' + data.spread_visualization) + '?v=' + encodeURIComponent(data.spread_visualization_version || Date.now())
                 : '';
             const perfUrl = trainingViz ? (trainingPerfUrl || trainingVizUrl) : '';
+            const mapUrl = data.map_visualization
+                ? withApiRoot('/user-visualizations/' + data.map_visualization) + '?v=' + encodeURIComponent(data.map_visualization_version || Date.now())
+                : '';
             const graphicChoices = [
-                spreadUrl ? { key: 'spread', label: 'Predictor spread: training rows against new rows', url: spreadUrl, alt: 'Predictor spread of training rows and new rows' } : null,
+                mapUrl ? { key: 'map', label: 'Feature space: training rows and new rows', url: mapUrl, alt: 'New rows on the first two principal components of the training features' } : null,
+                spreadUrl ? { key: 'spread', label: 'Feature spread: training rows and new rows', url: spreadUrl, alt: 'Feature spread of training rows and new rows' } : null,
                 perfUrl ? { key: 'performance', label: 'Model used (training performance)', url: perfUrl, alt: 'Training performance' } : null,
             ].filter(Boolean);
-            const imgStyle = 'display: block; width: 100%; max-width: 860px; height: auto; object-fit: contain;';
+            const imgStyle = 'display: block; width: auto; max-width: 100%; max-height: 320px; height: auto; object-fit: contain;';
             const modelGraphicSectionHtml = graphicChoices.length ? `
                 <h3 style="margin: 0 0 8px 0;">Graphic</h3>
                 <label for="inferenceGraphicSelect" class="sr-only">Select graphic</label>
@@ -254,8 +258,8 @@ predictionForm.addEventListener('submit', async (e) => {
 
             predictionResults.innerHTML = `
                 <h2>Inference Results</h2>
-                <p class="inference-model-type" style="margin: 0 0 16px 0; font-size: 0.95rem; color: #555;"><strong>Model type:</strong> ${escapeHtml(modelTypeLabel)}</p>
-                <p>Your inference results for '<strong>${escapeHtml(data.filename || 'file')}</strong>' are ready to download.</p>
+                <p class="inference-model-type" style="margin: 0 0 16px 0; font-size: 0.95rem; color: var(--app-soft);"><strong>Model type:</strong> ${escapeHtml(modelTypeLabel)}</p>
+                <p>Predictions for '<strong>${escapeHtml(data.filename || 'file')}</strong>' are ready to download.</p>
                 <div class="button-group" style="margin-bottom: 24px;">
                     <a href="${withApiRoot('/download/predictions.csv')}?download_name=${encodeURIComponent(predictionDownloadName)}" onclick="return downloadFile('predictions.csv', '${predictionDownloadName}')">
                         <button class="predictionresultButton export-button">Download Results CSV</button>
@@ -266,7 +270,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 <div class="inference-results-content" style="display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start;">
                     <div class="inference-summary-section" style="flex: 1 1 360px; min-width: 0; align-self: flex-start;">
                         <h3 style="margin: 0 0 8px 0;">Inference summary</h3>
-                        <p style="margin: 0 0 12px 0; font-size: 0.95rem; color: #666;">Descriptive statistics for inferred (predicted) values (same style as Data Exploration).</p>
+                        <p style="margin: 0 0 12px 0; font-size: 0.95rem; color: var(--app-muted);">Descriptive statistics of the predicted values.</p>
                         ${classificationNote}
                         <div class="model-stats-table-wrapper" style="margin-bottom: 16px;">${summaryTableHtml}</div>
                         ${previewChartHtml ? `<div class="inference-preview-chart" style="margin-top: 16px;">${previewChartHtml}</div>` : ''}
@@ -356,7 +360,7 @@ if (automlForm) {
                     </p>
                     <p style="color: #856404; margin-bottom: 16px; font-size: 1.05em;">Setting up automated model selection and optimization. This may take several hours for large datasets.</p>
                     <div class="spinner" style="margin: 0 auto; border-top-color: #856404;"></div>
-                    <p style="color: #666; margin-top: 16px; font-size: 0.95em; font-style: italic;">Progress updates will appear here as AutoML evaluates different models and configurations.</p>
+                    <p style="color: var(--app-muted); margin-top: 16px; font-size: 0.95em; font-style: italic;">Progress updates will appear here as AutoML evaluates different models and configurations.</p>
                 </div>
             `;
         }

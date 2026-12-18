@@ -591,11 +591,6 @@ function stopModelRun() {
 /// Section 6: running the model
     //after user selects model and hyperparameters
 
-// Force light mode (dark mode disabled)
-(function() {
-    document.documentElement.classList.remove('dark-mode');
-    document.body.classList.remove('dark-mode');
-})();
 
 /* ==========================================================================
    Hover explanations on the classic page (review of 2026-09-27).
@@ -611,11 +606,11 @@ function stopModelRun() {
 (function classicHelp() {
     const HELP = {
         file: 'A table with one header row. CSV, Excel (.xlsx, .xlsm) and Parquet are read. Nothing is sent anywhere except this server.',
-        corrCols: 'The columns the statistics, correlation matrix and pairplot read, as letters: "C-F" or "B,D,F". Text columns are skipped by the correlation.',
+        corrCols: 'Columns used for the statistics, correlation matrix, and pairplot, as letters: "C-F" or "B,D,F". Text columns are skipped by the correlation.',
         exploreDropMissing: 'Whether rows with a blank in the explored columns are left out of the statistics.',
         exploreZeroHandle: 'What to do with zeros in the explored columns, for data where zero means not measured.',
         outputType1: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The example sets this choice. Change it if the proposal does not fit the data.',
-        indicators: 'The columns the model reads, as spreadsheet letters: "B-G" or "B,C,E". Identifier columns and anything that leaks the target should be left out.',
+        indicators: 'Columns used as model inputs, as spreadsheet letters: "B-G" or "B,C,E". Identifier columns and anything that leaks the target should be left out.',
         predictors: 'The column the model predicts, as a letter. A text column or a number with few distinct values is treated as a class. Other numbers are treated as a quantity.',
         useTransformer: 'Text columns cannot enter an estimator as they are. One-hot encoding turns each text value into its own 0/1 column. The page detects text columns itself. This setting overrides the detection.',
         transformerColumn: 'The text columns to one-hot encode, as letters.',
@@ -624,7 +619,7 @@ function stopModelRun() {
         scalingYesNo: 'Keeps the mix of one column the same in both halves of the split. A rare class or a site is then not left out of the test rows by chance.',
         specificVariableSelect: 'The column whose mix the split preserves.',
         quantileBins: 'A numeric column is stratified by binning it first: equal-count quantiles, or thresholds typed in the box.',
-        scaler: 'Rescales the predictors before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, min-max maps to 0 to 1, and robust uses the median and quartiles.',
+        scaler: 'Rescales the features before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, min-max maps to 0 to 1, and robust uses the median and quartiles.',
         seedValue: 'The random seed. The same seed and settings give the same split and the same fit. It is written to the run record.',
         trainSize: 'The fraction of rows the model is fitted on. The rest is held out as the test set. 0.80 keeps one row in five for testing.',
         testSize: 'The fraction held out for the test score. It follows the train size.',
@@ -633,7 +628,7 @@ function stopModelRun() {
         simpleClusterModels: 'The clustering method. The number of groups is a setting of the model.',
         units: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
         sigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
-        predictFile: 'A table with the same predictor columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
+        predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
     };
     const PARAM_HELP = {
         n_estimators: 'Number of trees or rounds. More is slower and usually a little better, with diminishing returns.',
@@ -654,7 +649,7 @@ function stopModelRun() {
         splitter: 'How each split is chosen: the best split, or a random one among the best.',
         min_samples_leaf: 'Fewest rows a leaf may contain. Larger values smooth the tree.',
         min_samples_split: 'Fewest rows a node needs before it can split.',
-        max_features: 'How many predictors each split considers. Fewer predictors decorrelate the trees.',
+        max_features: 'How many features each split considers. Fewer features decorrelate the trees.',
         max_leaf_nodes: 'Cap on leaves per tree. Blank means no cap.',
         min_impurity_decrease: 'A split must reduce impurity by at least this much.',
         ccp_alpha: 'Cost-complexity pruning strength. Larger values prune more.',
@@ -674,7 +669,7 @@ function stopModelRun() {
         momentum: 'Momentum of the sgd solver.',
         nesterovs_momentum: 'Uses the Nesterov form of momentum with the sgd solver.',
         early_stopping: 'Holds out a fraction of the training rows and stops when its score stops improving.',
-        validation_fraction: 'The fraction of training rows early stopping holds out.',
+        validation_fraction: 'The fraction of training rows set aside for early stopping.',
         beta_1: 'Decay rate of the first-moment estimate in adam.',
         beta_2: 'Decay rate of the second-moment estimate in adam.',
         epsilon: 'Numerical stability term of adam, or the tube width of epsilon-insensitive loss.',

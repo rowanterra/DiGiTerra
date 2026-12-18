@@ -115,7 +115,7 @@ def compare_candidates(
     names = list(candidates or CANDIDATES.get(task, []))
     numeric = X.select_dtypes(include=np.number)
     if numeric.shape[1] == 0 or len(names) == 0:
-        return {"chosen": None, "scores": {}, "summary": [], "note": "No numeric predictors to compare on."}
+        return {"chosen": None, "scores": {}, "summary": [], "note": "No numeric features to compare on."}
     if len(numeric) > LARGE_FRAME_ROWS:
         seeds = 1
     y_values = y.iloc[:, 0] if isinstance(y, pd.DataFrame) else y

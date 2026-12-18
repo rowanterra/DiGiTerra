@@ -50,19 +50,27 @@ CSRF_EXEMPT_PATHS = {"/health"}
 # attributes, so script-src keeps 'unsafe-inline'; the policy blocks scripts,
 # styles, frames, and connections from any other origin, and framing by another
 # site. Images and downloads use data: and blob: URLs built in the page.
-CONTENT_SECURITY_POLICY = "; ".join(
-    [
-        "default-src 'self'",
-        "script-src 'self' 'unsafe-inline'",
-        "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: blob:",
-        "font-src 'self' data:",
-        "connect-src 'self'",
-        "object-src 'none'",
-        "base-uri 'self'",
-        "form-action 'self'",
-        "frame-ancestors 'self'",
-    ]
+#
+# The desktop profile also allows 'unsafe-eval'. pywebview builds
+# window.pywebview.api with new Function, so without it the Save dialog
+# (DesktopApi.save_file) never exists in the desktop window. The server profile
+# keeps eval blocked.
+_CSP_DIRECTIVES = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'self'",
+]
+CONTENT_SECURITY_POLICY = "; ".join(_CSP_DIRECTIVES)
+DESKTOP_CONTENT_SECURITY_POLICY = "; ".join(
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval'" if d.startswith("script-src") else d
+    for d in _CSP_DIRECTIVES
 )
 SECURITY_HEADERS = {
     "Content-Security-Policy": CONTENT_SECURITY_POLICY,
@@ -71,6 +79,11 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "same-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 }
+
+
+def content_security_policy() -> str:
+    """The policy for the active profile."""
+    return CONTENT_SECURITY_POLICY if is_server_profile() else DESKTOP_CONTENT_SECURITY_POLICY
 
 
 def _url_prefix() -> str:
@@ -262,6 +275,8 @@ def install(app) -> None:
     @app.after_request
     def _security_headers(response):  # noqa: ANN202 - Flask hook
         for name, value in SECURITY_HEADERS.items():
+            if name == "Content-Security-Policy":
+                value = content_security_policy()
             response.headers.setdefault(name, value)
         return response
 

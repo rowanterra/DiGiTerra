@@ -17,6 +17,7 @@ from core.constants import MAX_CELLS, MAX_FRAME_MB
 from core.helpers import FrameTooLarge
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
 from python_scripts.helpers import prediction, preprocess_data
+from python_scripts.plotting.plot_feature_map import MAP_FILE, plot_feature_map
 from python_scripts.plotting.plot_predictor_spread import SPREAD_FILE, plot_predictor_spread
 
 logger = logging.getLogger(__name__)
@@ -273,7 +274,15 @@ def run_predict(
                 with open(user_vis_dir / "training_plot_data.json") as f:
                     plot_data = json.load(f)
                 first_col = pred_cols[0]
-                inference_pred = pred_df[first_col].dropna().values.ravel()
+                rows = pred_df[pred_df[first_col].notna()]
+                inference_pred = pd.to_numeric(rows[first_col], errors="coerce").values.ravel()
+                measured = None
+                if check and check.get("found") and check.get("column") in rows.columns:
+                    measured = pd.to_numeric(rows[check["column"]], errors="coerce").values
+                lower_cols = [c for c in rows.columns if c.startswith("lower_90")]
+                upper_cols = [c for c in rows.columns if c.startswith("upper_90")]
+                lower = pd.to_numeric(rows[lower_cols[0]], errors="coerce").values if lower_cols else None
+                upper = pd.to_numeric(rows[upper_cols[0]], errors="coerce").values if upper_cols else None
                 if len(inference_pred) > 0:
                     from python_scripts.plotting.visualize_predictions import plot_inference_pred_vs_actual
 
@@ -288,6 +297,9 @@ def run_predict(
                         plot_data.get("units", ""),
                         plot_data.get("model_name", "Model"),
                         out_path,
+                        inference_measured=measured,
+                        inference_lower=lower,
+                        inference_upper=upper,
                     )
                     inference_visualization = "inference_pred_vs_actual_1.png"
                     inference_visualization_version = str(int(__import__("time").time() * 1000))
@@ -306,6 +318,18 @@ def run_predict(
                     spread_visualization_version = str(int(__import__("time").time() * 1000))
             except Exception as e:
                 logger.debug("Could not draw the predictor spread: %s", e)
+        # The new rows on the first two principal components of the training features.
+        map_visualization = None
+        map_visualization_version = None
+        if pred_df is not None and (user_vis_dir / MAP_FILE).exists():
+            try:
+                novel = pred_df["novel_row"] if "novel_row" in pred_df.columns else None
+                out_path = user_vis_dir / "feature_map.png"
+                if plot_feature_map(user_vis_dir / MAP_FILE, pred_df, novel, out_path) is not None:
+                    map_visualization = "feature_map.png"
+                    map_visualization_version = str(int(__import__("time").time() * 1000))
+            except Exception as e:
+                logger.debug("Could not draw the feature map: %s", e)
         filename = safe_filename_str[:31]
         if len(safe_filename_str) > 30:
             filename += "..."
@@ -314,6 +338,8 @@ def run_predict(
                 "results": with_prefix_fn("/download/predictions.csv"),
                 "spread_visualization": spread_visualization,
                 "spread_visualization_version": spread_visualization_version,
+                "map_visualization": map_visualization,
+                "map_visualization_version": map_visualization_version,
                 "filename": filename,
                 "summary": summary,
                 "check": check,

@@ -148,7 +148,7 @@
         <p id="targetHint" class="status"></p>
       </div>
       <div class="col full-only">
-        <label class="block" for="predictors">Predictor columns (all other columns unless changed)</label>
+        <label class="block" for="predictors">Feature columns (all other columns unless changed)</label>
         <select id="predictors" multiple size="8" aria-describedby="predictorsHelp"></select>
         <p id="predictorsHelp" class="status">Hold Command or Control to choose several.</p>
       </div>
@@ -197,7 +197,7 @@
             <select id="dropMissing"><option value="none">Remove</option><option value="mean">Fill with the mean</option><option value="median">Fill with the median</option><option value="mode">Fill with the mode</option></select></div>
           <div><label class="block" for="zeroHandle">Zeros</label>
             <select id="zeroHandle"><option value="none">Keep</option><option value="drop">Remove rows</option><option value="mean">Fill with the mean</option><option value="median">Fill with the median</option></select></div>
-          <div><label class="block" for="seed">Random seed</label><input type="number" id="seed" value="42" min="0" max="1000"></div>
+          <div><label class="block" for="seed">Random seed</label><input type="number" id="seed" value="33" min="0" max="1000"></div>
           <div><label class="block" for="sigfig">Decimal places in the results</label><input type="number" id="sigfig" value="3" min="1" max="10"></div>
         </div>
         <h3>Selection, outliers, validation</h3>
@@ -227,7 +227,7 @@
       <div class="col">
         <h3>Apply the model to new rows</h3>
         <form id="predictForm">
-          <label class="block" for="predictFile">A file with the same predictor columns</label>
+          <label class="block" for="predictFile">A file with the same feature columns</label>
           <input type="file" id="predictFile" name="predictFile" accept=".csv,.xlsx,.xlsm,.parquet" disabled>
           <button type="submit" id="predictBtn" disabled>Predict</button>
         </form>

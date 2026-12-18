@@ -167,7 +167,7 @@ def make_preprocessor(
             raise ValueError("cat_mode must be 'onehot' or 'passthrough'")
 
     if not transformers:
-        raise ValueError("No columns were provided to the preprocessor. The predictor lists are empty.")
+        raise ValueError("No columns were provided to the preprocessor. The feature list is empty.")
 
     coltx = ColumnTransformer(transformers, remainder="drop", sparse_threshold=0.3)
     group_step = FunctionTransformer(apply_group_map, kw_args={"group_maps": group_maps})

@@ -167,7 +167,7 @@ def run_guardrails(
         report.add(
             "high_cardinality",
             "warn",
-            f"These text columns have many distinct values. A transform makes one indicator column for each value. "
+            f"These text columns have many distinct values. One-hot encoding makes one column for each value. "
             f"{', '.join(high_card)}.",
             high_card,
         )

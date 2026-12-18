@@ -217,6 +217,9 @@ def main():
             resizable=True,
         )
         api._window = window
+        # Fallback for Save: let the web view hand a download to the system when
+        # the js_api bridge is not available.
+        webview.settings["ALLOW_DOWNLOADS"] = True
         webview.start(debug=debug)
     except Exception as error:
         _log_exception("Desktop app failed to launch", error)

@@ -31,7 +31,7 @@ def handle_auto_detect_transformers(store: dict, data: dict):
     if "data" not in store:
         return ({"error": "No data uploaded. Upload a file first."}, 400)
     if not data or "indicators" not in data:
-        return ({"error": "No indicators provided"}, 400)
+        return ({"error": "No feature columns provided"}, 400)
     try:
         df = store["data"]
         selected_indicators = data["indicators"]
@@ -73,7 +73,7 @@ def handle_auto_detect_nan_zeros(store: dict, data: dict):
     if "data" not in store:
         return ({"error": "No data uploaded. Upload a file first."}, 400)
     if not data or "indicators" not in data:
-        return ({"error": "Indicators are required"}, 400)
+        return ({"error": "Feature columns are required"}, 400)
     try:
         df = store["data"]
         inds = data["indicators"]
@@ -185,18 +185,28 @@ def handle_corr(
     for title, method in corr_methods:
         correlation_image_path = user_vis_dir / f"correlation_{method}.png"
         corr_matrix = df_corr.corr(method=method)
-        fig, ax = plt.subplots(figsize=(6, 6))
+        # The page shows this figure about 4 inches wide, so the figure is drawn at
+        # that size and the text stays near 9 to 11 pt on screen. Values are printed
+        # in the cells when the matrix is small enough to read them.
+        n_cols = len(corr_matrix.columns)
+        side = min(4.2 + 0.25 * max(n_cols - 6, 0), 7.0)
+        fig, ax = plt.subplots(figsize=(side, side))
         sns.heatmap(
             corr_matrix,
             ax=ax,
             cmap="vlag",
             center=0,
-            annot=False,
+            vmin=-1,
+            vmax=1,
+            annot=n_cols <= 8,
+            fmt=".2f",
+            annot_kws={"fontsize": 9},
             linewidths=CORRELATION_HEATMAP_LINEWIDTH,
             linecolor="white",
             cbar_kws={"shrink": CORRELATION_CBAR_SHRINK},
         )
-        ax.set_title(title)
+        ax.tick_params(labelsize=9 if n_cols <= 12 else 7)
+        ax.set_title(title, fontsize=11)
         plt.tight_layout()
         fig.savefig(correlation_image_path, dpi=IMAGE_DPI)
         plt.close(fig)
@@ -228,7 +238,7 @@ def handle_corr(
             safe_x = secure_filename(str(x_col))
             safe_y = secure_filename(str(y_col))
             pairplot_path = user_vis_dir / f"pairplot_{safe_x}_{safe_y}.png"
-            grid = sns.pairplot(df_corr[[x_col, y_col]], diag_kind="hist")
+            grid = sns.pairplot(df_corr[[x_col, y_col]], diag_kind="hist", height=2.0)
             grid.savefig(pairplot_path, dpi=IMAGE_DPI)
             pdf_pages.savefig(grid.fig)
             plt.close("all")
@@ -328,7 +338,7 @@ def handle_pairplot(
     # The same column in X and Y is one variable: a histogram. Selecting it twice
     # built a frame with a duplicated column name, which seaborn rejects.
     columns = [x_col] if x_col == y_col else [x_col, y_col]
-    grid = sns.pairplot(df_numeric[columns], diag_kind="hist")
+    grid = sns.pairplot(df_numeric[columns], diag_kind="hist", height=2.0)
     grid.savefig(pairplot_path, dpi=150)
     plt.close("all")
     return (

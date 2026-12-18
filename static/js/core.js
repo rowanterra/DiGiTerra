@@ -1680,6 +1680,34 @@ function prefillExampleModel() {
 /* Load an example through the ordinary upload, so it meets the same parse, the same
    limits and the same data checks a chosen file meets. The file is fetched from the
    server and handed to the existing form rather than a second code path being built. */
+/* The welcome screen has one Try an Example button. The button opens a short menu
+   with the two examples, Penguins and Mine drainage. */
+function initExampleMenu() {
+    const toggle = document.getElementById('tryExampleMenu');
+    const menu = document.getElementById('exampleMenu');
+    if (!toggle || !menu) return;
+    const setOpen = (open, refocus) => {
+        menu.hidden = !open;
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) {
+            const first = menu.querySelector('button');
+            if (first) first.focus();
+        } else if (refocus) {
+            toggle.focus();
+        }
+    };
+    toggle.addEventListener('click', () => setOpen(menu.hidden, false));
+    menu.addEventListener('click', (event) => {
+        if (event.target.closest('button')) setOpen(false, false);
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !menu.hidden) setOpen(false, true);
+    });
+    document.addEventListener('click', (event) => {
+        if (!menu.hidden && !menu.contains(event.target) && event.target !== toggle) setOpen(false, false);
+    });
+}
+
 function initTryExample() {
     const button = document.getElementById('tryExampleButton');
     if (!button) return;
@@ -1688,9 +1716,12 @@ function initTryExample() {
         const input = document.getElementById('file');
         const form = document.getElementById('uploadForm');
         if (!input || !form) return;
-        const original = button.textContent;
+        // The menu closes on the choice, so the progress text is shown on the menu button.
+        const label = document.getElementById('tryExampleMenu') || button;
+        const original = label.textContent;
         button.disabled = true;
-        button.textContent = 'Loading the example...';
+        label.disabled = true;
+        label.textContent = 'Loading the example...';
         try {
             const response = await fetch(`${API_ROOT}/example-data/${name}`);
             if (!response.ok) throw new Error('status ' + response.status);
@@ -1709,7 +1740,8 @@ function initTryExample() {
         } catch (err) {
             console.error('Example not loaded:', err);
             button.disabled = false;
-            button.textContent = original;
+            label.disabled = false;
+            label.textContent = original;
             const box = document.getElementById('uploadErrorDiv') || document.getElementById('errorDiv');
             if (box && typeof showError === 'function') {
                 showError(box, 'DiGiTerra cannot load the example file. Choose a file instead.');
@@ -1861,7 +1893,35 @@ function initUsePenguinRows() {
 document.addEventListener('DOMContentLoaded', () => {
     initDocContents();
     initTutorialEntry();
+    initExampleMenu();
     initTryExample();
     initHeaderPresets();
     initUsePenguinRows();
 });
+
+/* Full-size view of a plot (2026-12-18). A click on a plot in Data Exploration, the model
+   results or the inference results opens the image at its own size in a dialog. Escape, the close
+   button or a click outside the image closes the dialog. */
+function initPlotViewer() {
+    const selector = '.exploration-graphic img, .pairplot-graphic img, .model-graphic img, .graphic-container img, #explorationOutput img, .result-graphic img, #predictionResults img';
+    let dialog = null;
+    const close = () => { if (dialog && dialog.open) dialog.close(); };
+    document.addEventListener('click', (event) => {
+        const img = event.target.closest && event.target.closest(selector);
+        if (!img || !img.src || typeof HTMLDialogElement === 'undefined') return;
+        if (!dialog) {
+            dialog = document.createElement('dialog');
+            dialog.className = 'plot-viewer';
+            dialog.innerHTML = '<button type="button" class="plot-viewer-close" aria-label="Close the full-size view">Close</button><img alt="">';
+            document.body.appendChild(dialog);
+            dialog.querySelector('.plot-viewer-close').addEventListener('click', close);
+            dialog.addEventListener('click', (e) => { if (e.target === dialog) close(); });
+        }
+        const big = dialog.querySelector('img');
+        big.src = img.src;
+        big.alt = img.alt || 'Plot';
+        dialog.showModal();
+    });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initPlotViewer);
+else initPlotViewer();

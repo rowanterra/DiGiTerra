@@ -4,13 +4,33 @@
  */
 (function() {
     'use strict';
-    // Light mode (dark mode disabled) - prevent flash
-    if (document.documentElement) {
-        document.documentElement.classList.remove('dark-mode');
+    // Theme: light by default; dark only when the toggle stored "dark".
+    // The class goes on html at once (before first paint) and on body when it exists.
+    var KEY = 'digiterra-theme';
+    function stored() {
+        try { return window.localStorage.getItem(KEY); } catch (e) { return null; }
     }
-    if (document.body) {
-        document.body.classList.remove('dark-mode');
+    function apply(dark) {
+        document.documentElement.classList.toggle('dark-mode', dark);
+        if (document.body) document.body.classList.toggle('dark-mode', dark);
+        var btn = document.getElementById('themeToggle');
+        if (btn) {
+            btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+            btn.textContent = dark ? 'Light mode' : 'Dark mode';
+            btn.title = dark ? 'Switch to the light theme' : 'Switch to the dark theme';
+        }
     }
+    apply(stored() === 'dark');
+    document.addEventListener('DOMContentLoaded', function() {
+        apply(stored() === 'dark');
+        var btn = document.getElementById('themeToggle');
+        if (!btn) return;
+        btn.addEventListener('click', function() {
+            var dark = !document.body.classList.contains('dark-mode');
+            try { window.localStorage.setItem(KEY, dark ? 'dark' : 'light'); } catch (e) { /* storage blocked */ }
+            apply(dark);
+        });
+    });
 })();
 
 // Fallback so "Continue to Model Preprocessing" works even if main script fails or is cached
@@ -1717,6 +1737,34 @@ function prefillExampleModel() {
 /* Load an example through the ordinary upload, so it meets the same parse, the same
    limits and the same data checks a chosen file meets. The file is fetched from the
    server and handed to the existing form rather than a second code path being built. */
+/* The welcome screen has one Try an Example button. The button opens a short menu
+   with the two examples, Penguins and Mine drainage. */
+function initExampleMenu() {
+    const toggle = document.getElementById('tryExampleMenu');
+    const menu = document.getElementById('exampleMenu');
+    if (!toggle || !menu) return;
+    const setOpen = (open, refocus) => {
+        menu.hidden = !open;
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) {
+            const first = menu.querySelector('button');
+            if (first) first.focus();
+        } else if (refocus) {
+            toggle.focus();
+        }
+    };
+    toggle.addEventListener('click', () => setOpen(menu.hidden, false));
+    menu.addEventListener('click', (event) => {
+        if (event.target.closest('button')) setOpen(false, false);
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !menu.hidden) setOpen(false, true);
+    });
+    document.addEventListener('click', (event) => {
+        if (!menu.hidden && !menu.contains(event.target) && event.target !== toggle) setOpen(false, false);
+    });
+}
+
 function initTryExample() {
     const button = document.getElementById('tryExampleButton');
     if (!button) return;
@@ -1725,9 +1773,12 @@ function initTryExample() {
         const input = document.getElementById('file');
         const form = document.getElementById('uploadForm');
         if (!input || !form) return;
-        const original = button.textContent;
+        // The menu closes on the choice, so the progress text is shown on the menu button.
+        const label = document.getElementById('tryExampleMenu') || button;
+        const original = label.textContent;
         button.disabled = true;
-        button.textContent = 'Loading the example...';
+        label.disabled = true;
+        label.textContent = 'Loading the example...';
         try {
             const response = await fetch(`${API_ROOT}/example-data/${name}`);
             if (!response.ok) throw new Error('status ' + response.status);
@@ -1746,7 +1797,8 @@ function initTryExample() {
         } catch (err) {
             console.error('Example not loaded:', err);
             button.disabled = false;
-            button.textContent = original;
+            label.disabled = false;
+            label.textContent = original;
             const box = document.getElementById('uploadErrorDiv') || document.getElementById('errorDiv');
             if (box && typeof showError === 'function') {
                 showError(box, 'DiGiTerra cannot load the example file. Choose a file instead.');
@@ -1898,10 +1950,38 @@ function initUsePenguinRows() {
 document.addEventListener('DOMContentLoaded', () => {
     initDocContents();
     initTutorialEntry();
+    initExampleMenu();
     initTryExample();
     initHeaderPresets();
     initUsePenguinRows();
 });
+
+/* Full-size view of a plot (2026-12-18). A click on a plot in Data Exploration, the model
+   results or the inference results opens the image at its own size in a dialog. Escape, the close
+   button or a click outside the image closes the dialog. */
+function initPlotViewer() {
+    const selector = '.exploration-graphic img, .pairplot-graphic img, .model-graphic img, .graphic-container img, #explorationOutput img, .result-graphic img, #predictionResults img';
+    let dialog = null;
+    const close = () => { if (dialog && dialog.open) dialog.close(); };
+    document.addEventListener('click', (event) => {
+        const img = event.target.closest && event.target.closest(selector);
+        if (!img || !img.src || typeof HTMLDialogElement === 'undefined') return;
+        if (!dialog) {
+            dialog = document.createElement('dialog');
+            dialog.className = 'plot-viewer';
+            dialog.innerHTML = '<button type="button" class="plot-viewer-close" aria-label="Close the full-size view">Close</button><img alt="">';
+            document.body.appendChild(dialog);
+            dialog.querySelector('.plot-viewer-close').addEventListener('click', close);
+            dialog.addEventListener('click', (e) => { if (e.target === dialog) close(); });
+        }
+        const big = dialog.querySelector('img');
+        big.src = img.src;
+        big.alt = img.alt || 'Plot';
+        dialog.showModal();
+    });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initPlotViewer);
+else initPlotViewer();
 
 
 // === upload.js ===
@@ -2112,14 +2192,14 @@ corrForm.addEventListener('submit', async(e) => {
             ]
             statsTableHtml = `
                 <div class="model-stats-table-wrapper">
-                    <table class="stats-table model-stats-table">
+                    <table class="stats-table model-stats-table explore-stats-table">
                         <thead>
                             <tr>${headers.map((header) => `<th>${header.label}</th>`).join('')}</tr>
                         </thead>
                         <tbody>
                             ${statsRows.map((row) => `
                                 <tr>
-                                    ${headers.map((header) => `<td>${escapeHtml(row[header.key] ?? '')}</td>`).join('')}
+                                    ${headers.map((header) => `<td>${escapeHtml(formatStatCell(header.key, row[header.key]))}</td>`).join('')}
                                 </tr>
                             `).join('')}
                         </tbody>
@@ -2355,6 +2435,20 @@ corrForm.addEventListener('submit', async(e) => {
 
 
 
+/* Descriptive statistics are rounded to the decimal places set on the Modeling page
+   (3 when that field is empty). The column name and the count are not rounded. */
+function formatStatCell(key, value) {
+    if (value === null || value === undefined || value === '') return '';
+    if (key === 'column') return String(value);
+    const number = Number(value);
+    if (!Number.isFinite(number)) return String(value);
+    if (key === 'n') return String(Math.round(number));
+    const field = document.getElementById('sigfig');
+    const places = field && field.value !== '' ? Math.max(0, Math.min(10, parseInt(field.value, 10) || 0)) : 3;
+    return number.toFixed(places);
+}
+
+
 // === preprocess.js ===
 /**
  * Preprocess tab: handlePreprocessFormSubmit, preprocess-form and exploration UI. Depends on core.js.
@@ -2525,7 +2619,7 @@ async function handlePreprocessFormSubmit(e) {
 
             // Displaying what was selected to user
             if (outputType === 'Cluster') {
-                const noteText = `<em>Columns ${escapeHtml((indicators || '').toUpperCase())} are selected as indicators for ${escapeHtml(outputTypeLabel)} based modeling.</em>`;
+                const noteText = `<em>Columns ${escapeHtml((indicators || '').toUpperCase())} are selected as features for ${escapeHtml(outputTypeLabel)} based modeling.</em>`;
                 const simpleNote = document.getElementById('simpleModelingSelectionNote');
                 const advancedNote = document.getElementById('advancedModelingSelectionNote');
                 const automlNote = document.getElementById('automlModelingSelectionNote');
@@ -2538,7 +2632,7 @@ async function handlePreprocessFormSubmit(e) {
                 </div>`;
             }
             else {
-                const noteText = `<em>Columns ${escapeHtml((indicators || '').toUpperCase())} are selected as indicators to predict column(s) ${escapeHtml((predictors || '').toUpperCase())} (${escapeHtml(predictorsColNameString)}) by ${escapeHtml(outputTypeLabel)} based modeling.</em>`;
+                const noteText = `<em>Columns ${escapeHtml((indicators || '').toUpperCase())} are selected as features to predict column(s) ${escapeHtml((predictors || '').toUpperCase())} (${escapeHtml(predictorsColNameString)}) by ${escapeHtml(outputTypeLabel)} based modeling.</em>`;
                 const simpleNote = document.getElementById('simpleModelingSelectionNote');
                 const advancedNote = document.getElementById('advancedModelingSelectionNote');
                 const automlNote = document.getElementById('automlModelingSelectionNote');
@@ -2862,11 +2956,11 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             const outputTypeEl = document.getElementById('outputType1');
             const isCluster = outputTypeEl && outputTypeEl.value === 'Cluster';
             if (!indicatorsSelect || !indicatorsSelect.value.trim()) {
-                alert('Enter the indicator columns first, for example A-D.');
+                alert('Enter the feature columns first, for example A-D.');
                 return;
             }
             if (!isCluster && (!predictorsSelect || !predictorsSelect.value.trim())) {
-                alert('Enter the indicator columns and the target columns first, for example A-D and E.');
+                alert('Enter the feature columns and the target column first, for example A-D and E.');
                 return;
             }
             const indicatorIndices = getColumnIndices(indicatorsSelect.value.toUpperCase().replace(/\s/g, ""));
@@ -2874,7 +2968,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
                 ? []
                 : getColumnIndices(predictorsSelect.value.toUpperCase().replace(/\s/g, ""));
             if (indicatorIndices.length === 0) {
-                alert('DiGiTerra cannot read the indicator columns. Use the form "A-D" or "A,B,C".');
+                alert('DiGiTerra cannot read the feature columns. Use the form "A-D" or "A,B,C".');
                 return;
             }
             if (!isCluster && predictorIndices.length === 0) {
@@ -2968,12 +3062,12 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
     if (autoDetectTransformersTopBtn) {
         autoDetectTransformersTopBtn.addEventListener('click', async function() {
             if (!indicatorsSelect || !indicatorsSelect.value.trim()) {
-                alert('Enter the indicator columns first, for example A-D.');
+                alert('Enter the feature columns first, for example A-D.');
                 return;
             }
             const indicatorIndices = getColumnIndices(indicatorsSelect.value.toUpperCase().replace(/\s/g, ""));
             if (indicatorIndices.length === 0) {
-                alert('DiGiTerra cannot read the indicator columns. Use the form "A-D" or "A,B,C".');
+                alert('DiGiTerra cannot read the feature columns. Use the form "A-D" or "A,B,C".');
                 return;
             }
             try {
@@ -3006,12 +3100,12 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
         autoDetectTransformersBtn.addEventListener('click', async function() {
             const indicatorsInput = document.getElementById('indicators');
             if (!indicatorsInput || !indicatorsInput.value.trim()) {
-                alert('Enter the indicator columns first, for example A-D.');
+                alert('Enter the feature columns first, for example A-D.');
                 return;
             }
             const indicatorIndices = getColumnIndices(indicatorsInput.value.toUpperCase().replace(/\s/g, ""));
             if (indicatorIndices.length === 0) {
-                alert('DiGiTerra cannot read the indicator columns. Use the form "A-D" or "A,B,C".');
+                alert('DiGiTerra cannot read the feature columns. Use the form "A-D" or "A,B,C".');
                 return;
             }
             try {
@@ -4013,14 +4107,14 @@ const SETTING_GROUPS = [
         const e = document.getElementById('scaler');
         if (!e) return '';
         const label = (e.options && e.options[e.selectedIndex] ? e.options[e.selectedIndex].text : e.value) || 'None';
-        return /^none$/i.test(e.value || label) ? 'Predictors are not scaled.' : `Predictors are scaled (${label}).`;
+        return /^none$/i.test(e.value || label) ? 'Features are not scaled.' : `Features are scaled (${label}).`;
     } },
     { key: 'split', ids: ['preprocessSplit', 'preprocessSeed'], text: () => {
         const t = document.getElementById('trainSize');
         const seed = document.getElementById('seedValue');
         const train = t && t.value ? Math.round(Number(t.value) * 100) : 80;
         const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'No seed is set. One is drawn for the run.';
-        return `${train} percent of the rows train the model and ${100 - train} percent are held out. ${seedText}`;
+        return `${train} percent of the rows train the model and ${100 - train} percent form the test set. ${seedText}`;
     } },
 ];
 
@@ -4032,7 +4126,7 @@ function buildPreprocessLayout() {
     const findings = document.createElement('div');
     findings.id = 'preprocessFindings';
     findings.className = 'preprocess-findings';
-    findings.innerHTML = '<p class="narrative-empty">Enter the indicator and target columns.</p>';
+    findings.innerHTML = '<p class="narrative-empty">Enter the feature and target columns.</p>';
 
     // The cleaning and transform controls wait in two panels, parked out of the
     // page until a finding sentence adopts one. The blocks themselves stay
@@ -4220,7 +4314,7 @@ async function runPreprocessDetection() {
     if (!host) return;
     if (!preprocessColumnsChosen()) {
         parkFindingPanels();
-        host.innerHTML = '<p class="narrative-empty">Enter the indicator and target columns.</p>';
+        host.innerHTML = '<p class="narrative-empty">Enter the feature and target columns.</p>';
         return;
     }
     const isCluster = (document.getElementById('outputType1') || {}).value === 'Cluster';
@@ -4228,7 +4322,7 @@ async function runPreprocessDetection() {
     const target = isCluster ? [] : getColumnIndices(document.getElementById('predictors').value.toUpperCase().replace(/\s/g, ''));
     if (!indicators.length) {
         parkFindingPanels();
-        host.innerHTML = '<p class="narrative-empty">DiGiTerra cannot read the indicator columns. Use the form "A-D" or "A,B,C".</p>';
+        host.innerHTML = '<p class="narrative-empty">DiGiTerra cannot read the feature columns. Use the form "A-D" or "A,B,C".</p>';
         return;
     }
     const body = JSON.stringify({ indicators: indicators, predictors: target });
@@ -4369,6 +4463,131 @@ function initPreprocessPage() {
 
 document.addEventListener('DOMContentLoaded', initPreprocessPage);
 
+/* Column entry (2026-12-18). The feature and target columns can be typed as letters
+   or picked from a list of the column names. The list writes letters into the two
+   text boxes, so the rest of the page reads the same two values in both modes. */
+function columnLettersFromIndices(indices) {
+    const sorted = [...new Set(indices)].sort((a, b) => a - b);
+    const parts = [];
+    let start = null;
+    let prev = null;
+    sorted.forEach((i) => {
+        if (start === null) { start = i; prev = i; return; }
+        if (i === prev + 1) { prev = i; return; }
+        parts.push(start === prev ? getColumnLetter(start) : `${getColumnLetter(start)}-${getColumnLetter(prev)}`);
+        start = i; prev = i;
+    });
+    if (start !== null) parts.push(start === prev ? getColumnLetter(start) : `${getColumnLetter(start)}-${getColumnLetter(prev)}`);
+    return parts.join(',');
+}
+
+function indicesFromBox(id) {
+    const box = document.getElementById(id);
+    const text = (box && box.value || '').toUpperCase().replace(/\s/g, '');
+    return text && isValidColumnSpec(text) ? getColumnIndices(text) : [];
+}
+
+function renderColumnPicker() {
+    const host = document.getElementById('columnPicker');
+    const names = window.uploadedColumnNames;
+    if (!host) return;
+    if (!Array.isArray(names) || !names.length) {
+        host.innerHTML = '<p class="narrative-empty">Upload a file to list its columns.</p>';
+        return;
+    }
+    const features = new Set(indicesFromBox('indicators'));
+    const targets = new Set(indicesFromBox('predictors'));
+    const isCluster = (document.getElementById('outputType1') || {}).value === 'Cluster';
+    const rows = names.map((name, i) => {
+        const letter = getColumnLetter(i);
+        const safe = escapeHtml(String(name));
+        return `<tr>
+            <td class="column-picker-letter">${letter}</td>
+            <td class="column-picker-name">${safe}</td>
+            <td><input type="checkbox" data-role="feature" data-index="${i}" aria-label="Use ${safe} as a feature" ${features.has(i) ? 'checked' : ''}></td>
+            <td><input type="checkbox" data-role="target" data-index="${i}" aria-label="Use ${safe} as the target" ${targets.has(i) ? 'checked' : ''} ${isCluster ? 'disabled' : ''}></td>
+        </tr>`;
+    }).join('');
+    const search = names.length > 10
+        ? `<input type="search" class="column-picker-search" placeholder="Filter ${names.length} columns by name or letter" aria-label="Filter the column list">`
+        : '';
+    host.innerHTML = `${search}<div class="column-picker-scroll"><table class="column-picker-table">
+        <thead><tr><th>Column</th><th>Name</th><th>Feature</th><th>Target</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+        <p class="column-picker-count" aria-live="polite"></p>
+        <p class="column-picker-actions"><button type="button" class="link-button" data-action="all">All other columns as features</button>
+        <button type="button" class="link-button" data-action="none">Clear features</button></p>`;
+}
+
+function writeColumnPicker() {
+    const host = document.getElementById('columnPicker');
+    if (!host) return;
+    const pick = (role) => [...host.querySelectorAll(`input[data-role="${role}"]:checked`)].map((b) => Number(b.dataset.index));
+    const set = (id, value) => {
+        const box = document.getElementById(id);
+        if (!box || box.value === value) return;
+        box.value = value;
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    set('indicators', columnLettersFromIndices(pick('feature')));
+    set('predictors', columnLettersFromIndices(pick('target')));
+}
+
+function initColumnPicker() {
+    const host = document.getElementById('columnPicker');
+    const radios = document.querySelectorAll('input[name="columnEntryMode"]');
+    if (!host || !radios.length) return;
+    const showList = () => {
+        const list = document.querySelector('input[name="columnEntryMode"][value="list"]');
+        const on = !!(list && list.checked);
+        host.hidden = !on;
+        ['indicators', 'predictors'].forEach((id) => {
+            const box = document.getElementById(id);
+            if (box) box.readOnly = on;
+        });
+        if (on) renderColumnPicker();
+    };
+    radios.forEach((r) => r.addEventListener('change', showList));
+    host.addEventListener('change', (event) => {
+        const box = event.target;
+        if (!box.dataset || !box.dataset.role) return;
+        // A column is a feature or the target, not both.
+        const other = host.querySelector(`input[data-role="${box.dataset.role === 'feature' ? 'target' : 'feature'}"][data-index="${box.dataset.index}"]`);
+        if (box.checked && other) other.checked = false;
+        writeColumnPicker();
+    });
+    host.addEventListener('input', (event) => {
+        if (!event.target.classList.contains('column-picker-search')) return;
+        const term = event.target.value.trim().toLowerCase();
+        let shown = 0;
+        host.querySelectorAll('.column-picker-table tbody tr').forEach((row) => {
+            const text = row.textContent.toLowerCase();
+            const letter = row.querySelector('.column-picker-letter').textContent.toLowerCase();
+            const match = !term || text.includes(term) || letter === term;
+            row.hidden = !match;
+            if (match) shown += 1;
+        });
+        const count = host.querySelector('.column-picker-count');
+        if (count) count.textContent = term ? `${shown} of ${window.uploadedColumnNames.length} columns shown. Ticks on hidden columns are kept.` : '';
+    });
+    host.addEventListener('click', (event) => {
+        const action = event.target.dataset && event.target.dataset.action;
+        if (!action) return;
+        host.querySelectorAll('input[data-role="feature"]').forEach((b) => {
+            const target = host.querySelector(`input[data-role="target"][data-index="${b.dataset.index}"]`);
+            b.checked = action === 'all' && !(target && target.checked);
+        });
+        writeColumnPicker();
+    });
+    document.addEventListener('digiterra:upload-complete', () => { if (!host.hidden) renderColumnPicker(); });
+    const task = document.getElementById('outputType1');
+    if (task) task.addEventListener('change', () => { if (!host.hidden) renderColumnPicker(); });
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initColumnPicker);
+else initColumnPicker();
+
 
 // === modeling.js ===
 /**
@@ -4478,7 +4697,7 @@ processForm.addEventListener('submit', async (e) => {
     //ensure predictors and indicators - validate BEFORE clearing results
     let selectedOutputType = outputType.value
     if (!indicators.length || (!predictors.length && selectedOutputType !== 'Cluster')) {
-        showError(NumericResultDiv, 'At least one predictor column and one indicator column are required.');
+        showError(NumericResultDiv, 'At least one feature column and one target column are required.');
         if (runButton) runButton.disabled = false;
         if (stopButton) stopButton.style.display = 'none';
         return;
@@ -7121,7 +7340,7 @@ function renderRunNotes(data) {
     if (base && base.metric) {
         const better = base.model_beats_baseline;
         const verdict = better === true ? 'The model beats the baseline.' : (better === false ? 'The model does not beat the baseline. The score adds nothing beyond the target distribution.' : '');
-        parts.push(`<p class="run-note ${better === false ? 'run-note-warn' : 'field-note'}"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(String(base.baseline_value))} ${escapeHtml(base.metric)} on the validation split against ${escapeHtml(String(base.model_value))} for the model. ${verdict}</p>`);
+        parts.push(`<p class="run-note ${better === false ? 'run-note-warn' : 'field-note'}"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(String(base.baseline_value))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(String(base.model_value))} for the model. ${verdict}</p>`);
     }
     if (data && data.model_card_url) {
         parts.push(`<p class="run-note field-note"><a href="${escapeHtml(data.model_card_url)}" target="_blank" rel="noopener">Model card</a> and <a href="${escapeHtml(data.bundle_url)}">model bundle (.zip)</a> for this run.</p>`);
@@ -7346,7 +7565,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                 <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
                                 <div class="model-stats-table-wrapper">
                                     <table class="stats-table model-stats-table performance-table">
-                                        <tr><th>Value</th><th>Training</th><th>Validation</th><th class="delta-col">Δ (Train-Validation)</th></tr>
+                                        <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
                                         <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col">${data.train_n != null && data.test_n != null ? (data.train_n - data.test_n) : 'N/A'}</td> </tr>
                                         <tr> <td>R²</td> <td>${data.trainscore}</td> <td>${data.valscore}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
                                         <tr> <td>RMSE</td> <td>${data.trainrmse}  ${unitStr}</td> <td>${data.valrmse}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmse, data.valrmse, unitStr)}</td> </tr>
@@ -7604,7 +7823,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                             <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
                             <div class="model-stats-table-wrapper">
                                 <table class="stats-table model-stats-table performance-table">
-                                    <tr><th>Value</th><th>Training</th><th>Validation</th><th class="delta-col">Δ (Train-Validation)</th></tr>
+                                    <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
                                     <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col">${data.train_n != null && data.test_n != null ? (data.train_n - data.test_n) : 'N/A'}</td> </tr>
                                     <tr> <td>R²</td> <td>${data.trainscore}</td> <td>${data.valscore}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
                                     <tr> <td>RMSE</td> <td>${data.trainrmse} ${unitStr}</td> <td>${data.valrmse}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmse, data.valrmse, unitStr)}</td> </tr>
@@ -7978,7 +8197,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                 <h3 style="margin: 0; margin-bottom: 10px;">Cluster Performance</h3> 
                                 <div class="model-stats-table-wrapper">
                                     <table class="stats-table model-stats-table performance-table">
-                                        <tr><th>Value</th><th>Training</th><th>Validation</th><th class="delta-col">Δ (Train-Validation)</th></tr>
+                                        <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
                                         <tr> <td>Silhouette</td> <td>${data.train_silhouette}</td> <td>${data.test_silhouette}</td> <td class="delta-col">${formatDelta(data.train_silhouette, data.test_silhouette)}</td> </tr>
                                         <tr> <td>Calinski Harabasz</td> <td>${data.train_calinski_harabasz}</td> <td>${data.test_calinski_harabasz}</td> <td class="delta-col">${formatDelta(data.train_calinski_harabasz, data.test_calinski_harabasz)}</td> </tr>
                                         <tr> <td>Davies Bouldin</td> <td>${data.train_davies_bouldin}</td> <td>${data.test_davies_bouldin}</td> <td class="delta-col">${formatDelta(data.train_davies_bouldin, data.test_davies_bouldin)}</td> </tr>
@@ -8250,6 +8469,24 @@ function narrativeBuildShell() {
     views.className = 'narrative-views';
     while (main.firstChild) views.appendChild(main.firstChild);
 
+    // Shown by CSS only when the window is narrower than the layout was designed for.
+    const note = document.createElement('div');
+    note.id = 'narrowWindowNote';
+    note.className = 'narrow-window-note';
+    note.setAttribute('role', 'note');
+    note.innerHTML = `
+        <p>DiGiTerra is laid out for windows at least 900 pixels wide. At this width the page list moves to the top and some tables and plots are cramped. A wider window or a lower browser zoom restores the side rail.</p>
+        <button type="button" class="narrow-window-close" aria-label="Hide this note">Hide</button>
+    `;
+    try {
+        if (window.sessionStorage.getItem('digiterra-narrow-note') === 'hidden') note.hidden = true;
+    } catch (e) { /* storage blocked */ }
+    note.querySelector('button').addEventListener('click', () => {
+        note.hidden = true;
+        try { window.sessionStorage.setItem('digiterra-narrow-note', 'hidden'); } catch (e) { /* storage blocked */ }
+    });
+    views.insertBefore(note, views.firstChild);
+
     page.appendChild(rail);
     page.appendChild(views);
     main.appendChild(page);
@@ -8449,7 +8686,7 @@ function narrativeColumnLine() {
     };
     const parts = [];
     if (target) parts.push(`Target ${target.trim().toUpperCase()}${named(target)}`);
-    if (indicators) parts.push(`indicators ${indicators.trim().toUpperCase()}`);
+    if (indicators) parts.push(`features ${indicators.trim().toUpperCase()}`);
     return parts.join(', ');
 }
 
@@ -8495,7 +8732,7 @@ const CHOICE_PAGES = [
             const drop = document.getElementById('dropMissing');
             const impute = document.getElementById('imputeStrategy');
             if (!drop) return '';
-            const scope = { indicatorAndTarget: 'indicators and target', indicator: 'indicators', target: 'target', all: 'all columns' }[drop.value];
+            const scope = { indicatorAndTarget: 'features and target', indicator: 'features', target: 'target', all: 'all columns' }[drop.value];
             if (!scope) return 'kept';
             const fill = impute && impute.value && impute.value !== 'none' ? (/^[0-9.]+$/.test(impute.value) ? `filled with ${impute.value}` : `filled with the ${impute.value}`) : 'rows removed';
             return `${fill} (${scope})`;
@@ -8866,9 +9103,9 @@ predictionForm.addEventListener('submit', async (e) => {
                     if (inferenceVizUrl) {
                         return `
                         <div style="position: relative; display: inline-block; max-width: 100%;">
-                            <img src="${inferenceVizUrl}" alt="Predicted vs Actual (train, test, inference)" class="inference-model-graphic-img inference-training-plot-img" style="display: block; max-height: 300px; width: auto;">
+                            <img src="${inferenceVizUrl}" alt="Predicted and measured values for the training, test, and new rows" class="inference-model-graphic-img inference-training-plot-img" style="display: block; max-height: 300px; width: auto;">
                         </div>
-                        <p style="margin: 4px 0 0 0; font-size: 0.8rem; color: #555;">Pink points = inference (predicted values only; we have no actuals for new data). Distribution to the right.</p>`;
+                        <p style="margin: 4px 0 0 0; font-size: 0.8rem; color: var(--app-soft);">Pink points are the new rows. A row with a measured value in the file is drawn at its measured and predicted values, with the 90% interval as a bar. The right panel shows every new row on the predicted axis.</p>`;
                     }
                     const imgUrl = trainingPlotWithOverlayUrl || trainingVizUrl;
                     const toNormX = v => 10 + ((v - lo) / range) * 80;
@@ -8883,14 +9120,14 @@ predictionForm.addEventListener('submit', async (e) => {
                             <img src="${imgUrl}" alt="Training Predicted vs Actual" class="inference-model-graphic-img inference-training-plot-img" style="display: block; max-height: 300px; width: auto;">
                             <svg class="inference-overlay-svg" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none;" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">${overlayPoints}</svg>
                         </div>
-                        <p style="margin: 4px 0 0 0; font-size: 0.8rem; color: #555;">Same plot as Modeling page; inference points (gray) on diagonal.</p>`;
+                        <p style="margin: 4px 0 0 0; font-size: 0.8rem; color: var(--app-soft);">Same plot as Modeling page; inference points (gray) on diagonal.</p>`;
                 })() : '';
                 const inferenceDistLabel = 'Inference distribution';
                 previewChartHtml = `
                     <h4 style="margin: 0 0 8px 0;">Inference visuals (${escapeHtml(firstCol)})</h4>
-                    <p style="margin: 0 0 10px 0; font-size: 0.9rem; color: #666;">Training Predicted vs Actual with inference points overlaid (left); inference distribution (right).</p>
+                    <p style="margin: 0 0 10px 0; font-size: 0.9rem; color: var(--app-muted);">Predicted and measured values of the training and test rows and the new rows, and the distribution of the predicted values.</p>
                     <div class="inference-visuals-row" style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start;">
-                        ${(trainingViz || inferenceVizUrl) ? `<div class="inference-training-plot-wrap" style="flex: 0 1 320px; min-width: 200px;"><p style="margin: 0 0 6px 0; font-size: 0.85rem; font-weight: 600;">${inferenceVizUrl ? 'Predicted vs Actual (training + inference)' : 'Training plot + inference overlay'}</p>${leftPlotHtml}</div>` : ''}
+                        ${(trainingViz || inferenceVizUrl) ? `<div class="inference-training-plot-wrap" style="flex: 0 1 440px; min-width: 240px;"><p style="margin: 0 0 6px 0; font-size: 0.85rem; font-weight: 600;">${inferenceVizUrl ? 'Predicted and measured values' : 'Training plot + inference overlay'}</p>${leftPlotHtml}</div>` : ''}
                         <div class="inference-dist-wrap" style="flex: 1 1 280px; min-width: 200px;">
                             <p style="margin: 0 0 6px 0; font-size: 0.85rem; font-weight: 600;">${inferenceDistLabel}</p>
                             <svg width="${histW}" height="${histH}" viewBox="0 0 ${histW} ${histH}" class="inference-dist-svg" style="max-width: 100%; height: auto;">
@@ -8905,7 +9142,7 @@ predictionForm.addEventListener('submit', async (e) => {
                             </svg>
                         </div>
                     </div>
-                    <p style="margin-top: 8px; font-size: 0.85rem; color: #666;">Range: ${min.toFixed(4)} – ${max.toFixed(4)} (${vals.length} points)</p>
+                    <p style="margin-top: 8px; font-size: 0.85rem; color: var(--app-muted);">Range: ${min.toFixed(4)} – ${max.toFixed(4)} (${vals.length} points)</p>
                 `;
             }
             // Classification: predicted class counts are already in the summary table; no duplicate "Inference distribution" block
@@ -8914,7 +9151,7 @@ predictionForm.addEventListener('submit', async (e) => {
             const trainingSummaryForPanel = data.training_target_summary && data.training_target_summary.summary;
 
             const classificationNote = modelType === 'classification' ? `
-                <p class="inference-classification-note" style="margin: 0 0 12px 0; font-size: 0.9rem; color: #555; font-style: italic;">No true labels for new data, so we only show predicted class counts below and the model's test-set performance (confusion matrix) on the right.</p>
+                <p class="inference-classification-note" style="margin: 0 0 12px 0; font-size: 0.9rem; color: var(--app-soft); font-style: italic;">The new rows have no measured labels, so the table lists the predicted class counts. The test-set performance of the model is in the Graphic list.</p>
             ` : '';
 
             function renderSummaryTable(rows, numericKeys) {
@@ -8941,7 +9178,7 @@ predictionForm.addEventListener('submit', async (e) => {
             const _numericKeys = ['column', 'n', 'min', 'max', 'mean', 'std', '25', '50', '75', '100'];
             const trainingSummaryTableHtml = trainingSummaryForPanel && trainingSummaryForPanel.length ? `
                 <h3 style="margin: 0 0 8px 0;">Training data (target)</h3>
-                <p style="margin: 0 0 12px 0; font-size: 0.95rem; color: #666;">Spread the model was built on.</p>
+                <p style="margin: 0 0 12px 0; font-size: 0.95rem; color: var(--app-muted);">Distribution of the target in the training rows.</p>
                 <div class="model-stats-table-wrapper" style="margin-bottom: 20px;">${renderSummaryTable(trainingSummaryForPanel, numericKeysForPanels)}</div>
             ` : '';
             // Two graphics share one frame: the trained model's performance, and the
@@ -8951,11 +9188,15 @@ predictionForm.addEventListener('submit', async (e) => {
                 ? withApiRoot('/user-visualizations/' + data.spread_visualization) + '?v=' + encodeURIComponent(data.spread_visualization_version || Date.now())
                 : '';
             const perfUrl = trainingViz ? (trainingPerfUrl || trainingVizUrl) : '';
+            const mapUrl = data.map_visualization
+                ? withApiRoot('/user-visualizations/' + data.map_visualization) + '?v=' + encodeURIComponent(data.map_visualization_version || Date.now())
+                : '';
             const graphicChoices = [
-                spreadUrl ? { key: 'spread', label: 'Predictor spread: training rows against new rows', url: spreadUrl, alt: 'Predictor spread of training rows and new rows' } : null,
+                mapUrl ? { key: 'map', label: 'Feature space: training rows and new rows', url: mapUrl, alt: 'New rows on the first two principal components of the training features' } : null,
+                spreadUrl ? { key: 'spread', label: 'Feature spread: training rows and new rows', url: spreadUrl, alt: 'Feature spread of training rows and new rows' } : null,
                 perfUrl ? { key: 'performance', label: 'Model used (training performance)', url: perfUrl, alt: 'Training performance' } : null,
             ].filter(Boolean);
-            const imgStyle = 'display: block; width: 100%; max-width: 860px; height: auto; object-fit: contain;';
+            const imgStyle = 'display: block; width: auto; max-width: 100%; max-height: 320px; height: auto; object-fit: contain;';
             const modelGraphicSectionHtml = graphicChoices.length ? `
                 <h3 style="margin: 0 0 8px 0;">Graphic</h3>
                 <label for="inferenceGraphicSelect" class="sr-only">Select graphic</label>
@@ -8973,8 +9214,8 @@ predictionForm.addEventListener('submit', async (e) => {
 
             predictionResults.innerHTML = `
                 <h2>Inference Results</h2>
-                <p class="inference-model-type" style="margin: 0 0 16px 0; font-size: 0.95rem; color: #555;"><strong>Model type:</strong> ${escapeHtml(modelTypeLabel)}</p>
-                <p>Your inference results for '<strong>${escapeHtml(data.filename || 'file')}</strong>' are ready to download.</p>
+                <p class="inference-model-type" style="margin: 0 0 16px 0; font-size: 0.95rem; color: var(--app-soft);"><strong>Model type:</strong> ${escapeHtml(modelTypeLabel)}</p>
+                <p>Predictions for '<strong>${escapeHtml(data.filename || 'file')}</strong>' are ready to download.</p>
                 <div class="button-group" style="margin-bottom: 24px;">
                     <a href="${withApiRoot('/download/predictions.csv')}?download_name=${encodeURIComponent(predictionDownloadName)}" onclick="return downloadFile('predictions.csv', '${predictionDownloadName}')">
                         <button class="predictionresultButton export-button">Download Results CSV</button>
@@ -8985,7 +9226,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 <div class="inference-results-content" style="display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start;">
                     <div class="inference-summary-section" style="flex: 1 1 360px; min-width: 0; align-self: flex-start;">
                         <h3 style="margin: 0 0 8px 0;">Inference summary</h3>
-                        <p style="margin: 0 0 12px 0; font-size: 0.95rem; color: #666;">Descriptive statistics for inferred (predicted) values (same style as Data Exploration).</p>
+                        <p style="margin: 0 0 12px 0; font-size: 0.95rem; color: var(--app-muted);">Descriptive statistics of the predicted values.</p>
                         ${classificationNote}
                         <div class="model-stats-table-wrapper" style="margin-bottom: 16px;">${summaryTableHtml}</div>
                         ${previewChartHtml ? `<div class="inference-preview-chart" style="margin-top: 16px;">${previewChartHtml}</div>` : ''}
@@ -9075,7 +9316,7 @@ if (automlForm) {
                     </p>
                     <p style="color: #856404; margin-bottom: 16px; font-size: 1.05em;">Setting up automated model selection and optimization. This may take several hours for large datasets.</p>
                     <div class="spinner" style="margin: 0 auto; border-top-color: #856404;"></div>
-                    <p style="color: #666; margin-top: 16px; font-size: 0.95em; font-style: italic;">Progress updates will appear here as AutoML evaluates different models and configurations.</p>
+                    <p style="color: var(--app-muted); margin-top: 16px; font-size: 0.95em; font-style: italic;">Progress updates will appear here as AutoML evaluates different models and configurations.</p>
                 </div>
             `;
         }
@@ -9897,11 +10138,6 @@ function stopModelRun() {
 /// Section 6: running the model
     //after user selects model and hyperparameters
 
-// Force light mode (dark mode disabled)
-(function() {
-    document.documentElement.classList.remove('dark-mode');
-    document.body.classList.remove('dark-mode');
-})();
 
 /* ==========================================================================
    Hover explanations on the classic page (review of 2026-09-27).
@@ -9917,11 +10153,11 @@ function stopModelRun() {
 (function classicHelp() {
     const HELP = {
         file: 'A table with one header row. CSV, Excel (.xlsx, .xlsm) and Parquet are read. Nothing is sent anywhere except this server.',
-        corrCols: 'The columns the statistics, correlation matrix and pairplot read, as letters: "C-F" or "B,D,F". Text columns are skipped by the correlation.',
+        corrCols: 'Columns used for the statistics, correlation matrix, and pairplot, as letters: "C-F" or "B,D,F". Text columns are skipped by the correlation.',
         exploreDropMissing: 'Whether rows with a blank in the explored columns are left out of the statistics.',
         exploreZeroHandle: 'What to do with zeros in the explored columns, for data where zero means not measured.',
         outputType1: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The example sets this choice. Change it if the proposal does not fit the data.',
-        indicators: 'The columns the model reads, as spreadsheet letters: "B-G" or "B,C,E". Identifier columns and anything that leaks the target should be left out.',
+        indicators: 'Columns used as model inputs, as spreadsheet letters: "B-G" or "B,C,E". Identifier columns and anything that leaks the target should be left out.',
         predictors: 'The column the model predicts, as a letter. A text column or a number with few distinct values is treated as a class. Other numbers are treated as a quantity.',
         useTransformer: 'Text columns cannot enter an estimator as they are. One-hot encoding turns each text value into its own 0/1 column. The page detects text columns itself. This setting overrides the detection.',
         transformerColumn: 'The text columns to one-hot encode, as letters.',
@@ -9930,7 +10166,7 @@ function stopModelRun() {
         scalingYesNo: 'Keeps the mix of one column the same in both halves of the split. A rare class or a site is then not left out of the test rows by chance.',
         specificVariableSelect: 'The column whose mix the split preserves.',
         quantileBins: 'A numeric column is stratified by binning it first: equal-count quantiles, or thresholds typed in the box.',
-        scaler: 'Rescales the predictors before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, min-max maps to 0 to 1, and robust uses the median and quartiles.',
+        scaler: 'Rescales the features before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, min-max maps to 0 to 1, and robust uses the median and quartiles.',
         seedValue: 'The random seed. The same seed and settings give the same split and the same fit. It is written to the run record.',
         trainSize: 'The fraction of rows the model is fitted on. The rest is held out as the test set. 0.80 keeps one row in five for testing.',
         testSize: 'The fraction held out for the test score. It follows the train size.',
@@ -9939,7 +10175,7 @@ function stopModelRun() {
         simpleClusterModels: 'The clustering method. The number of groups is a setting of the model.',
         units: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
         sigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
-        predictFile: 'A table with the same predictor columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
+        predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
     };
     const PARAM_HELP = {
         n_estimators: 'Number of trees or rounds. More is slower and usually a little better, with diminishing returns.',
@@ -9960,7 +10196,7 @@ function stopModelRun() {
         splitter: 'How each split is chosen: the best split, or a random one among the best.',
         min_samples_leaf: 'Fewest rows a leaf may contain. Larger values smooth the tree.',
         min_samples_split: 'Fewest rows a node needs before it can split.',
-        max_features: 'How many predictors each split considers. Fewer predictors decorrelate the trees.',
+        max_features: 'How many features each split considers. Fewer features decorrelate the trees.',
         max_leaf_nodes: 'Cap on leaves per tree. Blank means no cap.',
         min_impurity_decrease: 'A split must reduce impurity by at least this much.',
         ccp_alpha: 'Cost-complexity pruning strength. Larger values prune more.',
@@ -9980,7 +10216,7 @@ function stopModelRun() {
         momentum: 'Momentum of the sgd solver.',
         nesterovs_momentum: 'Uses the Nesterov form of momentum with the sgd solver.',
         early_stopping: 'Holds out a fraction of the training rows and stops when its score stops improving.',
-        validation_fraction: 'The fraction of training rows early stopping holds out.',
+        validation_fraction: 'The fraction of training rows set aside for early stopping.',
         beta_1: 'Decay rate of the first-moment estimate in adam.',
         beta_2: 'Decay rate of the second-moment estimate in adam.',
         epsilon: 'Numerical stability term of adam, or the tube width of epsilon-insensitive loss.',
