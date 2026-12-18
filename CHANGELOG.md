@@ -12,6 +12,11 @@ Found by a test of 2026-12-18 that installed the repository in a new environment
 ### Security
 
 - The bundle signature covered `model.skops` only, so a bundle whose `manifest.json` was edited (seed, data hash, metrics or versions) still imported. Bundle format 3 also signs the run record: a second HMAC-SHA256 over the manifest in canonical JSON. Import refuses a record that does not verify, a record without the signature, and a format 2 bundle. A format 2 bundle can still be scored with `scripts/score_bundle.py --trust-unsigned`.
+- The Dockerfile and Helm chart did not set `DIGITERRA_PROFILE`, so a container started in the desktop profile with no identity check, CSRF token, or rate limit. Both now set `server`. The Helm chart adds `DIGITERRA_TRUSTED_PROXIES`, `DIGITERRA_AUTH_HEADER`, and `existingSecret` for secrets, and the probes use a new `/health` route that needs no identity.
+- Every response now has Content-Security-Policy, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, and Permissions-Policy headers.
+- A request under `URL_PREFIX` paid the rate-limit cost of a page view for `/process`, `/predict`, and `/upload`. The prefix is now removed before the cost is set.
+- CI runs `pip-audit` on the pinned requirements, and Dependabot opens weekly update pull requests.
+- The Helm chart sets CPU and memory requests and limits, and `values.yaml` says why `replicaCount` stays at 1.
 - Werkzeug 3.1.8 is raised to 3.1.9 for advisory PYSEC-2026-4312 (`safe_join` and Windows device names), which applies to `send_from_directory` in the Windows build.
 
 ### Fixed

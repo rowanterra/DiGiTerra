@@ -16,6 +16,12 @@ Run the container:
 docker run --rm -p 5000:5000 digiterra:local
 ```
 
+The image sets `DIGITERRA_PROFILE=server`, so identity, CSRF, and rate limits are on, and every request except `/health` and static files is refused with 401 until an identity source is configured (see "Sign-in" below). For a trial on one computer, the desktop profile turns those controls off:
+
+```bash
+docker run --rm -p 127.0.0.1:5000:5000 -e DIGITERRA_PROFILE=desktop digiterra:local
+```
+
 The app answers at `http://localhost:5000`. The image sets `URL_PREFIX=digiterra`, so the app also answers at `http://localhost:5000/digiterra/`. Both the root and the prefixed routes serve the page, so health checks and reverse proxies can use either.
 
 The Dockerfile `CMD` binds gunicorn to port 5000 with one worker process and eight threads.
@@ -31,6 +37,29 @@ helm install digiterra deploy/helm/digiterra \
   --set image.repository=registry.example.com/digiterra \
   --set image.tag=latest
 ```
+
+### Sign-in
+
+DiGiTerra has no login page. In the server profile it accepts the user name that a single sign-on proxy puts in a header, and only from the proxy addresses listed in `DIGITERRA_TRUSTED_PROXIES`:
+
+```bash
+helm upgrade --install digiterra deploy/helm/digiterra \
+  --set image.repository=registry.example.com/digiterra \
+  --set env.DIGITERRA_TRUSTED_PROXIES=10.0.0.0/8 \
+  --set env.DIGITERRA_AUTH_HEADER=X-Forwarded-User
+```
+
+Secrets go in a Kubernetes Secret named by `existingSecret`, not in `values.yaml`:
+
+```bash
+kubectl create secret generic digiterra-secrets \
+  --from-literal=DIGITERRA_BUNDLE_KEY="$(openssl rand -hex 32)"
+helm upgrade --install digiterra deploy/helm/digiterra \
+  --set image.repository=registry.example.com/digiterra \
+  --set existingSecret=digiterra-secrets
+```
+
+`DIGITERRA_BUNDLE_KEY` signs exported model bundles. Without it the app writes a key file to its data directory, and that key changes on each restart unless persistence is on, so bundles exported before a restart no longer verify. `DIGITERRA_SHARED_SECRET` in the same Secret accepts a request whose `X-DiGiTerra-Token` header has the same value, for a deployment without a proxy. The liveness and readiness probes use `/health`, which needs no identity.
 
 ### Persistence
 
@@ -67,18 +96,20 @@ helm upgrade --install digiterra deploy/helm/digiterra \
 
 `deploy/helm/digiterra/values.yaml` defines:
 
-- `replicaCount`: number of pods (default 1). Session state is in process memory, so more than one replica splits sessions across pods.
+- `replicaCount`: number of pods. Keep the default of 1. Sessions, trained models, and rate-limit counters are in process memory, so a second replica does not see the first one's sessions.
 - `image.repository`, `image.tag`: image to run. The repository has no default.
 - `service.port`: Service port and `containerPort` (default 5000). The Dockerfile `CMD` binds gunicorn to 5000, so a different value needs a matching change to the Dockerfile.
 - `persistence.enabled`, `persistence.size`, `persistence.storageClassName`: PVC settings.
 - `ingress.enabled`, `ingress.className`, `ingress.hosts`, `ingress.tls`: Ingress settings.
-- `resources`: CPU and memory requests and limits.
-- `env`: `DIGITERRA_HOST`, `DIGITERRA_PORT`, and the upload limit variables.
+- `resources`: CPU and memory requests and limits (default request 500m and 2Gi, limit 2 CPUs and 4Gi).
+- `existingSecret`: name of a Kubernetes Secret whose keys become environment variables.
+- `env`: `DIGITERRA_PROFILE` (default `server`), `DIGITERRA_TRUSTED_PROXIES`, `DIGITERRA_AUTH_HEADER`, `DIGITERRA_HOST`, `DIGITERRA_PORT`, and the upload limit variables.
 
 ## Production settings
 
 - Workers: one gunicorn worker process, because session state is in process memory, with `--worker-class gthread --threads 8` so an open progress stream does not hold up other requests. The thread count is the ceiling on concurrent requests, including open streams.
 - HTTPS: a reverse proxy or an Ingress with TLS in front of the app.
-- Secrets: none in the repository. Credentials, if any, come from environment variables or a secret manager.
+- Secrets: none in the repository. `DIGITERRA_BUNDLE_KEY` and `DIGITERRA_SHARED_SECRET` come from a Kubernetes Secret (`existingSecret`) or the environment.
+- Response headers: every response has Content-Security-Policy, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, and Permissions-Policy, set in `core/security.py`.
 - Logging: `LOG_LEVEL=INFO`, or `DEBUG` for troubleshooting. Logs go to stderr and, when the directory is writable, to `LOG_DIR` from `python_scripts/config.py`.
 - Paths: `DIGITERRA_BASE_DIR`, `DIGITERRA_APP_SUPPORT_DIR`, `DIGITERRA_OUTPUT_DIR`, and `URL_PREFIX`. When `URL_PREFIX` is set, both `/` and `/<prefix>/` are served.

@@ -58,7 +58,7 @@ coverage.xml
 venv/
 ENV/
 env/
-.venv
+.venv*
 
 # Jupyter
 .ipynb_checkpoints/

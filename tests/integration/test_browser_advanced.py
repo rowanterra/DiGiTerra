@@ -20,8 +20,10 @@ playwright_sync = pytest.importorskip("playwright.sync_api")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXAMPLES = os.path.join(ROOT, "examples")
+# Predicates are written as functions: the page's Content-Security-Policy has no
+# 'unsafe-eval', and Playwright evaluates a bare expression string with eval.
 RESULTS_STEP_CURRENT = (
-    "document.querySelector('#narrativeFlow .narrative-step[data-step=\"results\"].is-current') !== null"
+    "() => document.querySelector('#narrativeFlow .narrative-step[data-step=\"results\"].is-current') !== null"
 )
 
 
@@ -669,7 +671,7 @@ def test_the_example_path_runs_from_the_welcome_screen_to_a_prediction(live_sess
     p.wait_for_timeout(900)
 
     # The tutorial's model is chosen for the example once Modeling opens.
-    p.wait_for_function("document.getElementById('simpleClassModels').value === 'RF_classifier'", timeout=5000)
+    p.wait_for_function("() => document.getElementById('simpleClassModels').value === 'RF_classifier'", timeout=5000)
     p.wait_for_timeout(400)
     with p.expect_response(lambda r: r.url.endswith("/process"), timeout=180000) as run:
         p.click("#processButton", force=True)
@@ -682,7 +684,9 @@ def test_the_example_path_runs_from_the_welcome_screen_to_a_prediction(live_sess
     # The way on appears only once there is a model to apply. The page's own button
     # is hidden; the rail repeats it as the one forward step, with the same label.
     p.wait_for_selector("#continueToInferenceButton", state="attached", timeout=30000)
-    p.wait_for_function("document.getElementById('narrativeNext').textContent === 'Continue to Inference on New Data'")
+    p.wait_for_function(
+        "() => document.getElementById('narrativeNext').textContent === 'Continue to Inference on New Data'"
+    )
     assert p.is_visible("#narrativeNext")
     assert not p.is_visible("#continueToInferenceButton")
     p.click("#narrativeNext")

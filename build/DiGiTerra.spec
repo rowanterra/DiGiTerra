@@ -83,9 +83,17 @@ coll = COLLECT(
 #   3. Save the .icns file to static/Terra_Axe_Logo.icns
 #   4. Then set icon to the path below (optional)
 _ICNS = os.path.join(_PROJECT_ROOT, "static", "Terra_Axe_Logo.icns")
+# The version shown in Finder and About comes from pyproject.toml, so the app
+# and the package cannot report different numbers.
+with open(os.path.join(_PROJECT_ROOT, "pyproject.toml"), "rb") as _fh:
+    import tomllib
+
+    _VERSION = tomllib.load(_fh)["project"]["version"]
 app = BUNDLE(
     coll,
     name="DiGiTerra.app",
     icon=_ICNS if os.path.exists(_ICNS) else None,
     bundle_identifier=None,
+    version=_VERSION,
+    info_plist={"CFBundleShortVersionString": _VERSION, "CFBundleVersion": _VERSION},
 )
