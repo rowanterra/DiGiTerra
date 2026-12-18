@@ -118,7 +118,7 @@ predictionForm.addEventListener('submit', async (e) => {
             const spreadUrl = data.spread_visualization ? versioned(data.spread_visualization, data.spread_visualization_version) : '';
             const perfUrl = trainingViz ? (trainingPerfUrl || trainingVizUrl) : '';
             const graphicChoices = [
-                mapUrl ? { key: 'map', label: 'Feature space', url: mapUrl, alt: 'New rows on the first two principal components of the training features', note: 'Training rows are colored by the target and new rows are outlined. A new row outside the training cloud is an extrapolation.' } : null,
+                mapUrl ? { key: 'map', label: 'Feature space', url: mapUrl, alt: 'New rows on the first two principal components of the training features', note: 'Training rows are colored by the target and new rows are outlined. New rows outside the training points are extrapolations.' } : null,
                 inferenceVizUrl ? { key: 'measured', label: 'Predicted and measured values', url: inferenceVizUrl, alt: 'Predicted and measured values for the training, test, and new rows', note: 'New rows with a measured value in the file are drawn at that value with the 90% interval. The right panel shows every new row.' } : null,
                 spreadUrl ? { key: 'spread', label: 'Feature spread', url: spreadUrl, alt: 'Feature spread of training rows and new rows', note: 'Each feature in the training rows (filled) and the new rows (hatched).' } : null,
                 perfUrl ? { key: 'performance', label: 'Model performance', url: perfUrl, alt: 'Training performance', note: 'Training and test performance of the model.' } : null,

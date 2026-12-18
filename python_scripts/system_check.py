@@ -332,7 +332,6 @@ def run_estimate(rows: int, features: int, model: str | None = None, mode: str =
         elif slow_model:
             alt = LINEAR_ALTERNATIVE.get(model)
             lighter = (
-                "The fit time of this model grows with the square of the row count. "
                 f"A random sample of {SAMPLE_ROWS:,} rows"
                 + (f", or {alt}, fits much faster." if alt else " fits much faster.")
             )
