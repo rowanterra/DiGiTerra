@@ -58,3 +58,25 @@ def test_a_path_outside_the_output_folder_is_refused(tmp_path, name):
 def test_a_missing_file_returns_none(tmp_path):
     (tmp_path / "abc123").mkdir()
     assert resolve_download_source(tmp_path, "nothing.xlsx") is None
+
+
+def test_the_save_dialog_opens_in_downloads_or_home(tmp_path, monkeypatch):
+    from core.desktop import default_save_directory
+
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    assert default_save_directory() == str(tmp_path)
+    (tmp_path / "Downloads").mkdir()
+    assert default_save_directory() == str(tmp_path / "Downloads")
+
+
+def test_the_unsupported_result_message_is_dropped():
+    import logging
+
+    from core.desktop import _IgnoreUnsupportedResult
+
+    f = _IgnoreUnsupportedResult()
+    message = "WebKitJavascriptError: Unsupported result type"
+    drop = logging.LogRecord("pywebview", logging.ERROR, "", 0, message, None, None)
+    keep = logging.LogRecord("pywebview", logging.ERROR, "", 0, "Some other error", None, None)
+    assert not f.filter(drop)
+    assert f.filter(keep)

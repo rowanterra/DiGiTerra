@@ -23,6 +23,32 @@ LOG_DIR = config.LOG_DIR
 LOG_FILE = LOG_DIR / "digiterra.log"
 
 
+def default_save_directory() -> str:
+    """Folder the Save dialog opens in: Downloads when it exists, else home.
+
+    Without a directory the GTK dialog on Linux opens in the working folder,
+    which in the built app is the bundle's _internal folder.
+    """
+    home = Path.home()
+    downloads = home / "Downloads"
+    return str(downloads if downloads.is_dir() else home)
+
+
+class _IgnoreUnsupportedResult(logging.Filter):
+    """Drop the pywebview GTK message "Unsupported result type". WebKit logs it
+    when a bridge call returns a value it does not convert; the save still
+    completes."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        text = record.getMessage()
+        if record.exc_info and record.exc_info[1] is not None:
+            text += " " + str(record.exc_info[1])
+        return "Unsupported result type" not in text
+
+
+logging.getLogger("pywebview").addFilter(_IgnoreUnsupportedResult())
+
+
 def resolve_download_source(output_dir, filename: str) -> Path | None:
     """Return the file to save for a name sent by the page, or None.
 
@@ -105,6 +131,7 @@ class DesktopApi:
                 try:
                     result = window.create_file_dialog(
                         webview.SAVE_DIALOG,
+                        directory=default_save_directory(),
                         save_filename=download_name or filename,
                     )
                     logging.debug("File dialog opened using window instance")
@@ -115,6 +142,7 @@ class DesktopApi:
                 try:
                     result = webview.create_file_dialog(
                         webview.SAVE_DIALOG,
+                        directory=default_save_directory(),
                         save_filename=download_name or filename,
                     )
                     logging.debug("File dialog opened using module-level function")
