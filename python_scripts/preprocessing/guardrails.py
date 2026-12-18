@@ -130,7 +130,8 @@ def run_guardrails(
             report.add(
                 "duplicate_rows",
                 "warn",
-                f"{n_dup:,} rows are exact duplicates across the modeling columns. A duplicate in "
+                (f"{n_dup:,} rows are exact duplicates" if n_dup != 1 else "1 row is an exact duplicate")
+                + " across the modeling columns. A duplicate in "
                 "both sides of the split inflates the test score.",
             )
 

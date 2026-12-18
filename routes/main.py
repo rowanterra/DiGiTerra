@@ -44,6 +44,10 @@ EXAMPLE_FILES = {
     "iris_clustering.csv",
     "wine_clustering.csv",
     "breast_cancer_clustering.csv",
+    "diabetes_example.csv",
+    "diabetes_new.csv",
+    "iris_clustering_example.csv",
+    "iris_clustering_new.csv",
 }
 
 

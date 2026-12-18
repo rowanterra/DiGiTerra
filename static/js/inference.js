@@ -26,8 +26,10 @@ predictionForm.addEventListener('submit', async (e) => {
             // it reads "Predicted <target column>".
             const targetName = (data.training_target_summary && data.training_target_summary.summary
                 && data.training_target_summary.summary[0] && data.training_target_summary.summary[0].column) || 'target';
+            const isCluster = data.model_type === 'cluster';
             const summary = (data.summary || []).map(row => (
-                row && row.column === 'Predicted_Target' ? { ...row, column: `Predicted ${targetName}` } : row));
+                row && row.column === 'Predicted_Target'
+                    ? { ...row, column: isCluster ? 'Cluster' : `Predicted ${targetName}` } : row));
             const preview = data.predictions_preview || {};
             const trainingViz = data.training_visualization;
             const trainingVizVersion = data.training_visualization_version || Date.now();
@@ -118,7 +120,9 @@ predictionForm.addEventListener('submit', async (e) => {
             const spreadUrl = data.spread_visualization ? versioned(data.spread_visualization, data.spread_visualization_version) : '';
             const perfUrl = trainingViz ? (trainingPerfUrl || trainingVizUrl) : '';
             const graphicChoices = [
-                mapUrl ? { key: 'map', label: 'Feature space', url: mapUrl, alt: 'New rows on the first two principal components of the training features', note: 'Training rows are colored by the target and new rows are outlined. New rows outside the training points are extrapolations.' } : null,
+                mapUrl ? { key: 'map', label: 'Feature space', url: mapUrl, alt: 'New rows on the first two principal components of the training features', note: data.model_type === 'cluster'
+                    ? 'Training rows are gray and new rows are outlined. New rows outside the training points are extrapolations.'
+                    : 'Training rows are colored by the target and new rows are outlined. New rows outside the training points are extrapolations.' } : null,
                 inferenceVizUrl ? { key: 'measured', label: 'Predicted and measured values', url: inferenceVizUrl, alt: 'Predicted and measured values for the training, test, and new rows', note: 'New rows with a measured value in the file are drawn at that value with the 90% interval. The right panel shows every new row.' } : null,
                 spreadUrl ? { key: 'spread', label: 'Feature spread', url: spreadUrl, alt: 'Feature spread of training rows and new rows', note: 'Each feature in the training rows (filled) and the new rows (hatched).' } : null,
                 perfUrl ? { key: 'performance', label: 'Model performance', url: perfUrl, alt: 'Training performance', note: 'Training and test performance of the model.' } : null,
@@ -160,7 +164,7 @@ predictionForm.addEventListener('submit', async (e) => {
             `
             showApplicabilityLine(data.applicability_summary)
             showUncertaintyLine(data.uncertainty_summary)
-            showCheckBlock(data.check)
+            if (data.model_type !== 'cluster') showCheckBlock(data.check)
             // The example rows were drawn from a known species each, so the page can
             // say how many came back the way they were drawn. Only for those rows:
             // a person's own file has no key to compare against.

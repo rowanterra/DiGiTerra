@@ -215,7 +215,10 @@ def run_predict(
                 pred_cols = [c for c in pred_df.columns if c.startswith("Predicted_")]
                 for col in pred_cols:
                     s = pred_df[col]
-                    if pd.api.types.is_numeric_dtype(s):
+                    # A cluster label is a category, so a clustering run is counted per
+                    # cluster rather than summarized as a number.
+                    is_cluster = store.get("model_type") == "cluster"
+                    if pd.api.types.is_numeric_dtype(s) and not is_cluster:
                         q = s.quantile([0.25, 0.5, 0.75]).tolist()
                         summary.append(
                             {

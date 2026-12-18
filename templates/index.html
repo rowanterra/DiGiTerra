@@ -58,8 +58,22 @@
                 <div class="welcome-action">
                     <button class="welcomebutton" id='startModelingButton' aria-label="Start modeling process">Start Modeling</button>
                 </div>
-                <div class="welcome-action">
-                    <button type="button" class="welcomebutton welcomebutton--secondary" id="tryExampleButton" aria-label="Try an example with the built-in penguins data set">Try an Example</button>
+                <div class="welcome-action welcome-example">
+                    <button type="button" class="welcomebutton welcomebutton--secondary" id="tryExampleMenu" aria-haspopup="true" aria-expanded="false" aria-controls="exampleMenu">Try an Example</button>
+                    <div class="example-menu" id="exampleMenu" hidden>
+                        <button type="button" class="example-choice" id="tryExampleButton" data-example="penguins">
+                            <span class="example-choice-name">Classification</span>
+                            <span class="example-choice-note">Penguin species from bill, flipper and body mass</span>
+                        </button>
+                        <button type="button" class="example-choice" id="tryRegressionExample" data-example="diabetes">
+                            <span class="example-choice-name">Regression</span>
+                            <span class="example-choice-note">Diabetes progression from ten baseline measurements</span>
+                        </button>
+                        <button type="button" class="example-choice" id="tryClusteringExample" data-example="iris">
+                            <span class="example-choice-name">Clustering</span>
+                            <span class="example-choice-note">Iris flowers grouped by sepal and petal size</span>
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

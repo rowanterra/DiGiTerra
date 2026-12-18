@@ -163,7 +163,7 @@ def plot_feature_map(
         if mask.any():
             ax.scatter(
                 new_xy[mask, 0], new_xy[mask, 1], s=52, marker="D", facecolors="black", edgecolors="black",
-                label="new rows unlike the training rows", zorder=4,
+                label="new rows far from the training rows", zorder=4,
             )
     ex = record.get("explained") or [0.0, 0.0]
     ax.set_xlabel(f"PC1 ({100 * ex[0]:.0f}% of variance)", fontsize=9)

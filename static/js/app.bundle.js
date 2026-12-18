@@ -1702,6 +1702,35 @@ const EXAMPLE_PREFILL = {
     model: 'RF_classifier',
 };
 
+/* The three examples on the welcome screen, one per task. The regression and
+   clustering files are numeric and complete, so they need only the task, the
+   columns, the seed and the model. Each has a held-out file of new rows for the
+   Inference page; the regression file carries the measured value beside it. */
+const EXAMPLES = {
+    penguins: {
+        file: 'penguins.csv',
+        newRows: 'penguins_new.csv',
+        rowsNote: '22 rows drawn from the three species, with no blanks.',
+        prefill: EXAMPLE_PREFILL,
+        modelSelect: 'simpleClassModels',
+    },
+    diabetes: {
+        file: 'diabetes_example.csv',
+        newRows: 'diabetes_new.csv',
+        rowsNote: '20 patients held out of the training file, with the measured progression beside them.',
+        modelSelect: 'simpleNModels',
+        prefill: { outputType1: 'Numeric', indicators: 'A-J', predictors: 'K', corrCols: 'A-K', seedValue: '33', model: 'RF' },
+    },
+    iris: {
+        file: 'iris_clustering_example.csv',
+        newRows: 'iris_clustering_new.csv',
+        rowsNote: '15 flowers held out of the training file.',
+        modelSelect: 'simpleClModels',
+        prefill: { outputType1: 'Cluster', indicators: 'A-D', corrCols: 'A-D', seedValue: '33', model: 'kmeans', fields: { Kmeansn_clusters: '3' } },
+    },
+};
+
+
 /* Set a value and tell the page, so a section that opens on change opens now. */
 function setExampleField(id, value) {
     const el = document.getElementById(id);
@@ -1715,39 +1744,46 @@ function setExampleField(id, value) {
 /* Fill the preprocessing form with the tutorial's run.
    The order matters: the select that reveals a section is set before the field
    inside it, or the field is written into a section that is still closed. */
-function applyExamplePrefill() {
-    setExampleField('outputType1', EXAMPLE_PREFILL.outputType1);
-    setExampleField('indicators', EXAMPLE_PREFILL.indicators);
-    setExampleField('predictors', EXAMPLE_PREFILL.predictors);
-    setExampleField('corrCols', EXAMPLE_PREFILL.corrCols);
+function applyExamplePrefill(key = 'penguins') {
+    const example = EXAMPLES[key] || EXAMPLES.penguins;
+    const prefill = example.prefill;
+    setExampleField('outputType1', prefill.outputType1);
+    setExampleField('indicators', prefill.indicators);
+    if (prefill.predictors) setExampleField('predictors', prefill.predictors);
+    setExampleField('corrCols', prefill.corrCols);
 
-    // Remove the rows with a blank: the scope first, then the action.
-    setExampleField('missScopeAll', true);
-    setExampleField('imputeStrategy', EXAMPLE_PREFILL.imputeStrategy);
+    if (key === 'penguins') {
+        // Remove the rows with a blank: the scope first, then the action.
+        setExampleField('missScopeAll', true);
+        setExampleField('imputeStrategy', prefill.imputeStrategy);
 
-    // island and sex are text, so the transformer section has to open first.
-    setExampleField('useTransformer', EXAMPLE_PREFILL.useTransformer);
-    setExampleField('transformerColumn', EXAMPLE_PREFILL.transformerColumn);
+        // island and sex are text, so the transformer section has to open first.
+        setExampleField('useTransformer', prefill.useTransformer);
+        setExampleField('transformerColumn', prefill.transformerColumn);
 
-    // Stratify on the species column, which is what the tutorial's step 5 asks for.
-    setExampleField('scalingYesNo', EXAMPLE_PREFILL.scalingYesNo);
-    setExampleField('specificVariableSelect', EXAMPLE_PREFILL.specificVariableSelect);
+        // Stratify on the species column, which is what the tutorial's step 5 asks for.
+        setExampleField('scalingYesNo', prefill.scalingYesNo);
+        setExampleField('specificVariableSelect', prefill.specificVariableSelect);
+    }
 
-    setExampleField('seedValue', EXAMPLE_PREFILL.seedValue);
-    prefillExampleModel();
+    setExampleField('seedValue', prefill.seedValue);
+    prefillExampleModel(example);
 }
 
 /* Choose the tutorial's model once the Modeling view opens, so the example run is
    one click from there. The view is revealed by a class change after preprocessing,
    so the choice waits for that; it is made once, and only into an empty select, so a
    person's own choice is never overwritten. */
-function prefillExampleModel() {
+function prefillExampleModel(example = EXAMPLES.penguins) {
     const host = document.getElementById('columnSelection');
-    const select = document.getElementById('simpleClassModels');
+    const select = document.getElementById(example.modelSelect);
     if (!host || !select) return;
     const fill = () => {
         if (host.classList.contains('hidden')) return false;
-        if (!select.value) setExampleField('simpleClassModels', EXAMPLE_PREFILL.model);
+        if (!select.value) {
+            setExampleField(example.modelSelect, example.prefill.model);
+            Object.entries(example.prefill.fields || {}).forEach(([id, value]) => setExampleField(id, value));
+        }
         return true;
     };
     if (fill()) return;
@@ -1789,45 +1825,47 @@ function initExampleMenu() {
 }
 
 function initTryExample() {
-    const button = document.getElementById('tryExampleButton');
-    if (!button) return;
-    button.addEventListener('click', async () => {
-        const name = 'penguins.csv';
-        const input = document.getElementById('file');
-        const form = document.getElementById('uploadForm');
-        if (!input || !form) return;
-        // The menu closes on the choice, so the progress text is shown on the menu button.
-        const label = document.getElementById('tryExampleMenu') || button;
-        const original = label.textContent;
-        button.disabled = true;
-        label.disabled = true;
-        label.textContent = 'Loading the example...';
-        try {
-            const response = await fetch(`${API_ROOT}/example-data/${name}`);
-            if (!response.ok) throw new Error('status ' + response.status);
-            const blob = await response.blob();
-            const transfer = new DataTransfer();
-            transfer.items.add(new File([blob], name, { type: 'text/csv' }));
-            input.files = transfer.files;
-            if (typeof showTab === 'function') showTab('upload');
-            // The prefill runs on the upload's own response rather than on a timer,
-            // so the fields are set once the columns the app read are on the page.
-            const fill = (event) => {
-                if (!event || !event.detail || event.detail.ok !== false) applyExamplePrefill();
-            };
-            document.addEventListener('digiterra:upload-complete', fill, { once: true });
-            form.requestSubmit();
-        } catch (err) {
-            console.error('Example not loaded:', err);
-            button.disabled = false;
-            label.disabled = false;
-            label.textContent = original;
-            const box = document.getElementById('uploadErrorDiv') || document.getElementById('errorDiv');
-            if (box && typeof showError === 'function') {
-                showError(box, 'DiGiTerra cannot load the example file. Choose a file instead.');
-            }
-        }
+    document.querySelectorAll('#exampleMenu [data-example]').forEach((button) => {
+        button.addEventListener('click', () => loadExample(button.dataset.example, button));
     });
+}
+
+async function loadExample(key, button) {
+    const example = EXAMPLES[key];
+    const input = document.getElementById('file');
+    const form = document.getElementById('uploadForm');
+    if (!example || !input || !form) return;
+    // The menu closes on the choice, so the progress text is shown on the menu button.
+    const label = document.getElementById('tryExampleMenu') || button;
+    const original = label.textContent;
+    label.disabled = true;
+    label.textContent = 'Loading the example...';
+    try {
+        const response = await fetch(`${API_ROOT}/example-data/${example.file}`);
+        if (!response.ok) throw new Error('status ' + response.status);
+        const blob = await response.blob();
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([blob], example.file, { type: 'text/csv' }));
+        input.files = transfer.files;
+        if (typeof showTab === 'function') showTab('upload');
+        // The prefill runs on the upload's own response rather than on a timer,
+        // so the fields are set once the columns the app read are on the page.
+        const fill = (event) => {
+            if (!event || !event.detail || event.detail.ok !== false) applyExamplePrefill(key);
+        };
+        document.addEventListener('digiterra:upload-complete', fill, { once: true });
+        form.requestSubmit();
+        label.disabled = false;
+        label.textContent = original;
+    } catch (err) {
+        console.error('Example not loaded:', err);
+        label.disabled = false;
+        label.textContent = original;
+        const box = document.getElementById('uploadErrorDiv') || document.getElementById('errorDiv');
+        if (box && typeof showError === 'function') {
+            showError(box, 'DiGiTerra cannot load the example file. Choose a file instead.');
+        }
+    }
 }
 
 
@@ -1922,14 +1960,21 @@ function initHeaderPresets() {
 /* The example rows for the inference page.
    Shown only for a session that loaded penguins.csv, because the file holds that
    file's six indicator columns and nothing else would accept them. */
+function loadedExample() {
+    if (typeof uploadedFileName !== 'string') return null;
+    return Object.values(EXAMPLES).find((example) => example.file === uploadedFileName) || null;
+}
+
 function penguinsIsLoaded() {
-    return typeof uploadedFileName === 'string' && uploadedFileName === 'penguins.csv';
+    return loadedExample() !== null;
 }
 
 function updateExampleRowsVisibility() {
     const button = document.getElementById('usePenguinRowsButton');
     const note = document.getElementById('usePenguinRowsNote');
     const show = penguinsIsLoaded();
+    const example = loadedExample();
+    if (note && example) note.textContent = `${example.rowsNote} Nothing is uploaded from this computer.`;
     if (button) button.classList.toggle('hidden', !show);
     if (note) note.classList.toggle('hidden', !show);
 }
@@ -1954,13 +1999,14 @@ function initUsePenguinRows() {
         button.disabled = true;
         button.textContent = 'Loading the rows...';
         try {
-            const response = await fetch(`${API_ROOT}/example-data/penguins_new.csv`);
+            const rowsFile = (loadedExample() || EXAMPLES.penguins).newRows;
+            const response = await fetch(`${API_ROOT}/example-data/${rowsFile}`);
             if (!response.ok) throw new Error('status ' + response.status);
             const blob = await response.blob();
             const transfer = new DataTransfer();
-            transfer.items.add(new File([blob], 'penguins_new.csv', { type: 'text/csv' }));
+            transfer.items.add(new File([blob], rowsFile, { type: 'text/csv' }));
             input.files = transfer.files;
-            window.digiterraExampleRows = true;
+            window.digiterraExampleRows = rowsFile === 'penguins_new.csv';
             form.requestSubmit();
         } catch (err) {
             console.error('Example rows not loaded:', err);
@@ -9006,8 +9052,10 @@ predictionForm.addEventListener('submit', async (e) => {
             // it reads "Predicted <target column>".
             const targetName = (data.training_target_summary && data.training_target_summary.summary
                 && data.training_target_summary.summary[0] && data.training_target_summary.summary[0].column) || 'target';
+            const isCluster = data.model_type === 'cluster';
             const summary = (data.summary || []).map(row => (
-                row && row.column === 'Predicted_Target' ? { ...row, column: `Predicted ${targetName}` } : row));
+                row && row.column === 'Predicted_Target'
+                    ? { ...row, column: isCluster ? 'Cluster' : `Predicted ${targetName}` } : row));
             const preview = data.predictions_preview || {};
             const trainingViz = data.training_visualization;
             const trainingVizVersion = data.training_visualization_version || Date.now();
@@ -9098,7 +9146,9 @@ predictionForm.addEventListener('submit', async (e) => {
             const spreadUrl = data.spread_visualization ? versioned(data.spread_visualization, data.spread_visualization_version) : '';
             const perfUrl = trainingViz ? (trainingPerfUrl || trainingVizUrl) : '';
             const graphicChoices = [
-                mapUrl ? { key: 'map', label: 'Feature space', url: mapUrl, alt: 'New rows on the first two principal components of the training features', note: 'Training rows are colored by the target and new rows are outlined. New rows outside the training points are extrapolations.' } : null,
+                mapUrl ? { key: 'map', label: 'Feature space', url: mapUrl, alt: 'New rows on the first two principal components of the training features', note: data.model_type === 'cluster'
+                    ? 'Training rows are gray and new rows are outlined. New rows outside the training points are extrapolations.'
+                    : 'Training rows are colored by the target and new rows are outlined. New rows outside the training points are extrapolations.' } : null,
                 inferenceVizUrl ? { key: 'measured', label: 'Predicted and measured values', url: inferenceVizUrl, alt: 'Predicted and measured values for the training, test, and new rows', note: 'New rows with a measured value in the file are drawn at that value with the 90% interval. The right panel shows every new row.' } : null,
                 spreadUrl ? { key: 'spread', label: 'Feature spread', url: spreadUrl, alt: 'Feature spread of training rows and new rows', note: 'Each feature in the training rows (filled) and the new rows (hatched).' } : null,
                 perfUrl ? { key: 'performance', label: 'Model performance', url: perfUrl, alt: 'Training performance', note: 'Training and test performance of the model.' } : null,
@@ -9140,7 +9190,7 @@ predictionForm.addEventListener('submit', async (e) => {
             `
             showApplicabilityLine(data.applicability_summary)
             showUncertaintyLine(data.uncertainty_summary)
-            showCheckBlock(data.check)
+            if (data.model_type !== 'cluster') showCheckBlock(data.check)
             // The example rows were drawn from a known species each, so the page can
             // say how many came back the way they were drawn. Only for those rows:
             // a person's own file has no key to compare against.
