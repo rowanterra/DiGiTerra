@@ -251,10 +251,10 @@ def write_to_excelRegression(
     worksheet.write("B1", data["filename"])
     worksheet.write("A2", "Features")
     indicator_list = indicator_names.tolist() if hasattr(indicator_names, "tolist") else list(indicator_names)
-    worksheet.write("B2", f"{[str(i)[:10] for i in indicator_list]}")
+    worksheet.write("B2", f"{[str(i) for i in indicator_list]}")
     worksheet.write("A3", "Targets")
     predictor_list = predictor_names.tolist() if hasattr(predictor_names, "tolist") else list(predictor_names)
-    worksheet.write("B3", f"{[str(p)[:10] for p in predictor_list]}")
+    worksheet.write("B3", f"{[str(p) for p in predictor_list]}")
     worksheet.write("A4", "Stratify Variable")
     worksheet.write("B4", stratify_name)
     worksheet.write("A5", "Scaling")
@@ -409,6 +409,20 @@ def write_to_excelRegression(
 write_to_excel = write_to_excelRegression
 
 
+_REPORT_SUMMARY_KEYS = {"accuracy", "macro avg", "weighted avg", "micro avg", "samples avg"}
+
+
+def _class_labels(report, cm):
+    """Class names for the rows and columns of the confusion matrix, read from the
+    classification report; numbers when the report does not name every class."""
+    n = cm.shape[0]
+    if isinstance(report, dict):
+        labels = [str(k) for k in report if k not in _REPORT_SUMMARY_KEYS]
+        if len(labels) == n:
+            return labels
+    return [str(i) for i in range(n)]
+
+
 def write_to_excelClassifier(
     data,
     indicator_names,
@@ -439,10 +453,10 @@ def write_to_excelClassifier(
     worksheet.write("B1", data["filename"])
     worksheet.write("A2", "Features")
     indicator_list = indicator_names.tolist() if hasattr(indicator_names, "tolist") else list(indicator_names)
-    worksheet.write("B2", f"{[str(i)[:10] for i in indicator_list]}")
+    worksheet.write("B2", f"{[str(i) for i in indicator_list]}")
     worksheet.write("A3", "Targets")
     predictor_list = predictor_names.tolist() if hasattr(predictor_names, "tolist") else list(predictor_names)
-    worksheet.write("B3", f"{[str(p)[:10] for p in predictor_list]}")
+    worksheet.write("B3", f"{[str(p) for p in predictor_list]}")
     worksheet.write("A4", "Stratify Variable")
     worksheet.write("B4", stratify_name)
     worksheet.write("A5", "Scaling")
@@ -485,12 +499,18 @@ def write_to_excelClassifier(
                 row += 1
         row += 1
 
-    # Add confusion matrix
+    # Add confusion matrix, labeled by class. The classification report lists the
+    # classes in the order confusion_matrix uses (sorted labels), so its keys name
+    # the rows and columns. Rows are true classes, columns are predicted classes.
+    class_labels = _class_labels(report, cm)
     col = 1
-    worksheet3.write(row, 0, "Confusion Matrix")
+    worksheet3.write(row, 0, "Confusion Matrix (rows true, columns predicted)")
+    for j, label in enumerate(class_labels):
+        worksheet3.write(row, col + j + 1, label)
     for i in range(cm.shape[0]):
+        worksheet3.write(row + i + 1, col, class_labels[i])
         for j in range(cm.shape[1]):
-            worksheet3.write(row + i + 1, col + j, cm[i, j])
+            worksheet3.write(row + i + 1, col + j + 1, cm[i, j])
 
     row += cm.shape[0] + 2
 
@@ -557,8 +577,12 @@ def write_to_excelClassifier(
                 report_df.to_excel(writer, sheet_name="Classification Report", index=False)
 
         # Confusion Matrix as DataFrame
-        cm_df = pd.DataFrame(cm)
-        cm_df.to_excel(writer, sheet_name="Confusion Matrix", index=False)
+        cm_df = pd.DataFrame(
+            cm,
+            index=pd.Index(class_labels, name="True class"),
+            columns=[f"Predicted {label}" for label in class_labels],
+        )
+        cm_df.to_excel(writer, sheet_name="Confusion Matrix", index=True)
 
         # Additional Metrics as DataFrame
         if additional_metrics:
@@ -684,7 +708,7 @@ def write_to_excelCluster(
     worksheet.write("B1", data["filename"])
     worksheet.write("A2", "Features")
     indicator_list = indicator_names.tolist() if hasattr(indicator_names, "tolist") else list(indicator_names)
-    worksheet.write("B2", f"{[str(i)[:10] for i in indicator_list]}")
+    worksheet.write("B2", f"{[str(i) for i in indicator_list]}")
     worksheet.write("A3", "Stratify Variable")
     worksheet.write("B3", stratify_name)
     worksheet.write("A4", "Scaling")
