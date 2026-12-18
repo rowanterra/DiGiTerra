@@ -316,3 +316,23 @@ def test_a_five_row_classification_run_finishes(client):
         time.sleep(0.25)
     assert res is not None
     assert "out of bounds" not in str(res.get("error", ""))
+
+
+def test_the_desktop_wait_outlasts_a_slow_first_start_and_stops_when_the_server_dies():
+    """A first launch took about 35 s; the old 10 s wait showed an error window."""
+    import socket
+    import threading
+
+    from core import desktop
+
+    assert desktop.SERVER_START_TIMEOUT_SECONDS >= 120
+    dead = threading.Thread(target=lambda: None)
+    dead.start()
+    dead.join()
+    started = time.time()
+    assert desktop._wait_for_server("127.0.0.1", 9, timeout=30, thread=dead) is False
+    assert time.time() - started < 5
+    with socket.socket() as srv:
+        srv.bind(("127.0.0.1", 0))
+        srv.listen()
+        assert desktop._wait_for_server("127.0.0.1", srv.getsockname()[1], timeout=5) is True

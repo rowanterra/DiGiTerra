@@ -25,8 +25,8 @@ LOG_FILE = LOG_DIR / "digiterra.log"
 
 class DesktopApi:
     def __init__(self, output_dir: Path, window=None) -> None:
-        self.output_dir = output_dir
-        self.window = window
+        self._output_dir = output_dir
+        self._window = window
         self._saving = False
 
     def test_api(self) -> str:
@@ -46,7 +46,7 @@ class DesktopApi:
             # filename arrives from page JavaScript. Path's / operator discards the
             # base when the right operand is absolute, so an unchecked value here
             # would copy any file the user can read to wherever the dialog points.
-            base = Path(self.output_dir).resolve()
+            base = Path(self._output_dir).resolve()
             source_path = (base / filename).resolve()
             try:
                 source_path.relative_to(base)
@@ -57,12 +57,12 @@ class DesktopApi:
                 logging.error("Download source not found: %s", source_path)
                 return False
 
-            window = self.window
+            window = self._window
             if window is None:
                 try:
                     if webview.windows:
                         window = webview.windows[0]
-                        self.window = window
+                        self._window = window
                 except (AttributeError, IndexError) as e:
                     logging.warning("Could not access webview.windows: %s", e)
 
@@ -133,9 +133,17 @@ def _find_free_port():
         return sock.getsockname()[1]
 
 
-def _wait_for_server(host, port, timeout=10.0):
+# The first launch after an install builds the matplotlib font cache and imports
+# the scientific stack from a cold disk, which took about 35 s on a 2026 Mac, so a
+# 10 s wait showed the error window although the server came up later.
+SERVER_START_TIMEOUT_SECONDS = 180.0
+
+
+def _wait_for_server(host, port, timeout=SERVER_START_TIMEOUT_SECONDS, thread=None):
     deadline = time.time() + timeout
     while time.time() < deadline:
+        if thread is not None and not thread.is_alive():
+            return False
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.settimeout(0.5)
             if sock.connect_ex((host, port)) == 0:
@@ -198,7 +206,7 @@ def main():
         )
         server_thread.start()
 
-        if not _wait_for_server(host, port):
+        if not _wait_for_server(host, port, thread=server_thread):
             raise RuntimeError("Failed to start DiGiTerra server.")
 
         window = webview.create_window(
@@ -208,7 +216,7 @@ def main():
             min_size=(1024, 768),
             resizable=True,
         )
-        api.window = window
+        api._window = window
         webview.start(debug=debug)
     except Exception as error:
         _log_exception("Desktop app failed to launch", error)

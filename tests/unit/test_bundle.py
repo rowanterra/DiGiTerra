@@ -90,7 +90,7 @@ def test_manifest_and_model_card_are_written_with_the_run():
     assert manifest["environment"]["packages"]["scikit-learn"]
     assert manifest["baseline"]["kind"] == "regression"
     assert manifest["request"]["testSize"] == BASE["testSize"]
-    card = (vis_dir / "model_card.html").read_text()
+    card = (vis_dir / "model_card.html").read_text(encoding="utf-8")
     assert "<script" not in card
     assert manifest["data"]["sha256"] in card
     assert "R² (validation)" in card

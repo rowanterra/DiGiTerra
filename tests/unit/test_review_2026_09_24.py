@@ -127,18 +127,19 @@ def test_seed_zero_is_a_seed_and_a_blank_seed_draws_one():
     assert r1["accuracy"] == r2["accuracy"]
 
 
-def test_cross_validation_follows_a_grouped_split():
+def test_cross_validation_follows_a_grouped_split(tmp_path):
     """Pipeline finding 5c: grouped holdout and CV agree in kind."""
     rng = np.random.default_rng(3)
     n, sites = 240, 30
     site = rng.integers(0, sites, n)
     effect = rng.normal(size=sites)[site] * 10
     df = pd.DataFrame({"x": rng.normal(size=n), "site": site.astype(float), "y": effect + rng.normal(size=n)})
-    df.to_csv("/tmp/_grouped_cv.csv", index=False)
+    csv_path = tmp_path / "_grouped_cv.csv"
+    df.to_csv(csv_path, index=False)
     store = {}
     result, _ = _train(
         store,
-        "/tmp/_grouped_cv.csv",
+        str(csv_path),
         [0, 1],
         [2],
         "Linear",
@@ -151,18 +152,19 @@ def test_cross_validation_follows_a_grouped_split():
     assert cv["r2"] < 0.5, f"grouped CV still scored the site effect: {cv}"
 
 
-def test_cross_validation_scores_every_target_and_imputes_per_fold():
+def test_cross_validation_scores_every_target_and_imputes_per_fold(tmp_path):
     """Pipeline findings 5a and 5b."""
     rng = np.random.default_rng(4)
     n = 120
     x1, x2 = rng.normal(size=n), rng.normal(size=n)
     df = pd.DataFrame({"x1": x1, "x2": x2, "y": 3 * x1 - 2 * x2 + 0.1 * rng.normal(size=n), "y2": rng.normal(size=n)})
     df.loc[rng.choice(n, 10, replace=False), "x2"] = np.nan
-    df.to_csv("/tmp/_multi_cv.csv", index=False)
+    csv_path = tmp_path / "_multi_cv.csv"
+    df.to_csv(csv_path, index=False)
     store = {}
     result, _ = _train(
         store,
-        "/tmp/_multi_cv.csv",
+        str(csv_path),
         [0, 1],
         [2, 3],
         "Linear",
