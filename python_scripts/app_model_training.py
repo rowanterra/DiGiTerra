@@ -673,7 +673,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     nonreq = False
                     estimator_params = {}
                 model_comparison = {
-                    k: v for k, v in model_comparison.items() if k in ("chosen", "summary", "note", "seeds", "folds")
+                    k: v
+                    for k, v in model_comparison.items()
+                    if k in ("chosen", "chosen_label", "summary", "note", "seeds", "folds")
                 }
                 if (VIS_DIR / "model_comparison.png").exists():
                     model_comparison["figure"] = "model_comparison.png"
@@ -918,11 +920,11 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "precision": format(round(report["weighted avg"]["precision"], sigfig), fmt),
                 "recall": format(round(report["weighted avg"]["recall"], sigfig), fmt),
                 "f1score": format(round(report["weighted avg"]["f1-score"], sigfig), fmt),
-                "support": format(round(report["weighted avg"]["support"], sigfig), fmt),
+                "support": str(int(round(report["weighted avg"]["support"]))),
                 "macro_precision": format(round(report["macro avg"]["precision"], sigfig), fmt),
                 "macro_recall": format(round(report["macro avg"]["recall"], sigfig), fmt),
                 "macro_f1score": format(round(report["macro avg"]["f1-score"], sigfig), fmt),
-                "macro_support": format(round(report["macro avg"]["support"], sigfig), fmt),
+                "macro_support": str(int(round(report["macro avg"]["support"]))),
                 "indicators": [str(i) for i in indicator_list],
                 "predictors": [str(p) for p in predictor_list],
                 "cross_validation_file": cv_file,

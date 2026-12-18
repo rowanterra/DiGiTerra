@@ -52,6 +52,30 @@ CANDIDATES = {
     ],
 }
 SCORING = {"regression": "r2", "classification": "accuracy"}
+SCORE_LABEL = {"regression": "R²", "classification": "accuracy"}
+# Names shown on the page for the registry names above.
+LABELS = {
+    "Linear": "Linear regression",
+    "Ridge": "Ridge",
+    "Lasso": "Lasso",
+    "ElasticNet": "Elastic net",
+    "K-Nearest": "k-nearest neighbors",
+    "SVM": "Support vector machine",
+    "RF": "Random forest",
+    "ExtraTrees": "Extra trees",
+    "gradient_boosting": "Gradient boosting",
+    "Logistic_classifier": "Logistic regression",
+    "KNeighbors_classifier": "k-nearest neighbors",
+    "SVC_classifier": "Support vector machine",
+    "RF_classifier": "Random forest",
+    "ExtraTrees_classifier": "Extra trees",
+    "GradientBoosting_classifier": "Gradient boosting",
+    "GaussianNB_classifier": "Gaussian naive Bayes",
+}
+
+
+def label(name):
+    return LABELS.get(name, str(name).replace("_classifier", "").replace("_", " "))
 DEFAULT_SEEDS = 3
 DEFAULT_FOLDS = 5
 LARGE_FRAME_ROWS = 5000  # above this, one seed keeps the comparison to minutes
@@ -177,20 +201,31 @@ def compare_candidates(
     runner_up = summary[1] if len(summary) > 1 else None
     margin = (summary[0]["mean"] - runner_up["mean"]) if runner_up else None
     spread = summary[0]["std"]
+    metric = SCORE_LABEL[task]
     if runner_up is None:
-        note = f"{chosen} was the only candidate scored."
+        note = f"{label(chosen)} was the only candidate scored."
     elif margin is not None and margin < spread:
         note = (
-            f"{chosen} scored best (mean {SCORING[task]} {summary[0]['mean']:.3f}), but its lead over "
-            f"{runner_up['model']} ({runner_up['mean']:.3f}) is smaller than its fold-to-fold spread ({spread:.3f}); "
-            "the two are not separable on this data."
+            f"{label(chosen)} scored best (mean {metric} {summary[0]['mean']:.3f}). The lead over "
+            f"{label(runner_up['model'])} ({runner_up['mean']:.3f}) is smaller than the fold-to-fold spread "
+            f"({spread:.3f}), so the two models are not separable on this data."
         )
     else:
         note = (
-            f"{chosen} scored best (mean {SCORING[task]} {summary[0]['mean']:.3f}); the runner-up "
-            f"{runner_up['model']} scored {runner_up['mean']:.3f}."
+            f"{label(chosen)} scored best (mean {metric} {summary[0]['mean']:.3f}). The second-best model, "
+            f"{label(runner_up['model'])}, scored {runner_up['mean']:.3f}."
         )
-    record = {"chosen": chosen, "scores": scores, "summary": summary, "note": note, "seeds": seeds, "folds": folds}
+    for row in summary:
+        row["label"] = label(row["model"])
+    record = {
+        "chosen": chosen,
+        "chosen_label": label(chosen),
+        "scores": scores,
+        "summary": summary,
+        "note": note,
+        "seeds": seeds,
+        "folds": folds,
+    }
     if out_dir is not None:
         try:
             record["png"] = str(plot_comparison(scores, summary, task, seeds, folds, Path(out_dir) / COMPARISON_PNG))
@@ -236,9 +271,9 @@ def plot_comparison(scores: dict, summary: list[dict], task: str, seeds: int, fo
             zorder=3,
         )
     ax.set_yticks(range(1, len(order) + 1))
-    ax.set_yticklabels([n.replace("_classifier", "").replace("_", " ") for n in order], fontsize=8)
+    ax.set_yticklabels([label(n) for n in order], fontsize=8)
     ax.set_xlabel(
-        f"Cross-validated {SCORING[task]} ({folds} folds, {seeds} seed{'s' if seeds != 1 else ''})", fontsize=9
+        f"Cross-validated {SCORE_LABEL[task]} ({folds} folds, {seeds} seed{'s' if seeds != 1 else ''})", fontsize=9
     )
     ax.tick_params(axis="x", labelsize=8)
     ax.grid(False)

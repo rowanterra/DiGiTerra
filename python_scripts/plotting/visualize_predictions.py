@@ -53,10 +53,8 @@ def visualize_predictions(
         else:
             fig, axs = plt.subplots(1, 2, figsize=(13, 5))
 
-        if not units:
-            unitstr = "units"
-        else:
-            unitstr = units
+        # Axis labels name the unit in parentheses, and no unit when none was given.
+        unitstr = f" ({units})" if units else ""
 
         # === Scatter Plot ===
         # Align y_train with y_train_pred indices if they're DataFrames
@@ -106,8 +104,8 @@ def visualize_predictions(
         title_base = f"{model_name} | {target}\nPredicted vs Actual"
         title_with_label = f"{title_base} {label_suffix}" if label_suffix else title_base
         axs[0].set_title(title_with_label)
-        axs[0].set_xlabel(f"Actual '{unitstr}'")
-        axs[0].set_ylabel(f"Predicted '{unitstr}'")
+        axs[0].set_xlabel(f"Actual{unitstr}")
+        axs[0].set_ylabel(f"Predicted{unitstr}")
         axs[0].legend()
         axs[0].grid(True, alpha=0.7)
 
@@ -118,7 +116,7 @@ def visualize_predictions(
         residuals_title_base = f"{model_name} | {target}\nTest Residuals"
         residuals_title_with_label = f"{residuals_title_base} {label_suffix}" if label_suffix else residuals_title_base
         axs[1].set_title(residuals_title_with_label)
-        axs[1].set_xlabel(f"Residual '{unitstr}'")
+        axs[1].set_xlabel(f"Residual{unitstr}")
         axs[1].set_ylabel("Count")
         # === Metrics Table (only if present) ===
         if train_results is not None and test_results is not None:
@@ -161,8 +159,8 @@ def visualize_predictions(
         )
         ax_pa.plot([min_val, max_val], [min_val, max_val], "--", color=".45", lw=1.5)
         ax_pa.set_title(title_with_label)
-        ax_pa.set_xlabel(f"Actual '{unitstr}'")
-        ax_pa.set_ylabel(f"Predicted '{unitstr}'")
+        ax_pa.set_xlabel(f"Actual{unitstr}")
+        ax_pa.set_ylabel(f"Predicted{unitstr}")
         ax_pa.legend()
         ax_pa.grid(True, alpha=0.7)
         plt.tight_layout()
@@ -176,7 +174,7 @@ def visualize_predictions(
         sns.histplot(residuals_test, bins=15, ax=ax_res, kde=True, color="#3d8f5c", edgecolor="white", linewidth=0.8)
         ax_res.axvline(0, color=".5", linestyle="--")
         ax_res.set_title(residuals_title_with_label)
-        ax_res.set_xlabel(f"Residual '{unitstr}'")
+        ax_res.set_xlabel(f"Residual{unitstr}")
         ax_res.set_ylabel("Count")
         plt.tight_layout()
         res_filename = f"target_plot_residuals_{i + 1}{file_suffix}.png"
@@ -225,7 +223,7 @@ def plot_inference_pred_vs_actual(
     upper = _arr(inference_upper)
     has_measured = np.isfinite(measured) if measured is not None else np.zeros(n, dtype=bool)
     blind = ~has_measured
-    unitstr = units if units else "units"
+    unitstr = f" ({units})" if units else ""
     new_color = "#c71585"
 
     fig, (ax, ax_new) = plt.subplots(
@@ -262,8 +260,8 @@ def plot_inference_pred_vs_actual(
     allv = np.concatenate([a for a in finite if len(a)])
     lo, hi = float(allv.min()), float(allv.max())
     ax.plot([lo, hi], [lo, hi], "--", color=".45", lw=1.3)
-    ax.set_xlabel(f"Measured '{unitstr}'")
-    ax.set_ylabel(f"Predicted '{unitstr}'")
+    ax.set_xlabel(f"Measured{unitstr}")
+    ax.set_ylabel(f"Predicted{unitstr}")
     ax.set_title(f"{model_name} | {target_name}\nPredicted and measured values", fontsize=9)
     ax.legend(fontsize=7)
     ax.grid(True, alpha=0.5)

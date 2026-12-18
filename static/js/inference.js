@@ -22,7 +22,12 @@ predictionForm.addEventListener('submit', async (e) => {
         if (response.ok === true) {
             predictionErrorDiv.classList.add('hidden')
             predictionResults.classList.remove('hidden')
-            const summary = data.summary || [];
+            // The prediction column is named Predicted_Target in the CSV. On the page
+            // it reads "Predicted <target column>".
+            const targetName = (data.training_target_summary && data.training_target_summary.summary
+                && data.training_target_summary.summary[0] && data.training_target_summary.summary[0].column) || 'target';
+            const summary = (data.summary || []).map(row => (
+                row && row.column === 'Predicted_Target' ? { ...row, column: `Predicted ${targetName}` } : row));
             const preview = data.predictions_preview || {};
             const trainingViz = data.training_visualization;
             const trainingVizVersion = data.training_visualization_version || Date.now();
@@ -199,7 +204,8 @@ const automlForm = document.getElementById('automlForm');
 if (automlForm) {
     automlForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        
+        clearModeErrors();
+
         // AutoML mode is selected - trigger processForm submission with AutoML defaults
         // The processForm handler will detect AutoML mode and set appropriate defaults
         const automlModeRadio = document.getElementById('automlMode');
@@ -260,6 +266,7 @@ function wireAdvancedOptimizationFormSubmit(form) {
     if (!form) return;
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
+        clearModeErrors();
 
         // Switch to Advanced mode if not already selected
         const advancedModeRadio = document.getElementById('advancedMode');
@@ -394,9 +401,14 @@ function showApplicabilityLine(summary) {
     const outOfRange = summary.out_of_range === 1
         ? '1 row has a value outside the training range.'
         : `${summary.out_of_range} rows have a value outside the training range.`
-    line.textContent = summary.novel === 0
-        ? `No row is unlike the training data. ${outOfRange}`
-        : `${summary.novel} of ${summary.rows} rows are unlike the training data. ${outOfRange}`
+    if (summary.novel === 0 && summary.out_of_range === 0) {
+        line.textContent = 'All rows are inside the range of the training data.'
+    } else if (summary.novel === 0) {
+        line.textContent = `No row is far from the training data in feature space. ${outOfRange}`
+    } else {
+        const far = summary.novel === 1 ? '1 row is' : `${summary.novel} of ${summary.rows} rows are`
+        line.textContent = `${far} far from the training data in feature space. ${outOfRange}`
+    }
     host.appendChild(line)
 }
 

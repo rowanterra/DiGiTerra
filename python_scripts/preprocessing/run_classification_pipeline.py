@@ -235,6 +235,7 @@ def run_classification(
     # The spread of each raw predictor in the training rows, for the inference page.
     write_training_spread(X_train_raw[nump], VIS_DIR)
     write_training_map(X_train_raw[nump], y_train, VIS_DIR)
+    y_train_for_map = y_train
     X_test_raw = ddf.loc[X_test.index, nump + catp + textp].copy()
 
     # Transform
@@ -273,6 +274,21 @@ def run_classification(
         }
         if outlier_action == "remove" and n_outliers > 0:
             outlier_info["removed_row_indices"] = train_index_before[~outlier_mask].tolist()
+
+        # The inference page draws the rows the model was fit on, so the spread
+        # and feature map are written again without the removed rows.
+        if outlier_action == "remove" and int((~np.asarray(outlier_mask)).sum()) > 0:
+            try:
+                keep = np.asarray(outlier_mask, dtype=bool)
+                kept_raw = X_train_raw[nump].iloc[keep]
+                if hasattr(y_train_for_map, "iloc"):
+                    kept_y = y_train_for_map.iloc[keep]
+                else:
+                    kept_y = np.asarray(y_train_for_map)[keep]
+                write_training_spread(kept_raw, VIS_DIR)
+                write_training_map(kept_raw, kept_y, VIS_DIR)
+            except Exception as e:
+                logger.debug("Could not rewrite the training map after outlier removal: %s", e)
 
     # Apply feature selection
     feature_selection_info = None

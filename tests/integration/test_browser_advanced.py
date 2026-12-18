@@ -714,3 +714,23 @@ def test_the_example_path_runs_from_the_welcome_screen_to_a_prediction(live_sess
     # The model scores near 0.99 on held-out real rows, so this is a loose floor.
     assert agreed >= 15, f"only {agreed} of {total} synthetic rows came back as drawn"
     assert not s.errors, s.errors
+
+
+def test_advanced_run_with_no_model_says_so_under_its_run_button(session):
+    session.upload_and_preprocess("synthetic_regression.csv", "Numeric", "A-J", "K")
+    session.page.check("#advancedMode", force=True)
+    session.page.wait_for_timeout(500)
+    session.page.click("#advancedOptimizationSubmitButton", force=True)
+    session.page.wait_for_timeout(500)
+    assert session.visible("advancedErrorDiv") == "visible"
+    assert "Select a model" in session.page.inner_text("#advancedErrorDiv")
+
+
+def test_the_upload_page_states_the_computer_check(session):
+    page = session.page
+    if page.locator("#startModelingButton").is_visible():
+        page.click("#startModelingButton")
+    page.wait_for_function(
+        "() => document.getElementById('computerCheckLine').textContent.startsWith('Computer check: ')"
+    )
+    assert session.visible("computerCheckLine") == "visible"

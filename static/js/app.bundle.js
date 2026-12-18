@@ -277,7 +277,26 @@ function escapeHtml(text) {
 }
 
 // Error display utility
-const _showError = (element, message, useErrorClass = true) => {
+// The shared errorDiv is in the Simple section. In AutoML or Advanced mode
+// that section is hidden, so the message goes to the error box under the run
+// button of the mode that is shown.
+const _modeErrorTarget = (element) => {
+    if (!element || element.id !== 'errorDiv') return element;
+    const simple = document.getElementById('simpleModelingSection');
+    if (!simple || !simple.classList.contains('hidden')) return element;
+    const mode = document.querySelector('input[name="modelingMode"]:checked')?.value;
+    return document.getElementById(`${mode}ErrorDiv`) || element;
+};
+
+const clearModeErrors = () => {
+    ['advancedErrorDiv', 'automlErrorDiv'].forEach((id) => {
+        const box = document.getElementById(id);
+        if (box) box.innerHTML = '';
+    });
+};
+
+const _showError = (target, message, useErrorClass = true) => {
+    const element = _modeErrorTarget(target);
     if (element) {
         showElement(element);
         const className = useErrorClass ? 'error-message' : '';
@@ -290,7 +309,9 @@ const _showError = (element, message, useErrorClass = true) => {
         element.setAttribute('role', 'alert');
         element.setAttribute('aria-live', 'assertive');
         element.setAttribute('aria-atomic', 'true');
+        if (element !== target) element.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
+    return element;
 };
 
 // Screen reader announcement utility
@@ -406,6 +427,7 @@ if (document.readyState === 'loading') {
 
 // Modeling mode switching handler
 function switchModelingMode(mode) {
+    clearModeErrors();
     // Hide all mode sections
     const simpleSection = document.getElementById('simpleModelingSection');
     const advancedSection = document.getElementById('advancedModelingSection');
@@ -1623,6 +1645,7 @@ window.predictionForm = document.getElementById('uploadPredictDf');
 window.predictionResultsDiv = document.getElementById('predictionResults');
 window.processButton = document.getElementById('processButton');
 window.showError = _showError;
+window.clearModeErrors = clearModeErrors;
 window.manageFocus = _manageFocus;
 
 
@@ -7327,8 +7350,8 @@ function renderRunNotes(data) {
     }
     const cmp = data && data.model_comparison;
     if (cmp && cmp.chosen) {
-        const rows = Array.isArray(cmp.summary) ? cmp.summary.map(r => `${escapeHtml(String(r.model).replace('_classifier', ''))} ${Number(r.mean).toFixed(3)} ± ${Number(r.std).toFixed(3)}`).join('; ') : '';
-        parts.push(`<p class="run-note field-note"><strong>AutoML chose ${escapeHtml(String(cmp.chosen).replace('_classifier', ''))}.</strong> ${escapeHtml(String(cmp.note || ''))} Mean ± SD over ${escapeHtml(String(cmp.folds))} folds and ${escapeHtml(String(cmp.seeds))} seed${cmp.seeds === 1 ? '' : 's'}: ${rows}. The comparison is drawn under Graphics.</p>`);
+        const rows = Array.isArray(cmp.summary) ? cmp.summary.map(r => `${escapeHtml(String(r.label || r.model).replace('_classifier', ''))} ${Number(r.mean).toFixed(3)} ± ${Number(r.std).toFixed(3)}`).join('; ') : '';
+        parts.push(`<p class="run-note field-note"><strong>AutoML selected ${escapeHtml(String(cmp.chosen_label || cmp.chosen).replace('_classifier', ''))}.</strong> ${escapeHtml(String(cmp.note || ''))} Mean ± SD over ${escapeHtml(String(cmp.folds))} folds and ${escapeHtml(String(cmp.seeds))} seed${cmp.seeds === 1 ? '' : 's'}: ${rows}. The comparison is drawn under Graphics.</p>`);
     }
     if (data && data.capacity_note) {
         parts.push(`<p class="run-note run-note-warn"><strong>Model not kept.</strong> ${escapeHtml(String(data.capacity_note))}</p>`);
@@ -7339,8 +7362,9 @@ function renderRunNotes(data) {
     const base = data && data.baseline;
     if (base && base.metric) {
         const better = base.model_beats_baseline;
-        const verdict = better === true ? 'The model beats the baseline.' : (better === false ? 'The model does not beat the baseline. The score adds nothing beyond the target distribution.' : '');
-        parts.push(`<p class="run-note ${better === false ? 'run-note-warn' : 'field-note'}"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(String(base.baseline_value))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(String(base.model_value))} for the model. ${verdict}</p>`);
+        const verdict = better === true ? 'The model scores better than the baseline.' : (better === false ? 'The model scores no better than the baseline, so the score contains no information beyond the target distribution.' : '');
+        const fmt3 = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v).toFixed(3) : String(v));
+        parts.push(`<p class="run-note ${better === false ? 'run-note-warn' : 'field-note'}"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(base.baseline_value))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(base.model_value))} for the model. ${verdict}</p>`);
     }
     if (data && data.model_card_url) {
         parts.push(`<p class="run-note field-note"><a href="${escapeHtml(data.model_card_url)}" target="_blank" rel="noopener">Model card</a> and <a href="${escapeHtml(data.bundle_url)}">model bundle (.zip)</a> for this run.</p>`);
@@ -7503,7 +7527,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                         .filter(v => !/combined/i.test(v.label || ''))
                         .map(v => ({
                             ...v,
-                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').trim()
+                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').replace(/\s*-\s*DiGiTerra\s+(AutoML|Advanced Modeling|Advanced)\s*$/i, '').trim()
                         }));
                     // Build hyperparameter table HTML using merged hyperparameters (without wrapper for Simple Modeling page)
                     const hyperparameterTableHtml = Object.keys(allHyperparameters).length > 0 ? `
@@ -7566,7 +7590,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                 <div class="model-stats-table-wrapper">
                                     <table class="stats-table model-stats-table performance-table">
                                         <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
-                                        <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col">${data.train_n != null && data.test_n != null ? (data.train_n - data.test_n) : 'N/A'}</td> </tr>
+                                        <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col"></td> </tr>
                                         <tr> <td>R²</td> <td>${data.trainscore}</td> <td>${data.valscore}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
                                         <tr> <td>RMSE</td> <td>${data.trainrmse}  ${unitStr}</td> <td>${data.valrmse}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmse, data.valrmse, unitStr)}</td> </tr>
                                         ${data.trainrmsestd && data.trainrmsestd !== 'N/A' && data.valrmsestd && data.valrmsestd !== 'N/A' ? `<tr> <td>RMSE σ</td> <td>${data.trainrmsestd}  ${unitStr}</td> <td>${data.valrmsestd}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmsestd, data.valrmsestd, unitStr)}</td> </tr>` : ''}
@@ -7761,7 +7785,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                         .filter(v => !/combined/i.test(v.label || ''))
                         .map(v => ({
                             ...v,
-                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').trim()
+                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').replace(/\s*-\s*DiGiTerra\s+(AutoML|Advanced Modeling|Advanced)\s*$/i, '').trim()
                         }));
                     // Build hyperparameter table HTML for single target using merged hyperparameters (without wrapper for Simple Modeling page)
                     const hyperparameterTableHtmlSingle = Object.keys(allHyperparameters).length > 0 ? `
@@ -7824,7 +7848,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                             <div class="model-stats-table-wrapper">
                                 <table class="stats-table model-stats-table performance-table">
                                     <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
-                                    <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col">${data.train_n != null && data.test_n != null ? (data.train_n - data.test_n) : 'N/A'}</td> </tr>
+                                    <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col"></td> </tr>
                                     <tr> <td>R²</td> <td>${data.trainscore}</td> <td>${data.valscore}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
                                     <tr> <td>RMSE</td> <td>${data.trainrmse} ${unitStr}</td> <td>${data.valrmse}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmse, data.valrmse, unitStr)}</td> </tr>
                                     ${data.trainrmsestd && data.trainrmsestd !== 'N/A' && data.valrmsestd && data.valrmsestd !== 'N/A' ? `<tr> <td>RMSE σ</td> <td>${data.trainrmsestd} ${unitStr}</td> <td>${data.valrmsestd}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmsestd, data.valrmsestd, unitStr)}</td> </tr>` : ''}
@@ -8039,7 +8063,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                     <tr> <td>Error Rate (1 - Recall)</td> <td>${Number.isFinite(parseFloat(data.recall)) ? (1 - parseFloat(data.recall)).toFixed(3) : ''}</td> </tr>
                                     <tr> <td>Support (weighted)</td> <td>${data.support}</td> </tr>
                                     <tr> <td>Precision (macro)</td> <td>${data.macro_precision}</td> </tr>
-                                    <tr> <td>Recall (macro)</td> <td>${data.recmacro_recallall}</td> </tr>
+                                    <tr> <td>Recall (macro)</td> <td>${data.macro_recall}</td> </tr>
                                     <tr> <td>F1 Score (macro)</td> <td>${data.macro_f1score}</td> </tr>
                                     <tr> <td>Support (macro)</td> <td>${data.macro_support}</td> </tr>
                                     <tr> <td>Accuracy</td> <td>${data.accuracy}</td> </tr>
@@ -8978,7 +9002,12 @@ predictionForm.addEventListener('submit', async (e) => {
         if (response.ok === true) {
             predictionErrorDiv.classList.add('hidden')
             predictionResults.classList.remove('hidden')
-            const summary = data.summary || [];
+            // The prediction column is named Predicted_Target in the CSV. On the page
+            // it reads "Predicted <target column>".
+            const targetName = (data.training_target_summary && data.training_target_summary.summary
+                && data.training_target_summary.summary[0] && data.training_target_summary.summary[0].column) || 'target';
+            const summary = (data.summary || []).map(row => (
+                row && row.column === 'Predicted_Target' ? { ...row, column: `Predicted ${targetName}` } : row));
             const preview = data.predictions_preview || {};
             const trainingViz = data.training_visualization;
             const trainingVizVersion = data.training_visualization_version || Date.now();
@@ -9155,7 +9184,8 @@ const automlForm = document.getElementById('automlForm');
 if (automlForm) {
     automlForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        
+        clearModeErrors();
+
         // AutoML mode is selected - trigger processForm submission with AutoML defaults
         // The processForm handler will detect AutoML mode and set appropriate defaults
         const automlModeRadio = document.getElementById('automlMode');
@@ -9216,6 +9246,7 @@ function wireAdvancedOptimizationFormSubmit(form) {
     if (!form) return;
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
+        clearModeErrors();
 
         // Switch to Advanced mode if not already selected
         const advancedModeRadio = document.getElementById('advancedMode');
@@ -9350,9 +9381,14 @@ function showApplicabilityLine(summary) {
     const outOfRange = summary.out_of_range === 1
         ? '1 row has a value outside the training range.'
         : `${summary.out_of_range} rows have a value outside the training range.`
-    line.textContent = summary.novel === 0
-        ? `No row is unlike the training data. ${outOfRange}`
-        : `${summary.novel} of ${summary.rows} rows are unlike the training data. ${outOfRange}`
+    if (summary.novel === 0 && summary.out_of_range === 0) {
+        line.textContent = 'All rows are inside the range of the training data.'
+    } else if (summary.novel === 0) {
+        line.textContent = `No row is far from the training data in feature space. ${outOfRange}`
+    } else {
+        const far = summary.novel === 1 ? '1 row is' : `${summary.novel} of ${summary.rows} rows are`
+        line.textContent = `${far} far from the training data in feature space. ${outOfRange}`
+    }
     host.appendChild(line)
 }
 
@@ -9425,6 +9461,136 @@ function showCheckBlock(check) {
     block.innerHTML = `<h3>Check against measured values</h3><p class="field-note">Column <code>${esc(check.column)}</code>.${dropped}</p>${body}`
     host.appendChild(block)
 }
+
+
+// === system_check.js ===
+/* Computer check. At launch, one line on the Upload page states the RAM, CPU
+   cores, free disk and system, and marks the computer as pass, warn or fail.
+   On the Modeling page, when the planned run looks slow or too large for this
+   computer, one line under the run button of the shown mode states the
+   estimated memory and number of fits and names a lighter setting. */
+(function () {
+    const STATUS_CLASS = { pass: 'check-pass', warn: 'run-note-warn check-warn', fail: 'run-note-warn check-fail' };
+
+    function paint(el, data) {
+        if (!el) return;
+        el.classList.remove('hidden', 'check-pass', 'check-warn', 'check-fail', 'run-note-warn');
+        if (!data || !data.line) {
+            el.classList.add('hidden');
+            el.textContent = '';
+            return;
+        }
+        (STATUS_CLASS[data.status] || 'check-pass').split(' ').forEach((c) => el.classList.add(c));
+        el.textContent = data.line;
+    }
+
+    function loadComputerLine() {
+        const el = document.getElementById('computerCheckLine');
+        if (!el) return;
+        fetch(withApiRoot('/system-check'))
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => paint(el, data))
+            .catch(() => paint(el, null));
+    }
+
+    function visibleValue(ids) {
+        for (const id of ids) {
+            const el = document.getElementById(id);
+            if (el && el.offsetParent !== null && el.value) return el.value;
+        }
+        return '';
+    }
+
+    function currentMode() {
+        return document.querySelector('input[name="modelingMode"]:checked')?.value || 'simple';
+    }
+
+    function planForMode(mode) {
+        if (mode === 'automl') {
+            return {
+                mode,
+                model: visibleValue(['automlNModels', 'automlClassModels', 'automlClModels']) || 'auto',
+                intensity: document.getElementById('automlIntensity')?.value || 'medium',
+            };
+        }
+        if (mode === 'advanced') {
+            return {
+                mode,
+                model: visibleValue(['advancedNModels', 'advancedClassModels', 'advancedClModels']),
+                search: document.getElementById('hyperparameterSearch')?.value || 'none',
+                iterations: document.getElementById('searchNIter')?.value,
+                search_folds: document.getElementById('searchCVFolds')?.value,
+                cv_folds: document.getElementById('advancedCrossValidationType')?.value === 'none'
+                    ? 0 : document.getElementById('advancedCrossValidationFolds')?.value,
+            };
+        }
+        return {
+            mode: 'simple',
+            model: visibleValue(['simpleNModels', 'simpleClassModels', 'simpleClModels', 'headerNModels', 'headerClassModels', 'headerClModels']),
+        };
+    }
+
+    let timer = null;
+    let requestNo = 0;
+    function refreshRunEstimate() {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+            const mode = currentMode();
+            const el = document.getElementById(`${mode}RunEstimate`);
+            ['simpleRunEstimate', 'advancedRunEstimate', 'automlRunEstimate'].forEach((id) => {
+                if (id !== `${mode}RunEstimate`) paint(document.getElementById(id), null);
+            });
+            if (!el) return;
+            const plan = planForMode(mode);
+            if (mode !== 'automl' && !plan.model) {
+                paint(el, null);
+                return;
+            }
+            const mine = ++requestNo;
+            fetch(withApiRoot('/system-check/run'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(plan),
+            })
+                .then((r) => (r.ok ? r.json() : null))
+                // A run that fits this computer adds no line; the estimate is drawn
+                // only when the run looks slow or too large.
+                .then((data) => { if (mine === requestNo) paint(el, data && data.status !== 'pass' ? data : null); })
+                .catch(() => paint(el, null));
+        }, 250);
+    }
+
+    const WATCH = new Set([
+        'simpleNModels', 'simpleClassModels', 'simpleClModels', 'headerNModels', 'headerClassModels', 'headerClModels',
+        'advancedNModels', 'advancedClassModels', 'advancedClModels',
+        'automlNModels', 'automlClassModels', 'automlClModels', 'automlIntensity',
+        'hyperparameterSearch', 'searchNIter', 'searchCVFolds',
+        'advancedCrossValidationType', 'advancedCrossValidationFolds',
+    ]);
+    document.addEventListener('change', (e) => {
+        const t = e.target;
+        if (!t) return;
+        if (WATCH.has(t.id) || t.name === 'modelingMode') refreshRunEstimate();
+    });
+    document.addEventListener('input', (e) => {
+        if (e.target && WATCH.has(e.target.id)) refreshRunEstimate();
+    });
+    // The Modeling view becomes visible after preprocessing; the estimate is
+    // drawn when it appears.
+    const modelingView = document.getElementById('modelingModeCard');
+    if (modelingView && 'IntersectionObserver' in window) {
+        new IntersectionObserver((entries) => {
+            if (entries.some((en) => en.isIntersecting)) refreshRunEstimate();
+        }).observe(modelingView);
+    }
+    window.refreshRunEstimate = refreshRunEstimate;
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', loadComputerLine);
+    } else {
+        loadComputerLine();
+    }
+})();
 
 
 // === app.js ===

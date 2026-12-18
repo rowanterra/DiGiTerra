@@ -447,6 +447,7 @@
                     <button type="submit">Upload</button>
                 </div>
             </form>
+            <p id="computerCheckLine" class="run-note field-note computer-check hidden" role="status" aria-live="polite"></p>
         </div>
 <!-- The preprocessing form is below -->
         <div id="columnsection" class="columnSection hidden">
@@ -2441,6 +2442,7 @@
             </div>
 
 
+            <p id="simpleRunEstimate" class="run-note field-note run-estimate hidden" aria-live="polite"></p>
             <div id="errorDiv"></div>
             </div>
         </div>  
@@ -5788,6 +5790,8 @@
                                 <p class="field-note caution-note" style="margin-top: 12px; margin-bottom: 0;">
                                     <strong>Warning:</strong> Hyperparameter search, feature selection, and cross-validation can run for hours on a large table.
                                 </p>
+                                <p id="advancedRunEstimate" class="run-note field-note run-estimate hidden" aria-live="polite"></p>
+                                <div id="advancedErrorDiv" class="mode-error"></div>
                             </div>
                         </div>
                     </div>
@@ -5987,6 +5991,8 @@
                                 <p class="field-note caution-note" style="margin-top: 12px; margin-bottom: 0;">
                                     <strong>Warning:</strong> AutoML can run for hours on a large table.
                                 </p>
+                                <p id="automlRunEstimate" class="run-note field-note run-estimate hidden" aria-live="polite"></p>
+                                <div id="automlErrorDiv" class="mode-error"></div>
                             </div>
                         </div>
                     </div>
@@ -6076,14 +6082,15 @@
         window.STATIC_ROOT = "{{ static_root }}";
     </script>
     {% if use_js_bundle %}
-    <script src="{{ static_root }}/js/app.bundle.js?v=8"></script>
+    <script src="{{ static_root }}/js/app.bundle.js?v=9"></script>
     {% else %}
-    <script src="{{ static_root }}/js/core.js?v=5"></script>
+    <script src="{{ static_root }}/js/core.js?v=6"></script>
     <script src="{{ static_root }}/js/upload.js?v=6"></script>
     <script src="{{ static_root }}/js/preprocess.js?v=6"></script>
-    <script src="{{ static_root }}/js/modeling.js?v=5"></script>
+    <script src="{{ static_root }}/js/modeling.js?v=6"></script>
     <script src="{{ static_root }}/js/narrative.js?v=5"></script>
-    <script src="{{ static_root }}/js/inference.js?v=5"></script>
+    <script src="{{ static_root }}/js/inference.js?v=6"></script>
+    <script src="{{ static_root }}/js/system_check.js?v=1"></script>
     <script src="{{ static_root }}/js/app.js?v=5"></script>
     {% endif %}
 </body>

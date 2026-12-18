@@ -220,7 +220,26 @@ function escapeHtml(text) {
 }
 
 // Error display utility
-const _showError = (element, message, useErrorClass = true) => {
+// The shared errorDiv is in the Simple section. In AutoML or Advanced mode
+// that section is hidden, so the message goes to the error box under the run
+// button of the mode that is shown.
+const _modeErrorTarget = (element) => {
+    if (!element || element.id !== 'errorDiv') return element;
+    const simple = document.getElementById('simpleModelingSection');
+    if (!simple || !simple.classList.contains('hidden')) return element;
+    const mode = document.querySelector('input[name="modelingMode"]:checked')?.value;
+    return document.getElementById(`${mode}ErrorDiv`) || element;
+};
+
+const clearModeErrors = () => {
+    ['advancedErrorDiv', 'automlErrorDiv'].forEach((id) => {
+        const box = document.getElementById(id);
+        if (box) box.innerHTML = '';
+    });
+};
+
+const _showError = (target, message, useErrorClass = true) => {
+    const element = _modeErrorTarget(target);
     if (element) {
         showElement(element);
         const className = useErrorClass ? 'error-message' : '';
@@ -233,7 +252,9 @@ const _showError = (element, message, useErrorClass = true) => {
         element.setAttribute('role', 'alert');
         element.setAttribute('aria-live', 'assertive');
         element.setAttribute('aria-atomic', 'true');
+        if (element !== target) element.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
+    return element;
 };
 
 // Screen reader announcement utility
@@ -349,6 +370,7 @@ if (document.readyState === 'loading') {
 
 // Modeling mode switching handler
 function switchModelingMode(mode) {
+    clearModeErrors();
     // Hide all mode sections
     const simpleSection = document.getElementById('simpleModelingSection');
     const advancedSection = document.getElementById('advancedModelingSection');
@@ -1566,6 +1588,7 @@ window.predictionForm = document.getElementById('uploadPredictDf');
 window.predictionResultsDiv = document.getElementById('predictionResults');
 window.processButton = document.getElementById('processButton');
 window.showError = _showError;
+window.clearModeErrors = clearModeErrors;
 window.manageFocus = _manageFocus;
 
 

@@ -6044,3 +6044,18 @@ body.dark-mode .link-button { color: var(--app-accent-text); }
 .inference-counts table { margin-top: 4px; }
 .inference-layout .model-stats-table-wrapper { max-height: none; }
 body.dark-mode .inference-layout .model-stats-table-wrapper { background-color: transparent !important; }
+
+/* Error box under the AutoML and Advanced run buttons */
+.mode-error:empty { display: none; }
+.mode-error { margin-top: 12px; }
+
+/* Computer check line and run estimate */
+.computer-check, .run-estimate { margin-top: 12px; }
+.run-note.check-fail { border-left-color: #a33a2a; }
+body.dark-mode .run-note.check-fail { border-left-color: #e07a68; }
+
+/* Result menus fit their column; the inline 360 px cap is wider than a half card. */
+.narrative-views .result-graphic-box select { width: 100%; max-width: 100% !important; box-sizing: border-box; }
+
+/* A status panel with the hidden class stays hidden; .app-panel sets display. */
+.app-panel.hidden { display: none !important; }

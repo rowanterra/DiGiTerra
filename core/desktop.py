@@ -23,6 +23,47 @@ LOG_DIR = config.LOG_DIR
 LOG_FILE = LOG_DIR / "digiterra.log"
 
 
+def resolve_download_source(output_dir, filename: str) -> Path | None:
+    """Return the file to save for a name sent by the page, or None.
+
+    The server writes each session's files to output_dir/<session_id>/, and the
+    page sends only the file name. The name is looked up at the root of
+    output_dir first and then in the session folders, newest copy first. Every
+    candidate is resolved and must be inside output_dir.
+    """
+    base = Path(output_dir).resolve()
+
+    def inside(path: Path) -> bool:
+        try:
+            path.relative_to(base)
+        except ValueError:
+            return False
+        return True
+
+    direct = (base / filename).resolve()
+    if not inside(direct):
+        logging.error("Refusing download outside the output directory: %s", filename)
+        return None
+    if direct.is_file():
+        return direct
+
+    name = Path(filename).name
+    if "/" in filename or "\\" in filename or name in ("", ".", ".."):
+        logging.error("Download source not found: %s", direct)
+        return None
+    candidates = []
+    for folder in base.iterdir():
+        if not folder.is_dir():
+            continue
+        resolved = (folder / name).resolve()
+        if inside(resolved) and resolved.is_file():
+            candidates.append(resolved)
+    if not candidates:
+        logging.error("Download source not found: %s", direct)
+        return None
+    return max(candidates, key=lambda p: p.stat().st_mtime)
+
+
 class DesktopApi:
     def __init__(self, output_dir: Path, window=None) -> None:
         self._output_dir = output_dir
@@ -46,15 +87,8 @@ class DesktopApi:
             # filename arrives from page JavaScript. Path's / operator discards the
             # base when the right operand is absolute, so an unchecked value here
             # would copy any file the user can read to wherever the dialog points.
-            base = Path(self._output_dir).resolve()
-            source_path = (base / filename).resolve()
-            try:
-                source_path.relative_to(base)
-            except ValueError:
-                logging.error("Refusing download outside the output directory: %s", filename)
-                return False
-            if not source_path.is_file():
-                logging.error("Download source not found: %s", source_path)
+            source_path = resolve_download_source(self._output_dir, filename)
+            if source_path is None:
                 return False
 
             window = self._window
