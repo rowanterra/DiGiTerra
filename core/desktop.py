@@ -213,6 +213,8 @@ def main():
             "DiGiTerra",
             f"http://{host}:{port}",
             js_api=api,
+            width=1280,
+            height=860,
             min_size=(1024, 768),
             resizable=True,
         )

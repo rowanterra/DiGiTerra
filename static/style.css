@@ -6017,3 +6017,30 @@ body.dark-mode .link-button { color: var(--app-accent-text); }
 .welcome .welcome-actions { align-items: center; }
 .welcome .welcome-action { display: flex; align-items: center; }
 .welcome #tryExampleButton { margin: 0; }
+
+/* Inference results in the layout of the Modeling results: one panel with a head,
+   run notes, the export, then graphics and tables side by side. */
+#predictionResults { background: none; border: 0; padding: 0; box-shadow: none; margin-top: 0; }
+#predictionResults .inference-card h2 { margin-top: 0; }
+.inference-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 4px 0 16px; }
+.inference-actions a { text-decoration: none; }
+.inference-layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 1100px) { .inference-layout { grid-template-columns: minmax(0, 1fr); } }
+.inference-layout h3 { margin: 0 0 8px; }
+.inference-layout .model-stats-table-wrapper { margin-bottom: 18px; overflow-x: auto; }
+.inference-graphic select { display: block; max-width: 100%; margin: 0 0 8px; }
+.inference-graphic .inference-model-graphic-img {
+    display: block; width: auto; max-width: 100%; height: auto;
+    max-height: min(460px, max(260px, calc(100vh - 440px)));
+    border: 1px solid var(--app-border); border-radius: var(--app-radius); background: #fff; cursor: zoom-in;
+}
+.inference-graphic .field-note { margin-top: 6px; }
+.inference-counts { margin-bottom: 10px; }
+#inferenceNotes .run-note { margin-bottom: 6px; }
+.inference-check h3 { margin-top: 0; }
+#inferenceNoteLine span + span::before { content: " "; }
+.inference-layout .model-stats-table-wrapper { border: 0; padding: 0; background: none; box-shadow: none; }
+.inference-counts > strong { font-size: 0.9em; font-weight: 600; }
+.inference-counts table { margin-top: 4px; }
+.inference-layout .model-stats-table-wrapper { max-height: none; }
+body.dark-mode .inference-layout .model-stats-table-wrapper { background-color: transparent !important; }
