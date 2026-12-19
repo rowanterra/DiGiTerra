@@ -20,7 +20,7 @@ Found by an audit of 2026-12-19 that trained probe files through the training fu
 ### Fixed
 
 - `regression_partial_dependence.png` was a copy of the feature importance figure. The file is no longer written; `partial_dependence.png` is the partial dependence figure.
-- The partial dependence figure named the features of the bottom row only, and the x axes were in scaled units. Every panel now has the feature name, and the axis shows the units of the data.
+- The partial dependence figure named the features of the bottom row only, and the x axes were in scaled units. Every panel now has the feature name, and the axis shows the units of the data. The y axis of a regression with a scaled target was also in scaled units and now shows target units.
 - The predicted-against-measured density figure drew almost no cells for a small test set (3 cells for 89 rows). The bin count now follows the row count.
 - `ruff check`, `ruff format --check` and `scripts/check_language.py` pass again, so the CI workflow can pass on this branch.
 

@@ -169,3 +169,15 @@ def test_scaler_swap_heuristic_is_gone():
     import python_scripts.app_model_training as training
 
     assert not hasattr(training, "_maybe_fix_swapped_scalers")
+
+
+def test_partial_dependence_y_axis_is_in_target_units():
+    from sklearn.preprocessing import StandardScaler
+
+    module = importlib.import_module("python_scripts.plotting.plot_partial_dependence")
+    y = pd.DataFrame({"progression": [25.0, 100.0, 346.0]})
+    scaler = StandardScaler().fit(y)
+    formatter = module._target_units_formatter(scaler)
+    assert float(formatter(0.0, 0)) == pytest.approx(157.0)
+    assert module._target_units_formatter(None) is None
+    assert module._target_units_formatter(StandardScaler().fit(np.ones((3, 2)) * [[1], [2], [3]])) is None

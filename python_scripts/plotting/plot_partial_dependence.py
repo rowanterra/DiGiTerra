@@ -43,7 +43,25 @@ def _original_units_formatter(x_scaler, name):
     return FuncFormatter(_format)
 
 
-def label_panels(disp, x_scaler=None) -> bool:
+def _target_units_formatter(y_scaler):
+    """A tick formatter that shows a scaled prediction in the units of the target.
+
+    Returns None when no target scaler was fitted or the scaler holds more than one
+    target, and the axis then keeps the values the model returns.
+    """
+    if y_scaler is None or getattr(y_scaler, "n_features_in_", None) != 1:
+        return None
+
+    def _format(value, _pos):
+        try:
+            return f"{float(y_scaler.inverse_transform(np.array([[value]]))[0, 0]):.3g}"
+        except Exception:
+            return f"{value:.3g}"
+
+    return FuncFormatter(_format)
+
+
+def label_panels(disp, x_scaler=None, y_scaler=None) -> bool:
     """Name the feature under every panel, and show its axis in the units of the data.
 
     Returns True when at least one axis was converted through the scaler.
@@ -60,6 +78,10 @@ def label_panels(disp, x_scaler=None) -> bool:
         if formatter is not None:
             ax.xaxis.set_major_formatter(formatter)
             converted = True
+        target_formatter = _target_units_formatter(y_scaler)
+        if target_formatter is not None:
+            ax.yaxis.set_major_formatter(target_formatter)
+            ax.tick_params(axis="y", labelleft=True)
     return converted
 
 
@@ -87,6 +109,7 @@ def plot_partial_dependence(
     file_suffix="",
     label_suffix="",
     x_scaler=None,
+    y_scaler=None,
     **kwargs,
 ):
     """
@@ -116,6 +139,7 @@ def plot_partial_dependence(
         file_suffix: Suffix for filename
         label_suffix: Suffix for plot title
         x_scaler: The fitted feature scaler; when given, each x axis shows the units of the data
+        y_scaler: The fitted target scaler of a regression; when given, each y axis shows target units
         **kwargs: Additional keyword arguments
 
     Returns:
@@ -157,7 +181,7 @@ def plot_partial_dependence(
         **kwargs,
     )
 
-    label_panels(disp, x_scaler)
+    label_panels(disp, x_scaler, y_scaler)
 
     # Add title
     title_base = f"{model_name} | Partial Dependence Plot"

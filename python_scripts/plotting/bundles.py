@@ -300,6 +300,7 @@ def plot_regression_bundle(art: dict, units: str = ""):
                     n_cols=3,
                     grid_resolution=50,
                     x_scaler=art.get("X_scaler"),
+                    y_scaler=art.get("y_scaler"),
                 )
     except Exception as e:
         logger.debug(f"Could not generate partial dependence plots: {e}")
