@@ -20,7 +20,17 @@ def register_blueprints(app):
     forms of every route answer.
     """
     prefix = config.URL_PREFIX or None
-    blueprints = [main_bp, upload_bp, exploration_bp, preprocess_bp, modeling_bp, prediction_bp, assets_bp, guided_bp, system_bp]
+    blueprints = [
+        main_bp,
+        upload_bp,
+        exploration_bp,
+        preprocess_bp,
+        modeling_bp,
+        prediction_bp,
+        assets_bp,
+        guided_bp,
+        system_bp,
+    ]
     for bp in blueprints:
         app.register_blueprint(bp, url_prefix=None)
         if prefix:

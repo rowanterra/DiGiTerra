@@ -7,6 +7,12 @@ duplicate rows that land on both sides of the split, constant columns,
 identifiers, very high cardinality, heavy missingness, class imbalance, and too
 few rows for the requested validation. Findings that make the score
 meaningless are blocking; the run stops unless the request sets allowUnsafe.
+
+Later checks, each from a probe file that trained with no finding on 2026-12-19:
+a feature that is a monotonic copy of the target (rank correlation), rows that
+are almost equal to another row (repeated measurements of one sample), more
+features than training rows, a strongly skewed target, values that are infinite
+or too large for the arithmetic, and a training score far above the test score.
 """
 
 from __future__ import annotations
@@ -30,6 +36,22 @@ MIN_TEST_ROWS = 10
 # distinct values on more than this share of rows, is a measurement, not a label.
 MAX_CLASSES_NUMERIC = 20
 CONTINUOUS_CLASS_FRAC = 0.2
+# A value above this magnitude overflows in the sums a scaler and an estimator compute.
+TOO_LARGE = 1e100
+# Near-duplicate rows: the distance to the nearest row, as a share of the distance to
+# the tenth nearest. In data with no repeats this ratio is below 0.01 for fewer than 1
+# row in 1,000 when the rows spread over two or more dimensions.
+NEAR_DUP_RATIO = 0.01
+NEAR_DUP_NEIGHBORS = 10
+NEAR_DUP_MIN_ROWS = 5
+NEAR_DUP_MIN_FRAC = 0.02
+NEAR_DUP_MAX_ROWS = 20000
+# A positive target with sample skewness above this value, whose largest value is more
+# than ten times the median, is reported as skewed.
+SKEW_WARN = 2.0
+SKEW_MAX_OVER_MEDIAN = 10.0
+# Training R² above test R² by more than this margin is reported.
+OVERFIT_GAP = 0.3
 
 
 @dataclass
@@ -92,6 +114,57 @@ def _numeric(s: pd.Series) -> pd.Series:
     return pd.to_numeric(s, errors="coerce")
 
 
+def _count_phrase(n: int, one: str, many: str) -> str:
+    return f"1 {one}" if n == 1 else f"{n:,} {many}"
+
+
+def _near_duplicate_rows(df: pd.DataFrame, columns: list[str]) -> int:
+    """Rows whose nearest row is far closer than the tenth nearest, exact copies excluded.
+
+    The numeric modeling columns are scaled to unit variance. Returns 0 when the
+    frame is too small, too large, or has fewer than two numeric columns that vary.
+    """
+    numeric = df[columns].apply(pd.to_numeric, errors="coerce")
+    numeric = numeric.loc[:, numeric.notna().all(axis=0)]
+    numeric = numeric.loc[:, numeric.std(ddof=0) > 0]
+    numeric = numeric.drop_duplicates()
+    n = len(numeric)
+    if numeric.shape[1] < 2 or n <= NEAR_DUP_NEIGHBORS + 1 or n > NEAR_DUP_MAX_ROWS:
+        return 0
+    values = numeric.to_numpy(dtype=float)
+    if not np.isfinite(values).all() or np.abs(values).max() > TOO_LARGE:
+        return 0
+    from sklearn.neighbors import NearestNeighbors
+
+    z = (values - values.mean(axis=0)) / values.std(axis=0)
+    distances, _ = NearestNeighbors(n_neighbors=NEAR_DUP_NEIGHBORS + 1).fit(z).kneighbors(z)
+    nearest, tenth = distances[:, 1], distances[:, NEAR_DUP_NEIGHBORS]
+    return int(((tenth > 0) & (nearest < NEAR_DUP_RATIO * tenth)).sum())
+
+
+def overfit_finding(train_score, test_score, problem_type: str) -> Finding | None:
+    """A warning when a regression fits the training rows far better than the test rows.
+
+    The two scores are R² as the result reports them. Returns None for other tasks,
+    for a score that does not parse, and for a gap inside the margin.
+    """
+    if problem_type != "regression":
+        return None
+    try:
+        train, test = float(train_score), float(test_score)
+    except (TypeError, ValueError):
+        return None
+    if not (np.isfinite(train) and np.isfinite(test)) or train - test <= OVERFIT_GAP:
+        return None
+    return Finding(
+        "train_test_gap",
+        "warn",
+        f"The training R² is {train:.3f} and the test R² is {test:.3f}. "
+        "The model fits the training rows much better than new rows, which is overfitting. "
+        "Use fewer features, a simpler model, or more rows.",
+    )
+
+
 def run_guardrails(
     df: pd.DataFrame,
     indicator_names: list[str],
@@ -123,7 +196,42 @@ def run_guardrails(
             f"A test size of {test_size:.2f} gives {test_rows} test rows. "
             f"A test metric on fewer than {MIN_TEST_ROWS} rows is not reliable.",
         )
+    train_rows = n - test_rows
+    if features and train_rows > 0 and len(features) > train_rows:
+        report.add(
+            "more_features_than_rows",
+            "warn",
+            f"The model has {len(features)} features and {train_rows} training rows. "
+            "With more features than rows, a model can fit the training rows by chance. "
+            "Select fewer features or add rows.",
+        )
+    bad_values = {}
+    for c in features + targets:
+        if pd.api.types.is_numeric_dtype(df[c]) and not pd.api.types.is_bool_dtype(df[c]):
+            values = df[c].to_numpy(dtype=float, na_value=np.nan)
+            n_bad = int((np.isinf(values) | (np.abs(values) > TOO_LARGE)).sum())
+            if n_bad:
+                bad_values[c] = n_bad
+    if bad_values:
+        desc = ", ".join(f"'{c}' ({_count_phrase(k, 'value', 'values')})" for c, k in bad_values.items())
+        report.add(
+            "non_finite_values",
+            "block",
+            f"These columns have values that are infinite or larger than 1e100. {desc}. "
+            "A model cannot be fitted to such a value. Remove or correct the values, then train again.",
+            list(bad_values),
+        )
     dup_cols = features + targets
+    if dup_cols and not bad_values:
+        n_near = _near_duplicate_rows(df, dup_cols)
+        if n_near >= max(NEAR_DUP_MIN_ROWS, NEAR_DUP_MIN_FRAC * n):
+            report.add(
+                "near_duplicate_rows",
+                "warn",
+                f"{n_near:,} rows are almost equal to another row in the modeling columns. "
+                "Repeated measurements of one sample or site on both sides of the split inflate the test score. "
+                "If the file has a sample or site column, set Split Method to Grouped holdout with that column.",
+            )
     if dup_cols:
         n_dup = int(df.duplicated(subset=dup_cols).sum())
         if n_dup:
@@ -194,6 +302,18 @@ def run_guardrails(
                 continue
             if y.notna().sum() < 3:
                 continue
+            y_present = y.dropna()
+            if len(y_present) >= MIN_ROWS and float(y_present.min()) > 0 and float(y_present.median()) > 0:
+                skew = float(y_present.skew())
+                if skew > SKEW_WARN and float(y_present.max()) > SKEW_MAX_OVER_MEDIAN * float(y_present.median()):
+                    report.add(
+                        "skewed_target",
+                        "warn",
+                        f"The target '{t}' is strongly skewed to the right (skewness {skew:.1f}). "
+                        "The few largest values control the fit and the R². "
+                        "A model of the logarithm of the target often fits such data better.",
+                        [t],
+                    )
             for c in features:
                 if c == t:
                     report.add(
@@ -223,6 +343,32 @@ def run_guardrails(
                         "near_target_leakage",
                         "warn",
                         f"'{c}' has |r| = {abs(r):.3f} with the target '{t}'. "
+                        "Check that the column is available before the "
+                        "target is known.",
+                        [c],
+                    )
+                if abs(r) >= LEAK_WARN_R:
+                    continue
+                # Pearson r misses a curved copy of the target, such as its square or its
+                # logarithm. The rank correlation is 1 for every monotonic copy.
+                rho = float(x[mask].rank().corr(y[mask].rank()))
+                if not np.isfinite(rho):
+                    continue
+                if abs(rho) >= LEAK_BLOCK_R:
+                    report.add(
+                        "target_leakage",
+                        "block",
+                        f"'{c}' has a rank correlation of {abs(rho):.4f} with the target '{t}'. "
+                        "The column puts the rows in the same order as the target, "
+                        "so it is the target in another form. "
+                        "Remove the column, then train again.",
+                        [c],
+                    )
+                elif abs(rho) >= LEAK_WARN_R:
+                    report.add(
+                        "near_target_leakage",
+                        "warn",
+                        f"'{c}' has a rank correlation of {abs(rho):.3f} with the target '{t}'. "
                         "Check that the column is available before the "
                         "target is known.",
                         [c],

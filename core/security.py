@@ -69,8 +69,7 @@ _CSP_DIRECTIVES = [
 ]
 CONTENT_SECURITY_POLICY = "; ".join(_CSP_DIRECTIVES)
 DESKTOP_CONTENT_SECURITY_POLICY = "; ".join(
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval'" if d.startswith("script-src") else d
-    for d in _CSP_DIRECTIVES
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval'" if d.startswith("script-src") else d for d in _CSP_DIRECTIVES
 )
 SECURITY_HEADERS = {
     "Content-Security-Policy": CONTENT_SECURITY_POLICY,

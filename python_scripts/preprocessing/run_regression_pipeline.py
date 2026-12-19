@@ -25,6 +25,7 @@ from python_scripts.preprocessing.evaluate_by_quantile import evaluate_by_quanti
 from python_scripts.preprocessing.feature_selection import apply_feature_selection
 from python_scripts.preprocessing.hyperparameter_search import _estimate_param_combinations, apply_hyperparameter_search
 from python_scripts.preprocessing.outlier_handling import apply_outlier_handling
+from python_scripts.preprocessing.repairs import note_repair
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
 from python_scripts.preprocessing.splitting import get_split_plan, split_indices
 from python_scripts.preprocessing.uncertainty import record_conformal, set_conformal
@@ -536,18 +537,31 @@ def run_regression(
                 )
                 for col in nan_numeric_cols:
                     col_mean = X_train_s[col].mean()
+                    n_missing = int(X_train_s[col].isna().sum())
                     if pd.isna(col_mean):
                         # If column mean is also NaN (all values are NaN), fill with 0
                         X_train_s[col] = X_train_s[col].fillna(0.0)
                         logger.warning(f"Column {col} had all NaN values, filled with 0.0")
+                        note_repair(
+                            f"The training column '{col}' had no values after preprocessing. "
+                            "DiGiTerra filled the column with 0."
+                        )
                     else:
                         X_train_s[col] = X_train_s[col].fillna(col_mean)
+                        note_repair(
+                            f"The training column '{col}' had {n_missing} missing values after preprocessing. "
+                            "DiGiTerra filled them with the column mean."
+                        )
 
             # Drop any remaining columns with NaN (non-numeric columns)
             remaining_nan_cols = X_train_s.columns[X_train_s.isna().any()].tolist()
             if remaining_nan_cols:
                 logger.warning(f"Dropping columns with remaining NaN values: {remaining_nan_cols}")
                 X_train_s = X_train_s.drop(columns=remaining_nan_cols)
+                note_repair(
+                    "DiGiTerra removed these columns from the model because they had missing values that "
+                    f"could not be filled. {', '.join(str(c) for c in remaining_nan_cols)}."
+                )
 
             # Final check - if NaN still exists, raise error with detailed info
             if X_train_s.isna().any().any():
@@ -571,6 +585,7 @@ def run_regression(
                 f"NaN values detected in X_train_array after conversion. Replacing {nan_count} NaN values with 0.0"
             )
             X_train_array = np.nan_to_num(X_train_array, nan=0.0, posinf=0.0, neginf=0.0)
+            note_repair(f"DiGiTerra replaced {int(nan_count)} missing values in the training features with 0.")
     else:
         X_train_array = X_train_s
         if np.isnan(X_train_array).any():
@@ -579,12 +594,17 @@ def run_regression(
             nan_count = nan_positions.sum()
             logger.warning(f"NaN values detected in X_train_s (numpy array). Replacing {nan_count} NaN values with 0.0")
             X_train_array = np.nan_to_num(X_train_array, nan=0.0, posinf=0.0, neginf=0.0)
+            note_repair(f"DiGiTerra replaced {int(nan_count)} missing values in the training features with 0.")
 
-    # Check y_train_fit for NaN
-    if np.isnan(y_train_fit).any():
-        nan_count = np.isnan(y_train_fit).sum()
-        logger.warning(f"NaN values detected in y_train_fit ({nan_count} values). Replacing with 0.0")
-        y_train_fit = np.nan_to_num(y_train_fit, nan=0.0, posinf=0.0, neginf=0.0)
+    # A target value is never invented. A model fitted to a filled target reports a
+    # score for values that are not in the file, so the run stops instead.
+    bad_target = ~np.isfinite(np.asarray(y_train_fit, dtype=float))
+    if bad_target.any():
+        raise ValueError(
+            f"The target has {int(bad_target.sum())} training values that are missing or not finite "
+            "after preprocessing and scaling. DiGiTerra does not fill a target value. "
+            "Remove these rows or change the target scaling, then train again."
+        )
 
     # Validate X and y have matching sample counts before training
     y_train_fit_samples = len(y_train_fit) if y_train_fit.ndim == 1 else y_train_fit.shape[0]

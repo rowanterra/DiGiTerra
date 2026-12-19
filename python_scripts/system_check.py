@@ -216,8 +216,14 @@ def computer_summary(output_dir: Path | str | None = None) -> dict:
     }
 
 
-def _fit_count(mode: str, search: str | None, iterations: int | None, search_folds: int | None,
-               cv_folds: int | None, intensity: str | None) -> int:
+def _fit_count(
+    mode: str,
+    search: str | None,
+    iterations: int | None,
+    search_folds: int | None,
+    cv_folds: int | None,
+    intensity: str | None,
+) -> int:
     if mode == "automl":
         return AUTOML_FITS.get((intensity or "medium").lower(), AUTOML_FITS["medium"])
     fits = 1
@@ -240,8 +246,14 @@ def _model_bytes(model: str | None, rows: int, features: int, trees: int | None)
     return 10 * data
 
 
-BOOSTING_MODELS = {"gradient_boosting", "GradientBoosting_classifier", "AdaBoost", "AdaBoost_classifier",
-                   "HistGradientBoosting", "HistGradientBoosting_classifier"}
+BOOSTING_MODELS = {
+    "gradient_boosting",
+    "GradientBoosting_classifier",
+    "AdaBoost",
+    "AdaBoost_classifier",
+    "HistGradientBoosting",
+    "HistGradientBoosting_classifier",
+}
 SLOW_RUN_SECONDS = 30 * 60
 
 
@@ -276,10 +288,20 @@ def _fmt_gb(value: float) -> str:
     return f"about {gb:.1f} GB" if gb < 10 else f"about {gb:.0f} GB"
 
 
-def run_estimate(rows: int, features: int, model: str | None = None, mode: str = "simple",
-                 search: str | None = None, iterations: int | None = None, search_folds: int | None = None,
-                 cv_folds: int | None = None, intensity: str | None = None, trees: int | None = None,
-                 workers: int | None = None, computer: dict | None = None) -> dict:
+def run_estimate(
+    rows: int,
+    features: int,
+    model: str | None = None,
+    mode: str = "simple",
+    search: str | None = None,
+    iterations: int | None = None,
+    search_folds: int | None = None,
+    cv_folds: int | None = None,
+    intensity: str | None = None,
+    trees: int | None = None,
+    workers: int | None = None,
+    computer: dict | None = None,
+) -> dict:
     """Estimate the peak memory and the number of fits for one run, and name a
     lighter setting when the run looks too heavy for this computer."""
     computer = computer or computer_summary()
@@ -331,9 +353,8 @@ def run_estimate(rows: int, features: int, model: str | None = None, mode: str =
             lighter = f"A random sample of {SAMPLE_ROWS:,} rows uses much less memory."
         elif slow_model:
             alt = LINEAR_ALTERNATIVE.get(model)
-            lighter = (
-                f"A random sample of {SAMPLE_ROWS:,} rows"
-                + (f", or {alt}, fits much faster." if alt else " fits much faster.")
+            lighter = f"A random sample of {SAMPLE_ROWS:,} rows" + (
+                f", or {alt}, fits much faster." if alt else " fits much faster."
             )
         elif mode == "automl" and (intensity or "medium") != "quick":
             quick = AUTOML_FITS["quick"]

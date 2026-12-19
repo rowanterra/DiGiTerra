@@ -140,7 +140,9 @@ def split_indices(
     n_test = _test_count(n, test_size)
     feature_note = ""
     if feature_columns is not None and column in list(feature_columns):
-        feature_note = f" The column '{column}' is also a feature column, so the model uses the split column as a feature."
+        feature_note = (
+            f" The column '{column}' is also a feature column, so the model uses the split column as a feature."
+        )
     strat_note = " Stratification does not apply to this method and was not used." if strat is not None else ""
 
     if plan.method == "time":

@@ -145,25 +145,51 @@ def plot_feature_map(
         for i, lab in enumerate(labels):
             m = vals == lab
             ax.scatter(
-                train_xy[m, 0], train_xy[m, 1], s=14, alpha=0.7, color=cmap(i % cmap.N), edgecolors="none",
-                label=f"{lab}", zorder=1,
+                train_xy[m, 0],
+                train_xy[m, 1],
+                s=14,
+                alpha=0.7,
+                color=cmap(i % cmap.N),
+                edgecolors="none",
+                label=f"{lab}",
+                zorder=1,
             )
     else:
-        ax.scatter(train_xy[:, 0], train_xy[:, 1], s=14, alpha=0.6, color="#9aa7a3", edgecolors="none",
-                   label="training rows", zorder=1)
+        ax.scatter(
+            train_xy[:, 0],
+            train_xy[:, 1],
+            s=14,
+            alpha=0.6,
+            color="#9aa7a3",
+            edgecolors="none",
+            label="training rows",
+            zorder=1,
+        )
 
     if len(new_xy):
         mask = np.zeros(len(new_xy), dtype=bool)
         if novel_mask is not None:
             mask = pd.Series(novel_mask).reindex(new_index).fillna(False).astype(bool).to_numpy()
         ax.scatter(
-            new_xy[~mask, 0], new_xy[~mask, 1], s=46, facecolors="white", edgecolors="black", linewidths=1.1,
-            label="new rows", zorder=3,
+            new_xy[~mask, 0],
+            new_xy[~mask, 1],
+            s=46,
+            facecolors="white",
+            edgecolors="black",
+            linewidths=1.1,
+            label="new rows",
+            zorder=3,
         )
         if mask.any():
             ax.scatter(
-                new_xy[mask, 0], new_xy[mask, 1], s=52, marker="D", facecolors="black", edgecolors="black",
-                label="new rows far from the training rows", zorder=4,
+                new_xy[mask, 0],
+                new_xy[mask, 1],
+                s=52,
+                marker="D",
+                facecolors="black",
+                edgecolors="black",
+                label="new rows far from the training rows",
+                zorder=4,
             )
     ex = record.get("explained") or [0.0, 0.0]
     ax.set_xlabel(f"PC1 ({100 * ex[0]:.0f}% of variance)", fontsize=9)
@@ -179,8 +205,15 @@ def plot_feature_map(
     ax.grid(True, alpha=0.3)
     handles, labels = ax.get_legend_handles_labels()
     if handles:
-        ax.legend(handles, labels, fontsize=7, frameon=False, loc="best", title=name if kind == "class" else None,
-                  title_fontsize=7)
+        ax.legend(
+            handles,
+            labels,
+            fontsize=7,
+            frameon=False,
+            loc="best",
+            title=name if kind == "class" else None,
+            title_fontsize=7,
+        )
     fig.tight_layout()
     fig.savefig(out_path, dpi=150, facecolor="white")
     plt.close(fig)

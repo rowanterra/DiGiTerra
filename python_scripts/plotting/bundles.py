@@ -233,14 +233,17 @@ def plot_regression_bundle(art: dict, units: str = ""):
     plt.close(fig)
 
     # 4) Actual vs Predicted density
+    # The bin count follows the row count, so a small test set still fills cells: about
+    # the square root of n per axis, between 8 and 40. No cell is hidden by a threshold.
+    density_bins = int(min(40, max(8, round(np.sqrt(len(yt))))))
     fig, ax = plt.subplots(figsize=(6, 6))
     if sns is not None:
         try:
-            sns.histplot(x=yt.values, y=yp.values, bins=40, cmap="Blues", cbar=True, ax=ax, pthresh=0.05)
+            sns.histplot(x=yt.values, y=yp.values, bins=density_bins, cmap="Blues", cbar=True, ax=ax)
         except TypeError:
-            ax.hist2d(yt.values, yp.values, bins=40, cmap="Blues")
+            ax.hist2d(yt.values, yp.values, bins=density_bins, cmap="Blues")
     else:
-        ax.hist2d(yt.values, yp.values, bins=40, cmap="Blues")
+        ax.hist2d(yt.values, yp.values, bins=density_bins, cmap="Blues")
     ax.plot([lo, hi], [lo, hi], linestyle="--", color=".45", linewidth=1.5)
     ax.set_xlabel("Actual")
     ax.set_ylabel("Predicted")
@@ -256,6 +259,7 @@ def plot_regression_bundle(art: dict, units: str = ""):
     ok = _plot_feature_importance(model, feat_names, title="Feature importance (model)")
     if ok:
         save_plot("regression_feature_importance.png")
+        plt.close()
     else:
         # The model predicts in scaled target space when a y scaler was fit, so the
         # scores have to be compared against the scaled targets, not the raw ones.
@@ -295,8 +299,8 @@ def plot_regression_bundle(art: dict, units: str = ""):
                     feature_names=feat_names,
                     n_cols=3,
                     grid_resolution=50,
+                    x_scaler=art.get("X_scaler"),
                 )
-                save_plot("regression_partial_dependence.png")
     except Exception as e:
         logger.debug(f"Could not generate partial dependence plots: {e}")
 
@@ -566,6 +570,7 @@ def plot_classification_bundle(art: dict, svctrue: bool):
                     feature_names=feat_names,
                     n_cols=3,
                     grid_resolution=50,
+                    x_scaler=art.get("X_scaler"),
                 )
     except Exception as e:
         logger.debug(f"Could not generate partial dependence plots: {e}")

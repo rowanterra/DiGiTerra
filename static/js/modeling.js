@@ -2729,6 +2729,10 @@ function renderRunNotes(data) {
         if (warnings.length > 0) {
             parts.push(`<p class="run-note run-note-warn"><strong>Data checks.</strong> ${escapeHtml(warnings.map(f => f.message).join(' '))}</p>`);
         }
+        const repairs = Array.isArray(checks.repairs) ? checks.repairs : [];
+        if (repairs.length > 0) {
+            parts.push(`<p class="run-note run-note-warn"><strong>Values changed by DiGiTerra.</strong> ${escapeHtml(repairs.join(' '))}</p>`);
+        }
         if (blocking.length === 0 && warnings.length === 0) {
             parts.push(`<p class="run-note field-note">Data checks passed on ${escapeHtml(String(checks.n_rows))} rows and ${escapeHtml(String(checks.n_features))} features.</p>`);
         }

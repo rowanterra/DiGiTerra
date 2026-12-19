@@ -9,10 +9,58 @@ import matplotlib
 
 matplotlib.use("Agg")  # Use non-interactive backend
 import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.ticker import FuncFormatter, MaxNLocator
 from sklearn.inspection import PartialDependenceDisplay
 
 import python_scripts.plotting.plot_style  # noqa: F401
 from python_scripts.config import VIS_DIR
+
+
+def _original_units_formatter(x_scaler, name):
+    """A tick formatter that shows a scaled feature value in the units of the data.
+
+    Every scaler DiGiTerra offers transforms one column at a time, so the inverse of
+    one column does not depend on the others. Returns None when the scaler does not
+    know the column, and the axis then keeps the scaled values.
+    """
+    columns = getattr(x_scaler, "feature_names_in_", None)
+    if x_scaler is None or columns is None:
+        return None
+    columns = [str(c) for c in columns]
+    if str(name) not in columns:
+        return None
+    j = columns.index(str(name))
+
+    def _format(value, _pos):
+        row = np.zeros((1, len(columns)))
+        row[0, j] = value
+        try:
+            return f"{float(x_scaler.inverse_transform(row)[0, j]):.3g}"
+        except Exception:
+            return f"{value:.3g}"
+
+    return FuncFormatter(_format)
+
+
+def label_panels(disp, x_scaler=None) -> bool:
+    """Name the feature under every panel, and show its axis in the units of the data.
+
+    Returns True when at least one axis was converted through the scaler.
+    """
+    converted = False
+    axes = np.ravel(disp.axes_)
+    names = [disp.feature_names[f[0]] for f in disp.features]
+    for ax, name in zip([a for a in axes if a is not None], names, strict=False):
+        ax.set_xlabel(str(name))
+        ax.xaxis.label.set_visible(True)
+        ax.tick_params(axis="x", labelbottom=True)
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
+        formatter = _original_units_formatter(x_scaler, name)
+        if formatter is not None:
+            ax.xaxis.set_major_formatter(formatter)
+            converted = True
+    return converted
 
 
 def plot_partial_dependence(
@@ -38,6 +86,7 @@ def plot_partial_dependence(
     random_state=None,
     file_suffix="",
     label_suffix="",
+    x_scaler=None,
     **kwargs,
 ):
     """
@@ -66,16 +115,30 @@ def plot_partial_dependence(
         random_state: Random state
         file_suffix: Suffix for filename
         label_suffix: Suffix for plot title
+        x_scaler: The fitted feature scaler; when given, each x axis shows the units of the data
         **kwargs: Additional keyword arguments
 
     Returns:
         PartialDependenceDisplay object
     """
+    # One axis for each feature, in a grid with room under every panel for its name.
+    # The display's own grid leaves no room there, and a lower panel covers the name.
+    n_panels = len(features)
+    grid_cols = max(1, min(int(n_cols), n_panels))
+    grid_rows = int(np.ceil(n_panels / grid_cols))
+    fig, grid = plt.subplots(
+        grid_rows, grid_cols, figsize=(3.6 * grid_cols, 3.1 * grid_rows), squeeze=False, constrained_layout=True
+    )
+    panel_axes = list(grid.ravel())
+    for extra in panel_axes[n_panels:]:
+        extra.remove()
+
     # Create display from estimator
     disp = PartialDependenceDisplay.from_estimator(
         estimator,
         X,
         features,
+        ax=panel_axes[:n_panels],
         sample_weight=sample_weight,
         categorical_features=categorical_features,
         feature_names=feature_names,
@@ -94,15 +157,13 @@ def plot_partial_dependence(
         **kwargs,
     )
 
+    label_panels(disp, x_scaler)
+
     # Add title
     title_base = f"{model_name} | Partial Dependence Plot"
     title_with_label = f"{title_base} {label_suffix}" if label_suffix else title_base
-    if disp.bounding_ax_ is not None:
-        disp.bounding_ax_.set_title(title_with_label, fontsize=14, pad=20)
-    elif disp.figure_ is not None:
-        disp.figure_.suptitle(title_with_label, fontsize=14, y=1.02)
-
-    plt.tight_layout()
+    if disp.figure_ is not None:
+        disp.figure_.suptitle(title_with_label, fontsize=14)
 
     # Save to file
     plot_filename = f"partial_dependence{file_suffix}.png"

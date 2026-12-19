@@ -76,6 +76,8 @@ LABELS = {
 
 def label(name):
     return LABELS.get(name, str(name).replace("_classifier", "").replace("_", " "))
+
+
 DEFAULT_SEEDS = 3
 DEFAULT_FOLDS = 5
 LARGE_FRAME_ROWS = 5000  # above this, one seed keeps the comparison to minutes

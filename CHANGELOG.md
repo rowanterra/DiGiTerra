@@ -5,6 +5,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Found by an audit of 2026-12-19 that trained probe files through the training function and laid the figures of three runs side by side. Regression tests are in `tests/unit/test_fixes_2026_12_19.py`.
+
+### Changed
+
+- A regression run whose target has a missing or non-finite value after preprocessing and scaling now stops with a message. Such a value was replaced with 0.0 before, and the log file alone recorded the change.
+- Each value the regression pipeline fills or removes without a request (a missing feature value filled with the column mean, a column removed) is now listed with the result under "Values changed by DiGiTerra", in `manifest.json` (`data_checks.repairs`) and in the model card.
+- The heuristic that exchanged the feature scaler and the target scaler after training is removed. The scalers are stored as the pipeline fitted them.
+
+### Added
+
+- Data checks for six cases that trained with no finding. A feature that is a monotonic copy of the target (rank correlation of 0.999 or more) blocks the run, and 0.95 or more gives a warning. Values that are infinite or larger than 1e100 block the run, and the message names each column. Warnings report rows that are almost equal to another row, more features than training rows, a strongly right-skewed positive target, and a training R² more than 0.3 above the test R².
+
+### Fixed
+
+- `regression_partial_dependence.png` was a copy of the feature importance figure. The file is no longer written; `partial_dependence.png` is the partial dependence figure.
+- The partial dependence figure named the features of the bottom row only, and the x axes were in scaled units. Every panel now has the feature name, and the axis shows the units of the data.
+- The predicted-against-measured density figure drew almost no cells for a small test set (3 cells for 89 rows). The bin count now follows the row count.
+- `ruff check`, `ruff format --check` and `scripts/check_language.py` pass again, so the CI workflow can pass on this branch.
+
 ## [0.1.1] - unreleased
 
 Found by a test of 2026-12-18 that installed the repository in a new environment, reran the verification scripts, and sent about 100 malformed or unusual inputs to the routes. Regression tests are in `tests/unit/test_fixes_2026_12_18.py`.

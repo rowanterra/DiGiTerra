@@ -428,6 +428,13 @@ def render_model_card(manifest: dict) -> str:
             f"<p>Data checks passed on {checks.get('n_rows')} rows and {checks.get('n_features')} features.</p>"
         )
 
+    repairs = checks.get("repairs") or []
+    if repairs:
+        findings_html += "<p class='warn'><strong>Values changed by DiGiTerra.</strong> " + html.escape(
+            " ".join(str(r) for r in repairs)
+        )
+        findings_html += "</p>"
+
     baseline_html = ""
     if baseline.get("metric"):
         verdict = {

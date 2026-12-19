@@ -49,15 +49,23 @@ def test_svm_on_a_large_table_warns_about_time_and_names_the_linear_model():
 def test_parallel_fits_that_exceed_memory_name_fewer_workers():
     # Each Random Forest fit on 200,000 rows needs about 2.4 GB. Eight at a time
     # exceed 12 GB, three fit.
-    out = sc.run_estimate(200000, 30, model="RF", mode="advanced", search="randomized",
-                          iterations=50, search_folds=5, workers=8, computer=computer())
+    out = sc.run_estimate(
+        200000,
+        30,
+        model="RF",
+        mode="advanced",
+        search="randomized",
+        iterations=50,
+        search_folds=5,
+        workers=8,
+        computer=computer(),
+    )
     assert out["status"] == "fail"
     assert "fits at a time in place of 8" in out["line"]
 
 
 def test_automl_on_a_slow_computer_names_quick():
-    out = sc.run_estimate(20000, 40, mode="automl", intensity="medium", workers=2,
-                          computer=computer(cores=2))
+    out = sc.run_estimate(20000, 40, mode="automl", intensity="medium", workers=2, computer=computer(cores=2))
     assert out["status"] in {"warn", "fail"}
     assert "Quick intensity" in out["line"] or "sample" in out["line"] or "fits at a time" in out["line"]
 

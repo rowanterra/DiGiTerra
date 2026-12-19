@@ -26,8 +26,9 @@ from python_scripts.helpers import (
 )
 from python_scripts.model_registry import CLUSTER_MODELS, MODEL_REGISTRY, get_model_kwargs
 from python_scripts.preprocessing.applicability import get_applicability, set_applicability
-from python_scripts.preprocessing.guardrails import run_guardrails
+from python_scripts.preprocessing.guardrails import overfit_finding, run_guardrails
 from python_scripts.preprocessing.progress_tracker import get_tracker, set_result
+from python_scripts.preprocessing.repairs import start_repairs
 from python_scripts.preprocessing.split_fill import FillPlan, reset_fill_plan, set_fill_plan
 from python_scripts.preprocessing.splitting import SplitPlan, reset_split_plan, set_split_plan
 from python_scripts.preprocessing.uncertainty import get_conformal, set_conformal
@@ -239,47 +240,6 @@ def _safe_select_columns(df, column_names_or_indices):
                             unique_indices.append(name)
                 return df.iloc[:, unique_indices]
             raise
-
-
-def _maybe_fix_swapped_scalers(y_scaler, X_scaler, y_train_array):
-    """Heuristic guard against swapped scalers.
-
-    If the scaler stored as y_scaler looks like it was fit on X (or vice versa),
-    inverse-transforming predictions will explode (e.g., target values predicted in the
-    millions). This check swaps the two when that signature is detected.
-
-    Parameters
-    ----------
-    y_scaler, X_scaler : sklearn-like scalers or None
-    y_train_array : np.ndarray
-        The training target values used to fit y_scaler.
-
-    Returns
-    -------
-    (y_scaler, X_scaler)
-    """
-    if y_scaler is None or X_scaler is None:
-        return y_scaler, X_scaler
-
-    # Only scalers like StandardScaler/RobustScaler/MinMaxScaler expose mean_/scale_
-    y_mean_attr = getattr(y_scaler, "mean_", None)
-    x_mean_attr = getattr(X_scaler, "mean_", None)
-    if y_mean_attr is None or x_mean_attr is None:
-        return y_scaler, X_scaler
-
-    try:
-        y_train_mean = float(np.mean(y_train_array))
-        y_train_std = float(np.std(y_train_array))
-        ys_mean = float(np.mean(y_mean_attr))
-        # If y_scaler's mean is wildly far from the target mean, it's likely swapped.
-        if np.isfinite(ys_mean) and abs(ys_mean - y_train_mean) > 10 * max(1.0, y_train_std):
-            logger.warning("y_scaler looks incorrect (likely swapped with X_scaler). Swapping them.")
-            return X_scaler, y_scaler
-    except Exception:
-        # If anything goes wrong, do nothing rather than break the app.
-        return y_scaler, X_scaler
-
-    return y_scaler, X_scaler
 
 
 def _json_safe_params(obj):
@@ -610,6 +570,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         )
         fill_plan_token = set_fill_plan(fill_plan)
         split_plan_token = set_split_plan(split_plan)
+        run_repairs = start_repairs()
         store["impute_fill_values"] = impute_fills
         store["zero_fill_values"] = {}
         tracker.update_stage("data_preprocessing", "completed", 100, "Data preprocessing complete")
@@ -1173,13 +1134,6 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             except Exception as excel_err:
                 logger.warning("Excel export failed (model results unchanged): %s", excel_err)
 
-            # Guard against swapped scalers (common cause of wildly wrong predictions)
-            try:
-                y_train_array = df[predictor_names].to_numpy()
-                y_scaler, X_scaler = _maybe_fix_swapped_scalers(y_scaler, X_scaler, y_train_array)
-            except Exception:
-                pass
-
             try:
                 _y_train = df[predictor_names].to_numpy()
                 store["y_train_mean"] = float(np.mean(_y_train))
@@ -1240,7 +1194,14 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             store["training_visualization_version"] = str(int(time.time() * 1000))
 
         result["split_note"] = split_plan.note
+        # A finding that needs the fitted model: the gap between the training and test scores.
+        gap = overfit_finding(result.get("trainscore"), result.get("valscore"), problem_type)
+        if gap is not None:
+            guardrail_report.findings.append(gap)
+            logger.warning("data check %s (%s): %s", gap.code, gap.severity, gap.message)
         result["data_checks"] = guardrail_report.to_dict()
+        # Every value the pipeline changed without a request, in the order the changes were made.
+        result["data_checks"]["repairs"] = list(run_repairs)
         forced = bool(allow_unsafe and guardrail_report.blocking)
         result["data_checks"]["allow_unsafe"] = bool(allow_unsafe)
         result["data_checks"]["forced"] = forced

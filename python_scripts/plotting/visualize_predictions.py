@@ -272,14 +272,27 @@ def plot_inference_pred_vs_actual(
         if lower is not None and upper is not None:
             ok = blind & np.isfinite(lower) & np.isfinite(upper)
             ax_new.errorbar(
-                x[ok], inference_pred[ok], yerr=[inference_pred[ok] - lower[ok], upper[ok] - inference_pred[ok]],
-                fmt="none", ecolor=new_color, alpha=0.35, elinewidth=1,
+                x[ok],
+                inference_pred[ok],
+                yerr=[inference_pred[ok] - lower[ok], upper[ok] - inference_pred[ok]],
+                fmt="none",
+                ecolor=new_color,
+                alpha=0.35,
+                elinewidth=1,
             )
-        ax_new.scatter(x[blind], inference_pred[blind], color=new_color, s=26, edgecolors="white", linewidths=0.5,
-                       zorder=3)
+        ax_new.scatter(
+            x[blind], inference_pred[blind], color=new_color, s=26, edgecolors="white", linewidths=0.5, zorder=3
+        )
     if has_measured.any():
-        ax_new.scatter(x[has_measured], inference_pred[has_measured], facecolors="none", edgecolors=new_color, s=22,
-                       linewidths=0.8, zorder=3)
+        ax_new.scatter(
+            x[has_measured],
+            inference_pred[has_measured],
+            facecolors="none",
+            edgecolors=new_color,
+            s=22,
+            linewidths=0.8,
+            zorder=3,
+        )
     ax_new.set_xlim(-0.6, 0.6)
     ax_new.set_xticks([])
     ax_new.set_title("New rows\n(predicted)", fontsize=8)

@@ -6,7 +6,7 @@ Eight files are static copies of scikit-learn datasets ([scikit-learn.org/stable
 
 ## Welcome screen examples
 
-The Try an Example menu on the welcome screen loads one example per task, sets the columns, seed and model, and offers a held-out file of new rows on the Inference page.
+The Try an Example menu on the welcome screen loads one example per task, sets the columns, seed and model, and offers a file of new rows, which are not in the training file, on the Inference page.
 
 | Task | Training file | New rows | Model |
 |------|---------------|----------|-------|
@@ -14,7 +14,7 @@ The Try an Example menu on the welcome screen loads one example per task, sets t
 | Regression | `diabetes_example.csv` (422 rows) | `diabetes_new.csv` (20 rows, with `progression_measured`) | Random Forest |
 | Clustering | `iris_clustering_example.csv` (135 rows) | `iris_clustering_new.csv` (15 rows) | K-Means, 3 clusters |
 
-`diabetes_example.csv` and `diabetes_new.csv` are the unscaled diabetes data of Efron, Hastie, Johnstone and Tibshirani (2004), read with `sklearn.datasets.load_diabetes(scaled=False)` (BSD license). The columns are age, sex, body mass index (`bmi`), mean blood pressure (`bp`), six blood serum measurements (`tc` total cholesterol, `ldl`, `hdl`, `tch` total cholesterol over HDL, `ltg` log of serum triglycerides, `glu` blood sugar) and `progression`, a measure of disease progression one year after baseline. `iris_clustering_example.csv` and `iris_clustering_new.csv` are the four iris measurements of Fisher (1936) from `sklearn.datasets.load_iris`, with the species column removed. Both pairs were split once with NumPy seed 33; the new-rows files hold rows that are not in the training files.
+`diabetes_example.csv` and `diabetes_new.csv` are the unscaled diabetes data of Efron, Hastie, Johnstone and Tibshirani (2004), read with `sklearn.datasets.load_diabetes(scaled=False)` (BSD license). The columns are age, sex, body mass index (`bmi`), mean blood pressure (`bp`), six blood serum measurements (`tc` total cholesterol, `ldl`, `hdl`, `tch` total cholesterol over HDL, `ltg` log of serum triglycerides, `glu` blood sugar) and `progression`, a measure of disease progression one year after baseline. `iris_clustering_example.csv` and `iris_clustering_new.csv` are the four iris measurements of Fisher (1936) from `sklearn.datasets.load_iris`, with the species column removed. Both pairs were split once with NumPy seed 33; the rows of the new-rows files are not in the training files.
 
 Efron, B., Hastie, T., Johnstone, I., and Tibshirani, R. (2004). Least angle regression. Annals of Statistics 32(2), 407-499. https://doi.org/10.1214/009053604000000067
 
