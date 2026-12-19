@@ -1,14 +1,18 @@
 """Pytest fixtures and config. Ensures project root is on path when running tests."""
 
+import atexit
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
 
 # Use a temp app-support dir for tests so uploads and logs don't touch real app data.
-# Must be set before any import of app or python_scripts.config.
-_test_support = Path(tempfile.gettempdir()) / "digiterra_test_support"
-_test_support.mkdir(parents=True, exist_ok=True)
+# Must be set before any import of app or python_scripts.config, so it is made here
+# rather than by a fixture. Each run gets its own folder: a fixed shared folder was
+# removed partway through a Windows run by a temp cleaner or a second run.
+_test_support = Path(tempfile.mkdtemp(prefix="digiterra_test_support_"))
+atexit.register(shutil.rmtree, _test_support, ignore_errors=True)
 os.environ["DIGITERRA_APP_SUPPORT_DIR"] = str(_test_support)
 os.environ["DIGITERRA_OUTPUT_DIR"] = str(_test_support / "user_visualizations")
 
