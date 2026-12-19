@@ -172,6 +172,7 @@ def run_guardrails(
     problem_type: str,
     test_size: float = 0.2,
     cv_folds: int | None = None,
+    target_transform: str = "none",
 ) -> GuardrailReport:
     """Check the modeling columns and return every finding.
 
@@ -230,7 +231,7 @@ def run_guardrails(
                 "warn",
                 f"{n_near:,} rows are almost equal to another row in the modeling columns. "
                 "Repeated measurements of one sample or site on both sides of the split inflate the test score. "
-                "If the file has a sample or site column, set Split Method to Grouped holdout with that column.",
+                "If the file has a sample or site column, type its letter in Group Column under Train/Test Split.",
             )
     if dup_cols:
         n_dup = int(df.duplicated(subset=dup_cols).sum())
@@ -303,7 +304,12 @@ def run_guardrails(
             if y.notna().sum() < 3:
                 continue
             y_present = y.dropna()
-            if len(y_present) >= MIN_ROWS and float(y_present.min()) > 0 and float(y_present.median()) > 0:
+            if (
+                target_transform != "log"
+                and len(y_present) >= MIN_ROWS
+                and float(y_present.min()) > 0
+                and float(y_present.median()) > 0
+            ):
                 skew = float(y_present.skew())
                 if skew > SKEW_WARN and float(y_present.max()) > SKEW_MAX_OVER_MEDIAN * float(y_present.median()):
                     report.add(
@@ -311,7 +317,7 @@ def run_guardrails(
                         "warn",
                         f"The target '{t}' is strongly skewed to the right (skewness {skew:.1f}). "
                         "The few largest values control the fit and the R². "
-                        "A model of the logarithm of the target often fits such data better.",
+                        "Set Target transform to Log to fit the logarithm of the target.",
                         [t],
                     )
             for c in features:

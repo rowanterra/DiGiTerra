@@ -15,10 +15,17 @@ Found by an audit of 2026-12-19 that trained probe files through the training fu
 
 ### Added
 
+- Target transform for regression. Target Transform under Scaling has the options None and Log (base 10). With Log, the model fits the logarithm of the target, and the metrics, figures and predictions stay in the units of the data. A target at or below 0 stops the run with a message. The request field is `targetTransform`, and `manifest.json` records the value under `preprocessing.target_transform`.
+- Values below a detection limit. A cell such as `<0.5` in an otherwise numeric column is replaced on upload with half the limit, the limit or 0, or is left as text. A cell such as `ND` becomes a blank. The upload summary, the run notes and `manifest.json` state the rule and the counts, and a file of new rows gets the rule of the training file.
+- Group Column under Train/Test Split for the Simple and AutoML modes. All rows of one site or sample go to the same side of the split, and the AutoML model comparison and the hyperparameter search use grouped folds. The split note states which folds the search used.
+- The performance workbook has the full feature names, the class names on the confusion matrix, and column widths that fit the cell text.
+- Each test run has its own temporary app folder.
+- Tests for these additions are in `tests/unit/test_features_2026_12_19.py` and `tests/unit/test_excel_labels.py`.
 - Data checks for six cases that trained with no finding. A feature that is a monotonic copy of the target (rank correlation of 0.999 or more) blocks the run, and 0.95 or more gives a warning. Values that are infinite or larger than 1e100 block the run, and the message names each column. Warnings report rows that are almost equal to another row, more features than training rows, a strongly right-skewed positive target, and a training R² more than 0.3 above the test R².
 
 ### Fixed
 
+- A run that failed during training left the progress indicator on the page, because the script that hides the indicator stopped with a reference error. The indicator is now hidden and the message is shown.
 - `regression_partial_dependence.png` was a copy of the feature importance figure. The file is no longer written; `partial_dependence.png` is the partial dependence figure.
 - The partial dependence figure named the features of the bottom row only, and the x axes were in scaled units. Every panel now has the feature name, and the axis shows the units of the data. The y axis of a regression with a scaled target was also in scaled units and now shows target units.
 - The predicted-against-measured density figure drew almost no cells for a small test set (3 cells for 89 rows). The bin count now follows the row count.

@@ -191,6 +191,8 @@
           <div><label class="block" for="splitColumn">Split column (time or group)</label><select id="splitColumn"><option value="">None</option></select></div>
           <div><label class="block" for="testSize">Test fraction</label><input type="number" id="testSize" value="0.20" min="0.05" max="0.5" step="0.05"></div>
           <div><label class="block" for="stratify">Stratify the random split by a column</label><select id="stratify"><option value="">No</option></select></div>
+          <div><label class="block" for="targetTransform">Target transform (regression)</label>
+            <select id="targetTransform"><option value="none">None</option><option value="log">Log (base 10)</option></select></div>
           <div><label class="block" for="scaler">Scaler</label>
             <select id="scaler"><option value="none">None</option><option value="standard">Standard</option><option value="minmax">Min-max</option><option value="robust">Robust</option><option value="quantile">Quantile</option></select></div>
           <div><label class="block" for="dropMissing">Rows with blanks</label>

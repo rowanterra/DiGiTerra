@@ -667,6 +667,46 @@ def write_to_excelClassifier(
                 removed_df.to_excel(writer, sheet_name="Outlier Samples Removed", index=False)
 
 
+XLSX_MIN_WIDTH = 8
+XLSX_MAX_WIDTH = 60
+
+
+def fit_xlsx_column_widths(file_path, preprocessing_rows=None) -> None:
+    """Set every column of every sheet wide enough for its longest cell.
+
+    preprocessing_rows is a list of (label, value) pairs added below the last row
+    of the Preprocessing sheet, for settings the sheet writers do not know.
+
+    A workbook opens with the default width of about 8 characters, which cuts a
+    label such as "Precision (macro)". The width is the longest text in the
+    column plus 2, between XLSX_MIN_WIDTH and XLSX_MAX_WIDTH characters. A failure
+    is logged and the workbook is left as written.
+    """
+    try:
+        from openpyxl import load_workbook
+        from openpyxl.utils import get_column_letter
+
+        workbook = load_workbook(file_path)
+        if preprocessing_rows and "Preprocessing" in workbook.sheetnames:
+            for label, value in preprocessing_rows:
+                workbook["Preprocessing"].append([label, value])
+        for sheet in workbook.worksheets:
+            widths: dict[int, int] = {}
+            for row in sheet.iter_rows():
+                for cell in row:
+                    if cell.value is None:
+                        continue
+                    text = f"{cell.value:.6g}" if isinstance(cell.value, float) else str(cell.value)
+                    longest = max(len(line) for line in text.splitlines()) if text else 0
+                    widths[cell.column] = max(widths.get(cell.column, 0), longest)
+            for column, longest in widths.items():
+                width = min(XLSX_MAX_WIDTH, max(XLSX_MIN_WIDTH, longest + 2))
+                sheet.column_dimensions[get_column_letter(column)].width = width
+        workbook.save(file_path)
+    except Exception as e:
+        logger.warning("Column widths not set in %s: %s", file_path, e)
+
+
 def _xlsx_safe_metric(value):
     """xlsxwriter with nan_inf_to_errors can raise on NaN/Inf; use a safe cell value."""
     try:
@@ -820,6 +860,7 @@ def write_cross_validation_results(
         fold_df.to_excel(writer, sheet_name="Fold Scores", index=False)
         meta_df = pd.DataFrame([{"CV Type": cv_type, "Folds": cv_folds}])
         meta_df.to_excel(writer, sheet_name="Settings", index=False)
+    fit_xlsx_column_widths(file_path)
     return file_path
 
 

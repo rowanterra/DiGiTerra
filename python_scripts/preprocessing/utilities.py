@@ -109,6 +109,11 @@ def resolve_predictors(df: pd.DataFrame, numeric_predictors, categorical_predict
 
 def _get_scaler(kind: str):
     kind = (kind or "none").lower()
+    if kind.startswith("log:"):
+        # A target kind only: log10, then the named scaler on the log values.
+        from python_scripts.preprocessing.target_transform import LogTarget
+
+        return LogTarget(_get_scaler(kind[len("log:") :]))
     if kind == "standard":
         return StandardScaler()
     if kind == "robust":

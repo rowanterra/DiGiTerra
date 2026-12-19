@@ -1655,14 +1655,19 @@ const SETTING_GROUPS = [
         const e = document.getElementById('scaler');
         if (!e) return '';
         const label = (e.options && e.options[e.selectedIndex] ? e.options[e.selectedIndex].text : e.value) || 'None';
-        return /^none$/i.test(e.value || label) ? 'Features are not scaled.' : `Features are scaled (${label}).`;
+        const scaled = /^none$/i.test(e.value || label) ? 'Features are not scaled.' : `Features are scaled (${label}).`;
+        const transform = document.getElementById('targetTransform');
+        const isRegression = (document.getElementById('outputType1') || {}).value === 'Numeric';
+        return transform && transform.value === 'log' && isRegression ? `${scaled} The model fits the base 10 logarithm of the target.` : scaled;
     } },
     { key: 'split', ids: ['preprocessSplit', 'preprocessSeed'], text: () => {
         const t = document.getElementById('trainSize');
         const seed = document.getElementById('seedValue');
         const train = t && t.value ? Math.round(Number(t.value) * 100) : 80;
         const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'No seed is set. One is drawn for the run.';
-        return `${train} percent of the rows train the model and ${100 - train} percent form the test set. ${seedText}`;
+        const group = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
+        const groupText = group ? ` All rows of one group in column ${group} stay on one side.` : '';
+        return `${train} percent of the rows train the model and ${100 - train} percent form the test set.${groupText} ${seedText}`;
     } },
 ];
 

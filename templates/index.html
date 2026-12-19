@@ -455,6 +455,15 @@
             <div id="redobutton" class="hidden"></div>
             <form id="uploadForm" enctype="multipart/form-data">
                 <input type="file" name="file" id="file" accept=".csv,.xlsx,.xlsm,.parquet" required>
+                <div class="scaling-container detection-limit-rule">
+                    <label for="detectionLimitRule" data-help="A laboratory reports a value below its detection limit as text, such as &lt;0.5. DiGiTerra replaces each such value with a number, so the column stays numeric. The rule and the counts are in the run record.">Values below a detection limit</label>
+                    <select name="detectionLimitRule" id="detectionLimitRule">
+                        <option value="half">Replace with half the limit</option>
+                        <option value="limit">Replace with the limit</option>
+                        <option value="zero">Replace with 0</option>
+                        <option value="text">Do not replace</option>
+                    </select>
+                </div>
 
                 <div><br></div>
                 <div id="uploadButton">
@@ -725,6 +734,14 @@
                                 <option value="none">None</option>
                             </select>
                         </div>
+                        <div class="scaling-container">
+                            <label for="targetTransform" data-help="Log fits the base 10 logarithm of the target. Use Log for a positive target that covers several orders of magnitude, such as a concentration. Results stay in the units of the data.">Target Transform</label>
+                            <select name="targetTransform" id="targetTransform">
+                                <option value="none">None</option>
+                                <option value="log">Log (base 10)</option>
+                            </select>
+                        </div>
+                        <p class="field-note">The target transform applies to regression. The metrics, figures and predictions stay in the units of the data.</p>
 
                         </div><div id="preprocessSeed" class="preprocess-setting"><h3 class="preprocess-section-title">Seed</h3>
                         <div class="scaling-container">
@@ -743,6 +760,11 @@
                                 <input type="number" value="0.20" min="0.05" max="0.90" step="0.01" id="testSize" name="testSize" placeholder="0.20" inputmode="decimal">
                             </div>
                         </div>
+                        <div class="scaling-container">
+                            <label for="groupSplitColumn" data-help="Use this field when several rows come from one site, well or sample. All rows of one group go to the same side of the split, so repeated measurements do not raise the test score.">Group Column (optional)</label>
+                            <input type="text" id="groupSplitColumn" name="groupSplitColumn" placeholder="Ex: B" maxlength="3" autocomplete="off">
+                        </div>
+                        <p class="field-note">Type the column letter of the site or sample id. Leave the field empty for a random split.</p>
                         <p class="field-note"><span class="requiredAsterisk">*</span> Required field</p>
                         <div id="stratErrorDiv"></div>
                     </div>

@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 import warnings
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
@@ -38,6 +38,9 @@ class SplitPlan:
     method: str = "random"
     column: str | None = None
     note: str = ""
+    # Group label of each training row, in training order. Filled by a grouped split
+    # and read by the hyperparameter search, which builds grouped folds from it.
+    train_groups: np.ndarray | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
         self.method = (self.method or "random").strip().lower()
@@ -165,6 +168,7 @@ def split_indices(
         f"Grouped holdout on column '{column}': {n_test_groups} of {n_groups} groups "
         f"({len(test_pos)} of {n} rows) are the test set, and no group is in both halves.{strat_note}{feature_note}"
     )
+    plan.train_groups = groups[train_pos]
     return index[train_pos], index[test_pos]
 
 

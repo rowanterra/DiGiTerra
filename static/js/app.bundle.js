@@ -4176,14 +4176,19 @@ const SETTING_GROUPS = [
         const e = document.getElementById('scaler');
         if (!e) return '';
         const label = (e.options && e.options[e.selectedIndex] ? e.options[e.selectedIndex].text : e.value) || 'None';
-        return /^none$/i.test(e.value || label) ? 'Features are not scaled.' : `Features are scaled (${label}).`;
+        const scaled = /^none$/i.test(e.value || label) ? 'Features are not scaled.' : `Features are scaled (${label}).`;
+        const transform = document.getElementById('targetTransform');
+        const isRegression = (document.getElementById('outputType1') || {}).value === 'Numeric';
+        return transform && transform.value === 'log' && isRegression ? `${scaled} The model fits the base 10 logarithm of the target.` : scaled;
     } },
     { key: 'split', ids: ['preprocessSplit', 'preprocessSeed'], text: () => {
         const t = document.getElementById('trainSize');
         const seed = document.getElementById('seedValue');
         const train = t && t.value ? Math.round(Number(t.value) * 100) : 80;
         const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'No seed is set. One is drawn for the run.';
-        return `${train} percent of the rows train the model and ${100 - train} percent form the test set. ${seedText}`;
+        const group = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
+        const groupText = group ? ` All rows of one group in column ${group} stay on one side.` : '';
+        return `${train} percent of the rows train the model and ${100 - train} percent form the test set.${groupText} ${seedText}`;
     } },
 ];
 
@@ -6821,10 +6826,25 @@ processForm.addEventListener('submit', async (e) => {
         splitMethod = splitMethodEl ? splitMethodEl.value : 'random';
         const splitLetter = splitColumnEl ? splitColumnEl.value.trim() : '';
         splitColumn = splitLetter !== '' ? columnToIndex(splitLetter.toUpperCase()) : '';
+        // The Group Column of the Train/Test Split card applies when Advanced keeps the random split.
+        if (splitMethod === 'random') {
+            const group = readGroupSplitColumn();
+            if (group !== '') {
+                splitMethod = 'group';
+                splitColumn = group;
+            }
+        }
         const allowUnsafeEl = document.getElementById('advancedAllowUnsafe');
         allowUnsafe = allowUnsafeEl ? allowUnsafeEl.value === 'yes' : false;
         const reasonEl = document.getElementById('advancedAllowUnsafeReason');
         allowUnsafeReason = reasonEl ? reasonEl.value.trim() : '';
+    } else {
+        // Simple and AutoML have no split controls of their own. The Group Column applies.
+        const group = readGroupSplitColumn();
+        if (group !== '') {
+            splitMethod = 'group';
+            splitColumn = group;
+        }
     }
 
     //sending all the data to the backend
@@ -6835,6 +6855,7 @@ processForm.addEventListener('submit', async (e) => {
         models: selectedModel,
         taskType: selectedOutputType,
         scaler: scaler.value,
+        targetTransform: (document.getElementById('targetTransform') || {}).value || 'none',
         hyperparameters: hyperparameters,
         nonreq: nonreq,
         units: unitStr,
@@ -7001,10 +7022,18 @@ processForm.addEventListener('submit', async (e) => {
                     }
                     if (stopButton) stopButton.style.display = 'none';
                     
-                    // Hide loading indicator
-                    if (loadingDiv) {
-                        loadingDiv.classList.add('hidden');
-                        loadingDiv.innerHTML = ``;
+                    // Hide the loading indicator of the mode that ran.
+                    let failedLoadingDiv;
+                    if (currentMode === 'advanced') {
+                        failedLoadingDiv = getAdvancedLoadingDiv();
+                    } else if (currentMode === 'automl') {
+                        failedLoadingDiv = document.getElementById('automlLoading');
+                    } else {
+                        failedLoadingDiv = getCachedElement('loading');
+                    }
+                    if (failedLoadingDiv) {
+                        failedLoadingDiv.classList.add('hidden');
+                        failedLoadingDiv.innerHTML = ``;
                     }
                     
                     eventSource.close();
@@ -7373,6 +7402,14 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 
+// The Group Column field of the Train/Test Split card, as a 0-based column index.
+// An empty field gives '' and the split stays random.
+function readGroupSplitColumn() {
+    const el = document.getElementById('groupSplitColumn');
+    const letter = el ? el.value.trim().toUpperCase() : '';
+    return /^[A-Z]{1,3}$/.test(letter) ? columnToIndex(letter) : '';
+}
+
 // Extract result processing into a separate function
 // Run notes shown above every result: data checks from the server, the split
 // method, and the comparison against a baseline that predicts the training mean
@@ -7405,6 +7442,12 @@ function renderRunNotes(data) {
     }
     if (data && data.capacity_note) {
         parts.push(`<p class="run-note run-note-warn"><strong>Model not kept.</strong> ${escapeHtml(String(data.capacity_note))}</p>`);
+    }
+    if (data && data.detection_limits_note) {
+        parts.push(`<p class="run-note field-note">${escapeHtml(String(data.detection_limits_note))}</p>`);
+    }
+    if (data && data.target_transform === 'log10') {
+        parts.push('<p class="run-note field-note">The model was fitted to the base 10 logarithm of the target. The metrics, figures and predictions are in the units of the data.</p>');
     }
     if (data && data.split_note) {
         parts.push(`<p class="run-note field-note">${escapeHtml(String(data.split_note))}</p>`);
@@ -8796,6 +8839,25 @@ function narrativeRefreshData() {
     if (count) count.textContent = '1';
 }
 
+/** The scaler name for the rail, with the target transform of a regression. */
+function readScalerSetting() {
+    const scaler = document.getElementById('scaler');
+    if (!scaler) return '';
+    const name = (scaler.options[scaler.selectedIndex] || {}).text || scaler.value;
+    const transform = document.getElementById('targetTransform');
+    const task = (document.getElementById('outputType1') || {}).value;
+    return transform && transform.value === 'log' && task === 'Numeric' ? `${name}, log target` : name;
+}
+
+/** The train and test percentages for the rail, with the group column when one is set. */
+function readSplitSetting() {
+    const train = document.getElementById('trainSize');
+    if (!train || !train.value) return '';
+    const share = `${Math.round(Number(train.value) * 100)} / ${Math.round((1 - Number(train.value)) * 100)}`;
+    const group = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
+    return group ? `${share}, groups in ${group}` : share;
+}
+
 /* The choices the run will use, read from the controls on each page and listed
    under the file. The list is the same whichever page is open, so a person can
    see what Preprocessing decided while on Modeling. "change" opens the page and
@@ -8824,8 +8886,8 @@ const CHOICE_PAGES = [
             if (!yn) return '';
             return (yn.value === 'Yes' || yn.value === 'yes') ? (col && col.value ? `by ${(col.options && col.options[col.selectedIndex]) ? col.options[col.selectedIndex].text : col.value}` : 'yes') : 'no';
         }, ids: ['scalingQuestion', 'scalingYes'] },
-        { name: 'Scaler', read: () => { const e = document.getElementById('scaler'); return e ? (e.options[e.selectedIndex] || {}).text || e.value : ''; }, ids: ['preprocessScaler'] },
-        { name: 'Split', read: () => { const e = document.getElementById('trainSize'); return e && e.value ? `${Math.round(Number(e.value) * 100)} / ${Math.round((1 - Number(e.value)) * 100)}` : ''; }, ids: ['preprocessSplit'] },
+        { name: 'Scaler', read: readScalerSetting, ids: ['preprocessScaler'] },
+        { name: 'Split', read: readSplitSetting, ids: ['preprocessSplit'] },
         { name: 'Seed', read: () => { const e = document.getElementById('seedValue'); return e && e.value ? String(e.value) : ''; }, ids: ['preprocessSeed'] },
     ] },
     // The model is chosen on Modeling, so its lines appear from Modeling onward.

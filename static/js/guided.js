@@ -29,6 +29,7 @@
     splitColumn: 'The column used for a time-ordered or grouped split. Not used by the random split.',
     testSize: 'The fraction of rows held out as the test set. 0.20 keeps one row in five for testing.',
     stratify: 'Keeps the class mix of the chosen column the same in both halves of a random split. Off unless a column is chosen.',
+    targetTransform: 'Log fits the base 10 logarithm of the target. Use Log for a positive target that covers several orders of magnitude, such as a concentration. The metrics, figures and predictions stay in the units of the data. Regression only.',
     scaler: 'Rescales the features before fitting. Trees do not need it; distance and linear models often do. Standard centres to mean zero and unit variance; min-max maps to 0 to 1; robust uses the median and quartiles; quantile maps to a uniform distribution.',
     dropMissing: 'What to do with rows that have a blank in a modeling column: remove them, or fill the blank with the column mean, median or mode computed on the training rows only.',
     zeroHandle: 'What to do with zeros in the modeling columns, for data where zero means "not measured": keep them, remove the rows, or fill them with the mean or median.',
@@ -144,7 +145,7 @@
     const tipId = attachHelp(label || ctl.parentElement, HELP[id], label ? label.textContent.trim() : id, ctl);
     if (tipId) ctl.setAttribute('aria-describedby', tipId);
   }
-  ['file', 'target', 'predictors', 'model', 'splitMethod', 'splitColumn', 'testSize', 'stratify', 'scaler', 'dropMissing', 'zeroHandle',
+  ['file', 'target', 'predictors', 'model', 'splitMethod', 'splitColumn', 'testSize', 'stratify', 'targetTransform', 'scaler', 'dropMissing', 'zeroHandle',
     'seed', 'sigfig', 'featureSelection', 'featureK', 'outlierMethod', 'cvType', 'cvFolds', 'search', 'runBtn', 'predictFile'].forEach(helpForControl);
   attachHelp(document.querySelector('#modeGroup legend'), HELP.modeGroup, 'the mode', $('modeGroup'));
   attachHelp(document.querySelector('#step3 fieldset legend'), HELP.task, 'the task', document.querySelector('#step3 fieldset'));
@@ -319,6 +320,7 @@
       // every model also takes them by scikit-learn name, set on the built estimator.
       hyperparameters: full && state.passthrough ? state.hyper : {}, nonreq: full && state.passthrough && Object.keys(state.hyper).length > 0,
       estimatorParams: full ? state.hyper : {},
+      targetTransform: full && state.task === 'regression' ? $('targetTransform').value : 'none',
       scaler: full ? $('scaler').value : 'none', units: '', sigfig: full ? numOrNull($('sigfig').value) : 3,
       seedValue: full ? numOrNull($('seed').value) : 33, testSize: full ? String($('testSize').value) : '0.20',
       stratifyBool: full && $('stratify').value !== '',
@@ -408,6 +410,8 @@
       out.push('</tbody></table>');
     }
     if (res.train_n !== undefined) out.push('<p>' + esc(res.train_n) + ' training rows, ' + esc(res.test_n) + ' test rows.' + (res.split_note ? ' ' + esc(res.split_note) : '') + '</p>');
+    if (res.target_transform === 'log10') out.push('<p>The model fitted the base 10 logarithm of the target. The metrics and figures are in the units of the data.</p>');
+    if (res.detection_limits_note) out.push('<p>' + esc(res.detection_limits_note) + '</p>');
     if (res.baseline) {
       const b = res.baseline;
       out.push('<p>Baseline (' + esc(b.description || 'baseline') + '): ' + esc(b.metric || '') + ' ' + esc(b.baseline_value) + ' against the model’s ' + esc(b.model_value) + '. ' + (b.model_beats_baseline ? 'The model beat the baseline.' : 'The model did not beat the baseline.') + '</p>');

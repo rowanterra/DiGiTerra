@@ -130,6 +130,8 @@ def compare_candidates(
     nan_strategy: str | None = None,
     out_dir: Path | None = None,
     progress=None,
+    target_transformer=None,
+    groups=None,
 ) -> dict:
     """Score every candidate on the same folds; return the pick and the record.
 
@@ -151,6 +153,13 @@ def compare_candidates(
         keep = numeric.notna().all(axis=1)
         numeric, y_values = numeric[keep], y_values[keep]
 
+    fold_groups, n_groups = None, 0
+    if groups is not None:
+        aligned = pd.Series(groups).reindex(numeric.index).astype(str)
+        n_groups = int(aligned.nunique())
+        if n_groups >= 2:
+            fold_groups = aligned.to_numpy()
+
     scores: dict[str, list[float]] = {}
     done = 0
     total = len(names) * seeds
@@ -167,18 +176,31 @@ def compare_candidates(
             )
         if scaler is not None:
             steps.append(("scaler", clone(scaler)))
+        if target_transformer is not None and task == "regression":
+            # The candidates are ranked on the target the run will fit, such as its logarithm.
+            from sklearn.compose import TransformedTargetRegressor
+
+            est = TransformedTargetRegressor(regressor=est, transformer=clone(target_transformer), check_inverse=False)
         steps.append(("model", est))
         pipe = Pipeline(steps)
         per_fold: list[float] = []
         for s in range(seeds):
             rs = int(seed) + s
-            cv = (
-                StratifiedKFold(n_splits=folds, shuffle=True, random_state=rs)
-                if task == "classification"
-                else KFold(n_splits=folds, shuffle=True, random_state=rs)
-            )
+            if fold_groups is not None:
+                # A grouped run ranks the candidates on grouped folds, so no group is on both sides.
+                from sklearn.model_selection import GroupKFold
+
+                cv = GroupKFold(n_splits=min(folds, n_groups), shuffle=True, random_state=rs)
+            else:
+                cv = (
+                    StratifiedKFold(n_splits=folds, shuffle=True, random_state=rs)
+                    if task == "classification"
+                    else KFold(n_splits=folds, shuffle=True, random_state=rs)
+                )
             try:
-                res = cross_val_score(pipe, numeric, y_values, cv=cv, scoring=SCORING[task], error_score=np.nan)
+                res = cross_val_score(
+                    pipe, numeric, y_values, cv=cv, groups=fold_groups, scoring=SCORING[task], error_score=np.nan
+                )
                 per_fold.extend(float(v) for v in res)
             except Exception as e:
                 logger.info("Candidate %s failed on seed %s: %s", name, rs, e)

@@ -2,10 +2,12 @@
 
 import logging
 
-from sklearn.model_selection import GridSearchCV, KFold, RandomizedSearchCV, StratifiedKFold
+import numpy as np
+from sklearn.model_selection import GridSearchCV, GroupKFold, KFold, RandomizedSearchCV, StratifiedKFold
 from sklearn.multioutput import MultiOutputClassifier, MultiOutputRegressor
 
 from core.jobs import job_n_jobs
+from python_scripts.preprocessing.splitting import get_split_plan
 
 logger = logging.getLogger(__name__)
 
@@ -267,6 +269,28 @@ def apply_hyperparameter_search(
     else:
         cv = KFold(n_splits=cv_folds, shuffle=True, random_state=seed)
 
+    # A grouped run tunes on grouped folds, so the rows of one group are not on both
+    # sides of a fold. The labels come from the split, one per training row.
+    fit_groups = None
+    random_cv = cv
+    plan = get_split_plan()
+    if plan is not None and plan.method == "group" and plan.train_groups is not None:
+        labels = np.asarray(plan.train_groups)
+        n_groups = len(np.unique(labels))
+        if len(labels) == len(y_train_array) and n_groups >= 2:
+            cv = GroupKFold(n_splits=min(cv_folds, n_groups), shuffle=True, random_state=seed)
+            fit_groups = labels
+            search_note = " The hyperparameter search used grouped folds on the same column."
+        else:
+            search_note = (
+                " The hyperparameter search used random folds, because the training rows changed after the split."
+            )
+            logger.warning(
+                "Grouped folds not used in the search: %d labels for %d rows.", len(labels), len(y_train_array)
+            )
+        if search_note not in plan.note:
+            plan.note += search_note
+
     if search_type == "grid":
         search_model = GridSearchCV(model, param_grid, cv=cv, scoring=scoring, n_jobs=job_n_jobs(), verbose=1)
     elif search_type == "randomized":
@@ -355,10 +379,19 @@ def apply_hyperparameter_search(
     # The progress thread must stop whether the search finishes or raises;
     # otherwise it keeps writing "Searching..." after the run has failed.
     try:
-        search_model.fit(X_train, y_train_array)
+        if fit_groups is not None:
+            search_model.fit(X_train, y_train_array, groups=fit_groups)
+        else:
+            search_model.fit(X_train, y_train_array)
     finally:
         if search_complete:
             search_complete.set()
+
+    if fit_groups is not None:
+        # Cross-validation fits a clone of this search on each outer fold, and a clone
+        # has no group labels for the rows of that fold. The outer folds are grouped
+        # there (run_cross_validation), and the search inside each fold uses random folds.
+        search_model.cv = random_cv
 
     if progress_tracker:
         progress_tracker.update_stage("hyperparameter_search", "running", 95, "Finalizing best parameters...")

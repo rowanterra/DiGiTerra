@@ -45,6 +45,7 @@ OWN_TRUSTED_TYPES = (
     "python_scripts.preprocessing.uncertainty.Conformal",
     "python_scripts.reporting.birch_centroids.BirchCentroids",
     "python_scripts.models.regression_models.train_polynomial.PolynomialRegression",
+    "python_scripts.preprocessing.target_transform.LogTarget",
 )
 
 
