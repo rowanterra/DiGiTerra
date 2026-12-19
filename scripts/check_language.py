@@ -254,7 +254,7 @@ def _prose_files() -> list[Path]:
     files = [ROOT / p for p in PROSE if (ROOT / p).exists()]
     for d in PROSE_DIRS:
         files += sorted((ROOT / d).glob("*.md"))
-    return [f for f in files if str(f.relative_to(ROOT)) not in PROSE_SKIP]
+    return [f for f in files if f.relative_to(ROOT).as_posix() not in PROSE_SKIP]
 
 
 def scan_prose(report: Report) -> None:
