@@ -27,6 +27,9 @@ Found by an audit of 2026-12-19 that trained probe files through the training fu
 
 ### Fixed
 
+- In the built desktop app, a hyperparameter search or a cross-validation started worker processes, and each worker opened another DiGiTerra window. The built app now runs these steps in one process unless `DIGITERRA_JOB_CORES` sets a number, and the entry point calls `multiprocessing.freeze_support()`.
+- The Inference page states the values below a detection limit that were replaced in the new rows, and Model Preprocessing repeats the note of the upload.
+- The Preprocessing sheet of the performance workbook had two labels with no value. The stratify row reads "None" and the `train_groups` row is removed.
 - A run that failed during training left the progress indicator on the page, because the script that hides the indicator stopped with a reference error. The indicator is now hidden and the message is shown.
 - `regression_partial_dependence.png` was a copy of the feature importance figure. The file is no longer written; `partial_dependence.png` is the partial dependence figure.
 - The partial dependence figure named the features of the bottom row only, and the x axes were in scaled units. Every panel now has the feature name, and the axis shows the units of the data. The y axis of a regression with a scaled target was also in scaled units and now shows target units.

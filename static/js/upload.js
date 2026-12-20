@@ -52,6 +52,8 @@ uploadForm.addEventListener('submit', async (e) => {
         uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
         // The rail names the column behind a letter, so it needs the header row.
         window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
+        // Model Preprocessing repeats this note, because the page leaves Upload after the file is read.
+        window.uploadDetectionLimitNote = data.detection_limits_note || '';
 
         // show the divs for preprocessing and selecting targets, indicators, output type, etc
         let columnDiv = document.getElementById('columnsection');

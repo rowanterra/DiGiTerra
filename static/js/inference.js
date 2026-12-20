@@ -164,6 +164,7 @@ predictionForm.addEventListener('submit', async (e) => {
             `
             showApplicabilityLine(data.applicability_summary)
             showUncertaintyLine(data.uncertainty_summary)
+            showDetectionLimitLine(data.detection_limits_note)
             if (data.model_type !== 'cluster') showCheckBlock(data.check)
             // The example rows were drawn from a known species each, so the page can
             // say how many came back the way they were drawn. Only for those rows:
@@ -419,6 +420,17 @@ function showApplicabilityLine(summary) {
 
 /* One line on how much to trust a single prediction: the interval's half-width for a
    regression run, or the least confident prediction for a classifier. */
+/** One line when values below a detection limit were replaced in the new rows. */
+function showDetectionLimitLine(note) {
+    if (!note) return
+    const host = inferenceNoteHost()
+    if (!host) return
+    const line = document.createElement('span')
+    line.id = 'detectionLimitSummary'
+    line.textContent = String(note)
+    host.appendChild(line)
+}
+
 function showUncertaintyLine(summary) {
     if (!summary) return
     const host = inferenceNoteHost()

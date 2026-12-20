@@ -1,5 +1,11 @@
 # Desktop entry point. Launcher logic in core/desktop.py. Usage: python desktop_app.py
+import multiprocessing
 import os
+
+# In the built app a worker process starts this executable again. freeze_support()
+# makes that copy run the worker and exit, before the app window code is imported.
+if __name__ == "__main__":
+    multiprocessing.freeze_support()
 
 # One user on one machine, so the limits are those of the machine rather than of a
 # shared server: a 1 GB body, 200 million cells, a 4 GB frame, and no total across

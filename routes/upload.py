@@ -212,6 +212,7 @@ def upload_file():
     if detection_message:
         warnings.append(detection_message)
         response_data["detection_limits"] = detection_summary
+        response_data["detection_limits_note"] = detection_message
     if warnings:
         response_data["warnings"] = warnings
         logger.info("Upload warnings for %s: %s", filename_display, "; ".join(warnings))

@@ -687,9 +687,18 @@ def fit_xlsx_column_widths(file_path, preprocessing_rows=None) -> None:
         from openpyxl.utils import get_column_letter
 
         workbook = load_workbook(file_path)
-        if preprocessing_rows and "Preprocessing" in workbook.sheetnames:
-            for label, value in preprocessing_rows:
-                workbook["Preprocessing"].append([label, value])
+        if "Preprocessing" in workbook.sheetnames:
+            sheet = workbook["Preprocessing"]
+            # The writers leave two labels with no value. The sheet states "None" for
+            # the stratify column and has no train_groups row.
+            for row in range(sheet.max_row, 0, -1):
+                label, value = sheet.cell(row, 1).value, sheet.cell(row, 2).value
+                if label == "train_groups" and value is None:
+                    sheet.delete_rows(row)
+                elif label == "Stratify Variable" and value is None:
+                    sheet.cell(row, 2).value = "None"
+            for label, value in preprocessing_rows or []:
+                sheet.append([label, value])
         for sheet in workbook.worksheets:
             widths: dict[int, int] = {}
             for row in sheet.iter_rows():

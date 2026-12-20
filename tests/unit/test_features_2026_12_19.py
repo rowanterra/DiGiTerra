@@ -376,3 +376,55 @@ def test_workbook_states_the_transform_the_split_and_the_detection_limit_rule(cl
     assert rows["Target transform"] == "log10"
     assert rows["Train/test split"] == "Random split."
     assert "half the limit" in rows["Values below a detection limit"]
+
+
+# --- defects from the retest of 2026-12-20 --------------------------------------
+
+
+def test_the_built_app_uses_one_process_for_searches(monkeypatch):
+    import sys
+
+    from core import jobs
+
+    monkeypatch.delenv("DIGITERRA_JOB_CORES", raising=False)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert jobs.job_n_jobs() == 1
+    monkeypatch.setenv("DIGITERRA_JOB_CORES", "3")
+    assert jobs.job_n_jobs() == 3
+
+
+def test_desktop_entry_point_calls_freeze_support_before_the_app_import():
+    with open("desktop_app.py", encoding="utf-8") as fh:
+        source = fh.read()
+    assert source.index("multiprocessing.freeze_support()") < source.index("from core.desktop import main")
+
+
+def test_prediction_response_states_the_replaced_cells_of_the_new_rows(client):
+    rng = np.random.default_rng(1)
+    fe = np.exp(rng.normal(size=200))
+    df = pd.DataFrame({"Fe": [("<0.5" if v < 0.5 else f"{v:.4f}") for v in fe], "b": rng.normal(size=200)})
+    df["y"] = 3 * np.minimum(fe, 5) + df["b"] + rng.normal(scale=0.1, size=200)
+    assert "below a detection limit" in _upload(client, df).get_json()["detection_limits_note"]
+    _run(client, df, [0, 1], [2], "Linear")
+
+    def predict(frame):
+        return client.post(
+            "/predict",
+            data={"predictFile": (io.BytesIO(frame.to_csv(index=False).encode()), "new.csv")},
+            content_type="multipart/form-data",
+        ).get_json()
+
+    body = predict(pd.DataFrame({"Fe": ["<0.5", "0.5"], "b": [0.0, 0.0]}))
+    assert "Fe (1 below a limit)" in body["detection_limits_note"]
+    assert predict(pd.DataFrame({"Fe": [0.7, 0.5], "b": [0.0, 0.0]}))["detection_limits_note"] is None
+
+
+def test_workbook_has_no_label_without_a_value_on_the_preprocessing_sheet(client):
+    from openpyxl import load_workbook
+
+    _run(client, _skewed(), [0, 1, 2, 3], [4], "Linear")
+    sheet = load_workbook(io.BytesIO(client.get("/download/model_performance.xlsx").data))["Preprocessing"]
+    rows = [(row[0], row[1]) for row in sheet.iter_rows(values_only=True)]
+    assert all(value is not None for label, value in rows if label), rows
+    assert ("Stratify Variable", "None") in rows
+    assert "train_groups" not in [label for label, _ in rows]

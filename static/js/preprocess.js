@@ -1894,6 +1894,9 @@ async function runPreprocessDetection() {
     host.innerHTML = '';
 
     let found = false;
+    if (window.uploadDetectionLimitNote) {
+        host.appendChild(preprocessSentence(window.uploadDetectionLimitNote, null));
+    }
     if (clean && clean.blank_rows) {
         found = true;
         const rows = clean.blank_rows === 1 ? '1 row has a blank.' : `${clean.blank_rows} rows have a blank.`;

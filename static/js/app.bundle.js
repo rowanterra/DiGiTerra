@@ -2108,6 +2108,8 @@ uploadForm.addEventListener('submit', async (e) => {
         uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
         // The rail names the column behind a letter, so it needs the header row.
         window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
+        // Model Preprocessing repeats this note, because the page leaves Upload after the file is read.
+        window.uploadDetectionLimitNote = data.detection_limits_note || '';
 
         // show the divs for preprocessing and selecting targets, indicators, output type, etc
         let columnDiv = document.getElementById('columnsection');
@@ -4415,6 +4417,9 @@ async function runPreprocessDetection() {
     host.innerHTML = '';
 
     let found = false;
+    if (window.uploadDetectionLimitNote) {
+        host.appendChild(preprocessSentence(window.uploadDetectionLimitNote, null));
+    }
     if (clean && clean.blank_rows) {
         found = true;
         const rows = clean.blank_rows === 1 ? '1 row has a blank.' : `${clean.blank_rows} rows have a blank.`;
@@ -9256,6 +9261,7 @@ predictionForm.addEventListener('submit', async (e) => {
             `
             showApplicabilityLine(data.applicability_summary)
             showUncertaintyLine(data.uncertainty_summary)
+            showDetectionLimitLine(data.detection_limits_note)
             if (data.model_type !== 'cluster') showCheckBlock(data.check)
             // The example rows were drawn from a known species each, so the page can
             // say how many came back the way they were drawn. Only for those rows:
@@ -9511,6 +9517,17 @@ function showApplicabilityLine(summary) {
 
 /* One line on how much to trust a single prediction: the interval's half-width for a
    regression run, or the least confident prediction for a classifier. */
+/** One line when values below a detection limit were replaced in the new rows. */
+function showDetectionLimitLine(note) {
+    if (!note) return
+    const host = inferenceNoteHost()
+    if (!host) return
+    const line = document.createElement('span')
+    line.id = 'detectionLimitSummary'
+    line.textContent = String(note)
+    host.appendChild(line)
+}
+
 function showUncertaintyLine(summary) {
     if (!summary) return
     const host = inferenceNoteHost()

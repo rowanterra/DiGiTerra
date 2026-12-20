@@ -85,10 +85,14 @@ def run_predict(
     # The new rows get the detection-limit rule of the training file, in the columns
     # the rule changed there, so "<0.5" means the same number in both files.
     training_limits = store.get("detection_limits") or {}
+    detection_limits_note = None
     if training_limits.get("columns"):
-        from python_scripts.preprocessing.detection_limits import apply_detection_limits
+        from python_scripts.preprocessing.detection_limits import apply_detection_limits, describe
 
-        data, _ = apply_detection_limits(data, training_limits.get("rule"), columns=set(training_limits["columns"]))
+        data, new_limits = apply_detection_limits(
+            data, training_limits.get("rule"), columns=set(training_limits["columns"])
+        )
+        detection_limits_note = describe(new_limits)
     if data.columns.duplicated().any():
         logger.warning("Duplicate column names detected in prediction file. Renaming duplicates.")
         new_columns = []
@@ -355,6 +359,7 @@ def run_predict(
                 "check": check,
                 "applicability_summary": applicability_summary,
                 "uncertainty_summary": uncertainty_summary,
+                "detection_limits_note": detection_limits_note,
                 "predictions_preview": predictions_preview,
                 "model_type": model_type,
                 "training_visualization": training_visualization,
