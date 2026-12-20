@@ -29,7 +29,7 @@ A laboratory reports a value below its detection limit as text, such as `<0.5`. 
 
 ## Target transform
 
-For regression, Target Transform under Scaling on the Model Preprocessing page has the options None and Log (base 10). With Log, the model fits the base 10 logarithm of the target, and the stored model converts each prediction back. The metrics, figures and predictions stay in the units of the data. Log needs a target above 0 in every row, and a run with a target at or below 0 stops with a message. The prediction interval for new rows has a constant half-width in target units, so the lower bound of a small prediction can be below 0.
+For regression, Target Transform under Scaling on the Model Preprocessing page has the options None and Log (base 10). With Log, the model fits the base 10 logarithm of the target, and the stored model converts each prediction back. The metrics, figures and predictions stay in the units of the data. Log needs a target above 0 in every row, and a run with a target at or below 0 stops with a message. The prediction interval of such a model is measured on the logarithm. The interval of a new row is the prediction divided and multiplied by one factor, so the lower bound stays above 0.
 
 ## Group column
 

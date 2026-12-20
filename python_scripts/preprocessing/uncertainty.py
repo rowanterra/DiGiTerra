@@ -14,6 +14,12 @@ predict_proba gets nothing, and the model card says why.
 
 The quantile is measured in target units, after the y_scaler inverse, because that
 is what a reader of the interval is looking at.
+
+A model fitted to the logarithm of the target is the exception. Its residuals grow
+with the prediction, and a constant half-width in target units puts the lower bound
+of a small prediction below 0. For such a model the quantile is measured on the
+base 10 logarithm, and the interval is the prediction divided and multiplied by
+10 to that quantile. The coverage statement is the same.
 """
 
 from __future__ import annotations
@@ -40,6 +46,17 @@ class Conformal:
     alpha: float = ALPHA
     n_validation: int = 0
     target_names: list[str] = field(default_factory=list)
+    # "linear": half_width is in target units. "log10": half_width is in log10 units,
+    # and the interval is the prediction divided and multiplied by 10 ** half_width.
+    scale: str = "linear"
+
+
+def interval_bounds(conformal, values, width):
+    """Lower and upper bound of each prediction for one target."""
+    if getattr(conformal, "scale", "linear") == "log10":
+        factor = 10.0 ** float(width)
+        return values / factor, values * factor
+    return values - width, values + width
 
 
 _ACTIVE: ContextVar = ContextVar("digiterra_conformal", default=None)
@@ -53,11 +70,13 @@ def get_conformal() -> Conformal | None:
     return _ACTIVE.get()
 
 
-def fit_conformal(y_true, y_pred, alpha: float = ALPHA) -> Conformal | None:
+def fit_conformal(y_true, y_pred, alpha: float = ALPHA, scale: str = "linear") -> Conformal | None:
     """The (1 - alpha) quantile of the absolute residuals, per target.
 
-    Both arguments are in target units. Returns None rather than raising, since a
-    run must not fail because an interval could not be measured.
+    Both arguments are in target units. With scale "log10" the residuals are taken
+    between the base 10 logarithms, for a model fitted to the logarithm of the target.
+    Returns None rather than raising, since a run must not fail because an interval
+    could not be measured.
     """
     try:
         truth = y_true if isinstance(y_true, pd.DataFrame) else pd.DataFrame(y_true)
@@ -67,7 +86,12 @@ def fit_conformal(y_true, y_pred, alpha: float = ALPHA) -> Conformal | None:
         names = [str(c) for c in truth.columns]
         widths = {}
         for i, name in enumerate(names):
-            residual = np.abs(np.asarray(truth.iloc[:, i], dtype=float) - np.asarray(pred.iloc[:, i], dtype=float))
+            truth_i = np.asarray(truth.iloc[:, i], dtype=float)
+            pred_i = np.asarray(pred.iloc[:, i], dtype=float)
+            if scale == "log10":
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    truth_i, pred_i = np.log10(truth_i), np.log10(pred_i)
+            residual = np.abs(truth_i - pred_i)
             residual = residual[np.isfinite(residual)]
             if residual.size == 0:
                 continue
@@ -78,11 +102,13 @@ def fit_conformal(y_true, y_pred, alpha: float = ALPHA) -> Conformal | None:
             widths[name] = float(np.quantile(residual, level))
         if not widths:
             return None
-        return Conformal(half_width=widths, alpha=float(alpha), n_validation=int(truth.shape[0]), target_names=names)
+        return Conformal(
+            half_width=widths, alpha=float(alpha), n_validation=int(truth.shape[0]), target_names=names, scale=scale
+        )
     except Exception as e:
         logger.warning("Conformal interval not measured: %s", e)
         return None
 
 
-def record_conformal(y_true, y_pred, alpha: float = ALPHA) -> None:
-    set_conformal(fit_conformal(y_true, y_pred, alpha))
+def record_conformal(y_true, y_pred, alpha: float = ALPHA, scale: str = "linear") -> None:
+    set_conformal(fit_conformal(y_true, y_pred, alpha, scale))

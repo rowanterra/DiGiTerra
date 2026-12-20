@@ -23,6 +23,7 @@ from sklearn.model_selection import (
 from sklearn.pipeline import Pipeline
 
 from python_scripts.config import VIS_DIR
+from python_scripts.preprocessing.uncertainty import interval_bounds
 from python_scripts.preprocessing.utilities import _get_scaler, make_preprocessor
 
 logger = logging.getLogger(__name__)
@@ -684,6 +685,7 @@ def fit_xlsx_column_widths(file_path, preprocessing_rows=None) -> None:
     """
     try:
         from openpyxl import load_workbook
+        from openpyxl.styles import Alignment
         from openpyxl.utils import get_column_letter
 
         workbook = load_workbook(file_path)
@@ -705,6 +707,12 @@ def fit_xlsx_column_widths(file_path, preprocessing_rows=None) -> None:
                 for cell in row:
                     if cell.value is None:
                         continue
+                    if cell.column == 1 and isinstance(cell.value, str) and cell.value.endswith(":"):
+                        # A label is a name, not the start of a sentence.
+                        cell.value = cell.value.rstrip(": ")
+                    if isinstance(cell.value, str) and len(cell.value) > XLSX_MAX_WIDTH:
+                        # Text longer than the widest column wraps inside its cell.
+                        cell.alignment = Alignment(wrap_text=True, vertical="top")
                     text = f"{cell.value:.6g}" if isinstance(cell.value, float) else str(cell.value)
                     longest = max(len(line) for line in text.splitlines()) if text else 0
                     widths[cell.column] = max(widths.get(cell.column, 0), longest)
@@ -1163,8 +1171,7 @@ def prediction(
                     continue
                 values = pd.to_numeric(df_clean[column], errors="coerce")
                 suffix = "" if len(pred_columns) == 1 else f"_{name}"
-                df_clean[f"lower_90{suffix}"] = values - width
-                df_clean[f"upper_90{suffix}"] = values + width
+                df_clean[f"lower_90{suffix}"], df_clean[f"upper_90{suffix}"] = interval_bounds(conformal, values, width)
         elif task != "regression" and hasattr(model_for_attrs, "predict_proba"):
             probabilities = model_for_attrs.predict_proba(X_new_scaled)
             classes = list(getattr(model_for_attrs, "classes_", []))

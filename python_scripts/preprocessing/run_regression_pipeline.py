@@ -28,6 +28,7 @@ from python_scripts.preprocessing.outlier_handling import apply_outlier_handling
 from python_scripts.preprocessing.repairs import note_repair
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
 from python_scripts.preprocessing.splitting import get_split_plan, split_indices
+from python_scripts.preprocessing.target_transform import LogTarget
 from python_scripts.preprocessing.uncertainty import record_conformal, set_conformal
 from python_scripts.preprocessing.utilities import (
     _scale_pairs,
@@ -710,7 +711,8 @@ def run_regression(
 
     # The interval a later prediction carries, from the residuals on these same
     # validation rows and in the same units a reader sees.
-    record_conformal(y_test, y_te_pred)
+    # A model fitted to the logarithm of the target gets its interval on the log scale.
+    record_conformal(y_test, y_te_pred, scale="log10" if isinstance(y_scaler, LogTarget) else "linear")
 
     # Metrics
     # The request's decimal setting reaches the metric table here. Without it the

@@ -428,3 +428,54 @@ def test_workbook_has_no_label_without_a_value_on_the_preprocessing_sheet(client
     assert all(value is not None for label, value in rows if label), rows
     assert ("Stratify Variable", "None") in rows
     assert "train_groups" not in [label for label, _ in rows]
+
+
+def test_interval_of_a_log_model_is_a_factor_and_stays_above_zero():
+    from python_scripts.preprocessing.uncertainty import fit_conformal, interval_bounds
+
+    rng = np.random.default_rng(0)
+    truth = np.exp(rng.normal(size=400))
+    pred = truth * np.exp(rng.normal(scale=0.3, size=400))
+    c = fit_conformal(pd.DataFrame({"y": truth[:200]}), pd.DataFrame({"y": pred[:200]}), scale="log10")
+    assert c.scale == "log10"
+    lower, upper = interval_bounds(c, pred[200:], c.half_width["y"])
+    assert (lower > 0).all()
+    covered = np.mean((truth[200:] >= lower) & (truth[200:] <= upper))
+    assert 0.82 <= covered <= 0.97
+    plain = fit_conformal(pd.DataFrame({"y": truth[:200]}), pd.DataFrame({"y": pred[:200]}))
+    assert plain.scale == "linear"
+    low, _ = interval_bounds(plain, pred[200:], plain.half_width["y"])
+    assert (low < 0).any()
+
+
+def test_log_run_writes_positive_interval_bounds_for_new_rows(client):
+    df = _skewed()
+    _run(client, df, [0, 1, 2, 3], [4], "Linear", targetTransform="log")
+    new = pd.DataFrame({"a": [-3.0, 0.0, 2.0], "b": 0.0, "c": 0.0, "d": 0.0})
+    r = client.post(
+        "/predict",
+        data={"predictFile": (io.BytesIO(new.to_csv(index=False).encode()), "new.csv")},
+        content_type="multipart/form-data",
+    )
+    body = r.get_json()
+    assert body["uncertainty_summary"]["kind"] == "interval_factor"
+    assert body["uncertainty_summary"]["factor"] > 1
+    out = pd.read_csv(io.BytesIO(client.get("/download/predictions.csv").data))
+    assert (out["lower_90"] > 0).all()
+    ratio_low = out["Predicted_Target"] / out["lower_90"]
+    ratio_high = out["upper_90"] / out["Predicted_Target"]
+    np.testing.assert_allclose(ratio_low, ratio_high, rtol=1e-6)
+    np.testing.assert_allclose(ratio_low, body["uncertainty_summary"]["factor"], rtol=1e-6)
+
+
+def test_long_workbook_text_wraps_and_labels_have_no_colon(tmp_path):
+    from openpyxl import load_workbook
+
+    path = tmp_path / "p.xlsx"
+    pd.DataFrame({"a": ["X_train shape:", "Note"], "b": ["(1, 2)", "word " * 40]}).to_excel(
+        path, sheet_name="Preprocessing", index=False, header=False
+    )
+    fit_xlsx_column_widths(path)
+    sheet = load_workbook(path)["Preprocessing"]
+    assert sheet["A1"].value == "X_train shape"
+    assert sheet["B2"].alignment.wrap_text

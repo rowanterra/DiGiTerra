@@ -285,6 +285,7 @@ def _uncertainty_record(store: dict) -> dict | None:
         "coverage": 1.0 - float(conformal.alpha),
         "n_validation": int(conformal.n_validation),
         "half_width": {k: float(v) for k, v in conformal.half_width.items()},
+        "scale": getattr(conformal, "scale", "linear"),
         "per_row": True,
     }
 
@@ -387,10 +388,24 @@ def render_model_card(manifest: dict) -> str:
         widths = ", ".join(
             f"{html.escape(str(k))} plus or minus {v:.4g}" for k, v in uncertainty.get("half_width", {}).items()
         )
+        if uncertainty.get("scale") == "log10":
+            widths = ", ".join(
+                f"{html.escape(str(k))} divided and multiplied by {10.0**v:.4g}"
+                for k, v in uncertainty.get("half_width", {}).items()
+            )
+            measure = (
+                "The model was fitted to the base 10 logarithm of the target, so the interval is a factor of the "
+                f"prediction. The factor is 10 to the quantile of the absolute residuals of the logarithm on the "
+                f"{uncertainty['n_validation']} test rows: {widths}."
+            )
+        else:
+            measure = (
+                "The half-width is the quantile of the absolute "
+                f"residuals on the {uncertainty['n_validation']} test rows, in target units: {widths}."
+            )
         uncertainty_html = (
             f"<p>Each prediction carries a {uncertainty['coverage'] * 100:.0f} percent interval from split "
-            f"conformal, with alpha {uncertainty['alpha']:.2f}. The half-width is the quantile of the absolute "
-            f"residuals on the {uncertainty['n_validation']} test rows, in target units: {widths}.</p>"
+            f"conformal, with alpha {uncertainty['alpha']:.2f}. {measure}</p>"
             "<p>Split conformal assumes the new rows are exchangeable with the test rows. Where they are "
             "not, the interval does not hold. The novelty score under Applicability is the check on that "
             "assumption: a row reported as unlike the training data is a row whose interval should not be "

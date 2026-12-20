@@ -9536,6 +9536,8 @@ function showUncertaintyLine(summary) {
     if (summary.kind === 'interval' && summary.half_width !== null && summary.half_width !== undefined) {
         const units = summary.units ? ` ${summary.units}` : ''
         text = `The ${summary.coverage}% prediction interval is ±${summary.half_width.toPrecision(3)}${units}.`
+    } else if (summary.kind === 'interval_factor' && summary.factor) {
+        text = `The ${summary.coverage}% prediction interval is the prediction divided and multiplied by ${summary.factor.toPrecision(3)}.`
     } else if (summary.kind === 'probability' && summary.lowest !== null && summary.lowest !== undefined) {
         text = `Lowest class probability among predictions is ${summary.lowest.toFixed(3)}.`
     }

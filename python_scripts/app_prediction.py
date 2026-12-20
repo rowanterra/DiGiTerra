@@ -217,6 +217,11 @@ def run_predict(
                         "coverage": 90,
                         "units": str(store.get("inference_config", {}).get("units") or ""),
                     }
+                    stored = store.get("conformal")
+                    if getattr(stored, "scale", "linear") == "log10" and stored.half_width:
+                        # The interval of a log model is a factor of the prediction, not a width.
+                        uncertainty_summary["kind"] = "interval_factor"
+                        uncertainty_summary["factor"] = float(10.0 ** next(iter(stored.half_width.values())))
                 elif "max_probability" in pred_df.columns:
                     lowest = pd.to_numeric(pred_df["max_probability"], errors="coerce").dropna()
                     uncertainty_summary = {

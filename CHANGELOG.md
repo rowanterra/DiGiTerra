@@ -15,6 +15,8 @@ Found by an audit of 2026-12-19 that trained probe files through the training fu
 
 ### Added
 
+- The 90 percent prediction interval of a model fitted to the logarithm of the target is measured on the logarithm. The interval of a new row is the prediction divided and multiplied by one factor, so the lower bound stays above 0. `manifest.json` records `uncertainty.scale`.
+- Text longer than 60 characters wraps inside its cell in the performance workbook, and the labels of the workbook have no colon at the end.
 - Target transform for regression. Target Transform under Scaling has the options None and Log (base 10). With Log, the model fits the logarithm of the target, and the metrics, figures and predictions stay in the units of the data. A target at or below 0 stops the run with a message. The request field is `targetTransform`, and `manifest.json` records the value under `preprocessing.target_transform`.
 - Values below a detection limit. A cell such as `<0.5` in an otherwise numeric column is replaced on upload with half the limit, the limit or 0, or is left as text. A cell such as `ND` becomes a blank. The upload summary, the run notes and `manifest.json` state the rule and the counts, and a file of new rows gets the rule of the training file.
 - Group Column under Train/Test Split for the Simple and AutoML modes. All rows of one site or sample go to the same side of the split, and the AutoML model comparison and the hyperparameter search use grouped folds. The split note states which folds the search used.
