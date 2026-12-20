@@ -361,3 +361,18 @@ def test_hyperparameter_search_of_a_grouped_run_uses_grouped_folds(client):
     assert "hyperparameter search used grouped folds" in res["split_note"]
     # Cross-validation fits the tuned model again on each grouped fold and finishes.
     assert res.get("cross_validation_summary")
+
+
+def test_workbook_states_the_transform_the_split_and_the_detection_limit_rule(client):
+    from openpyxl import load_workbook
+
+    df = _skewed()
+    df["a"] = [("<0.5" if v < -1 else f"{v + 2:.4f}") for v in df["a"]]
+    _run(client, df, [0, 1, 2, 3], [4], "Linear", targetTransform="log")
+    r = client.get("/download/model_performance.xlsx")
+    assert r.status_code == 200
+    sheet = load_workbook(io.BytesIO(r.data))["Preprocessing"]
+    rows = {row[0]: row[1] for row in sheet.iter_rows(values_only=True) if row[0]}
+    assert rows["Target transform"] == "log10"
+    assert rows["Train/test split"] == "Random split."
+    assert "half the limit" in rows["Values below a detection limit"]

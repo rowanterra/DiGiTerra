@@ -632,8 +632,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 rows = []
                 if problem_type == "regression":
                     rows.append(("Target transform", "log10" if target_transform == "log" else "none"))
-                if split_plan.note:
-                    rows.append(("Train/test split", split_plan.note))
+                if problem_type != "cluster":
+                    rows.append(("Train/test split", split_plan.note or "Random split."))
                 limits_note = describe_detection_limits(store.get("detection_limits"))
                 if limits_note:
                     rows.append(("Values below a detection limit", limits_note))
