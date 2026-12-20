@@ -359,7 +359,8 @@ def write_to_excelRegression(
 
         # Add Cross Validation sheet if available
         if cross_validation_summary and len(cross_validation_summary) > 0:
-            cv_df = pd.DataFrame(cross_validation_summary)
+            # The fold statistics get 6 decimal places, as the full float has no use in a table.
+            cv_df = pd.DataFrame(cross_validation_summary).round(6)
             cv_df.to_excel(writer, sheet_name="Cross Validation", index=False)
 
         # Add Feature Selection sheet if available

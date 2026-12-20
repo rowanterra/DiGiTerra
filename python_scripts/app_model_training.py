@@ -28,7 +28,7 @@ from python_scripts.helpers import (
 from python_scripts.model_registry import CLUSTER_MODELS, MODEL_REGISTRY, get_model_kwargs
 from python_scripts.preprocessing.applicability import get_applicability, set_applicability
 from python_scripts.preprocessing.detection_limits import describe as describe_detection_limits
-from python_scripts.preprocessing.guardrails import overfit_finding, run_guardrails
+from python_scripts.preprocessing.guardrails import log_back_transform_finding, overfit_finding, run_guardrails
 from python_scripts.preprocessing.progress_tracker import get_tracker, set_result
 from python_scripts.preprocessing.repairs import start_repairs
 from python_scripts.preprocessing.split_fill import FillPlan, reset_fill_plan, set_fill_plan
@@ -1233,9 +1233,11 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         result["split_note"] = split_plan.note
         # A finding that needs the fitted model: the gap between the training and test scores.
         gap = overfit_finding(result.get("trainscore"), result.get("valscore"), problem_type)
-        if gap is not None:
-            guardrail_report.findings.append(gap)
-            logger.warning("data check %s (%s): %s", gap.code, gap.severity, gap.message)
+        back = log_back_transform_finding(result.get("trainscore"), result.get("valscore"), target_transform)
+        for finding in (gap, back):
+            if finding is not None:
+                guardrail_report.findings.append(finding)
+                logger.warning("data check %s (%s): %s", finding.code, finding.severity, finding.message)
         result["data_checks"] = guardrail_report.to_dict()
         # Every value the pipeline changed without a request, in the order the changes were made.
         result["data_checks"]["repairs"] = list(run_repairs)

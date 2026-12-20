@@ -479,3 +479,23 @@ def test_long_workbook_text_wraps_and_labels_have_no_colon(tmp_path):
     sheet = load_workbook(path)["Preprocessing"]
     assert sheet["A1"].value == "X_train shape"
     assert sheet["B2"].alignment.wrap_text
+
+
+def test_log_model_with_a_negative_score_in_data_units_gets_a_warning(client):
+    from python_scripts.preprocessing.guardrails import log_back_transform_finding
+
+    assert log_back_transform_finding("0.8", "0.7", "log") is None
+    assert log_back_transform_finding("-23.2", "0.7", "none") is None
+    finding = log_back_transform_finding("-23.2", "0.7", "log")
+    assert finding.code == "log_back_transform" and "-23.200" in finding.message
+    # One training row far outside the others: the straight line on the logarithm
+    # gives it a converted value far above every measured value.
+    rng = np.random.default_rng(3)
+    df = pd.DataFrame({"a": rng.normal(size=120), "b": rng.normal(size=120)})
+    df["y"] = np.exp(1.5 * df["a"] + rng.normal(scale=0.2, size=120))
+    df.loc[0, "a"] = 9.0
+    df.loc[0, "y"] = 5.0
+    res = _run(client, df, [0, 1], [2], "Linear", targetTransform="log")
+    codes = [f["code"] for f in res["data_checks"]["warnings"]]
+    assert float(res["trainscore"]) < 0
+    assert "log_back_transform" in codes

@@ -1347,7 +1347,7 @@ function updateAutomlSettingsDisplay() {
         // Long: Comprehensive preprocessing + thorough search
         cvType = 'KFold';
         cvFolds = '10';
-        featureSelection = 'RFE (10 features)';
+        featureSelection = 'RFE (10 features at most)';
         outlierHandling = 'Isolation Forest (remove)';
         hyperparameterSearch = 'Grid Search (exhaustive, 10 CV folds)';
         crossValidation = `${cvType} (${cvFolds} folds)`;
@@ -1355,7 +1355,7 @@ function updateAutomlSettingsDisplay() {
         // Medium: Balanced approach with moderate preprocessing
         cvType = 'KFold';
         cvFolds = '5';
-        featureSelection = 'RFE (10 features)';
+        featureSelection = 'RFE (10 features at most)';
         outlierHandling = 'Isolation Forest (remove)';
         hyperparameterSearch = 'Randomized (50 iterations, 5 CV folds)';
         crossValidation = `${cvType} (${cvFolds} folds)`;
@@ -1373,6 +1373,13 @@ function updateAutomlSettingsDisplay() {
     if (scalerDisplay) scalerDisplay.textContent = scalerName;
     if (featureDisplay) featureDisplay.textContent = featureSelection;
     if (outlierDisplay) outlierDisplay.textContent = outlierHandling;
+    if (hyperparameterDisplay) hyperparameterDisplay.textContent = hyperparameterSearch;
+    // A run with a group column uses grouped folds in the search and in the cross-validation.
+    const groupColumn = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
+    if (groupColumn) {
+        hyperparameterSearch += `, grouped by column ${groupColumn}`;
+        crossValidation = crossValidation.replace('KFold', `Grouped by column ${groupColumn}`);
+    }
     if (hyperparameterDisplay) hyperparameterDisplay.textContent = hyperparameterSearch;
     if (cvDisplay) cvDisplay.textContent = crossValidation;
 }

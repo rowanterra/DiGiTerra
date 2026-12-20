@@ -165,6 +165,33 @@ def overfit_finding(train_score, test_score, problem_type: str) -> Finding | Non
     )
 
 
+def log_back_transform_finding(train_score, test_score, target_transform: str) -> Finding | None:
+    """A warning when a model fitted to the logarithm scores below 0 in the units of the data.
+
+    A model that is a straight line on the logarithm multiplies its error when the
+    prediction is converted back. One row at the edge of the feature range can then
+    get a value far above every measured value, and the R² in data units falls below 0.
+    """
+    if target_transform != "log":
+        return None
+    scores = []
+    for value in (train_score, test_score):
+        try:
+            scores.append(float(value))
+        except (TypeError, ValueError):
+            continue
+    low = [s for s in scores if np.isfinite(s) and s < 0]
+    if not low:
+        return None
+    return Finding(
+        "log_back_transform",
+        "warn",
+        f"The model fits the logarithm of the target, and an R² in the units of the data is {min(low):.3f}. "
+        "A value below 0 means that some converted predictions are far from the measured values. "
+        "Examine the predicted-against-measured figure. A tree model does not predict outside the measured range.",
+    )
+
+
 def run_guardrails(
     df: pd.DataFrame,
     indicator_names: list[str],
