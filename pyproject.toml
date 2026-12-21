@@ -1,6 +1,6 @@
 [project]
 name = "digiterra"
-version = "0.2.1"
+version = "0.2.2"
 description = "DiGiTerra ML app"
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
@@ -32,5 +32,6 @@ select = ["E", "F", "I", "B", "UP"]
 [tool.ruff.lint.per-file-ignores]
 # The recorder carries JavaScript and HTML as single-line strings.
 "scripts/record_tutorial_gif.py" = ["E501"]
+"scripts/record_penguins_gif.py" = ["E501"]
 # The OAT scripts write report lines as single strings and unpack the whole design row in each loop.
 "scripts/oat/*.py" = ["E501", "B007"]
