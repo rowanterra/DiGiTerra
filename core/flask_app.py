@@ -51,8 +51,8 @@ from core.constants import DEFAULT_MAX_UPLOAD_MB  # noqa: E402  logging must be 
 from core.errors import register_error_handlers  # noqa: E402  logging must be configured before the routes import
 from core.security import auth_required, read_signed_session, resolve_identity, sign_session  # noqa: E402
 from core.security import install as install_security  # noqa: E402  logging is configured above
-from core.state import SESSION_COOKIE_NAME  # noqa: E402  logging must be configured before the routes import
 from core.state import flush as state_flush  # noqa: E402  logging is configured above
+from core.state import session_cookie_name  # noqa: E402  logging must be configured before the routes import
 from python_scripts.preprocessing.progress_tracker import (  # noqa: E402  logging is configured above
     active_owner_sessions,
 )  # noqa: E402  logging must be configured before the routes import
@@ -75,7 +75,7 @@ _VALID_SESSION_ID = re.compile(r"[0-9a-f]{32}")
 
 @app.before_request
 def _ensure_session_cookie():
-    existing = request.cookies.get(SESSION_COOKIE_NAME)
+    existing = request.cookies.get(session_cookie_name())
     g.session_identity = None
     if auth_required():
         # Where an identity is required, the cookie is the id and a signature over
@@ -128,7 +128,7 @@ def _set_session_cookie(response):
             "yes",
             "on",
         }
-        response.set_cookie(SESSION_COOKIE_NAME, new_id, httponly=True, samesite="Lax", secure=secure)
+        response.set_cookie(session_cookie_name(), new_id, httponly=True, samesite="Lax", secure=secure)
     return response
 
 

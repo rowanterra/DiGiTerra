@@ -7,14 +7,12 @@ Invoked by app.py predict route. Receives store, request, and helpers to avoid c
 import json
 import logging
 import os
-import uuid
 from pathlib import Path
 
 import pandas as pd
-from werkzeug.utils import secure_filename
 
 from core.constants import MAX_CELLS, MAX_FRAME_MB
-from core.helpers import FrameTooLarge, estimate_decoded_bytes
+from core.helpers import FrameTooLarge, clean_upload_name, estimate_decoded_bytes, upload_disk_name
 from core.state import MemoryBudgetExceeded, get_session_id, reserve_transient
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
 from python_scripts.helpers import prediction, preprocess_data
@@ -47,11 +45,8 @@ def run_predict(
             {"error": "DiGiTerra cannot read this file type. Use a .csv, .tsv, .txt, .xlsx, .xlsm, or .parquet file."},
             400,
         )
-    safe_filename_str = secure_filename(file.filename)
-    if not safe_filename_str:
-        return ({"error": "The file name is not valid. Rename the file and upload it again."}, 400)
-    unique_prefix = uuid.uuid4().hex[:8]
-    stored_filename = f"{unique_prefix}_{safe_filename_str}"
+    safe_filename_str = clean_upload_name(file.filename)
+    stored_filename = upload_disk_name(file.filename)
     filepath = os.path.join(upload_folder, stored_filename)
     file.save(filepath)
     # The total held by the server is checked before the parse, as for an upload.

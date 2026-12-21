@@ -107,7 +107,11 @@ const API_ROOT = (window.API_ROOT || '').replace(/\/+$/, '');
 // cannot read it, so it cannot set the header. On a desktop build the server does
 // not check the header, and sending it costs nothing.
 function csrfToken() {
-    const match = document.cookie.match(/(?:^|;\s*)digiterra_csrf=([^;]*)/);
+    // The desktop app names the cookie after its port, so two copies of the app on
+    // one computer do not read each other's token.
+    const own = location.port ? `digiterra_csrf_${location.port}` : 'digiterra_csrf';
+    const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${own}=([^;]*)`))
+        || document.cookie.match(/(?:^|;\s*)digiterra_csrf=([^;]*)/);
     return match ? decodeURIComponent(match[1]) : '';
 }
 
@@ -7142,10 +7146,17 @@ processForm.addEventListener('submit', async (e) => {
         
         const eventSource = new EventSource(`/progress/${sessionId}`);
         progressEventSource = eventSource;
+        syncRunLock();
         
         eventSource.onmessage = function(event) {
             try {
                 const progress = JSON.parse(event.data);
+
+                // A run that was stopped, from this page or by Restart, ends here.
+                if (progress.cancelled || (progress.type === 'result' && progress.data && progress.data.cancelled)) {
+                    showRunStopped();
+                    return;
+                }
                 
                 // Handle result message - process the result data
                 if (progress.type === 'result' && progress.data) {
@@ -7169,6 +7180,7 @@ processForm.addEventListener('submit', async (e) => {
                         // Only close event source in fallback case (callback not set)
                         eventSource.close();
                         progressEventSource = null;
+                        syncRunLock();
                         // Determine which loading div to use based on current mode
                         const simpleMode = document.getElementById('simpleMode');
                         const advancedMode = document.getElementById('advancedMode');
@@ -7260,6 +7272,7 @@ processForm.addEventListener('submit', async (e) => {
                     
                     eventSource.close();
                     progressEventSource = null;
+                    syncRunLock();
                     return;
                 }
                 
@@ -7339,6 +7352,7 @@ processForm.addEventListener('submit', async (e) => {
             
             eventSource.close();
             progressEventSource = null;
+            syncRunLock();
         };
     }
     
@@ -7416,13 +7430,20 @@ processForm.addEventListener('submit', async (e) => {
     let isAsyncProcessing = false;
     if (typeof narrativeSetStep === 'function') narrativeSetStep('run');
     try {
-        const response = await fetch('/process', {
+        const startRun = () => fetch('/process', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify(requestData),
         });
+        let response = await startRun();
+        // The server holds a run that this page does not show, for example a run left
+        // by a reload. That run is stopped and the request is sent once more.
+        if (response.status === 429 && !progressEventSource) {
+            const stop = await fetch('/stop-run', { method: 'POST' }).then((r) => r.json()).catch(() => ({}));
+            if (stop && stop.stopped) response = await startRun();
+        }
         let data = await response.json();
         
         // Check if this is an async processing response (202 Accepted)
@@ -7449,6 +7470,7 @@ processForm.addEventListener('submit', async (e) => {
                 if (progressEventSource) {
                     progressEventSource.close();
                     progressEventSource = null;
+                    syncRunLock();
                 }
                 
                 // Re-enable appropriate button based on current mode
@@ -7504,6 +7526,7 @@ processForm.addEventListener('submit', async (e) => {
         if (progressEventSource) {
             progressEventSource.close();
             progressEventSource = null;
+            syncRunLock();
         }
         showError(errorDiv, 'The run failed. Open the browser console for the details.');
         
@@ -7554,6 +7577,7 @@ processForm.addEventListener('submit', async (e) => {
             if (progressEventSource) {
                 progressEventSource.close();
                 progressEventSource = null;
+                syncRunLock();
             }
             // Hide the correct loading region (unified advanced tab uses #advancedLoading, legacy panel uses #advancedOptimizationLegacyLoading)
             const _smFin = document.getElementById('simpleMode');
@@ -9805,12 +9829,13 @@ wireAdvancedOptimizationFormSubmit(document.getElementById('advancedOptimization
 
 
 // Bundle import is available where the server allows it (desktop builds). The
-// form stays hidden until a probe of /import-bundle says the route accepts uploads.
+// form stays hidden until GET /import-bundle says the route accepts uploads.
 (function wireBundleImport() {
     const form = document.getElementById('importBundleForm');
     if (!form) return;
-    fetch('/import-bundle', { method: 'POST', body: new FormData() })
-        .then(r => { if (r.status !== 403) form.classList.remove('hidden'); })
+    fetch('/import-bundle')
+        .then(r => r.json())
+        .then(answer => { if (answer && answer.allowed) form.classList.remove('hidden'); })
         .catch(() => {});
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -10409,7 +10434,8 @@ function differentColumns(){
 /* Called from HTML (onclick) */
 /* eslint-disable-next-line no-unused-vars */
 function fileUploadPage(){
-    location.reload();
+    // The server stops a run in progress and starts a session with no data and no model.
+    fetch('/restart-session', { method: 'POST' }).catch(() => {}).finally(() => location.reload());
 }
 
 // function runModelAgain(){
@@ -10679,22 +10705,44 @@ let sessionId = null;
 /* eslint-disable-next-line no-unused-vars */
 let processResultData = null;
 
-// Function to stop current model run (called from modeling.js stop buttons)
+// The mode cannot change while a run is in progress: the Stop button and the
+// progress display belong to the mode that started the run.
+function syncRunLock() {
+    const running = Boolean(progressEventSource);
+    document.querySelectorAll('input[name="modelingMode"]').forEach((radio) => {
+        radio.disabled = running;
+        const label = radio.closest('.modeling-mode-option');
+        if (label) label.title = running ? 'Stop the run or wait for the result before changing the mode.' : '';
+    });
+}
+
+// Stop button, and a change of model during a run. The server ends the run; the
+// session keeps the model of the last finished run.
 /* eslint-disable-next-line no-unused-vars */
 function stopModelRun() {
-    // Close EventSource connection
+    fetch('/stop-run', { method: 'POST' })
+        .then((response) => response.json())
+        .catch(() => ({}))
+        .then((answer) => {
+            // A run that is already writing its results cannot be stopped. The result arrives in a moment.
+            if (answer && answer.running) return;
+            showRunStopped();
+        });
+}
+
+// Put the page back into the state before the run, with a note that the run was stopped.
+function showRunStopped() {
     if (progressEventSource) {
         progressEventSource.close();
         progressEventSource = null;
     }
-    
-    // Determine current mode
+    syncRunLock();
+
     const simpleMode = document.getElementById('simpleMode');
     const advancedMode = document.getElementById('advancedMode');
     const automlMode = document.getElementById('automlMode');
     const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
-    
-    // Hide stop button and show appropriate loading message
+
     let stopButton, runButton, loadingDiv;
     if (currentMode === 'automl') {
         stopButton = document.getElementById('stopAutomlButton');
@@ -10709,7 +10757,7 @@ function stopModelRun() {
         runButton = getCachedElement('processButton');
         loadingDiv = getCachedElement('loading');
     }
-    
+
     if (stopButton) stopButton.style.display = 'none';
     if (runButton) {
         runButton.disabled = false;
@@ -10721,14 +10769,41 @@ function stopModelRun() {
             runButton.textContent = 'Run This Model';
         }
     }
-    
+
     if (loadingDiv) {
+        loadingDiv.classList.remove('hidden');
         loadingDiv.innerHTML = `
-            <p style="color: #d32f2f; font-weight: 600; margin-bottom: 8px;">Model Run Stopped</p>
-            <p style="color: #666;">The model training has been cancelled. You can start a new model run.</p>
+            <p style="color: #d32f2f; font-weight: 600; margin-bottom: 8px;">Model run stopped</p>
+            <p style="color: #666;">The run was stopped. The session keeps the model of the last finished run.</p>
         `;
     }
 }
+
+// Leaving the page (reload, Back, closing the window) ends the page's run. Without
+// this the run would go on with no page to show the progress or the result.
+function stopRunOnLeave() {
+    if (!progressEventSource) return;
+    // A beacon is sent even while the page unloads. A beacon has no headers, so the token goes in the form.
+    const form = new FormData();
+    form.append('csrf_token', csrfToken());
+    navigator.sendBeacon('/stop-run', form);
+    progressEventSource.close();
+    progressEventSource = null;
+}
+window.addEventListener('pagehide', stopRunOnLeave);
+// A click on a download link starts a navigation that does not leave the page, so the
+// run goes on. Any other navigation away from the page (reload, Back, another address) ends the run.
+let lastDownloadClick = 0;
+document.addEventListener('click', (event) => {
+    const link = event.target && event.target.closest ? event.target.closest('a[href]') : null;
+    if (!link) return;
+    if (link.hasAttribute('download') || /\/(download|export-bundle|user-visualizations)(\/|\?|$)/.test(link.getAttribute('href'))) {
+        lastDownloadClick = Date.now();
+    }
+}, true);
+window.addEventListener('beforeunload', () => {
+    if (Date.now() - lastDownloadClick > 3000) stopRunOnLeave();
+});
 
 // Handle column selection and processing
 

@@ -78,7 +78,9 @@
 
   // ---- helpers
   function csrfHeaders() {
-    const m = document.cookie.match(/(?:^|;\s*)digiterra_csrf=([^;]*)/);
+    const own = location.port ? `digiterra_csrf_${location.port}` : 'digiterra_csrf';
+    const m = document.cookie.match(new RegExp(`(?:^|;\\s*)${own}=([^;]*)`))
+      || document.cookie.match(/(?:^|;\s*)digiterra_csrf=([^;]*)/);
     return m ? { 'X-DiGiTerra-CSRF': decodeURIComponent(m[1]) } : {};
   }
   async function postJSON(path, body) {
@@ -370,20 +372,52 @@
       // The preprocess route wants a stratify column that is not the target; the
       // first predictor stands in, and the run only stratifies when asked to.
       await postJSON('/preprocess', { indicators: state.predictors, predictors: state.task === 'cluster' ? [] : [state.target], stratify: state.predictors[0] });
-      const j = await postJSON('/process', buildRequest());
+      let j;
+      try { j = await postJSON('/process', buildRequest()); } catch (first) {
+        // A run left by a reload of the page holds the session. The run is stopped and the request is sent once more.
+        const stop = await postJSON('/stop-run', {}).catch(() => ({}));
+        if (!stop.stopped) throw first;
+        j = await postJSON('/process', buildRequest());
+      }
       if (j.status === 'queued') $('progressText').textContent = j.message || 'Queued.';
       listen(j.session_id);
     } catch (e) { showError('The run did not start. ' + e.message); $('runBtn').disabled = false; }
   });
+  let runStream = null;
+  function stopRunOnLeave() {
+    if (!runStream) return;
+    // A beacon is sent even while the page unloads. A beacon has no headers, so the token goes in the form.
+    const form = new FormData();
+    form.append('csrf_token', csrfHeaders()['X-DiGiTerra-CSRF'] || '');
+    navigator.sendBeacon(API + '/stop-run', form);
+    runStream.close();
+    runStream = null;
+  }
+  window.addEventListener('pagehide', stopRunOnLeave);
+  // A click on a download link starts a navigation that does not leave the page, so the
+  // run goes on. Any other navigation away from the page (reload, Back, another address) ends the run.
+  let lastDownloadClickGuided = 0;
+  document.addEventListener('click', (event) => {
+      const link = event.target && event.target.closest ? event.target.closest('a[href]') : null;
+      if (!link) return;
+      if (link.hasAttribute('download') || /\/(download|export-bundle|user-visualizations)(\/|\?|$)/.test(link.getAttribute('href'))) {
+          lastDownloadClickGuided = Date.now();
+      }
+  }, true);
+  window.addEventListener('beforeunload', () => {
+      if (Date.now() - lastDownloadClickGuided > 3000) stopRunOnLeave();
+  });
   function listen(sid) {
     const es = new EventSource(API + '/progress/' + sid);
+    runStream = es;
+    es.addEventListener('error', () => { if (es.readyState === 2) runStream = null; });
     let finished = false;
     es.onmessage = (ev) => {
       let d;
       try { d = JSON.parse(ev.data); } catch (e) { es.close(); showError('The progress stream sent something that is not JSON: ' + e.message); $('runBtn').disabled = false; return; }
-      if (d.error) { finished = true; es.close(); showError(d.error); $('runBtn').disabled = false; return; }
+      if (d.error) { finished = true; runStream = null; es.close(); showError(d.error); $('runBtn').disabled = false; return; }
       if (d.type === 'result') {
-        finished = true; es.close();
+        finished = true; runStream = null; es.close();
         try { showResult(d.data); } catch (e) { showError('The result could not be shown: ' + e.message); $('runBtn').disabled = false; }
         return;
       }

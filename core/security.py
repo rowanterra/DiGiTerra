@@ -436,10 +436,13 @@ def install(app) -> None:
         if getattr(g, IDENTITY_ATTR, "local") is None or not getattr(g, "session_id", None):
             return response
         token = issue_csrf_token()
-        if request.cookies.get(CSRF_COOKIE_NAME) != token:
+        from core.state import cookie_suffix
+
+        name = CSRF_COOKIE_NAME + cookie_suffix()
+        if request.cookies.get(name) != token:
             secure = request.is_secure or _flag("DIGITERRA_COOKIE_SECURE", False)
             # Readable by script by design: the page must echo it in a header.
-            response.set_cookie(CSRF_COOKIE_NAME, token, httponly=False, samesite="Lax", secure=secure)
+            response.set_cookie(name, token, httponly=False, samesite="Lax", secure=secure)
         return response
 
     if is_server_profile() and not allowed_hosts():

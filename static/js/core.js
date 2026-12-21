@@ -47,7 +47,11 @@ const API_ROOT = (window.API_ROOT || '').replace(/\/+$/, '');
 // cannot read it, so it cannot set the header. On a desktop build the server does
 // not check the header, and sending it costs nothing.
 function csrfToken() {
-    const match = document.cookie.match(/(?:^|;\s*)digiterra_csrf=([^;]*)/);
+    // The desktop app names the cookie after its port, so two copies of the app on
+    // one computer do not read each other's token.
+    const own = location.port ? `digiterra_csrf_${location.port}` : 'digiterra_csrf';
+    const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${own}=([^;]*)`))
+        || document.cookie.match(/(?:^|;\s*)digiterra_csrf=([^;]*)/);
     return match ? decodeURIComponent(match[1]) : '';
 }
 

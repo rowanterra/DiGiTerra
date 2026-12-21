@@ -114,6 +114,14 @@ def export_bundle():
     return send_file(path, as_attachment=True, download_name=f"digiterra_{model_name}_bundle.zip")
 
 
+@bp.route("/import-bundle", methods=["GET"])
+def import_bundle_allowed():
+    """Whether this deployment accepts a bundle, so the page can show or hide the form."""
+    from python_scripts.reporting.bundle import import_allowed
+
+    return jsonify({"allowed": bool(import_allowed())})
+
+
 @bp.route("/import-bundle", methods=["POST"])
 def import_bundle():
     """Load a bundle's fitted objects into this session so /predict can use them.

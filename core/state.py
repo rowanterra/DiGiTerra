@@ -26,6 +26,30 @@ logger = logging.getLogger(__name__)
 
 SESSION_COOKIE_NAME = "digiterra_session"
 
+
+def cookie_suffix() -> str:
+    """The part of a cookie name that sets one desktop server apart from another.
+
+    A browser sends a cookie for 127.0.0.1 to every port, so two copies of the desktop
+    app, or two versions, would otherwise read each other's session and write into one
+    output folder. In the desktop profile the cookie names end with the port of the
+    request. In the server profile one address serves one deployment, and the names
+    have no suffix.
+    """
+    from flask import has_request_context, request
+
+    if not has_request_context():
+        return ""
+    if os.environ.get("DIGITERRA_PROFILE", "").strip().lower() == "server":
+        return ""
+    port = (request.host or "").rpartition(":")[2] if ":" in (request.host or "") else ""
+    return f"_{port}" if port.isdigit() else ""
+
+
+def session_cookie_name() -> str:
+    return SESSION_COOKIE_NAME + cookie_suffix()
+
+
 # One entry holds an uploaded frame, a fitted model and its scalers. Keep the cap
 # small enough that a stream of cookie-less requests cannot exhaust memory.
 MAX_SESSIONS = int(os.environ.get("DIGITERRA_MAX_SESSIONS", "32") or 32)
@@ -313,6 +337,19 @@ def clear_session_storage(session_id: str) -> None:
             backend().delete(session_id)
         except Exception as e:
             logger.warning("Session %s not removed: %s", session_id, e)
+
+
+def forget_session(session_id: str) -> None:
+    """Drop a session from memory. A session folder on disk stays where it is."""
+    from core.session_store import backend_name
+
+    if backend_name() != "memory":
+        try:
+            flush(session_id)
+        except Exception as e:
+            logger.warning("Session %s not written before the restart: %s", session_id, e)
+    with _LOCK:
+        _STORE.pop(session_id, None)
 
 
 def session_count() -> int:

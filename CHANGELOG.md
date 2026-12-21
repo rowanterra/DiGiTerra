@@ -27,6 +27,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The guided help for the detection-limit rule describes the Do not replace option.
 - The sentence for one text column on Model Preprocessing says "the column".
 - CONTRIBUTING gives the path of the code of conduct and the registry value `"cluster"`. CONFIGURATION states where each profile stores session data.
+- Stop ends the run on the server. A stopped run writes nothing into the session, so predictions use the model of the last finished run. A run that fails leaves that model in place as well.
+- A new run can start at once after Stop. A stopped run that is inside a long fit ends when that fit returns.
+- Restart stops a run in progress and starts a session with no data and no model. A session folder on disk is kept.
+- A reload of the page, Back, or a new address ends the page's run. A run that the page does not show no longer blocks the next run.
+- The mode cannot change while a run is in progress.
+- A file whose name has only non-Latin letters, such as `日本.csv`, is read. The name is shown with its own letters.
+- A file name of 300 characters is read. The copy on disk has a generated name.
+- In the desktop profile the cookie names end with the port, so two copies of the app on one computer have separate sessions and output folders.
+- A bundle refused in the desktop app is described without an environment variable or a command-line option.
+- The page asks whether a bundle can be loaded with a GET request, so the console shows no 400 response at start.
 
 ## [0.2.2] - 2026-12-21
 

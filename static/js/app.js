@@ -265,7 +265,8 @@ function differentColumns(){
 /* Called from HTML (onclick) */
 /* eslint-disable-next-line no-unused-vars */
 function fileUploadPage(){
-    location.reload();
+    // The server stops a run in progress and starts a session with no data and no model.
+    fetch('/restart-session', { method: 'POST' }).catch(() => {}).finally(() => location.reload());
 }
 
 // function runModelAgain(){
@@ -535,22 +536,44 @@ let sessionId = null;
 /* eslint-disable-next-line no-unused-vars */
 let processResultData = null;
 
-// Function to stop current model run (called from modeling.js stop buttons)
+// The mode cannot change while a run is in progress: the Stop button and the
+// progress display belong to the mode that started the run.
+function syncRunLock() {
+    const running = Boolean(progressEventSource);
+    document.querySelectorAll('input[name="modelingMode"]').forEach((radio) => {
+        radio.disabled = running;
+        const label = radio.closest('.modeling-mode-option');
+        if (label) label.title = running ? 'Stop the run or wait for the result before changing the mode.' : '';
+    });
+}
+
+// Stop button, and a change of model during a run. The server ends the run; the
+// session keeps the model of the last finished run.
 /* eslint-disable-next-line no-unused-vars */
 function stopModelRun() {
-    // Close EventSource connection
+    fetch('/stop-run', { method: 'POST' })
+        .then((response) => response.json())
+        .catch(() => ({}))
+        .then((answer) => {
+            // A run that is already writing its results cannot be stopped. The result arrives in a moment.
+            if (answer && answer.running) return;
+            showRunStopped();
+        });
+}
+
+// Put the page back into the state before the run, with a note that the run was stopped.
+function showRunStopped() {
     if (progressEventSource) {
         progressEventSource.close();
         progressEventSource = null;
     }
-    
-    // Determine current mode
+    syncRunLock();
+
     const simpleMode = document.getElementById('simpleMode');
     const advancedMode = document.getElementById('advancedMode');
     const automlMode = document.getElementById('automlMode');
     const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
-    
-    // Hide stop button and show appropriate loading message
+
     let stopButton, runButton, loadingDiv;
     if (currentMode === 'automl') {
         stopButton = document.getElementById('stopAutomlButton');
@@ -565,7 +588,7 @@ function stopModelRun() {
         runButton = getCachedElement('processButton');
         loadingDiv = getCachedElement('loading');
     }
-    
+
     if (stopButton) stopButton.style.display = 'none';
     if (runButton) {
         runButton.disabled = false;
@@ -577,14 +600,41 @@ function stopModelRun() {
             runButton.textContent = 'Run This Model';
         }
     }
-    
+
     if (loadingDiv) {
+        loadingDiv.classList.remove('hidden');
         loadingDiv.innerHTML = `
-            <p style="color: #d32f2f; font-weight: 600; margin-bottom: 8px;">Model Run Stopped</p>
-            <p style="color: #666;">The model training has been cancelled. You can start a new model run.</p>
+            <p style="color: #d32f2f; font-weight: 600; margin-bottom: 8px;">Model run stopped</p>
+            <p style="color: #666;">The run was stopped. The session keeps the model of the last finished run.</p>
         `;
     }
 }
+
+// Leaving the page (reload, Back, closing the window) ends the page's run. Without
+// this the run would go on with no page to show the progress or the result.
+function stopRunOnLeave() {
+    if (!progressEventSource) return;
+    // A beacon is sent even while the page unloads. A beacon has no headers, so the token goes in the form.
+    const form = new FormData();
+    form.append('csrf_token', csrfToken());
+    navigator.sendBeacon('/stop-run', form);
+    progressEventSource.close();
+    progressEventSource = null;
+}
+window.addEventListener('pagehide', stopRunOnLeave);
+// A click on a download link starts a navigation that does not leave the page, so the
+// run goes on. Any other navigation away from the page (reload, Back, another address) ends the run.
+let lastDownloadClick = 0;
+document.addEventListener('click', (event) => {
+    const link = event.target && event.target.closest ? event.target.closest('a[href]') : null;
+    if (!link) return;
+    if (link.hasAttribute('download') || /\/(download|export-bundle|user-visualizations)(\/|\?|$)/.test(link.getAttribute('href'))) {
+        lastDownloadClick = Date.now();
+    }
+}, true);
+window.addEventListener('beforeunload', () => {
+    if (Date.now() - lastDownloadClick > 3000) stopRunOnLeave();
+});
 
 // Handle column selection and processing
 

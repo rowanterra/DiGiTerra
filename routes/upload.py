@@ -3,11 +3,9 @@
 import datetime as _dt
 import logging
 import os
-import uuid
 
 import pandas as pd
 from flask import Blueprint, current_app, jsonify, request
-from werkzeug.utils import secure_filename
 
 from core.constants import (
     BYTES_PER_MB,
@@ -24,7 +22,13 @@ from core.constants import (
     MAX_FRAME_MB,
     MAX_UPLOAD_MB,
 )
-from core.helpers import FrameTooLarge, allowed_file, estimate_decoded_bytes
+from core.helpers import (
+    FrameTooLarge,
+    allowed_file,
+    clean_upload_name,
+    estimate_decoded_bytes,
+    upload_disk_name,
+)
 from core.state import MemoryBudgetExceeded, admit_frame, get_session_id, get_session_storage, reserve_frame
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
 from python_scripts.preprocessing.detection_limits import (
@@ -60,12 +64,8 @@ def upload_file():
         return jsonify(
             {"error": "DiGiTerra cannot read this file type. Use a .csv, .tsv, .txt, .xlsx, .xlsm, or .parquet file."}
         ), HTTP_BAD_REQUEST
-    safe_filename_val = secure_filename(file.filename)
-    if not safe_filename_val:
-        return jsonify({"error": "The file name is not valid. Rename the file and upload it again."}), HTTP_BAD_REQUEST
-
-    unique_prefix = uuid.uuid4().hex[:8]
-    stored_filename = f"{unique_prefix}_{safe_filename_val}"
+    safe_filename_val = clean_upload_name(file.filename)
+    stored_filename = upload_disk_name(file.filename)
     filepath = os.path.join(current_app.config["UPLOAD_FOLDER"], stored_filename)
     file.save(filepath)
     # The file on disk is read once into a DataFrame and never opened again, so it

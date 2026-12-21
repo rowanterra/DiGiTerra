@@ -372,6 +372,53 @@ def with_prefix(path: str) -> str:
     return f"{config.URL_PREFIX}{normalized}"
 
 
+UPLOAD_NAME_STEM_LENGTH = 100
+
+
+def clean_upload_name(filename: str) -> str:
+    """The name of an uploaded file as the app shows and records it.
+
+    Letters and digits of every script are kept, with ".", "_" and "-". A space becomes
+    "_". Markup, quotes, path parts and a leading "=" are removed. The part before
+    the extension is cut to UPLOAD_NAME_STEM_LENGTH characters. The name is for display
+    and for the run record. The copy on disk has a generated name (see upload_disk_name).
+    """
+    import re
+    import unicodedata
+
+    name = unicodedata.normalize("NFC", str(filename or ""))
+    name = re.split(r"[\\/]", name)[-1]
+    stem, dot, ext = name.rpartition(".")
+    if not dot:
+        stem, ext = name, ""
+
+    def keep(text: str) -> str:
+        out = []
+        for ch in text:
+            if unicodedata.category(ch)[0] in "LNM" or ch in "._-":
+                out.append(ch)
+            elif ch.isspace():
+                out.append("_")
+        return "".join(out)
+
+    stem = re.sub(r"_+", "_", keep(stem)).strip("._-")[:UPLOAD_NAME_STEM_LENGTH] or "file"
+    ext = keep(ext).strip("._-").lower()
+    return f"{stem}.{ext}" if ext else stem
+
+
+def upload_disk_name(filename: str) -> str:
+    """A generated name for the copy on disk, with the extension of the uploaded file.
+
+    The uploaded name is not part of the path, so a name in any script and a name of
+    any length are stored the same way.
+    """
+    import uuid
+
+    ext = filename.rsplit(".", 1)[1].lower() if "." in filename else ""
+    ext = "".join(ch for ch in ext if ch.isascii() and ch.isalnum())
+    return f"{uuid.uuid4().hex[:16]}.{ext}" if ext else uuid.uuid4().hex[:16]
+
+
 def allowed_file(filename: str) -> bool:
     """Return True when the filename extension is one of ALLOWED_EXTENSIONS (csv, tsv, txt, xlsx, xlsm, parquet)."""
     from core.constants import ALLOWED_EXTENSIONS

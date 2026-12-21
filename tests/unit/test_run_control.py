@@ -1,0 +1,325 @@
+"""Stop, Restart, file names and cookie names (adversarial test of the built app, 2026-12-21).
+
+A stopped run writes nothing into the session, so the model of the last finished run
+stays loaded. Restart stops the run and starts a session with no data and no model.
+"""
+
+import io
+import time
+import uuid
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from app import app
+from core import jobs, state
+from core.helpers import UPLOAD_NAME_STEM_LENGTH, clean_upload_name, upload_disk_name
+from python_scripts import app_model_training
+from python_scripts.app_model_training import StagedStore, run_model_training
+from python_scripts.preprocessing import progress_tracker
+from python_scripts.preprocessing.progress_tracker import STOPPED_MESSAGE, RunCancelled, get_result, get_tracker
+from tests.unit.test_features_2026_12_19 import _request, _run
+
+
+@pytest.fixture
+def client():
+    app.config["TESTING"] = True
+    with app.test_client() as c:
+        c.set_cookie("digiterra_session", uuid.uuid4().hex)
+        yield c
+
+
+def _frame(rows=80):
+    rng = np.random.default_rng(3)
+    frame = pd.DataFrame(rng.normal(size=(rows, 3)), columns=["a", "b", "c"])
+    frame["y"] = frame["a"] * 2 + frame["b"] + rng.normal(scale=0.1, size=rows)
+    return frame
+
+
+def _csv(frame=None):
+    return io.BytesIO((_frame() if frame is None else frame).to_csv(index=False).encode("utf-8"))
+
+
+# --- the tracker and the staged store ---------------------------------------------
+
+
+def test_a_stopped_run_ends_at_its_next_progress_update():
+    tracker = progress_tracker.ProgressTracker(uuid.uuid4().hex)
+    tracker.start()
+    tracker.update_stage("model_training", "running", 10)
+    assert tracker.cancel() is True
+    assert tracker.get_progress()["cancelled"] is True
+    with pytest.raises(RunCancelled):
+        tracker.update_stage("model_training", "running", 20)
+    # A later failure report does not replace the stop.
+    tracker.fail("another message")
+    assert tracker.error == STOPPED_MESSAGE
+
+
+def test_a_stop_after_the_run_began_to_write_results_is_refused():
+    tracker = progress_tracker.ProgressTracker(uuid.uuid4().hex)
+    tracker.begin_commit()
+    assert tracker.cancel() is False
+    tracker.update_stage("model_training", "running", 90)
+    stopped = progress_tracker.ProgressTracker(uuid.uuid4().hex)
+    stopped.cancel()
+    with pytest.raises(RunCancelled):
+        stopped.begin_commit()
+
+
+def test_the_staged_store_writes_into_the_session_only_at_commit():
+    base = {"data": "frame", "model": "first"}
+    staged = StagedStore(base)
+    staged["model"] = "second"
+    staged["scaler"] = "new"
+    assert staged["model"] == "second" and staged.get("scaler") == "new" and staged["data"] == "frame"
+    assert "scaler" in staged and set(staged.keys()) == {"data", "model", "scaler"}
+    assert base == {"data": "frame", "model": "first"}
+    assert staged.commit() is base
+    assert base == {"data": "frame", "model": "second", "scaler": "new"}
+
+
+# --- a stopped run and the session's model -------------------------------------------
+
+
+def test_a_run_stopped_before_it_writes_leaves_the_finished_model(client, monkeypatch):
+    first = _run(client, _frame(), [0, 1, 2], [3], "Ridge")
+    assert "error" not in first
+    sid = client.get_cookie("digiterra_session").value
+    store = state.get_session_storage(sid)
+    assert store["model_name"] == "Ridge"
+    model_before = store["model"]
+
+    # The second run fits its model and is stopped at the last moment before the results are written.
+    run_id = uuid.uuid4().hex
+    tracker = get_tracker(run_id, sid)
+    original = tracker.begin_commit
+
+    def stop_then_commit():
+        tracker.cancel()
+        original()
+
+    monkeypatch.setattr(tracker, "begin_commit", stop_then_commit)
+    run_model_training(run_id, _request([0, 1, 2], [3], "Linear"), sid, state.get_session_storage)
+
+    result = get_result(run_id)
+    assert result == {"error": STOPPED_MESSAGE, "cancelled": True, "session_id": run_id}
+    assert store["model_name"] == "Ridge"
+    assert store["model"] is model_before
+
+
+def test_a_run_that_is_not_stopped_replaces_the_model(client):
+    _run(client, _frame(), [0, 1, 2], [3], "Ridge")
+    sid = client.get_cookie("digiterra_session").value
+    run_id = uuid.uuid4().hex
+    get_tracker(run_id, sid)
+    run_model_training(run_id, _request([0, 1, 2], [3], "Linear"), sid, state.get_session_storage)
+    assert "error" not in get_result(run_id)
+    assert state.get_session_storage(sid)["model_name"] == "Linear"
+
+
+# --- the routes -------------------------------------------------------------------
+
+
+def test_stop_run_answers_when_no_run_is_in_progress(client):
+    r = client.post("/stop-run")
+    assert r.status_code == 200
+    assert r.get_json() == {"stopped": False, "running": False}
+
+
+def test_stop_run_stops_the_run_and_frees_the_session_for_a_new_one(client):
+    client.get("/health")
+    sid = client.get_cookie("digiterra_session").value
+    run_id = uuid.uuid4().hex
+    jobs.acquire(sid, run_id)
+    try:
+        tracker = get_tracker(run_id, sid)
+        r = client.post("/stop-run")
+        assert r.get_json() == {"stopped": True, "running": False, "session_id": run_id}
+        assert tracker.cancelled is True
+        assert get_result(run_id)["cancelled"] is True
+        assert jobs.active_training(sid) is None
+        # The page can start a new run at once.
+        second = uuid.uuid4().hex
+        jobs.acquire(sid, second)
+        jobs.release(sid, second)
+    finally:
+        jobs.release(sid, run_id)
+    assert run_id not in jobs._stopping
+
+
+def test_in_the_server_profile_a_stopped_run_counts_toward_the_limit_until_its_thread_ends(monkeypatch):
+    monkeypatch.setenv("DIGITERRA_PROFILE", "server")
+    monkeypatch.setattr(jobs, "MAX_CONCURRENT_TRAINING", 1)
+    jobs.acquire("s-one", "r-one")
+    jobs.release_stopped("s-one", "r-one")
+    with pytest.raises(jobs.SlotUnavailable, match="still ending"):
+        jobs.acquire("s-two", "r-two")
+    jobs.release("s-one", "r-one")
+    jobs.acquire("s-two", "r-two")
+    jobs.release("s-two", "r-two")
+
+
+def test_in_the_desktop_profile_stop_and_run_again_works_while_stopped_runs_end(monkeypatch):
+    monkeypatch.delenv("DIGITERRA_PROFILE", raising=False)
+    monkeypatch.setattr(jobs, "MAX_CONCURRENT_TRAINING", 2)
+    stopped = [f"r-{n}" for n in range(jobs.DESKTOP_STOPPED_ALLOWANCE + 2)]
+    try:
+        for run in stopped:
+            jobs.acquire("s-desk", run)
+            jobs.release_stopped("s-desk", run)
+        # The allowance and the limit are both used up by runs that are ending, so the next start waits.
+        with pytest.raises(jobs.SlotUnavailable, match="still ending"):
+            jobs.acquire("s-desk", "r-last")
+    finally:
+        for run in stopped:
+            jobs.release("s-desk", run)
+        jobs.release("s-desk", "r-last")
+    assert not jobs._stopping
+
+
+def test_another_session_cannot_stop_the_run(client):
+    owner = uuid.uuid4().hex
+    run_id = uuid.uuid4().hex
+    jobs.acquire(owner, run_id)
+    try:
+        tracker = get_tracker(run_id, owner)
+        assert client.post("/stop-run").get_json()["stopped"] is False
+        assert tracker.cancelled is False
+    finally:
+        jobs.release(owner, run_id)
+
+
+def test_restart_stops_the_run_and_starts_a_session_with_no_data_and_no_model(client):
+    _run(client, _frame(), [0, 1, 2], [3], "Ridge")
+    old = client.get_cookie("digiterra_session").value
+    assert "model" in state.get_session_storage(old)
+    run_id = uuid.uuid4().hex
+    jobs.acquire(old, run_id)
+    try:
+        tracker = get_tracker(run_id, old)
+        r = client.post("/restart-session")
+        assert r.get_json() == {"restarted": True, "stopped": True}
+        assert tracker.cancelled is True
+    finally:
+        jobs.release(old, run_id)
+    new = client.get_cookie("digiterra_session").value
+    assert new != old
+    assert "model" not in state.get_session_storage(new)
+    assert "data" not in state.get_session_storage(new)
+    r = client.post("/predict", data={"predictFile": (_csv(), "new.csv")})
+    assert r.status_code == 400
+
+
+def test_restart_keeps_a_session_folder_on_disk(client, tmp_path, monkeypatch):
+    from core import session_store
+
+    monkeypatch.setenv("DIGITERRA_SESSION_BACKEND", "disk")
+    session_store.reset_backend()
+    monkeypatch.setattr(session_store, "_backend", session_store.DiskBackend(tmp_path / "sessions"))
+    monkeypatch.setattr(session_store, "_backend_kind", "disk")
+    try:
+        assert client.post("/upload", data={"file": (_csv(), "kept.csv")}).status_code == 200
+        old = client.get_cookie("digiterra_session").value
+        assert client.post("/restart-session").status_code == 200
+        assert client.get_cookie("digiterra_session").value != old
+        assert "data" in session_store.backend().load(old)
+    finally:
+        session_store.reset_backend()
+
+
+# --- file names --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "given, expected",
+    [
+        ("日本.csv", "日本.csv"),
+        ("données été ü 日本 €.csv", "données_été_ü_日本.csv"),
+        ("данные 2024.XLSX", "данные_2024.xlsx"),
+        ("C:\\Users\\someone\\table.csv", "table.csv"),
+        ("../../etc/passwd.csv", "passwd.csv"),
+        ("<img src=x onerror=alert(1)>.csv", "img_srcx_onerroralert1.csv"),
+        ("=1+1.csv", "11.csv"),
+        (".csv", "file.csv"),
+        ("€€€.csv", "file.csv"),
+    ],
+)
+def test_the_shown_file_name_keeps_letters_of_every_script(given, expected):
+    assert clean_upload_name(given) == expected
+
+
+def test_a_long_file_name_is_cut_and_the_copy_on_disk_has_a_generated_name():
+    long_name = "x" * 300 + ".csv"
+    assert clean_upload_name(long_name) == "x" * UPLOAD_NAME_STEM_LENGTH + ".csv"
+    on_disk = upload_disk_name("日本" * 200 + ".CSV")
+    assert on_disk.isascii() and on_disk.endswith(".csv") and len(on_disk) == 20
+
+
+@pytest.mark.parametrize("name", ["日本.csv", "x" * 300 + ".csv", "بيانات.csv"])
+def test_upload_and_prediction_read_a_file_with_such_a_name(client, name):
+    r = client.post("/upload", data={"file": (_csv(), name)})
+    assert r.status_code == 200, r.get_json()
+    assert r.get_json()["filename"].replace("...", "").endswith(("csv", "x", "日本.csv", "بيانات.csv"))
+    r = client.post("/preprocess", json={"indicators": [0, 1, 2], "predictors": [3], "stratify": 0})
+    assert r.status_code == 200, r.get_json()
+    r = client.post("/process", json=_request([0, 1, 2], [3], "Linear"))
+    run_id = r.get_json()["session_id"]
+    for _ in range(480):
+        if get_result(run_id) is not None:
+            break
+        time.sleep(0.25)
+    assert "error" not in get_result(run_id)
+    r = client.post("/predict", data={"predictFile": (_csv(_frame().drop(columns="y")), name)})
+    assert r.status_code == 200, r.get_json()
+
+
+# --- cookie names ------------------------------------------------------------------
+
+
+def test_the_desktop_profile_names_its_cookies_after_the_port(monkeypatch):
+    monkeypatch.delenv("DIGITERRA_PROFILE", raising=False)
+    with app.test_client() as first, app.test_client() as second:
+        first.get("/health", base_url="http://127.0.0.1:51217")
+        names = {cookie.key for cookie in first._cookies.values()}
+        assert "digiterra_session_51217" in names and "digiterra_session" not in names
+        assert "digiterra_csrf_51217" in names
+        # A browser sends that cookie to another port of 127.0.0.1. The server there does not read it.
+        value = first.get_cookie("digiterra_session_51217", domain="127.0.0.1").value
+        second.set_cookie("digiterra_session_51217", value, domain="127.0.0.1")
+        second.get("/health", base_url="http://127.0.0.1:51827")
+        assert second.get_cookie("digiterra_session_51827", domain="127.0.0.1").value != value
+
+
+def test_a_request_with_no_port_keeps_the_plain_cookie_names(client):
+    with app.test_client() as c:
+        c.get("/health")
+        assert c.get_cookie("digiterra_session") is not None
+
+
+# --- bundle import -----------------------------------------------------------------
+
+
+def test_the_page_asks_whether_a_bundle_can_be_loaded_with_a_get(client, monkeypatch):
+    monkeypatch.setenv("DIGITERRA_ALLOW_BUNDLE_IMPORT", "1")
+    assert client.get("/import-bundle").get_json() == {"allowed": True}
+    monkeypatch.setenv("DIGITERRA_ALLOW_BUNDLE_IMPORT", "0")
+    r = client.get("/import-bundle")
+    assert r.status_code == 200 and r.get_json() == {"allowed": False}
+
+
+def test_bundle_refusals_in_the_desktop_app_name_no_environment_variable_or_command(monkeypatch):
+    from python_scripts.reporting import bundle
+
+    monkeypatch.delenv("DIGITERRA_PROFILE", raising=False)
+    with app.test_request_context("/import-bundle", method="POST"):
+        assert "DIGITERRA_BUNDLE_KEY" not in bundle._other_installation_advice()
+        assert bundle._unsigned_record_advice() == ""
+    # The command-line tool has no request, and the server profile has an operator.
+    assert "--trust-unsigned" in bundle._unsigned_record_advice()
+    assert "DIGITERRA_BUNDLE_KEY" in bundle._other_installation_advice()
+
+
+def test_the_module_keeps_the_names_the_page_and_the_routes_use():
+    assert app_model_training.STOPPED_MESSAGE == "The run was stopped."

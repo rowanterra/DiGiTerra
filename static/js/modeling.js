@@ -2260,10 +2260,17 @@ processForm.addEventListener('submit', async (e) => {
         
         const eventSource = new EventSource(`/progress/${sessionId}`);
         progressEventSource = eventSource;
+        syncRunLock();
         
         eventSource.onmessage = function(event) {
             try {
                 const progress = JSON.parse(event.data);
+
+                // A run that was stopped, from this page or by Restart, ends here.
+                if (progress.cancelled || (progress.type === 'result' && progress.data && progress.data.cancelled)) {
+                    showRunStopped();
+                    return;
+                }
                 
                 // Handle result message - process the result data
                 if (progress.type === 'result' && progress.data) {
@@ -2287,6 +2294,7 @@ processForm.addEventListener('submit', async (e) => {
                         // Only close event source in fallback case (callback not set)
                         eventSource.close();
                         progressEventSource = null;
+                        syncRunLock();
                         // Determine which loading div to use based on current mode
                         const simpleMode = document.getElementById('simpleMode');
                         const advancedMode = document.getElementById('advancedMode');
@@ -2378,6 +2386,7 @@ processForm.addEventListener('submit', async (e) => {
                     
                     eventSource.close();
                     progressEventSource = null;
+                    syncRunLock();
                     return;
                 }
                 
@@ -2457,6 +2466,7 @@ processForm.addEventListener('submit', async (e) => {
             
             eventSource.close();
             progressEventSource = null;
+            syncRunLock();
         };
     }
     
@@ -2534,13 +2544,20 @@ processForm.addEventListener('submit', async (e) => {
     let isAsyncProcessing = false;
     if (typeof narrativeSetStep === 'function') narrativeSetStep('run');
     try {
-        const response = await fetch('/process', {
+        const startRun = () => fetch('/process', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify(requestData),
         });
+        let response = await startRun();
+        // The server holds a run that this page does not show, for example a run left
+        // by a reload. That run is stopped and the request is sent once more.
+        if (response.status === 429 && !progressEventSource) {
+            const stop = await fetch('/stop-run', { method: 'POST' }).then((r) => r.json()).catch(() => ({}));
+            if (stop && stop.stopped) response = await startRun();
+        }
         let data = await response.json();
         
         // Check if this is an async processing response (202 Accepted)
@@ -2567,6 +2584,7 @@ processForm.addEventListener('submit', async (e) => {
                 if (progressEventSource) {
                     progressEventSource.close();
                     progressEventSource = null;
+                    syncRunLock();
                 }
                 
                 // Re-enable appropriate button based on current mode
@@ -2622,6 +2640,7 @@ processForm.addEventListener('submit', async (e) => {
         if (progressEventSource) {
             progressEventSource.close();
             progressEventSource = null;
+            syncRunLock();
         }
         showError(errorDiv, 'The run failed. Open the browser console for the details.');
         
@@ -2672,6 +2691,7 @@ processForm.addEventListener('submit', async (e) => {
             if (progressEventSource) {
                 progressEventSource.close();
                 progressEventSource = null;
+                syncRunLock();
             }
             // Hide the correct loading region (unified advanced tab uses #advancedLoading, legacy panel uses #advancedOptimizationLegacyLoading)
             const _smFin = document.getElementById('simpleMode');

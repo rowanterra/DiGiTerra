@@ -34,7 +34,7 @@ from python_scripts.preprocessing.guardrails import (
     overfit_finding,
     run_guardrails,
 )
-from python_scripts.preprocessing.progress_tracker import get_tracker, set_result
+from python_scripts.preprocessing.progress_tracker import STOPPED_MESSAGE, RunCancelled, get_tracker, set_result
 from python_scripts.preprocessing.repairs import start_repairs
 from python_scripts.preprocessing.split_fill import FillPlan, reset_fill_plan, set_fill_plan
 from python_scripts.preprocessing.splitting import SplitPlan, reset_split_plan, set_split_plan
@@ -283,13 +283,65 @@ def _json_safe_params(obj):
     return f"<{type(obj).__module__}.{type(obj).__name__}>"
 
 
+class StagedStore:
+    """What a run writes, kept apart from the session until the run commits.
+
+    A read falls through to the session. A write stays here, so a run that fails or
+    that the user stops leaves the session's earlier model and its settings as they
+    were. commit() copies the writes into the session in one step.
+    """
+
+    _MISSING = object()
+
+    def __init__(self, base):
+        self._base = base
+        self._staged = {}
+
+    def __contains__(self, key):
+        return key in self._staged or key in self._base
+
+    def __getitem__(self, key):
+        if key in self._staged:
+            return self._staged[key]
+        return self._base[key]
+
+    def get(self, key, default=None):
+        if key in self._staged:
+            return self._staged[key]
+        return self._base.get(key, default)
+
+    def __setitem__(self, key, value):
+        self._staged[key] = value
+
+    def setdefault(self, key, default=None):
+        if key not in self:
+            self._staged[key] = default
+        return self[key]
+
+    def keys(self):
+        return list(dict.fromkeys([*self._base.keys(), *self._staged.keys()]))
+
+    def __iter__(self):
+        return iter(self.keys())
+
+    def items(self):
+        return [(key, self[key]) for key in self.keys()]
+
+    def commit(self):
+        for key, value in self._staged.items():
+            self._base[key] = value
+        self._staged = {}
+        return self._base
+
+
 def run_model_training(session_id: str, data: dict, storage_session_id: str, get_storage):
     """Run model training (session storage is obtained via get_storage(storage_session_id)).
     See app.py _run_model_training for full doc.
     """
     tracker = get_tracker(session_id)
     tracker.start()
-    store = get_storage(storage_session_id)
+    session_store = get_storage(storage_session_id)
+    store = StagedStore(session_store)
 
     try:
         # Input validation
@@ -1447,6 +1499,11 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         result["model_name"] = modelName
         result["session_id"] = session_id  # Include session ID in response
 
+        # From here the run writes its results. A stop that arrived earlier ends the run
+        # now with nothing written into the session. A stop that arrives later is refused.
+        tracker.begin_commit()
+        store = store.commit()
+
         # The run record: what ran, on which bytes, with which versions, and what came out.
         try:
             store["seed"] = seed
@@ -1499,6 +1556,13 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # Store result for SSE endpoint
         set_result(session_id, result)
 
+    except RunCancelled:
+        if locals().get("split_plan_token") is not None:
+            reset_split_plan(locals()["split_plan_token"])
+        if locals().get("fill_plan_token") is not None:
+            reset_fill_plan(locals()["fill_plan_token"])
+        logger.info("Run %s was stopped. The session keeps its earlier model.", session_id)
+        set_result(session_id, {"error": STOPPED_MESSAGE, "cancelled": True, "session_id": session_id})
     except Exception as e:
         if locals().get("split_plan_token") is not None:
             reset_split_plan(locals()["split_plan_token"])

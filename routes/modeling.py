@@ -5,14 +5,14 @@ import os
 import threading
 import uuid
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 
 from core import jobs, queue
 from core.constants import HTTP_ACCEPTED, HTTP_BAD_REQUEST, HTTP_TOO_MANY_REQUESTS
-from core.state import get_session_id, get_session_storage
+from core.state import forget_session, get_session_id, get_session_storage
 from python_scripts import config
 from python_scripts.app_model_training import run_model_training, validate_training_request
-from python_scripts.preprocessing.progress_tracker import get_tracker
+from python_scripts.preprocessing.progress_tracker import STOPPED_MESSAGE, get_tracker, peek_tracker, set_result
 
 bp = Blueprint("modeling", __name__)
 logger = logging.getLogger(__name__)
@@ -126,6 +126,48 @@ def process_columns():
         jobs.release(storage_session_id, session_id)
         raise
     return jsonify({"session_id": session_id, "status": "processing"}), HTTP_ACCEPTED
+
+
+def stop_session_run(storage_session_id: str) -> dict:
+    """Stop the run in flight for this browser session, if there is one.
+
+    The run's thread ends at its next progress update and writes nothing into the
+    session. The session's slot is free at once, so a new run can start.
+    """
+    run_id = jobs.active_training(storage_session_id)
+    if run_id is None:
+        return {"stopped": False, "running": False}
+    tracker = peek_tracker(run_id)
+    if tracker is None or (tracker.owner_session_id and tracker.owner_session_id != storage_session_id):
+        return {"stopped": False, "running": False}
+    if not tracker.cancel():
+        # The run is already writing its results; it ends on its own in a moment.
+        return {"stopped": False, "running": True, "session_id": run_id}
+    set_result(run_id, {"error": STOPPED_MESSAGE, "cancelled": True, "session_id": run_id})
+    jobs.release_stopped(storage_session_id, run_id)
+    logger.info("Run %s stopped at the user's request.", run_id)
+    return {"stopped": True, "running": False, "session_id": run_id}
+
+
+@bp.route("/stop-run", methods=["POST"])
+def stop_run():
+    """Stop this session's run. Answers 200 whether or not a run was in flight."""
+    return jsonify(stop_session_run(get_session_id()))
+
+
+@bp.route("/restart-session", methods=["POST"])
+def restart_session():
+    """Stop the run and start a new session with no data and no model.
+
+    The old session leaves memory. A session folder on disk is kept.
+    """
+    old = get_session_id()
+    answer = stop_session_run(old)
+    forget_session(old)
+    new_id = uuid.uuid4().hex
+    g.session_id = new_id
+    g.new_session_id = new_id
+    return jsonify({"restarted": True, "stopped": answer["stopped"]})
 
 
 @bp.route("/queue/<job_id>")

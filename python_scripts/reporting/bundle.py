@@ -751,6 +751,30 @@ def read_manifest(bundle_path: str | Path) -> dict:
     return manifest
 
 
+def _desktop_profile() -> bool:
+    """True inside the desktop app. The command-line tools have no request."""
+    from flask import has_request_context
+
+    return has_request_context() and os.environ.get("DIGITERRA_PROFILE", "").strip().lower() != "server"
+
+
+def _other_installation_advice() -> str:
+    """What the user can do about a bundle signed by another installation."""
+    if _desktop_profile():
+        return (
+            "Load a bundle that this copy of DiGiTerra exported on this computer. "
+            "A bundle from another computer opens only when both computers have the same signing key."
+        )
+    return "Load a bundle exported by this installation, or by one that shares its DIGITERRA_BUNDLE_KEY."
+
+
+def _unsigned_record_advice() -> str:
+    """The command-line route applies where there is a command line."""
+    if _desktop_profile():
+        return ""
+    return " A trusted file can still be scored from the command line with --trust-unsigned."
+
+
 def load_bundle(bundle_path: str | Path, *, force: bool = False, trust_unsigned: bool = False) -> tuple[dict, dict]:
     """Return (manifest, fitted objects) after checking the signature.
 
@@ -799,8 +823,7 @@ def load_bundle(bundle_path: str | Path, *, force: bool = False, trust_unsigned:
             raise BundleError(
                 "The bundle's signature does not verify under this installation's key "
                 f"(bundle key {theirs}, this key {mine}). DiGiTerra refused the bundle before it read "
-                f"the artifact.{risk} "
-                "Load a bundle exported by this installation, or by one that shares its DIGITERRA_BUNDLE_KEY."
+                f"the artifact.{risk} " + _other_installation_advice()
             )
         fmt = manifest.get("format")
         if fmt == LEGACY_BUNDLE_FORMAT and member == LEGACY_MODEL_NAME:
@@ -810,8 +833,8 @@ def load_bundle(bundle_path: str | Path, *, force: bool = False, trust_unsigned:
         elif fmt in UNSIGNED_RECORD_FORMATS:
             raise BundleError(
                 "The bundle was exported by an earlier DiGiTerra that did not sign the run record, so an edit to "
-                "manifest.json could not be detected. Train the model again and export a new bundle. "
-                "A trusted file can still be scored from the command line with --trust-unsigned."
+                "manifest.json could not be detected. Train the model again and export a new bundle."
+                + _unsigned_record_advice()
             )
         elif not signature_valid(record_bytes(manifest), artifact_meta.get("record_signature"), key):
             raise BundleError(

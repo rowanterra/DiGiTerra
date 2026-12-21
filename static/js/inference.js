@@ -330,12 +330,13 @@ wireAdvancedOptimizationFormSubmit(document.getElementById('advancedOptimization
 
 
 // Bundle import is available where the server allows it (desktop builds). The
-// form stays hidden until a probe of /import-bundle says the route accepts uploads.
+// form stays hidden until GET /import-bundle says the route accepts uploads.
 (function wireBundleImport() {
     const form = document.getElementById('importBundleForm');
     if (!form) return;
-    fetch('/import-bundle', { method: 'POST', body: new FormData() })
-        .then(r => { if (r.status !== 403) form.classList.remove('hidden'); })
+    fetch('/import-bundle')
+        .then(r => r.json())
+        .then(answer => { if (answer && answer.allowed) form.classList.remove('hidden'); })
         .catch(() => {});
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
