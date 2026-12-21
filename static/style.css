@@ -2925,6 +2925,7 @@ body.dark-mode h4 {
 .documentation .doc-masthead-tagline {
     margin: 0 auto 0.6rem;
     max-width: 46rem;
+    text-align: center;
     font-size: 1.35rem;
     font-weight: normal;
     color: #e8e4da;
