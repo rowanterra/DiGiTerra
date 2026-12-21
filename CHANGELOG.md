@@ -5,6 +5,33 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- An Excel or Parquet file whose column headers are numbers, such as years, failed at upload. Headers are now read as text.
+- The session record on disk keeps the row labels of the data frame, as the record in memory does.
+- The session record on disk writes a log line for a value that it does not keep.
+- The message that asks for a detection-limit rule is shown beside the rule on Model Preprocessing. It was in the split panel, which can be collapsed.
+- The exploration workbook writes a column name that starts with `=`, `+`, `-` or `@` as text.
+- An Excel column with an empty header cell counts toward the cell limit, and the parsed table is counted again.
+- A text file with a NUL byte after the first 64 KiB is refused. The parser cut the cell at that byte.
+- A reader of a disk session during a save gets the earlier save or the new save, with the record, the data and the fitted objects from one save.
+- Help text: the regression model entry is attached to its control, the file entry lists TSV and TXT, and the entries for `nu`, `alpha`, `learning_rate`, `init` and the seed state what the code does.
+- `docs/SECURITY_REVIEW.md` states the disk session record, the run queue and the worker of the server profile.
+
+- Desktop Save reads a file from the folder of the session of the window, and from no other session.
+- A file of new rows on the Inference page is checked against the total memory limit of the server before the parse.
+- The performance workbook and the additional-information workbook write text that starts a formula, also after a tab, as text.
+- The detection-limit rule stays selected when another setting on Model Preprocessing changes. The upload summary states the count of values below a limit. The guided page presets no rule.
+- The model card states that the training ranges are on the scale the model reads.
+- Help text for the scaler, blank cells, `eps`, AutoML intensity, units, the clustering model and the prediction file.
+
+### Changed
+
+- Python 3.13 is supported and is in the CI matrix.
+- `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` and `SECURITY.md` are in `.github/`. `NOTEBOOK.md`, `RERUN_LOG.md` and `THIRD_PARTY_NOTICES.md` are in `docs/`.
+- The session record of the server profile stays on disk after its session leaves memory, and `docs/SECURITY_REVIEW.md` says so.
+- Lint tool dependencies in `package-lock.json` are updated within their major versions for five advisories. The application does not load these packages.
+
 ## [0.2.0] - 2026-12-21
 
 The audit of 2026-12-19 identified the changes below. Regression tests are in `tests/unit/test_fixes_2026_12_19.py`.

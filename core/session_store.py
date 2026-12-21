@@ -25,6 +25,7 @@ import logging
 import os
 import shutil
 import time
+import uuid
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,8 @@ META_NAME = "meta.json"
 FRAME_NAME = "data.parquet"
 OBJECTS_NAME = "objects.skops"
 OBJECTS_SIG_NAME = "objects.skops.sig"
+# The record names the files of its own save under this key.
+FILES_KEY = "_files"
 
 
 def backend_name() -> str:
@@ -63,11 +66,120 @@ class MemoryBackend:
     def __init__(self):
         self._data: dict[str, dict] = {}
 
+    def _read_generation(self, session_id: str, d: Path):
+        """One attempt to read the session. Returns (mapping, complete)."""
+        meta_path = d / META_NAME
+        try:
+            mapping = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            logger.warning("Session %s has an unreadable record: %s", session_id, e)
+            return None, True
+        files = mapping.pop(FILES_KEY, None)
+        if files is None:
+            # A record written before generations: fixed file names.
+            files = {
+                "frame": FRAME_NAME if (d / FRAME_NAME).is_file() else None,
+                "objects": OBJECTS_NAME if (d / OBJECTS_NAME).is_file() else None,
+                "signature": OBJECTS_SIG_NAME,
+            }
+        if files.get("frame"):
+            import pandas as pd
+
+            frame_path = d / files["frame"]
+            try:
+                mapping[FRAME_KEY] = pd.read_parquet(frame_path)
+            except FileNotFoundError:
+                return None, False  # a newer save removed this generation; read again
+            except Exception as e:
+                logger.warning("Session %s frame not read: %s", session_id, e)
+        if files.get("objects"):
+            from python_scripts.reporting import artifact
+            from python_scripts.reporting.bundle import signature_valid, signing_key
+
+            # The objects file is read only when it carries the signature this
+            # installation wrote at save time, so a file put in place by anything
+            # else is refused before a single object is built (review of 2026-09-24).
+            try:
+                data = (d / files["objects"]).read_bytes()
+                sig_path = d / (files.get("signature") or OBJECTS_SIG_NAME)
+                sig = sig_path.read_text(encoding="utf-8").strip() if sig_path.is_file() else None
+                if not signature_valid(data, sig, signing_key(create=False)):
+                    logger.warning("Session %s objects not read: the signature does not verify", session_id)
+                else:
+                    mapping.update(artifact.loads(data))
+            except FileNotFoundError:
+                return None, False
+            except Exception as e:
+                logger.warning("Session %s objects not read: %s", session_id, e)
+        return mapping, True
+
     def load(self, session_id: str) -> dict | None:
-        return self._data.get(session_id)
+        d = self._dir(session_id)
+        if not (d / META_NAME).is_file():
+            return None
+        # The record names the frame file and the objects file of its own save. A
+        # save that finishes during this read removes those files, and the read
+        # then starts again from the new record. A reader gets one save or the next.
+        for _ in range(5):
+            mapping, complete = self._read_generation(session_id, d)
+            if complete:
+                return mapping
+        logger.warning("Session %s changed during every read attempt", session_id)
+        return None
 
     def save(self, session_id: str, mapping: dict) -> None:
-        self._data[session_id] = mapping
+        d = self._dir(session_id)
+        d.mkdir(parents=True, exist_ok=True)
+        rest = {}
+        frame = mapping.get(FRAME_KEY)
+        objects = {k: mapping.get(k) for k in OBJECT_KEYS if mapping.get(k) is not None}
+        for key, value in mapping.items():
+            if key == FRAME_KEY or key in OBJECT_KEYS or key == FILES_KEY:
+                continue
+            try:
+                json.dumps(value)
+            except (TypeError, ValueError):
+                # Not JSON, not a frame, not a fitted object. The value is not kept, and the log says so.
+                kind = type(value).__name__
+                logger.warning("Session %s value %r is not kept on disk: type %s", session_id, key, kind)
+                continue
+            rest[key] = value
+        # The frame and the objects are written first, under names of this save.
+        # The record is written last and names them, so the record is the one
+        # point at which the new save replaces the old one.
+        generation = uuid.uuid4().hex[:12]
+        files = {"frame": None, "objects": None, "signature": None}
+        if frame is not None:
+            files["frame"] = f"data.{generation}.parquet"
+            self._write_atomic(d / files["frame"], lambda p: frame.to_parquet(p))
+        if objects and objects.get("model") is not None:
+            from python_scripts.reporting import artifact
+            from python_scripts.reporting.bundle import sign_bytes, signing_key
+
+            try:
+                payload = artifact.dumps(objects)
+                key = signing_key(create=True)
+                if key is None:
+                    raise RuntimeError("no signing key")
+                signature = sign_bytes(payload, key)
+                objects_name = f"objects.{generation}.skops"
+                self._write_atomic(d / objects_name, lambda p: p.write_bytes(payload))
+                self._write_atomic(d / (objects_name + ".sig"), lambda p: p.write_text(signature, encoding="utf-8"))
+                files["objects"] = objects_name
+                files["signature"] = objects_name + ".sig"
+            except Exception as e:
+                logger.warning("Session %s objects not written: %s", session_id, e)
+        rest[FILES_KEY] = files
+        self._write_atomic(d / META_NAME, lambda p: p.write_text(json.dumps(rest, default=str), encoding="utf-8"))
+        keep = {META_NAME, files["frame"], files["objects"], files["signature"]}
+        for old in d.iterdir():
+            if old.name in keep or ".tmp" in old.name:
+                continue
+            if old.name.startswith(("data.", "objects.")):
+                try:
+                    old.unlink()
+                except OSError:
+                    pass  # open in a reader on Windows; the next save removes the file
 
     def delete(self, session_id: str) -> None:
         self._data.pop(session_id, None)
@@ -166,11 +278,15 @@ class DiskBackend:
             try:
                 json.dumps(value)
             except (TypeError, ValueError):
-                continue  # not JSON, not a frame, not a fitted object: not kept
+                # Not JSON, not a frame, not a fitted object. The value is not kept, and the log says so.
+                logger.warning(
+                    "Session %s value %r is not kept on disk: type %s", session_id, key, type(value).__name__
+                )
+                continue
             rest[key] = value
         self._write_atomic(d / META_NAME, lambda p: p.write_text(json.dumps(rest, default=str), encoding="utf-8"))
         if frame is not None:
-            self._write_atomic(d / FRAME_NAME, lambda p: frame.to_parquet(p, index=False))
+            self._write_atomic(d / FRAME_NAME, lambda p: frame.to_parquet(p))
         elif (d / FRAME_NAME).exists():
             (d / FRAME_NAME).unlink()
         if objects and objects.get("model") is not None:

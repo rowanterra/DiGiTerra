@@ -57,9 +57,9 @@
     max_depth: 'Deepest a tree may grow. Smaller values fit less closely to the training rows.',
     n_neighbors: 'How many nearest rows vote for a prediction. Small values follow the training rows closely.',
     weights: 'With uniform, all neighbors have one vote. With distance, nearer neighbors have more weight.',
-    learning_rate: 'How much each boosting round changes the model. Smaller needs more rounds.',
+    learning_rate: 'How much each boosting round changes the model. Smaller needs more rounds. For a neural network, the schedule of the step size: constant, invscaling, or adaptive.',
     C: 'Inverse regularization strength. Smaller values regularize more.',
-    alpha: 'Regularization strength. Larger values regularize more.',
+    alpha: 'Regularization strength for linear models and neural networks. Larger values regularize more. For the quantile and Huber losses of gradient boosting, alpha is the quantile, between 0 and 1.',
     max_iter: 'Cap on solver iterations.',
     tol: 'Stopping tolerance for the solver.',
     random_state: 'Seed for this estimator. The run seed is used when blank.',
@@ -199,11 +199,18 @@
     $('uploadStatus').textContent = 'Uploading ' + f.name + '.';
     const fd = new FormData(); fd.append('file', f);
     const limitRule = $('detectionLimitRule');
-    if (limitRule) fd.append('detectionLimitRule', limitRule.value);
+    // No rule is preset. With no rule, the upload counts the values and replaces none.
+    if (limitRule && limitRule.value) fd.append('detectionLimitRule', limitRule.value);
     try {
       const r = await fetch(API + '/upload', { method: 'POST', headers: csrfHeaders(), body: fd });
       const j = await r.json();
       if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
+      if (j.detection_limit_count > 0) {
+        $('uploadStatus').textContent = '';
+        showError(String(j.detection_limits_note || '').replace(/\s*Select the rule for these values on Model Preprocessing\.?\s*$/, '') + ' Select a rule for these values under the file, then upload the file again.');
+        limitRule.focus();
+        return;
+      }
       state.columns = j.columns;
       let t;
       try { t = await getJSON('/column-types'); } catch (e2) { throw new Error('The file was received, but its columns could not be read. ' + e2.message); }

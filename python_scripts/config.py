@@ -76,6 +76,16 @@ def reset_session_scope(token):
         _session_scope.set(None)
 
 
+# The session whose output folder was used last. The desktop window has one
+# session, and its Save dialog reads files from the folder of that session alone.
+_LAST_SCOPE = None
+
+
+def last_session_scope():
+    """The session id of the output folder that was used last, or None."""
+    return _LAST_SCOPE
+
+
 class _ScopedVisDir:
     """A directory that resolves to the current session's subdirectory.
 
@@ -102,6 +112,8 @@ class _ScopedVisDir:
         path.mkdir(parents=True, exist_ok=True)
         if scope is not None:
             touch_session_dir(path)
+            global _LAST_SCOPE
+            _LAST_SCOPE = scope
         return path
 
     def __truediv__(self, other) -> Path:

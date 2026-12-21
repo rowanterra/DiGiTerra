@@ -605,7 +605,7 @@ function stopModelRun() {
    ========================================================================== */
 (function classicHelp() {
     const HELP = {
-        file: 'A table with one header row. CSV, Excel (.xlsx, .xlsm) and Parquet are read. Nothing is sent anywhere except this server.',
+        file: 'A table with one header row. CSV, TSV, delimited TXT, Excel (.xlsx, .xlsm) and Parquet are read. The file goes to this server only.',
         corrCols: 'Columns used for the statistics, correlation matrix, and pairplot, as letters: "C-F" or "B,D,F". Text columns are skipped by the correlation.',
         exploreDropMissing: 'Whether rows with a blank in the explored columns are left out of the statistics.',
         exploreZeroHandle: 'What to do with zeros in the explored columns, for data where zero means not measured.',
@@ -614,19 +614,19 @@ function stopModelRun() {
         predictors: 'The column the model predicts, as a letter. A text column or a number with few distinct values is treated as a class. Other numbers are treated as a quantity.',
         useTransformer: 'Text columns cannot enter an estimator as they are. One-hot encoding turns each text value into its own 0/1 column. The page detects text columns itself. This setting overrides the detection.',
         transformerColumn: 'The text columns to one-hot encode, as letters.',
-        imputeStrategy: 'What to do with a blank in a modeling column. The row is removed, or the blank is filled with the column mean, median or mode of the training rows.',
+        imputeStrategy: 'What to do with a blank in a modeling column. The row is removed, or the blank is filled with the column mean or median of the training rows, with 0, or with 0.01.',
         zeroHandle: 'What to do with zeros in the modeling columns, for data where zero means not measured: keep them, remove the rows, or fill them.',
         scalingYesNo: 'Keeps the mix of one column the same in both halves of the split. A rare class or a site is then not left out of the test rows by chance.',
         specificVariableSelect: 'The column whose mix the split preserves.',
         quantileBins: 'A numeric column is stratified by binning it first: equal-count quantiles, or thresholds typed in the box.',
-        scaler: 'Rescales the features before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, min-max maps to 0 to 1, and robust uses the median and quartiles.',
-        seedValue: 'The random seed. The same seed and settings give the same split and the same fit. It is written to the run record.',
+        scaler: 'Rescales the features before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, quantile maps the values to a uniform distribution, and robust uses the median and quartiles.',
+        seedValue: 'The seed for random steps, written to the run record. The same seed, settings, data and package versions give the same split.',
         trainSize: 'The fraction of rows the model is fitted on. The rest is held out as the test set. 0.80 keeps one row in five for testing.',
         testSize: 'The fraction held out for the test score. It follows the train size.',
         simpleClassModels: 'The estimator to fit, from scikit-learn. Every model in the list is trained through the same route.',
-        simpleRegModels: 'The estimator to fit, from scikit-learn. Every model in the list is trained through the same route.',
-        simpleClusterModels: 'The clustering method. The number of groups is a setting of the model.',
-        units: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
+        simpleNModels: 'The estimator to fit, from scikit-learn. Every model in the list is trained through the same route.',
+        simpleClModels: 'The clustering method. The number of groups is a setting of the model.',
+        unitName: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
         sigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
         predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
     };
@@ -635,10 +635,10 @@ function stopModelRun() {
         max_depth: 'Deepest a tree may grow. Smaller values fit less closely to the training rows.',
         n_neighbors: 'How many nearest rows vote for a prediction. Small values follow the training rows closely.',
         weights: 'With uniform, every neighbor has one vote. With distance, nearer neighbors count more.',
-        learning_rate: 'How much each round or step changes the model. Smaller needs more rounds.',
+        learning_rate: 'How much each boosting round changes the model. Smaller needs more rounds. For a neural network, the schedule of the step size: constant, invscaling, or adaptive.',
         learning_rate_init: 'The starting step size of the optimizer.',
         c: 'Inverse regularization strength. Smaller values regularize more.',
-        alpha: 'Regularization strength. Larger values regularize more.',
+        alpha: 'Regularization strength for linear models and neural networks. Larger values regularize more. For the quantile and Huber losses of gradient boosting, alpha is the quantile, between 0 and 1.',
         l1_ratio: 'Mix of L1 and L2 penalty: 0 is ridge, 1 is lasso.',
         max_iter: 'Cap on solver iterations.',
         max_iterations: 'Cap on solver iterations.',
@@ -679,8 +679,8 @@ function stopModelRun() {
         power_t: 'Exponent of the inverse-scaling learning rate schedule.',
         n_clusters: 'Number of groups to form.',
         n_init: 'How many times the clustering is started from new centers. The best run is kept.',
-        init: 'How the starting centres are chosen.',
-        eps: 'Neighbourhood radius of DBSCAN.',
+        init: 'How the starting centres of a clustering model are chosen. For gradient boosting, the estimator of the first prediction.',
+        eps: 'Neighbourhood radius of DBSCAN. For a LARS model, the machine precision of the computation.',
         min_samples: 'Rows a neighbourhood needs to form a core point.',
         loss: 'The loss the model minimizes.',
         n_components: 'Number of components kept.',
@@ -692,7 +692,7 @@ function stopModelRun() {
         threshold: 'Radius of a subcluster in Birch.',
         branching_factor: 'Maximum subclusters per node in Birch.',
         quantile: 'Quantile the estimator targets or uses for its bandwidth.',
-        nu: 'Upper bound on the fraction of margin errors and support vectors.',
+        nu: 'Upper bound on the fraction of margin errors and lower bound on the fraction of support vectors.',
         cv: 'Number of cross-validation folds the estimator uses internally.',
     };
     let tipCounter = 0;
@@ -744,7 +744,9 @@ function stopModelRun() {
             const ctl = document.getElementById(id);
             if (!ctl) return;
             // Buttons get no hover tip: an open tip would sit over the button.
-            const label = document.querySelector('label[for="' + id + '"]');
+            // A control without a label of its own is named by a heading (aria-labelledby).
+            const named = ctl.getAttribute('aria-labelledby');
+            const label = document.querySelector('label[for="' + id + '"]') || (named ? document.getElementById(named) : null);
             if (label) attachHelp(label, HELP[id], ctl);
         });
         // A label or heading that carries its explanation in the markup as

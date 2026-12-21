@@ -190,6 +190,19 @@ def reserve_frame(session_id: str, estimated_bytes: int) -> None:
         _make_room(session_id, int(estimated_bytes))
 
 
+def reserve_transient(session_id: str, estimated_bytes: int) -> None:
+    """Check the budget for a file that is parsed and not kept, such as a file of new rows.
+
+    The session keeps its frame and its model, so the estimate is charged on top of
+    what the session holds. Idle sessions are evicted to make room, as for an upload.
+    Raises MemoryBudgetExceeded when the file does not fit.
+    """
+    with _LOCK:
+        store = get_session_storage(session_id)
+        own = int(store.get(DATA_BYTES_KEY, 0) or 0) + int(store.get(MODEL_BYTES_KEY, 0) or 0)
+        _make_room(session_id, own + int(estimated_bytes))
+
+
 def admit_model(session_id: str, nbytes: int) -> None:
     """Charge a fitted model against the budget, or raise MemoryBudgetExceeded.
 

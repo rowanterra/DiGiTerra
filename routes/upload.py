@@ -127,7 +127,7 @@ def upload_file():
         except Exception as e:
             logger.error("Error reading file: %s", e, exc_info=True)
             return jsonify(
-                {"error": f"DiGiTerra cannot read the file. {type(e).__name__}: {str(e)[:200]}"}
+                {"error": "DiGiTerra cannot read the file. Save the file again from a spreadsheet program."}
             ), HTTP_BAD_REQUEST
     finally:
         try:

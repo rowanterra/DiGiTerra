@@ -6,8 +6,7 @@ Problems, questions and feature requests go to the issue tracker at
 https://github.com/rowanterra/DiGiTerra/issues. The bug report form asks for the DiGiTerra version
 (the first line of `README.md`, or `environment.digiterra` in a run's `manifest.json`), the operating
 system, the Python version, the page and mode used, the smallest file that shows the problem, and the
-message the page displayed. A question about how to use a page or a model is welcome as an issue with
-the Question form. A suspected security vulnerability is reported by email as `SECURITY.md` describes,
+message the page displayed. A question about a page or a model goes in an issue with the Question form. A suspected security vulnerability is reported by email as `SECURITY.md` describes,
 not in a public issue.
 
 ## Branches and pull requests
@@ -63,7 +62,7 @@ MPLBACKEND=Agg pytest tests/ -q
 
 `ruff check .` and `ruff format --check .` use the configuration in `pyproject.toml` (line length 120, rule sets E, F, I, B, and UP), and CI fails on a finding from either.
 
-CI (`.github/workflows/tests.yml`) runs on push and pull request to `main` or `master`, on Ubuntu, macOS, and Windows with Python 3.11 and 3.12. Each job installs the requirements, runs `scripts/check_requirements.py`, `npm run lint`, `npm run check-bundle`, `ruff check .`, `ruff format --check .`, `scripts/check_language.py`, the notices check, and `npm audit`, installs a Chromium for Playwright, and runs `pytest tests/` with `DIGITERRA_REQUIRE_BROWSER=1`, so a browser test that skips is counted as a failure.
+CI (`.github/workflows/tests.yml`) runs on push and pull request to `main` or `master`, on Ubuntu, macOS, and Windows with Python 3.11, 3.12, and 3.13. Each job installs the requirements, runs `scripts/check_requirements.py`, `npm run lint`, `npm run check-bundle`, `ruff check .`, `ruff format --check .`, `scripts/check_language.py`, the notices check, and `npm audit`, installs a Chromium for Playwright, and runs `pytest tests/` with `DIGITERRA_REQUIRE_BROWSER=1`, so a browser test that skips is counted as a failure.
 
 The JSON response shape is described in `docs/API_RESPONSES.md`.
 

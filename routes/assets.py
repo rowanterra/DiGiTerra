@@ -10,6 +10,7 @@ from werkzeug.utils import secure_filename
 from core.constants import HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND
 from core.helpers import ensure_user_vis_dir
 from core.state import get_session_storage
+from python_scripts.helpers import _as_text_cell
 
 bp = Blueprint("assets", __name__)
 logger = __import__("logging").getLogger(__name__)
@@ -77,10 +78,8 @@ def download_additional_info():
 
         # A cell that starts with = + - @ is a formula to a spreadsheet; a leading
         # apostrophe keeps it as text (review of 2026-09-24).
-        def _text(v):
-            return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@") else v
-
-        table_data = [[_text(v) for v in row] for row in table_data]
+        # A signed number such as "-5" stays as written.
+        table_data = [[_as_text_cell(v) for v in row] for row in table_data]
         if len(table_data[0]) == 2:
             df = pd.DataFrame(table_data, columns=["Property", "Value"])
         elif len(table_data[0]) == 3:

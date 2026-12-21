@@ -149,7 +149,10 @@ def test_full_run_and_typed_hyperparameter_reaches_the_estimator(server, page):
     assert page.evaluate("document.activeElement.id") == "h4s"
     assert page.locator("#result th[data-metric=accuracy].tipword .tip").count() == 1
     # a control's accessible name is its label alone, not the help button beside it
-    assert page.evaluate("document.getElementById('file').labels[0].textContent.trim()") == "CSV, Excel or Parquet file"
+    assert (
+        page.evaluate("document.getElementById('file').labels[0].textContent.trim()")
+        == "CSV, TSV, TXT, Excel or Parquet file"
+    )
 
 
 def _manifest(page, server):

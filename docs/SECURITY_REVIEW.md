@@ -38,9 +38,9 @@ Each browser session has a cookie named `digiterra_session` (`core/state.py`) wh
 
 Generated files are written under a per-session subdirectory. `config.set_session_scope` in `python_scripts/config.py` sets a context variable that the request and the training thread both use, so one session's `predictions.csv` does not overwrite another's.
 
-Session state is in process memory. `core/state.py` bounds the store to `DIGITERRA_MAX_SESSIONS` entries (default 32), guards it with a lock, and also records a byte total; the Session memory section below describes it. Because the state is in one process, gunicorn must run with one worker.
+The desktop profile keeps session state in process memory, and the server profile keeps it on disk (`core/session_store.py`). `core/state.py` bounds the store to `DIGITERRA_MAX_SESSIONS` entries (default 32), guards it with a lock, and also records a byte total; the Session memory section below describes it. The rate limits and some coordination of runs are kept in one process, so gunicorn runs with one worker.
 
-Session output directories older than `DIGITERRA_STALE_SESSION_HOURS` (default 24; 0 disables) and stray upload files of the same age are removed by `config.sweep_stale_outputs`. A directory is marked as in use whenever a path is built from it, and a session with a run in flight is skipped whatever its age, so a job longer than the age limit does not lose its output to an unrelated visitor's sweep. The sweep runs on a timer started in `core/flask_app.py` and also when a new session cookie is issued.
+Session output directories older than `DIGITERRA_STALE_SESSION_HOURS` (default 24; 0 disables) and stray upload files of the same age are removed by `config.sweep_stale_outputs`. A directory is marked as in use whenever a path is built from it, and a session with a run in flight is skipped whatever its age, so a job longer than the age limit does not lose its output to an unrelated visitor's sweep. The sweep runs on a timer started in `core/flask_app.py` and also when a new session cookie is issued. The session record that the server profile writes to disk is kept on purpose. Eviction from memory and the sweep leave the record in place, so a browser that returns with its cookie reads its data again. An operator removes old records from the `sessions` folder of the application data directory.
 
 ## Progress streams
 
@@ -118,9 +118,9 @@ Bundles in the older format contain a joblib pickle instead. Reading one runs co
 
 `POST /import-bundle` loads a bundle's objects into the session for `/predict`. A hash in the manifest proves nothing about who wrote the file, so every exported artifact is also signed with HMAC-SHA256 under a key that belongs to the installation: `DIGITERRA_BUNDLE_KEY` when set, otherwise `bundle_signing.key` generated once (32 random bytes, owner-only permissions) in the app support directory. Import verifies the signature before anything is unpickled and refuses a bundle that is unsigned, altered, or signed by another installation, naming both key ids in the message. From bundle format 3 (2026-12-18) the signature also covers the run record: a second HMAC over manifest.json in canonical form (sorted keys, without the record signature itself), so an edit to the seed, the data hash, the metrics or the versions is refused. Format 2 signed the fitted objects only, and a bundle with an edited manifest imported; the web import now refuses format 2 bundles. model_card.html is a rendering of the manifest and is not itself verified. Two installations that set the same `DIGITERRA_BUNDLE_KEY` can exchange bundles; that is the trust decision, made by the people who share the key. The route also answers 403 unless `DIGITERRA_ALLOW_BUNDLE_IMPORT` is set; the desktop launcher sets it, the container and Helm defaults do not. `tests/unit/test_bundle.py` exports under one key and shows the import refused under another and with the signature removed. `scripts/score_bundle.py` checks the same signature and has `--trust-unsigned` for a file whose origin the operator has verified another way; `scripts/rerun_bundle.py` reads only the manifest and unpickles nothing.
 
-A signature stops a stranger's bundle from being loaded; the allowlist stops a file, signed or not, from building a type this application does not fit. The two answer different questions and both are in place.
+A signature stops a stranger's bundle from being loaded; the allowlist stops a file, signed or not, from building a type outside the scikit-learn, NumPy and SciPy types that skops trusts by default and the types listed for this application. The two answer different questions and both are in place.
 
-The rate limit is kept in one process, so a deployment across several processes needs an external limiter. No queue exists, so a refused run is not deferred. A deferred run needs a job queue.
+The rate limit is kept in one process, so a deployment across several processes needs an external limiter. The server profile turns on the SQLite run queue (`core/queue.py`). A request above the admission limits of the queue is refused.
 
 ## Error responses
 
@@ -148,7 +148,7 @@ CI runs `pip-audit -r requirements.txt` on every push, and `.github/dependabot.y
 
 - Build an account system with its own sessions, so that identity is per person rather than per browser and a proxy is not the only place a name can come from.
 - Move the rate-limit buckets to the session store, so a limit means the same thing behind more than one worker.
-- Run parsing and training in a worker with memory and wall-time limits, and put a durable queue in front of it, so a refused run is deferred rather than dropped.
+- Verify the worker and the run queue, which the server profile turns on, under load: memory and wall-time limits, and a run that waits when the slots are full.
 - Run training in the isolated worker as parsing already is, which means moving the fitted objects across the process boundary through the artifact format and the session store, both of which now exist.
 - Give the queue a worker process of its own, so a waiting run starts without a request arriving to notice the free slot.
 - Put the app behind HTTPS and a reverse proxy for any network deployment.

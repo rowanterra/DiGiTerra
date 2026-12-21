@@ -3,13 +3,13 @@
 [![tests](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml/badge.svg)](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-forestgreen.svg)](https://github.com/rowanterra/DiGiTerra/blob/main/LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25490756.svg)](https://doi.org/10.5281/zenodo.25490756)
-![Python 3.11 to 3.12](https://img.shields.io/badge/python-3.11%20to%203.12-forestgreen.svg)
+![Python 3.11 to 3.13](https://img.shields.io/badge/python-3.11%20to%203.13-forestgreen.svg)
 
 DiGiTerra is a Flask application for data exploration, preprocessing, model training, and inference on tabular data (CSV, delimited text, Excel, and Parquet files). A desktop wrapper runs the same application on macOS, Windows, and Linux.
 
 ## Install and run
 
-From the project root, which is the directory with `app.py` and `requirements.txt`:
+From the project root (the directory with `app.py` and `requirements.txt`):
 
 ```bash
 pip install -r requirements.txt
@@ -51,8 +51,8 @@ The prebuilt application includes Python and the Python packages that DiGiTerra 
 | Docker and Helm | `deploy/README.md` |
 | Version pins and the install check | `docs/DEPENDENCIES.md` |
 | Accessibility | `docs/ACCESSIBILITY.md` |
-| Software and datasets that DiGiTerra uses, with references | `docs/ACKNOWLEDGEMENTS.md` and `THIRD_PARTY_NOTICES.md` |
-| Contributions, conduct, and security reports | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md` |
+| Software and datasets that DiGiTerra uses, with references | `docs/ACKNOWLEDGEMENTS.md` and `docs/THIRD_PARTY_NOTICES.md` |
+| Contributions, conduct, and security reports | `.github/CONTRIBUTING.md`, `.github/CODE_OF_CONDUCT.md`, and `.github/SECURITY.md` |
 
 ## Configuration
 

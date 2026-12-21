@@ -230,6 +230,10 @@ def preprocess_data(
     return df_clean
 
 
+# A text value such as units "=1+1" is written as text, not as a formula.
+_WORKBOOK_OPTIONS = {"nan_inf_to_errors": True, "strings_to_formulas": False}
+
+
 def write_to_excelRegression(
     data,
     indicator_names,
@@ -250,7 +254,7 @@ def write_to_excelRegression(
     feature_selection_info=None,
     outlier_info=None,
 ):
-    workbook = xlsxwriter.Workbook(str(VIS_DIR / "model_performance.xlsx"), {"nan_inf_to_errors": True})
+    workbook = xlsxwriter.Workbook(str(VIS_DIR / "model_performance.xlsx"), _WORKBOOK_OPTIONS)
     worksheet = workbook.add_worksheet("Preprocessing")
     worksheet.write("A1", "Filename")
     worksheet.write("B1", data["filename"])
@@ -453,7 +457,7 @@ def write_to_excelClassifier(
         outlier_info: Optional dict with method, action, n_outliers, original_samples, remaining_samples,
                       and optionally removed_row_indices (list of training row indices removed as outliers).
     """
-    workbook = xlsxwriter.Workbook(str(VIS_DIR / "model_performance.xlsx"), {"nan_inf_to_errors": True})
+    workbook = xlsxwriter.Workbook(str(VIS_DIR / "model_performance.xlsx"), _WORKBOOK_OPTIONS)
     worksheet = workbook.add_worksheet("Preprocessing")
     worksheet.write("A1", "Filename")
     worksheet.write("B1", data["filename"])
@@ -764,7 +768,7 @@ def write_to_excelCluster(
 
     logger.debug(f"Cluster centers:\n{centers}")
     logger.debug(f"Silhouette grid:\n{silhouette_grid}")
-    workbook = xlsxwriter.Workbook(str(VIS_DIR / "model_performance.xlsx"), {"nan_inf_to_errors": True})
+    workbook = xlsxwriter.Workbook(str(VIS_DIR / "model_performance.xlsx"), _WORKBOOK_OPTIONS)
     worksheet = workbook.add_worksheet("Preprocessing")
     worksheet.write("A1", "Filename")
     worksheet.write("B1", data["filename"])
@@ -1015,7 +1019,8 @@ def run_cross_validation(
     return file_path, summary_df
 
 
-_FORMULA_START = ("=", "+", "-", "@")
+# A tab or a carriage return before the sign is skipped by some spreadsheet programs.
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 
 
 def _as_text_cell(value):
@@ -1041,6 +1046,9 @@ def text_cells_as_text(frame: pd.DataFrame) -> pd.DataFrame:
         if out[name].dtype == object or pd.api.types.is_string_dtype(out[name]):
             out[name] = out[name].map(_as_text_cell)
     out.columns = [_as_text_cell(c) for c in out.columns]
+    # A table of statistics has column names as its row labels, so those are checked too.
+    if out.index.dtype == object or pd.api.types.is_string_dtype(out.index):
+        out.index = [_as_text_cell(label) for label in out.index]
     return out
 
 

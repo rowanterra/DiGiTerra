@@ -1,6 +1,6 @@
 # Desktop build instructions
 
-How to build the DiGiTerra desktop application on macOS, Windows, and Linux, and how that relates to the web deployment (Docker, gunicorn).
+This page covers the desktop build on macOS, Windows, and Linux, and the web deployment with Docker or gunicorn.
 
 Every build command runs with the project root as the working directory (the directory with `app.py`, `requirements.txt`, and `build/`). The PyInstaller spec files resolve paths relative to the project root.
 
@@ -21,7 +21,7 @@ The page loads `static/js/init.js`, `core.js`, `upload.js`, `preprocess.js`, `mo
 
 ## Prerequisites
 
-Every platform needs Python 3.11 or 3.12, pip, and the packages in `requirements.txt` (`docs/DEPENDENCIES.md` lists the pins).
+Every platform needs Python 3.11, 3.12, or 3.13, pip, and the packages in `requirements.txt` (`docs/DEPENDENCIES.md` lists the pins).
 
 macOS: macOS 10.13 or later and the Xcode Command Line Tools.
 

@@ -279,7 +279,7 @@
                 <div class="doc-section-body">
                     <p>DiGiTerra includes 69 trainable estimators, with 33 for regression, 24 for classification, and 12 for clustering. All modes offer all estimators for the selected task, so the model list has 33, 24, or 12 entries.</p>
             <p>For regression and classification, the Modeling page offers three modes. Clustering has one interface and no mode selection.</p>
-            <p><strong>AutoML</strong> selects and tunes the model with no manual settings. AutoML chooses an estimator or uses the selected one, selects features by recursive feature elimination, and removes outliers with Isolation Forest. AutoML then tunes hyperparameters by randomized search and scores the model by cross-validation.</p>
+            <p><strong>AutoML</strong> selects and tunes the model. The intensity is the one setting. AutoML chooses an estimator or uses the selected one. At Medium and Long, AutoML selects features by recursive feature elimination and removes outliers with Isolation Forest. At every intensity, AutoML tunes hyperparameters by a randomized or grid search and scores the model by cross-validation.</p>
             <p><strong>Simple Modeling</strong> fits one selected estimator with its main hyperparameters and compares the score with a baseline.</p>
             <p><strong>Advanced Modeling</strong> includes the Simple settings and adds manual settings for feature selection, outlier handling, hyperparameter search, and cross-validation.</p>
         </div>
@@ -5974,7 +5974,7 @@
                             <h2>AutoML Configuration</h2>
                             
                             <div class="scaling-container" style="margin-bottom: 20px;">
-                                <label for="automlIntensity" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="AutoML selects the model, searches hyperparameters, runs feature selection and outlier handling, and cross-validates. Quick runs the hyperparameter search only. Medium adds feature selection and outlier detection, with a randomized search. Long uses a grid search and is the slowest.">Intensity</label>
+                                <label for="automlIntensity" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="AutoML selects the model, searches hyperparameters, runs feature selection and outlier handling, and cross-validates. Quick runs the hyperparameter search and cross-validation, with no feature selection and no outlier removal. Medium adds feature selection and outlier removal, with a randomized search. Long uses a grid search and is the slowest.">Intensity</label>
                                 <select name="automlIntensity" id="automlIntensity" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
                                     <option value="quick">Quick</option>
                                     <option value="medium" selected>Medium</option>
@@ -6070,8 +6070,8 @@
     <div id="predictionDiv" class="hidden">
         <!-- Navigation is the rail. -->
         <form id="uploadPredictDf" enctype="multipart/form-data">
-            <h3>Upload New Data File to Predict With</h3>
-            <input type="file" name="predictFile" id="predictFile" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.parquet" required>
+            <h3 id="predictFileHeading">Upload New Data File to Predict With</h3>
+            <input type="file" name="predictFile" id="predictFile" aria-labelledby="predictFileHeading" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.parquet" required>
             <div id="uploadPredictDFButton" class="predict-actions">
                 <button type="submit">Upload</button>
                 <div class="predict-example">

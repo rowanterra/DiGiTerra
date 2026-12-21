@@ -123,9 +123,18 @@ async function handlePreprocessFormSubmit(e) {
         if (window.uploadDetectionLimitCount > 0) {
             const rule = document.getElementById('preprocessDetectionLimitRule')?.value || '';
             if (!rule) {
-                const target = stratErrorDiv || errorDiv;
-                if (target) showError(target, 'Select a rule for values below a detection limit.', false);
-                document.getElementById('preprocessDetectionLimitRule')?.focus();
+                // The message goes beside the select. The split panel, which has the
+                // other messages of this step, can be collapsed and out of view.
+                const ruleSelect = document.getElementById('preprocessDetectionLimitRule');
+                const ruleError = document.getElementById('preprocessDetectionLimitError');
+                const message = 'Select a rule for values below a detection limit.';
+                if (ruleError) ruleError.textContent = message;
+                else if (stratErrorDiv || errorDiv) showError(stratErrorDiv || errorDiv, message, false);
+                if (ruleSelect) {
+                    ruleSelect.setAttribute('aria-invalid', 'true');
+                    ruleSelect.scrollIntoView({ block: 'center' });
+                    ruleSelect.focus();
+                }
                 return;
             }
             requestData.detectionLimitRule = rule;
@@ -1829,9 +1838,13 @@ function syncPreprocessLinks() {
 /** A finding sentence; `panelKey` names the panel its change link toggles. */
 /* Values such as <0.5 need a replacement rule before the run. The choice starts
    empty, so no rule is applied without a person picking one. */
+let chosenDetectionLimitRule = '';
+window.resetDetectionLimitRule = () => { chosenDetectionLimitRule = ''; };
 function detectionLimitLine() {
+    // The findings are drawn again after a change on this page, such as another
+    // scaler. The chosen rule is kept in chosenDetectionLimitRule across the redraw.
     const previous = document.getElementById('preprocessDetectionLimitRule');
-    const keep = previous ? previous.value : '';
+    const keep = previous ? previous.value : chosenDetectionLimitRule;
     const line = document.createElement('div');
     line.className = 'preprocess-finding detection-limit-line';
     line.innerHTML = `<label for="preprocessDetectionLimitRule">Values below a detection limit</label>
@@ -1841,10 +1854,17 @@ function detectionLimitLine() {
             <option value="limit">Replace with the limit</option>
             <option value="zero">Replace with 0</option>
             <option value="text">Do not replace</option>
-        </select>`;
+        </select>
+        <span id="preprocessDetectionLimitError" class="detection-limit-error error-message" role="alert"></span>`;
     const select = line.querySelector('select');
+    select.setAttribute('aria-describedby', 'preprocessDetectionLimitError');
     select.value = keep;
     if (!select.value) select.selectedIndex = 0;
+    select.addEventListener('change', () => {
+        chosenDetectionLimitRule = select.value;
+        line.querySelector('#preprocessDetectionLimitError').textContent = '';
+        select.removeAttribute('aria-invalid');
+    });
     return line;
 }
 

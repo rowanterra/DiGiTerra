@@ -370,12 +370,13 @@ def render_model_card(manifest: dict) -> str:
         applicability_html = (
             f"<p>An {html.escape(applicability['detector'])} was fitted on the "
             f"{applicability['n_train']} training rows, on the same features the model reads. "
-            f"A prediction row scores below {applicability['threshold']:.4f}, the "
-            f"{applicability['percentile']:.0f}th percentile of the training rows' own scores, is reported as "
+            f"A prediction row that scores below {applicability['threshold']:.4f}, which is percentile "
+            f"{applicability['percentile']:.0f} of the training rows' own scores, is reported as "
             "unlike the training data. The threshold is recorded here and is not recomputed from a new file, "
             "because a file of unusual rows would otherwise look ordinary against itself.</p>"
             f"<p>Each prediction also lists the features whose value falls outside the training range. "
-            f"Those ranges are: {ranges}.{more}</p>"
+            "The ranges below are on the scale that the model reads, which is after feature scaling "
+            f"when the run used a scaler. {ranges}.{more}</p>"
         )
     else:
         applicability_html = (

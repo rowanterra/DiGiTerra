@@ -41,7 +41,7 @@ Columns are selected with spreadsheet-style letters (A, B, C, ...). A range is w
 
 ## Values below a detection limit
 
-A laboratory reports a value below its detection limit as text, such as `<0.5`. On upload, DiGiTerra reads each text column in which every other cell is a number or a blank. The upload counts such values and leaves the cells as read. Model Preprocessing then shows four rules for a value below a limit: half the limit, the limit, 0, or no replacement. No rule is preset, and the page does not continue until a rule is selected. The guided page and `scripts/score_bundle.py` send the rule with the file. A value above an upper limit, such as `>100`, becomes the limit under each of the three replacement rules. A cell such as `ND` or `BDL`, which states no limit, becomes a blank, and the blank follows the cleaning settings of Model Preprocessing. The upload summary, the run notes and `manifest.json` (`preprocessing.detection_limits`) state the rule, the columns and the counts. A file of new rows on the Inference page gets the rule of the training file in the same columns. Substitution is a simple approximation. A high share of values below the limit in one column biases the statistics of that column.
+A laboratory reports a value below its detection limit as text, such as `<0.5`. On upload, DiGiTerra reads each text column in which every other cell is a number or a blank. The upload counts such values and leaves the cells as read. Model Preprocessing then shows four rules for a value below a limit: half the limit, the limit, 0, or no replacement. No rule is preset, and the page does not continue until a rule is selected. The guided page sends the rule with the file. `scripts/score_bundle.py` applies the rule that the bundle recorded at training. A value above an upper limit, such as `>100`, becomes the limit under each of the three replacement rules. A cell such as `ND` or `BDL`, which states no limit, becomes a blank, and the blank follows the cleaning settings of Model Preprocessing. The upload summary, the run notes and `manifest.json` (`preprocessing.detection_limits`) state the rule, the columns and the counts. A file of new rows on the Inference page gets the rule of the training file in the same columns. Substitution is a simple approximation. A high share of values below the limit in one column biases the statistics of that column.
 
 ## Target transform
 
@@ -49,7 +49,7 @@ For regression, Target Transform under Scaling on the Model Preprocessing page h
 
 ## Group column
 
-Group Column under Train/Test Split takes the column letter of a site, well or sample id. All rows of one group go to the same side of the split in the Simple, Advanced and AutoML modes, and the model comparison of AutoML and the hyperparameter search use grouped folds. Repeated measurements of one site then do not raise the test score.
+Group Column under Train/Test Split takes the column letter of a site, well or sample id. All rows of one group go to the same side of the split in the Simple, Advanced and AutoML modes, and the model comparison of AutoML and the hyperparameter search use grouped folds. The rows of one site are then all in the training set or all in the test set.
 
 ## Process map
 
@@ -72,9 +72,9 @@ Upload  ->  Data Exploration  ->  Model Preprocessing  ->  Modeling  ->  Outputs
 | `docs/` | documentation and dated verification records (adversarial checks, roundtrips, sweeps, `differential_test_E1/`, `audit_2026-09-25/`, `tree_platform_difference_2026-09-25/`), named by tests and scripts; `docs/reviews/` has the review and audit notes |
 | `build/`, `deploy/`, `dist/` | PyInstaller build files and specs; Docker and Kubernetes files; build output (not tracked) |
 | `paper/` | JOSS manuscript |
-| `NOTEBOOK.md`, `RERUN_LOG.md`, `CHANGELOG.md` | project records (CMP-004) |
+| `docs/NOTEBOOK.md`, `docs/RERUN_LOG.md`, `CHANGELOG.md` | project records (CMP-004) |
 | `pyproject.toml`, `requirements.txt`, `requirements-dev.txt`, `package.json`, `package-lock.json`, `Makefile` | environment and build commands (CMP-003) |
-| `LICENSE`, `CITATION.cff`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`, `SECURITY.md` | release and policy files (CMP-006) |
+| `LICENSE`, `CITATION.cff`, `docs/THIRD_PARTY_NOTICES.md`, `.github/CONTRIBUTING.md`, `.github/SECURITY.md` | release and policy files (CMP-006) |
 
 ## Code map
 
@@ -148,7 +148,7 @@ Upload and memory limits
 | `DIGITERRA_MAX_CELLS` | `5000000` | `200000000` | Most cells the reader parses from one file. |
 | `DIGITERRA_MAX_FRAME_MB` | `256` | `4096` | Largest parsed table in memory, in MB. |
 | `DIGITERRA_MAX_TOTAL_FRAME_MB` | `1024` | `0` | Total memory for parsed tables across sessions, in MB. |
-| `DIGITERRA_MAX_SESSIONS` | `32` | same | Most sessions kept at once. |
+| `DIGITERRA_MAX_SESSIONS` | `32` | same | Most sessions kept in memory at once. A session record on disk stays after its session leaves memory. |
 
 Training limits
 
