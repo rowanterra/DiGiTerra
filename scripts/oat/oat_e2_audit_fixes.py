@@ -1,4 +1,4 @@
-"""E2: one-at-a-time (OAT) test of the fixes that follow the audits of 2026-12-21.
+"""E2: one-at-a-time (OAT) test of the fixes of the code review of 2026-12-21.
 
 Purpose  Change one item at a time from a base case and check the response that each fix
          is expected to give, with base-run controls and a negative control.

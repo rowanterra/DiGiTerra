@@ -1,4 +1,4 @@
-"""Tests for the fixes that follow the two external audits of 2026-12-21.
+"""Tests for the fixes of the code review of 2026-12-21.
 
 Each test checks a number, a row set, or a fold, not the wording of a note alone.
 """

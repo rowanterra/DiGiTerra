@@ -1,8 +1,8 @@
-E2 PLAN. One-at-a-time test of the fixes that follow the Codex and Cursor audits.
+E2 PLAN. One-at-a-time test of the fixes of the code review of 2026-12-21.
 Written 2026-12-21 (UTC), before the first run. Changes after the first run go to NOTEBOOK.txt.
 
 Question
-  Does each fix change the output that the audit finding names, and no other fix-related output,
+  Does each fix change the output that the review finding names, and no other fix-related output,
   when one setting is changed from a base case?
 
 Data

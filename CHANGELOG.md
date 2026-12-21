@@ -9,7 +9,7 @@ Found by an audit of 2026-12-19 that trained probe files through the training fu
 
 ### Fixed
 
-Found by two external audits of 2026-12-21. Regression tests are in `tests/unit/test_audit_fixes_2026_12_21.py`, and the one-at-a-time test is `scripts/oat/oat_e2_audit_fixes.py` with the plan `scripts/oat/E2_PLAN.txt`.
+Found by a code review of 2026-12-21. Regression tests are in `tests/unit/test_audit_fixes_2026_12_21.py`, and the one-at-a-time test is `scripts/oat/oat_e2_audit_fixes.py` with the plan `scripts/oat/E2_PLAN.txt`.
 
 - AutoML compares the candidate models on the training rows of the run. The comparison used every row, so the test rows had a part in the choice of the model. The comparison record states the row counts.
 - The AutoML comparison encodes the category columns that the run encodes, and a time-ordered run compares on time-ordered folds.
