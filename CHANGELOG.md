@@ -5,6 +5,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-21
+
+### Changed
+
+- The README states the audience, a first run, and where to ask for help and how to cite. The desktop section describes the build scripts.
+- The README badges for the DOI and the Python versions use one style.
+- The Documentation tab animation of the Penguins example shows the 0.2.1 interface. `scripts/record_penguins_gif.py` records it.
+- The Documentation tab states the model counts once, and Advanced Options lists its features as left-aligned text.
+
+### Fixed
+
+- A Contents link on the Documentation tab scrolls the section to below the fixed header.
+- The subtitle of the Documentation tab is centered under the title.
+
 ## [0.2.1] - 2026-12-21
 
 ### Fixed
