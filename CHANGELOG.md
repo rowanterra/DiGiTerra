@@ -5,6 +5,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-21
+
 ### Fixed
 
 - A run trained past a blocking data check is labeled "less valid for conclusion making" on the results page, in the report, and in the run record (`data_checks.status`).

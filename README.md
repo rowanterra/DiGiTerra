@@ -1,4 +1,4 @@
-# DiGiTerra 0.2.0
+# DiGiTerra 0.2.1
 
 [![tests](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml/badge.svg)](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-forestgreen.svg)](https://github.com/rowanterra/DiGiTerra/blob/main/LICENSE)
@@ -6,6 +6,8 @@
 ![Python 3.11 to 3.12](https://img.shields.io/badge/python-3.11%20to%203.12-forestgreen.svg)
 
 DiGiTerra is a Flask application for data exploration, preprocessing, model training, and inference on tabular data (CSV, delimited text, Excel, and Parquet files). A desktop wrapper runs the same application on macOS, Windows, and Linux.
+
+DiGiTerra is written for researchers who need predictive models of tabular data and have little or no coding experience. The application was first written for biogeochemical researchers at the U.S. Department of Energy National Energy Technology Laboratory. Each run writes a record of the input file, settings, data checks, and package versions, so that another person can repeat the run. `paper/paper.md` compares DiGiTerra with eleven other interfaces and states why a new application was written.
 
 ## Install and run
 
@@ -27,15 +29,26 @@ The guided page has four steps: upload a table, choose the target, train a model
 
 Tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`, or with `make test`. `make check` runs lint, tests, bundle check, and requirements check.
 
+## First run
+
+1. Start the application with `python app.py` and open http://127.0.0.1:5000.
+2. Select Try an Example on the welcome screen and choose Penguins, which is a classification example.
+3. Open Data Exploration and select Evaluate to read the descriptive statistics and figures.
+4. Open Model Preprocessing, keep the suggested settings, and continue to Modeling.
+5. Select Run This Model in Simple mode. The results page shows the metrics, figures, and download buttons.
+6. Continue to Inference on New Data and select Use the Example Rows to predict new rows.
+
+The Documentation tab in the application has a screen recording of these steps.
+
 ## Desktop application without a terminal
 
-The prebuilt application includes Python and the Python packages that DiGiTerra uses. The web view requirements of the operating system, listed under Install and run, still apply.
+A built desktop application includes Python and the Python packages that DiGiTerra uses, so the application opens without a terminal. One script for each platform builds the application from this repository, and `docs/BUILD_INSTRUCTIONS.md` has the details. The web view requirements of the operating system, listed under Install and run, still apply.
 
-| Platform | Steps |
-|----------|-------|
-| macOS | Download `DiGiTerra.app` or the `.dmg` from Releases, drag the app into `/Applications`, and open the app. |
-| Windows | Download the `DiGiTerra` folder from Releases, extract the folder, and open `DiGiTerra.exe`. |
-| Linux | Download the `DiGiTerra` folder from Releases, extract the folder, run `chmod +x DiGiTerra/DiGiTerra`, and open `DiGiTerra`. |
+| Platform | Build command | Result |
+|----------|---------------|--------|
+| macOS | `./build/build_macos.sh` | `dist/DiGiTerra.app` |
+| Windows | `build\build_windows.bat` | `dist\DiGiTerra\DiGiTerra.exe` |
+| Linux | `./build/build_linux.sh` | `dist/DiGiTerra/DiGiTerra` |
 
 ## Example datasets
 
@@ -67,6 +80,12 @@ A desktop app that closes at once writes the cause to the log file when `DIGITER
 | macOS | `~/Library/Logs/DiGiTerra/digiterra.log` | `~/Library/Application Support/DiGiTerra/user_visualizations/` |
 | Windows | `%APPDATA%\DiGiTerra\Logs\digiterra.log` | `%APPDATA%\DiGiTerra\user_visualizations\` |
 | Linux | `~/.cache/DiGiTerra/logs/digiterra.log` (under `XDG_CACHE_HOME` when set) | `~/.local/share/DiGiTerra/user_visualizations/` (under `XDG_DATA_HOME` when set) |
+
+## Help, contributions, and citation
+
+Problems, questions, and feature requests go to the issue tracker at https://github.com/rowanterra/DiGiTerra/issues. `.github/CONTRIBUTING.md` describes the branch and pull request steps and the tests to run. `.github/SECURITY.md` describes how to report a suspected vulnerability.
+
+A publication that uses DiGiTerra can cite the archived release, https://doi.org/10.5281/zenodo.25490756. `CITATION.cff` has the authors and title.
 
 ## Acknowledgements
 
