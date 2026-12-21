@@ -9126,14 +9126,12 @@ predictionForm.addEventListener('submit', async (e) => {
         if (response.ok === true) {
             predictionErrorDiv.classList.add('hidden')
             predictionResults.classList.remove('hidden')
-            // The prediction column is named Predicted_Target in the CSV. On the page
-            // it reads "Predicted <target column>".
-            const targetName = (data.training_target_summary && data.training_target_summary.summary
-                && data.training_target_summary.summary[0] && data.training_target_summary.summary[0].column) || 'target';
+            // The prediction column is named Predicted_<target column> in the CSV. On the
+            // page it reads "Predicted <target column>", and "Cluster" for a cluster model.
             const isCluster = data.model_type === 'cluster';
             const summary = (data.summary || []).map(row => (
-                row && row.column === 'Predicted_Target'
-                    ? { ...row, column: isCluster ? 'Cluster' : `Predicted ${targetName}` } : row));
+                row && typeof row.column === 'string' && row.column.startsWith('Predicted_')
+                    ? { ...row, column: isCluster ? 'Cluster' : `Predicted ${row.column.slice('Predicted_'.length)}` } : row));
             const preview = data.predictions_preview || {};
             const trainingViz = data.training_visualization;
             const trainingVizVersion = data.training_visualization_version || Date.now();

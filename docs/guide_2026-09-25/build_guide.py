@@ -184,7 +184,7 @@ all recorded metrics reproduced</code></pre>
 
 <h2 id="inference">Inference on new rows</h2>
 <p>A model returns a prediction for any row whose columns parse, including a row unlike the training data. Step 4 of the guided page and the Inference page of the classic page write <code>predictions.csv</code> with the input columns, the prediction, and columns that say how far each row is from the training rows. <code>examples/penguins_new.csv</code> is a seeded synthetic file of 22 rows drawn from normal distributions fitted to each species (8 Adelie, 6 Chinstrap, 8 Gentoo), and <code>examples/penguins_new_key.csv</code> records the species each row was drawn from.</p>
-<div class="lang">OUTPUT, predictions.csv, FIRST TWO ROWS</div><pre><code>row_id,island,bill_length_mm,bill_depth_mm,flipper_length_mm,body_mass_g,sex,Predicted_Target,
+<div class="lang">OUTPUT, predictions.csv, FIRST TWO ROWS</div><pre><code>row_id,island,bill_length_mm,bill_depth_mm,flipper_length_mm,body_mass_g,sex,Predicted_species,
   probability_Adelie,probability_Chinstrap,probability_Gentoo,max_probability,novelty_score,novel_row,out_of_range_columns
 1,Biscoe,40.7,13.6,204,4600,Female,Adelie,0.51,0.03,0.46,0.51,-0.5296644852901558,False,
 2,Dream,46.7,18.7,197,3975,Female,Chinstrap,0.01,0.99,0.0,0.99,-0.5020359318822573,False,</code></pre>

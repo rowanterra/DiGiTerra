@@ -512,7 +512,11 @@ def main():
     def check(label, ok, detail=""):
         checks.append((label, bool(ok), detail))
 
-    pred = lambda case, i: number(values[case], f"pred|Predicted_Target[{i}]")  # noqa: E731
+    def pred(case, i):
+        """Prediction i of a case. The column is Predicted_<target>, and Predicted_Target before 2026-12-21."""
+        keys = [k for k in values[case] if k.startswith("pred|Predicted_") and k.endswith(f"[{i}]")]
+        return number(values[case], keys[0]) if keys else None
+
     close = lambda a, b, rel=1e-6: a is not None and b is not None and abs(a - b) <= rel * max(abs(a), abs(b), 1e-12)  # noqa: E731
 
     check("case files differ from the base in the intended column only", all(file_checks.values()), str(file_checks))
@@ -630,7 +634,10 @@ def main():
         ("metric|valmae", "test MAE"),
         ("metric|trainscore", "training R2"),
     ]
-    outputs += [(f"pred|Predicted_Target[{i}]", f"prediction row {i + 1}") for i in range(4)]
+    pred_column = next(
+        (k.split("|")[1].split("[")[0] for k in values[base] if k.startswith("pred|Predicted_")), "Predicted_Target"
+    )
+    outputs += [(f"pred|{pred_column}[{i}]", f"prediction row {i + 1}") for i in range(4)]
     rows = []
     for name, item, base_value, case_value, *_rest, kind in DESIGN:
         if kind in ("class",) or name in failures:

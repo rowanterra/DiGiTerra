@@ -1142,9 +1142,17 @@ def prediction(
             pred_col = f"Predicted_{target_name}"
             df_clean[pred_col] = y_pred[:, i]
     else:
-        # Single target: maintain backward compatibility
+        # One target: the column has the name of the target, as the columns of a
+        # run with several targets do. A cluster model has no target, so its column
+        # is Predicted_Cluster. Predicted_Target is the name when no name is known.
         y_pred_flat = y_pred.ravel()
-        df_clean["Predicted_Target"] = y_pred_flat
+        if problem_type == "cluster":
+            pred_col = "Predicted_Cluster"
+        elif target_names is not None and len(target_names) == 1 and str(target_names[0]).strip():
+            pred_col = f"Predicted_{target_names[0]}"
+        else:
+            pred_col = "Predicted_Target"
+        df_clean[pred_col] = y_pred_flat
 
     # --- 8. How much to trust each prediction ---
     #
