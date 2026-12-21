@@ -41,7 +41,7 @@ DiGiTerra is a graphical interface for data exploration and machine learning usi
 
 # Statement of need
 
-Machine learning methods are commonly used in scientific research [@kapoor2024reforms], but many research groups have limited programming support. Whether automated machine learning will become reliable and flexible enough for experimentalists to use without machine learning expertise is debated [@greener2022guide], and interfaces that need little or no code can lower that barrier. Accessibility and reproducibility are of greatest concern. Of eleven interfaces surveyed, four charge for use (SageMaker Canvas, Azure Machine Learning, Vertex AI, and DataRobot), and two (KNIME and Orange) require the user to assemble the analysis from connected components. Reporting guidance for machine-learning-based science asks authors to describe the source of the data, the train-test split or cross-validation folds, and models trained [@kapoor2024reforms].
+Machine learning methods are commonly used in scientific research [@kapoor2024reforms], but many research groups have limited programming support. Whether automated machine learning will become reliable enough for experimentalists without machine learning expertise is debated [@greener2022guide], and interfaces that need little or no code can lower that barrier. Accessibility and reproducibility are of greatest concern. Of eleven interfaces surveyed, four charge for use (SageMaker Canvas, Azure Machine Learning, Vertex AI, and DataRobot), and two (KNIME and Orange) require the user to assemble the analysis from connected components. Reporting guidance for machine-learning-based science asks authors to describe the source of the data, the train-test split or cross-validation folds, and models trained [@kapoor2024reforms].
 
 DiGiTerra was originally written for biogeochemical researchers at the U.S. Department of Energy National Energy Technology Laboratory and their collaborators, who have different levels of coding skill. Because of this origin, the name combines the words *digital* and *terra* (digital earth) and the surnames of the authors DiGirolamo and Terra. The analyses needed a machine learning process that records each run for replicability and requires little to no code.
 
@@ -55,7 +55,7 @@ Here, a new application was developed instead of an extension to existing ones, 
 
 # Software design
 
-The application is written in Python 3.11 and 3.12 [@psf2026python], with HTML [@whatwg2026html] and JavaScript [@ecma2024ecmascript] on the front end, and Flask 3.1.3 [@pallets2026flask] with Werkzeug 3.1.9 [@pallets2026werkzeug] serves it. When DiGiTerra runs as a hosted server, uploaded files are parsed in a separate process with a memory limit and an elapsed-time limit. Scikit-learn 1.9.0 [@pedregosa2011sklearn] contains the estimators, preprocessing steps, and metrics, and NumPy 1.26.4 [@harris2020numpy], pandas 2.3.3 [@mckinney2010pandas], and SciPy 1.17.1 [@virtanen2020scipy] create arrays, frames, and statistics. Matplotlib 3.11.1 [@hunter2007matplotlib] and seaborn 0.13.2 [@waskom2021seaborn] produce the figures. SHAP 0.49.1 [@lundberg2017shap] produces the model explanations, and skops 0.14.0 [@skops2026] writes the model files.
+The application is written in Python 3.11 and 3.12 [@psf2026python], with HTML [@whatwg2026html] and JavaScript [@ecma2024ecmascript] on the front end, and Flask 3.1.3 [@pallets2026flask] with Werkzeug 3.1.9 [@pallets2026werkzeug] serves it. On a hosted server, uploads are parsed in a separate process with memory and time limits. Scikit-learn 1.9.0 [@pedregosa2011sklearn] contains the estimators, preprocessing steps, and metrics, and NumPy 1.26.4 [@harris2020numpy], pandas 2.3.3 [@mckinney2010pandas], and SciPy 1.17.1 [@virtanen2020scipy] create arrays, frames, and statistics. Matplotlib 3.11.1 [@hunter2007matplotlib] and seaborn 0.13.2 [@waskom2021seaborn] produce the figures. SHAP 0.49.1 [@lundberg2017shap] produces the model explanations, and skops 0.14.0 [@skops2026] writes the model files.
 
 Preprocessing includes handling of missing values and zeros, one-hot encoding of text columns, stratified, time-ordered, and grouped holdouts, and scaling. Before a run starts, data checks test for a feature that duplicates the target, a categorical column that maps one to one onto the class, constant and identifier columns, heavy missingness, duplicate rows, class imbalance, and too few rows for the split. Findings such as these block and stop the run. In the desktop build, a user who overrides a blocking finding must write a justification, after which the run and its report are labeled "Less valid for conclusion making." Fitted regression and classification models are compared with a baseline (the training mean or the most common class) on the same test rows.
 
@@ -67,21 +67,21 @@ DiGiTerra models built have a manifest and model card [@mitchell2019modelcards],
 
 `scripts/train_every_model.py` trains each registered estimator on a matching example dataset and in this sweep 69 of 69 entries train. `scripts/check_artifact_roundtrip.py` writes and reloads each estimator through the bundle format, and for 69 of 69 estimators the predictions for the first eight rows are equal before and after the round trip.
 
-In a black-box differential test, fixed training and test splits of the iris [@fisher1936iris] (120 and 30 rows) and diabetes [@efron2004lars] (353 and 89 rows) example files were run with the same predictors and settings in DiGiTerra, Orange 3.39.0, RapidMiner AI Studio 2026.0.1, and R 4.5.1, with a scikit-learn script as the reference. For ordinary least squares the ten coefficients and all 89 test predictions agree across the four programs at six significant figures, and the intercept agrees in the three programs that export it. For k-nearest neighbors, all 30 predicted classes agree. For logistic regression, DiGiTerra reproduces the class probabilities of scikit-learn to within 3e-16, 71 of 90 bit for bit.
+In a black-box differential test, fixed training and test splits of the iris [@fisher1936iris] and diabetes [@efron2004lars] example files were run with the same predictors and settings in DiGiTerra, Orange 3.39.0, RapidMiner AI Studio 2026.0.1, and R 4.5.1, with a scikit-learn script as the reference. For ordinary least squares the ten coefficients and all 89 test predictions agree across the four programs at six significant figures, and the intercept agrees in the three programs that export it. For k-nearest neighbors, all 30 predicted classes agree. For logistic regression, DiGiTerra reproduces the class probabilities of scikit-learn to within 3e-16.
 
-A unit and integration suite, with browser tests in Chromium, runs in continuous integration on Linux, macOS, and Windows with Python 3.11 and 3.12.
+A unit, integration, and Chromium browser test suite runs in continuous integration on Linux, macOS, and Windows with Python 3.11 and 3.12.
 
 # Research impact statement
 
-DiGiTerra is available publicly on GitHub, with each release archived on Zenodo, and is hosted internally by the Department of Energy's National Energy Technology Laboratory on its Energy Data eXchange platform (EDX) as a laboratory-approved executable for staff who build models on biogeochemical and materials data.
+DiGiTerra is available publicly on GitHub, with releases archived on Zenodo, and is hosted internally by the Department of Energy's National Energy Technology Laboratory on its Energy Data eXchange platform (EDX) as a laboratory-approved executable for staff who build models for biogeochemical and materials data. DiGiTerra was accepted into the EDX Incubator and passed a laboratory code review in March 2026.
 
 # AI usage disclosure
 
-Claude Opus 5.5 (Anthropic) [@anthropic2026claudeopus55] and Cursor in Auto mode [@anysphere2026cursor] assisted with code development across the interface, pipeline, server and tests, with audits, and with writing syntax. The authors designed the software, reviewed and edited all changes, and validated them with the test suite and one-at-a-time (OAT) tests.
+Claude Opus 5.5 (Anthropic) [@anthropic2026claudeopus55] and Cursor in Auto mode [@anysphere2026cursor] assisted with code development, testing and auditing, and editing of the documentation and paper. The authors designed the software and reviewed, edited, and validated all changes.
 
 # Author contributions
 
-Paige E. DiGirolamo and Rowan R. Terra contributed to this project equally.
+Paige E. DiGirolamo and Rowan R. Terra contributed equally to the CRediT roles conceptualization, methodology, software, validation, and writing. Djuna M. Gulliver and Nancy J. Trun contributed conceptualization, supervision, resources, and funding acquisition.
 
 # Acknowledgements
 
