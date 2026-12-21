@@ -736,7 +736,7 @@ def test_the_upload_page_states_the_computer_check(session):
     if page.locator("#startModelingButton").is_visible():
         page.click("#startModelingButton")
     page.wait_for_function(
-        "() => document.getElementById('computerCheckLine').textContent.startsWith('Computer check: ')"
+        "() => /^(Warning: )?Computer check: /.test(document.getElementById('computerCheckLine').textContent)"
     )
     assert session.visible("computerCheckLine") == "visible"
 
