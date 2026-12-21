@@ -785,6 +785,8 @@ function stopModelRun() {
             attachHelp(label, text, ctl);
         });
     }
+    // A parameter field that the page draws after the load takes its explanation here.
+    window.attachParameterHelp = (label, name, control, fallback) => attachHelp(label, PARAM_HELP[name] || fallback || '', control);
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 })();

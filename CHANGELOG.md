@@ -8,6 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Advanced mode shows the two settings of the Linear model, the intercept and non-negative coefficients.
+- Advanced mode shows the scikit-learn parameters of ten models that had no settings on the main page: ARD Regression, Bayesian Ridge, Extra Trees for regression and classification, LassoLars, Gaussian Naive Bayes, the SGD classifier, DBSCAN, BIRCH, and Spectral Clustering. A changed value is sent under its scikit-learn name.
 
 ### Fixed
 

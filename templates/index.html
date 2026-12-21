@@ -2648,6 +2648,9 @@
                                 
                                 <!-- Hyperparameter blocks are mirrored in #advancedOptimization (legacy panel) for cloning; active advanced run uses this section + #advancedOptimizationForm / #advancedOptimizationSubmitButton -->
                                 
+                            <!-- Settings drawn from the estimator's own parameter list (static/js/modeling.js) -->
+                            <div id="advancedEstimatorFields" class="hidden"></div>
+
                             <!-- Linear Hyperparameters -->
                             <div id="advancedLinearFields" class="hidden">
                                 <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Linear fits ordinary least squares with no penalty. The standard scaler centers the target, and the intercept setting then leaves the fit unchanged.</p>

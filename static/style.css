@@ -6674,3 +6674,14 @@ body.dark-mode #computerCheckLine.check-pass { background: none; }
 .documentation .doc-advanced-features .doc-feature-card:hover {
     background: none;
 }
+
+/* Settings drawn from the estimator's parameter list: name and field in two columns. */
+.estimator-field-grid {
+    display: grid;
+    grid-template-columns: max-content minmax(8rem, 16rem);
+    gap: 8px 14px;
+    align-items: center;
+}
+.estimator-field-grid label { margin: 0; }
+.estimator-field-grid > input,
+.estimator-field-grid > select { width: 100%; margin: 0; }

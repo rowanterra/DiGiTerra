@@ -2197,6 +2197,7 @@ processForm.addEventListener('submit', async (e) => {
         targetTransform: (document.getElementById('targetTransform') || {}).value || 'none',
         hyperparameters: hyperparameters,
         nonreq: nonreq,
+        estimatorParams: currentMode === 'advanced' ? estimatorFieldValues(selectedModel) : {},
         units: unitStr,
         sigfig: parseInt(sigfig),
         stratifyColumn: stratifyColumnNumber,
@@ -3789,3 +3790,109 @@ function showInferenceForward() {
         return
     }
 }
+
+
+// --- Settings read from the estimator -----------------------------------------
+// These models have no fixed fields on the Advanced form. Their parameter names and
+// defaults come from /model-defaults/<name>, as on the guided page, and a changed
+// value goes to the route as estimatorParams under its scikit-learn name. The seed,
+// the core count and the log level are set elsewhere and are left out.
+const ESTIMATOR_FIELD_MODELS = [
+    'ARDRegression', 'BayesianRidge', 'ExtraTrees', 'LassoLars',
+    'ExtraTrees_classifier', 'GaussianNB_classifier', 'SGD_classifier',
+    'dbscan', 'birch', 'spectral',
+];
+const ESTIMATOR_FIELD_SKIP = ['random_state', 'n_jobs', 'verbose'];
+let estimatorFieldModel = '';
+let estimatorFieldEdits = {};
+
+/** The model selected on the Advanced form: the select of the task that is on show. */
+function advancedSelectedModel() {
+    const pairs = [['advancedNumericModels', 'advancedNModels'], ['advancedClusterModels', 'advancedClModels'], ['advancedClassifierModels', 'advancedClassModels']];
+    for (const [wrapId, selectId] of pairs) {
+        const wrap = document.getElementById(wrapId);
+        const select = document.getElementById(selectId);
+        if (wrap && select && !wrap.classList.contains('hidden')) return select.value || '';
+    }
+    return '';
+}
+
+/** Values typed into the drawn fields, for the model they were drawn for. */
+function estimatorFieldValues(model) {
+    return model && model === estimatorFieldModel ? Object.assign({}, estimatorFieldEdits) : {};
+}
+
+async function drawEstimatorFields() {
+    const host = document.getElementById('advancedEstimatorFields');
+    if (!host) return;
+    const model = advancedSelectedModel();
+    if (model === estimatorFieldModel) return;
+    estimatorFieldModel = model;
+    estimatorFieldEdits = {};
+    host.innerHTML = '';
+    host.classList.add('hidden');
+    if (!ESTIMATOR_FIELD_MODELS.includes(model)) return;
+    let info = null;
+    try {
+        const response = await fetch(`${API_ROOT}/model-defaults/${encodeURIComponent(model)}`);
+        info = response.ok ? await response.json() : null;
+    } catch (e) {
+        info = null;
+    }
+    // A later choice has taken over; that call draws the fields.
+    if (model !== estimatorFieldModel || !info || !info.editable) return;
+    const note = document.createElement('p');
+    note.className = 'field-note';
+    note.textContent = `${info.estimator} parameters, from scikit-learn. A blank field keeps the default shown.`;
+    host.appendChild(note);
+    const grid = document.createElement('div');
+    grid.className = 'estimator-field-grid';
+    info.params.filter((p) => !ESTIMATOR_FIELD_SKIP.includes(p.name)).forEach((p) => {
+        const id = `advancedEstimator_${p.name}`;
+        const label = document.createElement('label');
+        label.htmlFor = id;
+        label.textContent = p.name;
+        const shown = p.default === null ? 'None' : String(p.default);
+        let input;
+        if (p.kind === 'bool') {
+            input = document.createElement('select');
+            [['', `${shown === 'true' ? 'True' : 'False'}`], ['true', 'True'], ['false', 'False']].forEach(([value, text], index) => {
+                const option = document.createElement('option');
+                option.value = value;
+                option.textContent = index === 0 ? `Default, ${text}` : text;
+                input.appendChild(option);
+            });
+        } else {
+            input = document.createElement('input');
+            input.type = p.kind === 'int' || p.kind === 'float' ? 'number' : 'text';
+            if (input.type === 'number') input.step = 'any';
+            input.placeholder = shown;
+        }
+        input.id = id;
+        input.name = id;
+        input.addEventListener('change', () => {
+            const raw = String(input.value).trim();
+            if (raw === '') { delete estimatorFieldEdits[p.name]; return; }
+            if (p.kind === 'bool') estimatorFieldEdits[p.name] = raw === 'true';
+            else if (input.type === 'number') estimatorFieldEdits[p.name] = Number(raw);
+            else estimatorFieldEdits[p.name] = raw;
+        });
+        // The label has its own cell, because the explanation is inserted after the label.
+        const cell = document.createElement('div');
+        cell.appendChild(label);
+        grid.appendChild(cell);
+        grid.appendChild(input);
+        if (window.attachParameterHelp) {
+            window.attachParameterHelp(label, p.name, input, `Parameter ${p.name} of ${info.estimator}. The default is ${shown}.`);
+        }
+    });
+    host.appendChild(grid);
+    host.classList.remove('hidden');
+}
+
+// A change of the model, the task or the mode can change the selected model, so one
+// listener on the page covers them. The draw returns at once when the model is the same.
+document.addEventListener('change', () => { setTimeout(drawEstimatorFields, 0); });
+document.addEventListener('click', (ev) => {
+    if (ev.target.closest && ev.target.closest('[data-tab], .tab-button, input[name="modelingMode"], #narrativeNext')) setTimeout(drawEstimatorFields, 50);
+});
