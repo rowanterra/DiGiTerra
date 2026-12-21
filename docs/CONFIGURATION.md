@@ -12,7 +12,7 @@ For production, gunicorn with one worker:
 gunicorn --bind 0.0.0.0:5000 --workers 1 --worker-class gthread --threads 8 --timeout 120 app:app
 ```
 
-Session state is in process memory, so a second worker would answer "No data uploaded" for a session the first worker created.
+Rate limits and part of the run coordination are in process memory, so the command starts one worker. The `desktop` profile also keeps session data in process memory, and the `server` profile writes session data to disk.
 
 `URL_PREFIX` serves the app under a prefix as well as at the root:
 

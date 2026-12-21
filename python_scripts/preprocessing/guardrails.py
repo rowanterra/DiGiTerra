@@ -17,6 +17,7 @@ or too large for the arithmetic, and a training score far above the test score.
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, field
 
 import numpy as np
@@ -216,7 +217,8 @@ def run_guardrails(
         report.add(
             "few_rows", "warn", f"The file has {n} rows. Estimates from fewer than {MIN_ROWS} rows are unstable."
         )
-    test_rows = int(round(n * test_size))
+    # The split takes ceil(test_size * n) rows (splitting._test_count, as scikit-learn does).
+    test_rows = int(test_size) if test_size >= 1 else math.ceil(n * test_size)
     if test_rows < MIN_TEST_ROWS:
         report.add(
             "small_test_set",

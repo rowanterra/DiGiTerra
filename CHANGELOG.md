@@ -5,6 +5,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The data check for a small test set states the row count that the split uses. For 36 rows and a test size of 0.20, the check stated 7 rows and the split used 8.
+- The message to select a detection-limit rule stays beside the rule when the page redraws the Model Preprocessing findings.
+- A help tip that would cross the right or lower edge of the window opens inside the window.
+- The guided help for the detection-limit rule describes the Do not replace option.
+- The sentence for one text column on Model Preprocessing says "the column".
+- CONTRIBUTING gives the path of the code of conduct and the registry value `"cluster"`. CONFIGURATION states where each profile stores session data.
+
 ## [0.2.2] - 2026-12-21
 
 ### Changed

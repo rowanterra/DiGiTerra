@@ -173,3 +173,15 @@ def test_the_block_message_offers_the_override_only_where_it_exists(monkeypatch)
         finding = message.index("'leak' is identical to the target 'y'.")
         tail = max(message.find("Data Checks"), message.find("Ask the operator"))
         assert tail > finding, message
+
+
+def test_the_small_test_set_finding_states_the_row_count_of_the_split():
+    """36 rows at a test size of 0.20 put 8 rows in the test set, and the finding says 8."""
+    from python_scripts.preprocessing.splitting import _test_count
+
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({"a": rng.normal(size=36), "b": rng.normal(size=36), "y": rng.normal(size=36)})
+    report = run_guardrails(df, ["a", "b"], ["y"], "regression", test_size=0.2)
+    messages = [f.message for f in report.findings if f.code == "small_test_set"]
+    assert _test_count(36, 0.2) == 8
+    assert messages and "gives 8 test rows" in messages[0]

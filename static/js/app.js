@@ -715,9 +715,20 @@ function stopModelRun() {
         wrap.appendChild(tip);
         target.classList.add('tipword');
         target.insertAdjacentElement('afterend', wrap);
+        // A tooltip that would cross the right edge of the window is moved back inside.
+        // Below the lower edge, the tooltip opens above its label instead.
+        const fit = () => {
+            tip.style.transform = '';
+            const box = tip.getBoundingClientRect();
+            const dx = Math.min(0, window.innerWidth - 8 - box.right) + Math.max(0, 8 - box.left);
+            const dy = box.bottom > window.innerHeight - 8
+                ? -(box.height + target.getBoundingClientRect().height + 12) : 0;
+            if (dx || dy) tip.style.transform = `translate(${dx}px, ${dy}px)`;
+        };
         const open = () => {
             wrap.classList.remove('dismissed');
             wrap.classList.add('open');
+            fit();
         };
         const close = () => wrap.classList.remove('open');
         target.addEventListener('mouseenter', open);

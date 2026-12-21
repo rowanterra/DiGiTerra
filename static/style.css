@@ -3236,6 +3236,8 @@ body.dark-mode .documentation .doc-warning-content p {
 /* The forward step, at the foot of the rail. It repeats the current view's own
    continue button, which the rail hides so the step is offered in one place. */
 .narrative-nav .narrative-next {
+    /* A two-line label breaks into lines of about equal length. */
+    text-wrap: balance;
     width: 100%;
     margin-top: 8px;
     padding: 8px 28px 8px 10px;

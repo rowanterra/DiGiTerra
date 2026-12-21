@@ -20,7 +20,7 @@
   const HELP = {
     modeGroup: 'Guided uses default settings. Full shows additional model and preprocessing options in the same four steps. The choice is stored in this browser.',
     file: 'A table with one header row. CSV, tab-separated text (.tsv), delimited text (.txt), Excel (.xlsx, .xlsm) and Parquet are read. Nothing is sent anywhere except this server.',
-    detectionLimitRule: 'A laboratory reports a value below its detection limit as text, such as <0.5. Each such value is replaced with a number by this rule, so the column stays numeric. New rows at prediction follow the same rule.',
+    detectionLimitRule: 'A laboratory reports a value below its detection limit as text, such as <0.5. The rule replaces these values with a number, so the column stays numeric. With Do not replace, the column is read as text. New rows at prediction follow the same rule.',
     target: 'The column the model predicts. A text column or a number with few distinct values is treated as a class. Other numbers are treated as a quantity to regress.',
     predictors: 'Columns used as model inputs. All columns except the target are used unless changed here. Identifier columns and anything that leaks the target should be removed.',
     task: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The page proposes a task from the target column, and a different task can be selected.',
@@ -115,7 +115,16 @@
     target.classList.add('tipword');
     if (['LABEL', 'LEGEND', 'H2', 'H3', 'BUTTON'].includes(target.tagName)) target.insertAdjacentElement('afterend', wrap);
     else target.appendChild(wrap);
-    const open = () => { wrap.classList.remove('dismissed'); wrap.classList.add('open'); };
+    // A tooltip that would cross the right or lower edge of the window is moved back inside.
+    const fit = () => {
+      tip.style.transform = '';
+      const box = tip.getBoundingClientRect();
+      const dx = Math.min(0, window.innerWidth - 8 - box.right) + Math.max(0, 8 - box.left);
+      // Below the lower edge, the tooltip opens above its label instead.
+      const dy = box.bottom > window.innerHeight - 8 ? -(box.height + target.getBoundingClientRect().height + 12) : 0;
+      if (dx || dy) tip.style.transform = 'translate(' + dx + 'px, ' + dy + 'px)';
+    };
+    const open = () => { wrap.classList.remove('dismissed'); wrap.classList.add('open'); fit(); };
     const close = () => wrap.classList.remove('open');
     target.addEventListener('mouseenter', open);
     target.addEventListener('mouseleave', (ev) => { if (!wrap.contains(ev.relatedTarget)) close(); });

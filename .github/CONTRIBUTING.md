@@ -54,7 +54,7 @@ Training runs in `python_scripts/app_model_training.py`, which looks up the mode
 
 ## Adding a model
 
-1. Add an entry to `MODEL_REGISTRY` in `python_scripts/model_registry.py`. The key is the model name the page sends (for example `"Ridge"`), and the value is the tuple `(train_function, problem_type)`, where `problem_type` is `"regression"`, `"classification"`, or `"clustering"`.
+1. Add an entry to `MODEL_REGISTRY` in `python_scripts/model_registry.py`. The key is the model name the page sends (for example `"Ridge"`), and the value is the tuple `(train_function, problem_type)`, where `problem_type` is `"regression"`, `"classification"`, or `"cluster"`.
 2. Extend `get_model_kwargs(model_key, ...)` to return the constructor kwargs for the key, including `random_state` where the estimator accepts one.
 3. Add a unit test in `tests/unit/test_model_registry.py` for the key and the kwargs.
 
@@ -74,4 +74,4 @@ The JSON response shape is described in `docs/API_RESPONSES.md`.
 
 ## Code of conduct
 
-Contributors follow the Contributor Covenant, version 2.1, in `CODE_OF_CONDUCT.md`.
+Contributors follow the Contributor Covenant, version 2.1, in `.github/CODE_OF_CONDUCT.md`.

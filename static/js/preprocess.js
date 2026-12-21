@@ -128,6 +128,9 @@ async function handlePreprocessFormSubmit(e) {
                 const ruleSelect = document.getElementById('preprocessDetectionLimitRule');
                 const ruleError = document.getElementById('preprocessDetectionLimitError');
                 const message = 'Select a rule for values below a detection limit.';
+                // The line is redrawn when a column field changes, so the message is
+                // kept and written again by detectionLimitLine().
+                pendingDetectionLimitError = message;
                 if (ruleError) ruleError.textContent = message;
                 else if (stratErrorDiv || errorDiv) showError(stratErrorDiv || errorDiv, message, false);
                 if (ruleSelect) {
@@ -1839,7 +1842,8 @@ function syncPreprocessLinks() {
 /* Values such as <0.5 need a replacement rule before the run. The choice starts
    empty, so no rule is applied without a person picking one. */
 let chosenDetectionLimitRule = '';
-window.resetDetectionLimitRule = () => { chosenDetectionLimitRule = ''; };
+let pendingDetectionLimitError = '';
+window.resetDetectionLimitRule = () => { chosenDetectionLimitRule = ''; pendingDetectionLimitError = ''; };
 function detectionLimitLine() {
     // The findings are drawn again after a change on this page, such as another
     // scaler. The chosen rule is kept in chosenDetectionLimitRule across the redraw.
@@ -1860,8 +1864,14 @@ function detectionLimitLine() {
     select.setAttribute('aria-describedby', 'preprocessDetectionLimitError');
     select.value = keep;
     if (!select.value) select.selectedIndex = 0;
+    if (select.value) pendingDetectionLimitError = '';
+    if (pendingDetectionLimitError) {
+        line.querySelector('#preprocessDetectionLimitError').textContent = pendingDetectionLimitError;
+        select.setAttribute('aria-invalid', 'true');
+    }
     select.addEventListener('change', () => {
         chosenDetectionLimitRule = select.value;
+        pendingDetectionLimitError = '';
         line.querySelector('#preprocessDetectionLimitError').textContent = '';
         select.removeAttribute('aria-invalid');
     });
@@ -1970,8 +1980,11 @@ async function runPreprocessDetection() {
         found = true;
         const names = window.uploadedColumnNames || [];
         const labels = text.transformer_indices.map((i) => names[i] || indexToColumn(i)).join(' and ');
-        const verb = text.transformer_indices.length === 1 ? 'is text' : 'are text';
-        host.appendChild(preprocessSentence(`${labels} ${verb}. DiGiTerra will one-hot encode them.`, 'text'));
+        const one = text.transformer_indices.length === 1;
+        const sentence = one
+            ? `${labels} is text. DiGiTerra will one-hot encode the column.`
+            : `${labels} are text. DiGiTerra will one-hot encode the columns.`;
+        host.appendChild(preprocessSentence(sentence, 'text'));
         setPreprocessDefault('useTransformer', 'Yes');
         setPreprocessDefault('transformerColumn', text.transformer_indices.map(indexToColumn).join(', '));
     }
