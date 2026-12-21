@@ -20,7 +20,7 @@ pip install -r requirements.txt
 | Guided page | `python app.py`, then open http://127.0.0.1:5000/guided |
 | Desktop window | `python desktop_app.py` |
 
-The guided page has four steps with an explanation on every control. `docs/SIMPLE_INTERFACE_DESIGN.md` describes the design.
+The guided page has four steps: upload a table, choose the target, train a model, and read the result. Full mode shows additional model and preprocessing options. `docs/SIMPLE_INTERFACE_DESIGN.md` describes the design.
 
 Tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`, or with `make test`. `make check` runs lint, tests, bundle check, and requirements check.
 

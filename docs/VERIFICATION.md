@@ -2,26 +2,15 @@
 
 ## Verification
 
-`scripts/train_every_model.py` trains every registered estimator on the matching example
-dataset through the same function the `/process` route calls, with the defaults an empty
-hyperparameter form sends. `docs/every_model_sweep_2026-09-25c.json` is the record of the
-run on 2026-09-25 in a Linux container with scikit-learn 1.9.0: 69 of 69 registry entries
-trained, Polynomial and Perceptron included (the earlier records of 2026-09-25, 2026-09-24 and
-2026-09-03, with 67 of 69, are kept beside it). `docs/artifact_roundtrip_2026-09-25c.json`
-is the matching bundle round-trip record: for 69 of 69 estimators the predictions for the
-first eight rows were equal before and after the round trip, Birch included.
-`docs/differential_test_E1/` is a black-box comparison of the same rows, settings and
-splits against Orange, RapidMiner AI Studio and R with plain scikit-learn as the arbiter;
-its `RESULT_2026-09-24_partial.txt` names the three defects it found and their fixes.
-`scripts/adversarial_check.py` replays every probe of the adversarial review of 2026-09-24
-(a crafted artifact, path traversal, a foreign session, formula cells, a CSV with markup in its
-headers through both pages, cleared fields, a model-change race, Escape on a focused
-tooltip, figures in a 720 px window, and the review's pipeline tests) and prints one line
-per probe; `docs/adversarial_check_2026-09-25b.json` is its record at commit b0589ff, 10 of 10. Run it before
-a release and after any change to the routes, the pipeline or the two pages.
-`tests/integration/test_browser_advanced.py` runs the page in Chromium through Playwright
-and checks that values typed into Advanced-mode controls reach the training request; the
-test skips itself when Playwright or the browser is absent.
+| Check | Command | Record | Result |
+| --- | --- | --- | --- |
+| All registered estimators train from an empty hyperparameter form, through the function that the `/process` route calls | `python scripts/train_every_model.py --workers 2` | `docs/every_model_sweep_2026-09-25c.json` | 69 of 69 trained (Linux, scikit-learn 1.9.0) |
+| Bundle round trip: predictions for the first eight rows before and after writing and reading the bundle | `python scripts/check_artifact_roundtrip.py` | `docs/artifact_roundtrip_2026-09-25c.json` | 69 of 69 equal, Birch through its centroid artifact |
+| Black-box comparison of DiGiTerra, Orange, RapidMiner AI Studio, and R on fixed splits, with a scikit-learn script as the arbiter | `docs/differential_test_E1/README.md` | `docs/differential_test_E1/RESULT_2026-09-25.txt` | Results for ordinary least squares, k-nearest neighbors, and logistic regression are in the paper |
+| Probes for crafted artifacts, path traversal, foreign sessions, formula cells, markup in CSV headers, cleared fields, a model-change race, tooltip keyboard handling, and figures in a 720 px window | `python scripts/adversarial_check.py` | `docs/adversarial_check_2026-09-25b.json` (commit b0589ff) | 10 of 10 passed |
+| Values typed into Advanced-mode controls are sent in the training request | `pytest tests/integration/test_browser_advanced.py` | test output | Skips when Playwright or Chromium is absent |
+
+The sweep and round-trip records with earlier dates are kept for comparison. `scripts/compare_roundtrip_records.py` compares a new round-trip record with a stored one. The differential test covers three estimators on two datasets. `CHANGELOG.md` lists the defects that these checks found and the fixes.
 
 ## Run records and bundles
 
@@ -43,8 +32,8 @@ every registered estimator and compares its predictions before and after the rou
 import (`POST /import-bundle`) is on in the desktop build and off in the container unless
 `DIGITERRA_ALLOW_BUNDLE_IMPORT` is set.
 
-A fitted model read from a bundle predicts the same values on any machine. Retraining
-reproduces a run on the same type of processor. Tree models grown to full depth (random
+A fitted model read from a bundle is not refitted, so the bundle's predictions do not depend
+on the processor that trained the model. Retraining reproduces a run on the same type of processor. Tree models grown to full depth (random
 forest, extra trees, bagging) can resolve exact ties between splits differently on
 x86_64 and arm64, because the Apple silicon build of scikit-learn fuses multiplies and
 adds, so a retrained RF, ExtraTrees or Bagging model can differ between an Intel machine
@@ -53,8 +42,8 @@ and an Apple silicon Mac with the same data, seed and package versions
 and processor type, `scripts/rerun_bundle.py` prints a note when either differs, and
 `scripts/compare_roundtrip_records.py` compares two round-trip records and marks tree
 models that differ between processor types. The reproducibility standard is conformance
-to the official scikit-learn on the machine that runs DiGiTerra. A run gives exactly
-what scikit-learn gives when called directly on that machine with the same versions,
-data and seed. `tests/unit/test_sklearn_conformance.py` checks this for the tree models.
+to the official scikit-learn on the machine that runs DiGiTerra. A run is expected to match
+scikit-learn called directly on that machine with the same versions,
+data, and seed. `tests/unit/test_sklearn_conformance.py` checks this for the tree models.
 DiGiTerra installs the unmodified scikit-learn release and does not rebuild it to make
 two processor types agree.
