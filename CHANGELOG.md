@@ -50,6 +50,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A workbook whose first sheet is empty gets a message that only the first sheet is read.
 - A bundle whose model was changed under this installation's key is described as changed after export.
 - A metric with no value is written in the performance workbook as "not available", where the cell had an Excel error.
+- `CITATION.cff` lists the three affiliations of Rowan R. Terra that the paper and the Zenodo record list.
 
 ## [0.2.2] - 2026-12-21
 
