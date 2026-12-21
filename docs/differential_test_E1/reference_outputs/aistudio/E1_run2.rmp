@@ -11,7 +11,7 @@
       <!-- E1 run 2. Cases R1 (linear regression on diabetes) and C1 (k-NN on iris).
            Paths are filled in by run_all.sh. "order" is set to role id so no learner reads it. -->
       <operator activated="true" class="read_csv" compatibility="10.3.000" expanded="true" height="68" name="Read diabetes train" width="90" x="45" y="34">
-        <parameter key="csv_file" value="/Users/rowanterra/Terra Cognita LLC/DiGiTerra_diff_test_2026-09-24/E1/data/diabetes_E1_train.csv"/>
+        <parameter key="csv_file" value="~/DiGiTerra_diff_test_2026-09-24/E1/data/diabetes_E1_train.csv"/>
         <parameter key="column_separators" value=","/>
         <parameter key="first_row_as_names" value="true"/>
         <parameter key="encoding" value="UTF-8"/>
@@ -29,7 +29,7 @@
         </list>
       </operator>
       <operator activated="true" class="read_csv" compatibility="10.3.000" expanded="true" height="68" name="Read diabetes test" width="90" x="45" y="136">
-        <parameter key="csv_file" value="/Users/rowanterra/Terra Cognita LLC/DiGiTerra_diff_test_2026-09-24/E1/data/diabetes_E1_test.csv"/>
+        <parameter key="csv_file" value="~/DiGiTerra_diff_test_2026-09-24/E1/data/diabetes_E1_test.csv"/>
         <parameter key="column_separators" value=","/>
         <parameter key="first_row_as_names" value="true"/>
         <parameter key="encoding" value="UTF-8"/>
@@ -63,7 +63,7 @@
       </operator>
       <operator activated="true" class="performance_to_data" compatibility="10.3.000" expanded="true" height="82" name="R1 performance to data" width="90" x="715" y="136"/>
       <operator activated="true" class="write_csv" compatibility="10.3.000" expanded="true" height="82" name="Write R1 metrics" width="90" x="849" y="136">
-        <parameter key="csv_file" value="/Users/rowanterra/Terra Cognita LLC/DiGiTerra_diff_test_2026-09-24/E1/reference_outputs/aistudio/R1_aistudio_run2_metrics.csv"/>
+        <parameter key="csv_file" value="~/DiGiTerra_diff_test_2026-09-24/E1/reference_outputs/aistudio/R1_aistudio_run2_metrics.csv"/>
         <parameter key="column_separator" value=","/>
         <parameter key="write_attribute_names" value="true"/>
         <parameter key="quote_nominal_values" value="false"/>
@@ -72,7 +72,7 @@
         <parameter key="encoding" value="UTF-8"/>
       </operator>
       <operator activated="true" class="write_csv" compatibility="10.3.000" expanded="true" height="82" name="Write R1 predictions" width="90" x="715" y="238">
-        <parameter key="csv_file" value="/Users/rowanterra/Terra Cognita LLC/DiGiTerra_diff_test_2026-09-24/E1/reference_outputs/aistudio/R1_aistudio_run2_predictions.csv"/>
+        <parameter key="csv_file" value="~/DiGiTerra_diff_test_2026-09-24/E1/reference_outputs/aistudio/R1_aistudio_run2_predictions.csv"/>
         <parameter key="column_separator" value=","/>
         <parameter key="write_attribute_names" value="true"/>
         <parameter key="quote_nominal_values" value="false"/>
@@ -82,7 +82,7 @@
       </operator>
       <operator activated="true" class="weights_to_data" compatibility="10.3.000" expanded="true" height="68" name="LR weights to data" width="90" x="447" y="34"/>
       <operator activated="true" class="write_csv" compatibility="10.3.000" expanded="true" height="82" name="Write R1 coefficients" width="90" x="581" y="34">
-        <parameter key="csv_file" value="/Users/rowanterra/Terra Cognita LLC/DiGiTerra_diff_test_2026-09-24/E1/reference_outputs/aistudio/R1_aistudio_run2_coefficients.csv"/>
+        <parameter key="csv_file" value="~/DiGiTerra_diff_test_2026-09-24/E1/reference_outputs/aistudio/R1_aistudio_run2_coefficients.csv"/>
         <parameter key="column_separator" value=","/>
         <parameter key="write_attribute_names" value="true"/>
         <parameter key="quote_nominal_values" value="false"/>
@@ -91,7 +91,7 @@
       </operator>
 
       <operator activated="true" class="read_csv" compatibility="10.3.000" expanded="true" height="68" name="Read iris train" width="90" x="45" y="391">
-        <parameter key="csv_file" value="/Users/rowanterra/Terra Cognita LLC/DiGiTerra_diff_test_2026-09-24/E1/data/iris_E1_train.csv"/>
+        <parameter key="csv_file" value="~/DiGiTerra_diff_test_2026-09-24/E1/data/iris_E1_train.csv"/>
         <parameter key="column_separators" value=","/>
         <parameter key="first_row_as_names" value="true"/>
         <parameter key="encoding" value="UTF-8"/>
@@ -108,7 +108,7 @@
         </list>
       </operator>
       <operator activated="true" class="read_csv" compatibility="10.3.000" expanded="true" height="68" name="Read iris test" width="90" x="45" y="493">
-        <parameter key="csv_file" value="/Users/rowanterra/Terra Cognita LLC/DiGiTerra_diff_test_2026-09-24/E1/data/iris_E1_test.csv"/>
+        <parameter key="csv_file" value="~/DiGiTerra_diff_test_2026-09-24/E1/data/iris_E1_test.csv"/>
         <parameter key="column_separators" value=","/>
         <parameter key="first_row_as_names" value="true"/>
         <parameter key="encoding" value="UTF-8"/>
@@ -140,7 +140,7 @@
       </operator>
       <operator activated="true" class="performance_to_data" compatibility="10.3.000" expanded="true" height="82" name="C1 performance to data" width="90" x="715" y="493"/>
       <operator activated="true" class="write_csv" compatibility="10.3.000" expanded="true" height="82" name="Write C1 metrics" width="90" x="849" y="493">
-        <parameter key="csv_file" value="/Users/rowanterra/Terra Cognita LLC/DiGiTerra_diff_test_2026-09-24/E1/reference_outputs/aistudio/C1_aistudio_run2_metrics.csv"/>
+        <parameter key="csv_file" value="~/DiGiTerra_diff_test_2026-09-24/E1/reference_outputs/aistudio/C1_aistudio_run2_metrics.csv"/>
         <parameter key="column_separator" value=","/>
         <parameter key="write_attribute_names" value="true"/>
         <parameter key="quote_nominal_values" value="false"/>
@@ -148,7 +148,7 @@
         <parameter key="encoding" value="UTF-8"/>
       </operator>
       <operator activated="true" class="write_csv" compatibility="10.3.000" expanded="true" height="82" name="Write C1 predictions" width="90" x="715" y="595">
-        <parameter key="csv_file" value="/Users/rowanterra/Terra Cognita LLC/DiGiTerra_diff_test_2026-09-24/E1/reference_outputs/aistudio/C1_aistudio_run2_predictions.csv"/>
+        <parameter key="csv_file" value="~/DiGiTerra_diff_test_2026-09-24/E1/reference_outputs/aistudio/C1_aistudio_run2_predictions.csv"/>
         <parameter key="column_separator" value=","/>
         <parameter key="write_attribute_names" value="true"/>
         <parameter key="quote_nominal_values" value="false"/>

@@ -69,7 +69,7 @@ Upload  ->  Data Exploration  ->  Model Preprocessing  ->  Modeling  ->  Outputs
 | `tests/` | pytest suite with unit and integration tests (`make test`) |
 | `scripts/` | one-purpose scripts: adversarial check, roundtrip check, trainer defaults, every-model sweep, language check, bundle rerun |
 | `examples/` | example datasets |
-| `docs/` | documentation and dated verification records (adversarial checks, roundtrips, sweeps, `differential_test_E1/`, `audit_2026-09-25/`, `tree_platform_difference_2026-09-25/`), named by tests and scripts; `docs/reviews/` has the review and audit notes |
+| `docs/` | documentation and dated verification records (adversarial checks, roundtrips, sweeps, `differential_test_E1/`, `tree_platform_difference_2026-09-25/`), named by tests and scripts; `docs/reviews/` has the review and audit notes |
 | `build/`, `deploy/`, `dist/` | PyInstaller build files and specs; Docker and Kubernetes files; build output (not tracked) |
 | `paper/` | JOSS manuscript |
 | `docs/NOTEBOOK.md`, `docs/RERUN_LOG.md`, `CHANGELOG.md` | project records (CMP-004) |

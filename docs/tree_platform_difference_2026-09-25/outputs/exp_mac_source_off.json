@@ -2,7 +2,7 @@
  "platform": "macOS-27.0-arm64-arm-64bit-Mach-O",
  "machine": "arm64",
  "sklearn": "1.9.0",
- "sklearn_file": "/Users/rowanterra/Terra Cognita LLC/DiGiTerra/tree_probe_2026-09-25/venv_sklearn_source_off/lib/python3.13/site-packages/sklearn/__init__.py",
+ "sklearn_file": "~/DiGiTerra/tree_probe_2026-09-25/venv_sklearn_source_off/lib/python3.13/site-packages/sklearn/__init__.py",
  "X": "0ac81011e53d3ee7",
  "Q": "a7a7383e174a2384",
  "fits": {

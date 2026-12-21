@@ -23,7 +23,7 @@ pip install -r requirements.txt
 
 The desktop window is drawn by the web view of the operating system (pywebview). Windows needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes. Linux needs GTK 3, WebKit2GTK, and PyGObject, and `docs/BUILD_INSTRUCTIONS.md` lists the packages. macOS needs no extra package. The two browser commands need none of these.
 
-The guided page has four steps: upload a table, choose the target, train a model, and read the result. Full mode shows additional model and preprocessing options. `docs/SIMPLE_INTERFACE_DESIGN.md` describes the design.
+The guided page has four steps: upload a table, choose the target, train a model, and read the result. Full mode shows additional model and preprocessing options.
 
 Tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`, or with `make test`. `make check` runs lint, tests, bundle check, and requirements check.
 

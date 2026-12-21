@@ -13,7 +13,7 @@
            group-by. AI Studio's Aggregate has no quartile function, so q1 and q3 are absent;
            scripts/aistudio_stats_to_describe.py reshapes the one-row output to the describe layout. -->
       <operator activated="true" class="read_csv" compatibility="10.3.000" expanded="true" height="68" name="Read diabetes base" width="90" x="45" y="34">
-        <parameter key="csv_file" value="/Users/rowanterra/Terra Cognita LLC/DiGiTerra/repo/docs/differential_test_E1/data/diabetes_E1_base.csv"/>
+        <parameter key="csv_file" value="~/DiGiTerra/repo/docs/differential_test_E1/data/diabetes_E1_base.csv"/>
         <parameter key="column_separators" value=","/>
         <parameter key="first_row_as_names" value="true"/>
         <parameter key="encoding" value="UTF-8"/>
@@ -112,7 +112,7 @@
         <parameter key="ignore_missings" value="true"/>
       </operator>
       <operator activated="true" class="write_csv" compatibility="10.3.000" expanded="true" height="82" name="Write D1" width="90" x="313" y="34">
-        <parameter key="csv_file" value="/Users/rowanterra/Terra Cognita LLC/DiGiTerra/repo/docs/differential_test_E1/reference_outputs/aistudio/aggregate_raw/D1_run1.csv"/>
+        <parameter key="csv_file" value="~/DiGiTerra/repo/docs/differential_test_E1/reference_outputs/aistudio/aggregate_raw/D1_run1.csv"/>
         <parameter key="column_separator" value=","/>
         <parameter key="write_attribute_names" value="true"/>
         <parameter key="quote_nominal_values" value="false"/>
@@ -121,7 +121,7 @@
         <parameter key="encoding" value="UTF-8"/>
       </operator>
       <operator activated="true" class="read_csv" compatibility="10.3.000" expanded="true" height="68" name="Read iris base" width="90" x="45" y="136">
-        <parameter key="csv_file" value="/Users/rowanterra/Terra Cognita LLC/DiGiTerra/repo/docs/differential_test_E1/data/iris_E1_base.csv"/>
+        <parameter key="csv_file" value="~/DiGiTerra/repo/docs/differential_test_E1/data/iris_E1_base.csv"/>
         <parameter key="column_separators" value=","/>
         <parameter key="first_row_as_names" value="true"/>
         <parameter key="encoding" value="UTF-8"/>
@@ -178,7 +178,7 @@
         <parameter key="ignore_missings" value="true"/>
       </operator>
       <operator activated="true" class="write_csv" compatibility="10.3.000" expanded="true" height="82" name="Write D2" width="90" x="313" y="136">
-        <parameter key="csv_file" value="/Users/rowanterra/Terra Cognita LLC/DiGiTerra/repo/docs/differential_test_E1/reference_outputs/aistudio/aggregate_raw/D2_run1.csv"/>
+        <parameter key="csv_file" value="~/DiGiTerra/repo/docs/differential_test_E1/reference_outputs/aistudio/aggregate_raw/D2_run1.csv"/>
         <parameter key="column_separator" value=","/>
         <parameter key="write_attribute_names" value="true"/>
         <parameter key="quote_nominal_values" value="false"/>
