@@ -237,7 +237,7 @@ def test_text_rule_changes_nothing_and_unknown_rule_is_refused():
 def test_description_states_counts_and_the_rule():
     _, summary = apply_detection_limits(_censored(), "half")
     message = describe(summary)
-    assert "Fe (2 below a limit, 1 with no limit stated)" in message
+    assert "Column Fe has 2 values below a detection limit and 1 with no limit stated." in message
     assert "half the limit" in message
 
 
@@ -423,7 +423,7 @@ def test_prediction_response_states_the_replaced_cells_of_the_new_rows(client):
         ).get_json()
 
     body = predict(pd.DataFrame({"Fe": ["<0.5", "0.5"], "b": [0.0, 0.0]}))
-    assert "Fe (1 below a limit)" in body["detection_limits_note"]
+    assert "Column Fe has 1 value below a detection limit." in body["detection_limits_note"]
     assert predict(pd.DataFrame({"Fe": [0.7, 0.5], "b": [0.0, 0.0]}))["detection_limits_note"] is None
 
 

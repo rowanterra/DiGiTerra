@@ -43,8 +43,15 @@ def handle_auto_detect_transformers(store: dict, data: dict):
             indicator_names = df.columns[selected_indicators].tolist()
         categorical_indices = []
         max_cardinality = 50
+        # A column with values such as "<0.5" is text until the rule is chosen on Model
+        # Preprocessing. The rule makes the column numeric, so the column is not categorical.
+        pending_columns = set((store.get("detection_limits_pending") or {}).get("columns") or {})
+        if (store.get("detection_limits") or {}).get("rule") == "text":
+            pending_columns = set()
         for idx, col_name in enumerate(indicator_names):
             col_idx = selected_indicators[idx]
+            if str(col_name) in pending_columns:
+                continue
             col_data = df[col_name]
             is_object_type = not pd.api.types.is_numeric_dtype(col_data)
             unique_count = col_data.nunique(dropna=True)

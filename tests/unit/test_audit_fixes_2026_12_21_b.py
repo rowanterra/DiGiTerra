@@ -94,7 +94,7 @@ def test_a_value_above_an_upper_limit_becomes_the_limit():
         assert summary["columns"]["a"]["above_limit"] == 1
         assert "label" not in summary["columns"]
     note = describe(summary)
-    assert "1 above a limit" in note and "Each value above a limit is replaced with the limit." in note
+    assert "1 above a detection limit" in note and "Each value above a limit is replaced with the limit." in note
 
 
 # --- folds of a time-ordered and a grouped run -----------------------------------
@@ -319,3 +319,16 @@ def test_preprocess_needs_a_rule_and_applies_the_rule_it_gets(client):
 def test_system_check_states_the_version(client):
     body = client.get("/system-check").get_json()
     assert "version" in body and "system" in body
+
+
+def test_a_column_that_waits_for_the_rule_is_not_reported_as_text(client):
+    assert _upload_plain(client, _limit_frame()).status_code == 200
+    note = _upload_plain(client, _limit_frame()).get_json()["detection_limits_note"]
+    assert note.startswith("Column b has 1 value below a detection limit.")
+    assert "(" not in note
+    r = client.post("/auto-detect-transformers", json={"indicators": [0, 1, 2]})
+    assert r.status_code == 200, r.get_json()
+    assert r.get_json()["transformer_indices"] == []
+    assert _preprocess(client, detectionLimitRule="text").status_code == 200
+    r = client.post("/auto-detect-transformers", json={"indicators": [0, 1, 2]})
+    assert r.get_json()["transformer_indices"] == [1]

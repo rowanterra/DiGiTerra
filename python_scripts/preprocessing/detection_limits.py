@@ -125,25 +125,39 @@ def apply_detection_limits(df: pd.DataFrame, rule: str = DEFAULT_RULE, columns=N
 RULE_PHRASE = {"half": "half the limit", "limit": "the limit", "zero": "0"}
 
 
+def _column_sentences(columns: dict) -> str:
+    """One sentence per column, such as "Column a has 3 values below a detection limit."."""
+    out = []
+    for name, info in columns.items():
+        bits = []
+        for key, words in (
+            ("below_limit", "below a detection limit"),
+            ("above_limit", "above a detection limit"),
+            ("no_limit", "with no limit stated"),
+        ):
+            count = int(info.get(key) or 0)
+            if not count:
+                continue
+            if not bits:
+                bits.append(f"{count} {'value' if count == 1 else 'values'} {words}")
+            else:
+                bits.append(f"{count} {words}")
+        if len(bits) > 2:
+            text = ", ".join(bits[:-1]) + ", and " + bits[-1]
+        else:
+            text = " and ".join(bits)
+        out.append(f"Column {name} has {text}.")
+    return " ".join(out)
+
+
 def describe(summary: dict) -> str | None:
     """One message for the upload response and the run notes, or None when nothing was replaced."""
     columns = (summary or {}).get("columns") or {}
     if not columns:
         return None
-    parts = []
-    for name, info in columns.items():
-        bits = []
-        if info.get("below_limit"):
-            bits.append(f"{info['below_limit']} below a limit")
-        if info.get("above_limit"):
-            bits.append(f"{info['above_limit']} above a limit")
-        if info.get("no_limit"):
-            bits.append(f"{info['no_limit']} with no limit stated")
-        parts.append(f"{name} ({', '.join(bits)})")
     any_below = any(info.get("below_limit") for info in columns.values())
     any_above = any(info.get("above_limit") for info in columns.values())
-    side = "below" if any_below or not any_above else "outside"
-    message = f"DiGiTerra found values {side} a detection limit in these columns. {'; '.join(parts)}."
+    message = _column_sentences(columns)
     if any_below or not any_above:
         message += f" Each value below a limit is replaced with {RULE_PHRASE[summary['rule']]}."
     if any_above:
@@ -154,6 +168,7 @@ def describe(summary: dict) -> str | None:
 
 
 PENDING_KEY = "detection_limits_pending"
+PENDING_SENTENCE = "Select the rule for these values on Model Preprocessing."
 
 
 def scan_detection_limits(df: pd.DataFrame) -> dict | None:
@@ -176,22 +191,8 @@ def scan_detection_limits(df: pd.DataFrame) -> dict | None:
 
 
 def describe_pending(pending: dict) -> str:
-    """One sentence for the upload response when the rule is not chosen yet."""
-    parts = []
-    for name, info in pending["columns"].items():
-        bits = []
-        for key, words in (
-            ("below_limit", "below a limit"),
-            ("above_limit", "above a limit"),
-            ("no_limit", "with no limit stated"),
-        ):
-            if info.get(key):
-                bits.append(f"{info[key]} {words}")
-        parts.append(f"{name} ({', '.join(bits)})")
-    return (
-        f"DiGiTerra found values below a detection limit in these columns. {'; '.join(parts)}. "
-        "Select the rule for these values on Model Preprocessing."
-    )
+    """The note of the upload response when the rule is not chosen yet."""
+    return f"{_column_sentences(pending['columns'])} {PENDING_SENTENCE}"
 
 
 def apply_pending_rule(store, rule: str):

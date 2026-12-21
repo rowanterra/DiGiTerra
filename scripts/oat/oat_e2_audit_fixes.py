@@ -388,7 +388,8 @@ def main():
         )
     check(
         "c060: response names column a",
-        "a (1 below a limit)" in str(predict_body("c060_limit_new_column").get("detection_limits_note")),
+        "Column a has 1 value below a detection limit."
+        in str(predict_body("c060_limit_new_column").get("detection_limits_note")),
     )
     p60, p61 = predicted(cases_dir / "c060_limit_new_column"), predicted(cases_dir / "c061_limit_x110")
     check(

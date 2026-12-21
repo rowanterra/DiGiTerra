@@ -285,7 +285,7 @@ def main():
         o = outcomes[name]
         check(f"{name}: the run finishes", o["failed_step"] is None, f"{o['failed_step']}: {o['error']}")
         check(f"{name}: upload reads 300 rows and 7 columns", (o.get("rows"), o.get("numcols")) == (300, 7))
-        check(f"{name}: the upload note names column b", "b (" in str(o.get("detection_limits_note")))
+        check(f"{name}: the upload note names column b", "Column b has" in str(o.get("detection_limits_note")))
         d = differing(values[name], base, ext)
         raw = sorted(k for k in set(values[name]) | set(base) if values[name].get(k) != base.get(k))
         check(

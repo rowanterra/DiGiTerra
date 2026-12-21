@@ -283,7 +283,7 @@ def test_new_rows_follow_the_rule_in_a_column_with_no_such_cell_in_training(clie
     twin.iloc[0, 0] = 0.5
     status, payload, table = _predict(client, new)
     assert status == 200, payload
-    assert "a (1 below a limit)" in payload["detection_limits_note"]
+    assert "Column a has 1 value below a detection limit." in payload["detection_limits_note"]
     _status, _payload, table_twin = _predict(client, twin)
     column = next(c for c in table.columns if c.startswith("Predicted"))
     assert table[column].iloc[0] == pytest.approx(table_twin[column].iloc[0])
@@ -477,7 +477,7 @@ def test_each_upload_format_trains_and_predicts_like_csv(client, ext):
     upload_csv, res_csv, pred_csv = _format_run(client, "csv", df, new)
     upload, res, pred = _format_run(client, ext, df, new)
     assert upload["rows"] == upload_csv["rows"] == 120
-    assert "b (1 below a limit)" in upload["detection_limits_note"]
+    assert "Column b has 1 value below a detection limit." in upload["detection_limits_note"]
     for key in ("trainscore", "valscore"):
         assert float(res[key]) == pytest.approx(float(res_csv[key]), rel=1e-9)
     assert pred == pytest.approx(pred_csv, rel=1e-9)
