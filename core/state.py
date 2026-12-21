@@ -5,7 +5,7 @@ thread-safe: entries are evicted oldest-first once the cap is reached, and every
 access takes a lock because training runs in a background thread while the browser
 keeps polling.
 
-Where those entries live is core.session_store's decision. In memory, which is
+core.session_store chooses where those entries live. In memory, which is
 what the desktop uses and what this application has always done, or on disk, one
 directory per session, which lets more than one process serve a deployment and
 lets a session outlive a restart. The dictionary a caller receives is the same

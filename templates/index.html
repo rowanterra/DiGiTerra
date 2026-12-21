@@ -7,8 +7,7 @@
     The interface includes ARIA attributes (roles, labels, live regions),
     keyboard navigation with skip links and focus management, screen reader announcements for dynamic content,
     accessible form labels and help text, and high contrast focus indicators. Keyboard and assistive-technology
-    coverage is documented in docs/ACCESSIBILITY.md. See docs/documentation.md
-    for detailed accessibility documentation.
+    coverage is documented in docs/ACCESSIBILITY.md.
     -->
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -118,11 +117,11 @@
                     <h3>About DiGiTerra</h3>
                 </summary>
                 <div class="doc-section-body">
-            <p>DiGiTerra is a browser tool for exploring a tabular dataset, training a model on the dataset, and reviewing the results.</p>
+            <p>DiGiTerra is a browser tool for exploring a tabular dataset, training a machine learning model on the dataset, and reviewing the results.</p>
                     <p>An <em>estimator</em> is a method picked from the model list, such as Random Forest. A <em>model</em> is an estimator after training on the uploaded data.</p>
                 <figure class="dg-flow-figure">
                   <img class="dg-flow" src="{{ static_root }}/docs/digiterra_run_flow.svg" alt="Flow chart of one DiGiTerra run in 19 steps, in two lanes, User and DiGiTerra, across colored bands for the pages Upload, Data Exploration, Model Preprocessing, Modeling, and Inference on New Data. A run with no free training slot is queued, a blocking data check stops the run, and a prediction file whose columns do not match is refused.">
-                  <figcaption>DiGiTerra front end (left) and back end (right). Each colored band is one page of the application.</figcaption>
+                  <figcaption>DiGiTerra front end (left) and back end (right). Each colored band represents one page of the application.</figcaption>
                 </figure>
             <p>DiGiTerra has five pages: Upload, Data Exploration, Model Preprocessing, Modeling, and Inference on New Data. After upload, the left sidebar lists the pages in that order.</p>
             <div class="doc-warning-content welcome-disclaimer-box">
@@ -142,7 +141,7 @@
                 <div class="doc-section-body">
                     <figure class="doc-demo">
                         <img src="{{ static_root }}/docs/penguins_example.gif" alt="Screen recording of the Penguins example: Try an Example, Data Exploration and Evaluate, Model Preprocessing, Run This Model, the results, and predictions for the example rows with the feature-space map." loading="lazy" width="800" height="500">
-                        <figcaption>The Penguins example from the welcome screen to the predictions, at 1.4 times real speed.</figcaption>
+                        <figcaption>The Penguins example from the welcome screen to the predictions, at 1.5 times real speed.</figcaption>
                     </figure>
                     <p>The tutorial trains a classifier on <code>examples/penguins.csv</code>, 344 penguins in 7 columns, with species as the target.</p>
 
@@ -169,14 +168,16 @@
 
                     <h4>Columns in the prediction file</h4>
                     <ul class="doc-list">
-                        <li><code>novelty_score</code> and <code>novel_row</code>: an IsolationForest score from the training rows. A row is novel below the first percentile of the training scores.</li>
-                        <li><code>out_of_range_columns</code>: numeric columns with a value outside the training range.</li>
+                        <li><code>Predicted_</code> and the target name, for example <code>Predicted_species</code>: the prediction.</li>
+                        <li><code>novelty_score</code> and <code>novel_row</code>: an IsolationForest score from the training rows. A higher score means a row more like the training rows. A row is novel below the first percentile of the training scores. That threshold is fixed at training.</li>
+                        <li><code>out_of_range_columns</code>: numeric columns with a value outside the training range. The cell is empty when no column is outside.</li>
+                        <li><code>capped_columns</code> (runs with outlier capping): feature columns that the capping limited in that row.</li>
                         <li><code>lower_90</code> and <code>upper_90</code> (regression): a 90 percent split conformal interval. The 90 percent coverage assumes that new rows are exchangeable with the calibration rows. A novelty score cannot verify that assumption.</li>
-                        <li>One probability column per class and <code>max_probability</code> (classification), when the estimator computes probabilities.</li>
+                        <li>One <code>probability_</code> column per class, for example <code>probability_Adelie</code>, and <code>max_probability</code> (classification), when the estimator computes probabilities.</li>
                     </ul>
 
                     <h4>Data checks</h4>
-                    <p>A data check stops a run with a misleading result, for example when a column is a copy of the target. The message names the column. The desktop build can override a check under <strong>Advanced</strong>, <strong>Data Checks</strong>, with a written reason, and the run is then recorded as not valid for decision use.</p>
+                    <p>Data checks stop a run that contains a misleading result, for example when a column is a copy of the target. The message identifies the column. The desktop build can override a check under <strong>Advanced</strong>, <strong>Data Checks</strong>, with a written reason, and the run is then recorded as less valid for conclusion making.</p>
                 </div>
             </details>
         </div>
@@ -193,7 +194,7 @@
                 <div class="doc-tip-item">
                     <div>
                         <strong>Accepted files</strong>
-                        <p>DiGiTerra reads <code>.csv</code>, <code>.tsv</code>, <code>.txt</code>, <code>.xlsx</code>, <code>.xlsm</code>, and <code>.parquet</code>. A <code>.txt</code> file is delimited text with commas, tabs, semicolons, or vertical bars. DiGiTerra reads only the first sheet of an Excel workbook.</p>
+                        <p>DiGiTerra accepts <code>.csv</code>, <code>.tsv</code>, <code>.txt</code>, <code>.xlsx</code>, <code>.xlsm</code>, and <code>.parquet</code>. DiGiTerra reads only the first sheet of an Excel workbook.</p>
                     </div>
                 </div>
                 <div class="doc-tip-item">
@@ -315,6 +316,10 @@
                     <strong>Stratification</strong>
                     <p>Splits rows so that the training and test sets have the same class proportions</p>
                 </div>
+                <div class="doc-concept-item">
+                    <strong>Seed</strong>
+                    <p>Sets the split. Metrics change with the seed, so compare models at more than one seed.</p>
+                </div>
             </div>
         </div>
             </details>
@@ -341,6 +346,24 @@
                     <div>
                         <h4>Data Preprocessing</h4>
                         <p>Scaler choice, imputation (mean, median, drop), and zero handling.</p>
+                    </div>
+                </div>
+                <div class="doc-feature-card">
+                    <div>
+                        <h4>Detection Limits</h4>
+                        <p>The upload counts values below a detection limit, such as <code>&lt;0.5</code>. Model Preprocessing offers four rules for these values. The rules are half the limit, the limit, 0, or no replacement. No rule is preset. A value above an upper limit, such as <code>&gt;100</code>, becomes the limit. A cell such as <code>ND</code>, which states no limit, becomes a blank. New rows on the Inference page get the rule of the training file. A high share of values below the limit biases the statistics of that column.</p>
+                    </div>
+                </div>
+                <div class="doc-feature-card">
+                    <div>
+                        <h4>Log Target</h4>
+                        <p>For regression, Target Transform under Scaling offers None and Log (base 10). With Log, the model fits the logarithm of the target and converts each prediction back. Metrics, figures, and predictions stay in the units of the data. Log needs a target above 0 in every row.</p>
+                    </div>
+                </div>
+                <div class="doc-feature-card">
+                    <div>
+                        <h4>Group Column</h4>
+                        <p>Group Column under Train/Test Split takes the column letter of a site, well, or sample ID. All rows of one group go to the same side of the split. AutoML and the hyperparameter search also use grouped folds.</p>
                     </div>
                 </div>
                 <div class="doc-feature-card">
@@ -5747,7 +5770,7 @@
                                     <label for="advancedAllowUnsafe">Run Despite Blocking Findings</label>
                                     <select name="advancedAllowUnsafe" id="advancedAllowUnsafe">
                                         <option value="no">No (stop the run)</option>
-                                        <option value="yes">Yes (train anyway and label the result not valid for decision use)</option>
+                                        <option value="yes">Yes (train anyway and label the result less valid for conclusion making)</option>
                                     </select>
                                 </div>
                                 <div class="scaling-container">

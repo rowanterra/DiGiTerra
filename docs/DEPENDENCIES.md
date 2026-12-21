@@ -2,7 +2,7 @@
 
 ## Python
 
-Python 3.11, 3.12, or 3.13. CI runs the tests on each.
+Python 3.11 or 3.12. CI runs the tests on both. Support for Python 3.13 is planned and waits for a newer NumPy pin.
 
 ## Install
 

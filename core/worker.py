@@ -126,7 +126,7 @@ def _apply_limits(memory_mb: float) -> tuple[bool, str]:
 
     Returns whether the ceiling is in force and, when it is not, why. Nothing is
     logged and nothing continues on a failure: what an unenforceable limit means
-    is the caller's decision, and every caller here refuses to do the work.
+    is for the caller to choose, and every caller here refuses to do the work.
     """
     if not memory_mb or memory_mb <= 0:
         return False, "no memory limit was asked for"
@@ -187,7 +187,7 @@ def run_isolated(func, *args, memory_mb: float | None = None, timeout_s: float |
 
     A step that asks for a memory ceiling this platform will not apply raises
     WorkerLimitUnavailable and no child is started. A caller that wants the work
-    done without a ceiling asks for one of zero, which is a decision rather than a
+    done without a ceiling asks for one of zero, which is a stated choice rather than a
     silent degradation.
     """
     memory_mb = DEFAULT_MEMORY_MB if memory_mb is None else memory_mb

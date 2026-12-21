@@ -3,7 +3,7 @@
 [![tests](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml/badge.svg)](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-forestgreen.svg)](https://github.com/rowanterra/DiGiTerra/blob/main/LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25490756.svg)](https://doi.org/10.5281/zenodo.25490756)
-![Python 3.11 to 3.13](https://img.shields.io/badge/python-3.11%20to%203.13-forestgreen.svg)
+![Python 3.11 to 3.12](https://img.shields.io/badge/python-3.11%20to%203.12-forestgreen.svg)
 
 DiGiTerra is a Flask application for data exploration, preprocessing, model training, and inference on tabular data (CSV, delimited text, Excel, and Parquet files). A desktop wrapper runs the same application on macOS, Windows, and Linux.
 
@@ -23,7 +23,7 @@ pip install -r requirements.txt
 
 The desktop window is drawn by the web view of the operating system (pywebview). Windows needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes. Linux needs GTK 3, WebKit2GTK, and PyGObject, and `docs/BUILD_INSTRUCTIONS.md` lists the packages. macOS needs no extra package. The two browser commands need none of these.
 
-The guided page has four steps: upload a table, choose the target, train a model, and read the result. Full mode shows additional model and preprocessing options. `docs/SIMPLE_INTERFACE_DESIGN.md` describes the design.
+The guided page has four steps: upload a table, choose the target, train a model, and read the result. Full mode shows additional model and preprocessing options.
 
 Tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`, or with `make test`. `make check` runs lint, tests, bundle check, and requirements check.
 
@@ -45,7 +45,9 @@ The prebuilt application includes Python and the Python packages that DiGiTerra 
 
 | Topic | File |
 |-------|------|
-| Workflow, settings, repository layout, environment variables | `docs/documentation.md` |
+| How to use the application | The Documentation tab in the application |
+| Web server, environment variables, command-line scripts | `docs/CONFIGURATION.md` |
+| Repository layout | `.github/CONTRIBUTING.md` |
 | Verification records, run records, model bundles | `docs/VERIFICATION.md` |
 | Desktop build for each platform | `docs/BUILD_INSTRUCTIONS.md` |
 | Docker and Helm | `deploy/README.md` |

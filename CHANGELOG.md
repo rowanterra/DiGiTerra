@@ -7,6 +7,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A run trained past a blocking data check is labeled "less valid for conclusion making" on the results page, in the report, and in the run record (`data_checks.status`).
+- The in-app Documentation tab names the `Predicted_` and `probability_` columns of the prediction file.
+- `docs/documentation.md` is removed. The Documentation tab in the application now covers detection limits, the log target, the group column, the seed, and every prediction-file column. Server settings and command-line scripts are in `docs/CONFIGURATION.md`, and the code map is in `.github/CONTRIBUTING.md`.
+- Superseded dated records and internal notes are removed from `docs/`. Local home paths are removed from the two test records that stay.
 - An Excel or Parquet file whose column headers are numbers, such as years, failed at upload. Headers are now read as text.
 - The session record on disk keeps the row labels of the data frame, as the record in memory does.
 - The session record on disk writes a log line for a value that it does not keep.
@@ -27,7 +31,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Python 3.13 is supported and is in the CI matrix.
+- Supported Python versions are 3.11 and 3.12. Support for Python 3.13 is planned and waits for a newer NumPy pin.
 - `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` and `SECURITY.md` are in `.github/`. `NOTEBOOK.md`, `RERUN_LOG.md` and `THIRD_PARTY_NOTICES.md` are in `docs/`.
 - The session record of the server profile stays on disk after its session leaves memory, and `docs/SECURITY_REVIEW.md` says so.
 - Lint tool dependencies in `package-lock.json` are updated within their major versions for five advisories. The application does not load these packages.
@@ -254,7 +258,7 @@ Frontend
 - Progress-stream slots: one stream per run and `DIGITERRA_MAX_CONCURRENT_STREAMS` (4) across the process, 429 past either. A process-wide budget for uploaded data, `DIGITERRA_MAX_TOTAL_FRAME_MB` (1024), evicting idle sessions first and refusing with 429 when only sessions with running jobs remain. Searches and feature-selection forests use `cpu_count // DIGITERRA_MAX_CONCURRENT_TRAINING` cores, or `DIGITERRA_JOB_CORES`.
 - Bundles are signed with HMAC-SHA256 under the installation's key (`DIGITERRA_BUNDLE_KEY`, or `bundle_signing.key` generated in the app support directory); import verifies the signature before unpickling and refuses unsigned, altered, or foreign bundles. `scripts/score_bundle.py --trust-unsigned` is the command-line escape.
 - Excel and Parquet files are measured before they are opened: zip member count, inflation ratio, and total inflated size for workbooks; row-group byte sizes from the footer for Parquet, which is then read in batches up to the row cap. `core.helpers.estimate_decoded_bytes` feeds the same numbers to the session budget before the parse, and fitted objects count toward the budget after each run. The desktop launcher sets limits at the scale of one machine instead of disabling them.
-- The data-check override is a server-side switch (`DIGITERRA_ALLOW_UNSAFE_OVERRIDE`, on in the desktop launcher), requires `allowUnsafeReason`, and labels a forced run "not valid for decision use" in the result, manifest, and model card.
+- The data-check override is a server-side switch (`DIGITERRA_ALLOW_UNSAFE_OVERRIDE`, on in the desktop launcher), requires `allowUnsafeReason`, and labels a forced run in the result, manifest, and model card.
 - A column selection that is not of the form `A-D` or `A-D,F,H` is refused in the browser with the offending value named; the server's fallback message states the file's column range in letters.
 - One bounded zip preflight (`core.helpers.preflight_zip`) serves both the workbook reader and the bundle loader: allowed member names, member count, per-member and total decoded caps, inflation ratio, all from the central directory. `read_zip_member_bounded` streams each member and enforces the cap again, since a directory can lie. A bundle is bounded before its signature can be checked, because the signature is over bytes that must first be read.
 - A fitted model is charged against the memory budget with `admit_model` after the fit; when it does not fit, the objects are dropped and the result says inference is unavailable rather than the run being discarded. The counting sink that measures the model lacked `tell`, so the previous release measured nothing.

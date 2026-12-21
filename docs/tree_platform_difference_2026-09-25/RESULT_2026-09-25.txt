@@ -131,7 +131,7 @@ exp_mac_source_default.json, exp_mac_source_off.json, experiment_2026-09-25.txt
 The Mac scripts, build logs, prediction files and the two source-built
 environments stay in DiGiTerra/tree_probe_2026-09-25.
 
-Decision, 2026-09-25
+Outcome, 2026-09-25
 The custom build under "Not done" is rejected. The reproducibility standard is
 conformance to the official scikit-learn on the machine that runs DiGiTerra. A
 DiGiTerra run gives exactly what scikit-learn 1.9.0 gives when called directly on

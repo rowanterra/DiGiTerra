@@ -1,7 +1,7 @@
 # Notebook
 
 Newest entry last. One entry for each task on each day (CMP-004, Table 2).
-Earlier history: `CHANGELOG.md`, `docs/COMMIT_REVIEW_2026-09-04.md`, `docs/differential_test_E1/NOTEBOOK.txt`, and the dated records in `docs/`.
+Earlier history: `CHANGELOG.md`, `docs/differential_test_E1/NOTEBOOK.txt`, the dated records in `docs/`, and the git history.
 
 ## 2026-09-29  Layout brought to CMP-001
 

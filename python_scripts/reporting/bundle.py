@@ -425,12 +425,14 @@ def render_model_card(manifest: dict) -> str:
 
     title = f"{model.get('name', 'model')} on {data.get('filename', 'uploaded data')}"
     if checks.get("forced"):
-        title += " (not valid for decision use)"
+        title += " (less valid for conclusion making)"
     findings_html = ""
     blocking = checks.get("blocking") or []
     warnings = checks.get("warnings") or []
     if blocking:
-        findings_html += "<p class='block'><strong>Not valid for decision use.</strong> Data checks blocked this run "
+        findings_html += (
+            "<p class='block'><strong>Less valid for conclusion making.</strong> Data checks blocked this run "
+        )
         findings_html += "and the override trained it anyway. "
         findings_html += html.escape(" ".join(f["message"] for f in blocking))
         if checks.get("override_reason"):

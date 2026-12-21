@@ -58,13 +58,11 @@ PROSE = (
     "paper/paper.md",
     "CHANGELOG.md",
     ".github/CONTRIBUTING.md",
-    "docs/reviews/AUDIT_RESUME.md",
     "deploy/README.md",
     "examples/README.md",
 )
 PROSE_DIRS = ("docs",)
-# A deposited review, kept as written: it quotes the old interface text it reviewed.
-PROSE_SKIP = ("docs/COMMIT_REVIEW_2026-09-04.md",)
+PROSE_SKIP = ()
 
 STE_PROCEDURAL_WORDS = 20
 STE_DESCRIPTIVE_WORDS = 25
@@ -119,7 +117,7 @@ FIRST_SECOND = ("we", "our", "us", "ours", "my", "mine", "you", "your", "yours")
 # or the word goes.
 # Records of past work (the changelog, review notes, the security review) state what
 # was true then and are not rewritten, so the absolutes check skips them.
-ABSOLUTES_SKIP = ("CHANGELOG.md", "docs/reviews/", "docs/SECURITY_REVIEW.md")
+ABSOLUTES_SKIP = ("CHANGELOG.md", "docs/SECURITY_REVIEW.md")
 ABSOLUTES = ("always", "never", "guaranteed", "guarantees", "identical", "identically", "every machine", "any machine")
 # "I" is checked against the original case, and only where it is used as a pronoun:
 # followed by a space and a lowercase word. Lowercasing the line first made every

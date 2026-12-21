@@ -10,7 +10,7 @@ model settings?
 
 DATA
 Program under test: DiGiTerra, branch audit-fixes at 0942e0c, working tree
-  Terra Cognita LLC/DiGiTerra_audit_2026-09-03/DiGiTerra, run through its own
+  DiGiTerra_audit_2026-09-03/DiGiTerra, run through its own
   browser interface. scikit-learn 1.9.0, numpy 1.26.4, pandas 2.3.3 per
   requirements.txt. The manifest DiGiTerra writes for each run records the
   installed versions; that record is the version statement for the run.
