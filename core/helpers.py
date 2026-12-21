@@ -326,6 +326,11 @@ def read_table_bounded(filepath, max_cells: int = 0, max_frame_mb: float = 0):
     else:
         data = _read_parquet(filepath, max_cells, max_decoded)
 
+    # An Excel or Parquet header can be a number, such as a year. Every later step
+    # addresses a column by its name as text, and the session record stores names as text.
+    if any(not isinstance(name, str) for name in data.columns):
+        data.columns = [str(name) for name in data.columns]
+
     if max_frame_mb:
         frame_mb = float(data.memory_usage(index=True, deep=True).sum()) / (1024 * 1024)
         if frame_mb > max_frame_mb:

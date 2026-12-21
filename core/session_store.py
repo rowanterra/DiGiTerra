@@ -166,11 +166,15 @@ class DiskBackend:
             try:
                 json.dumps(value)
             except (TypeError, ValueError):
-                continue  # not JSON, not a frame, not a fitted object: not kept
+                # Not JSON, not a frame, not a fitted object. The value is not kept, and the log says so.
+                logger.warning(
+                    "Session %s value %r is not kept on disk: type %s", session_id, key, type(value).__name__
+                )
+                continue
             rest[key] = value
         self._write_atomic(d / META_NAME, lambda p: p.write_text(json.dumps(rest, default=str), encoding="utf-8"))
         if frame is not None:
-            self._write_atomic(d / FRAME_NAME, lambda p: frame.to_parquet(p, index=False))
+            self._write_atomic(d / FRAME_NAME, lambda p: frame.to_parquet(p))
         elif (d / FRAME_NAME).exists():
             (d / FRAME_NAME).unlink()
         if objects and objects.get("model") is not None:

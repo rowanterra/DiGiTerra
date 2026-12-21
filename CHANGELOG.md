@@ -5,6 +5,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- An Excel or Parquet file whose column headers are numbers, such as years, failed at upload. Headers are now read as text.
+- The session record on disk keeps the row labels of the data frame, as the record in memory does.
+- The session record on disk writes a log line for a value that it does not keep.
+
 ## [0.2.0] - 2026-12-21
 
 The audit of 2026-12-19 identified the changes below. Regression tests are in `tests/unit/test_fixes_2026_12_19.py`.
