@@ -9,6 +9,7 @@ import re
 import shutil
 import threading
 import time
+import uuid
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -76,6 +77,62 @@ def reset_session_scope(token):
         _session_scope.set(None)
 
 
+# A run writes its files into a staging folder inside the session folder. The files
+# move into the session folder when the run commits. A run that is stopped or that
+# fails removes its staging folder, so the files of the earlier run stay as they were.
+STAGING_PREFIX = ".run_"
+STALE_STAGING_SECONDS = 24 * 3600
+
+_staging_scope: ContextVar = ContextVar("digiterra_vis_staging", default=None)
+
+
+def begin_output_staging():
+    """Send the files that this thread writes into a new staging folder."""
+    session_dir = VIS_DIR.session_dir()
+    cutoff = time.time() - STALE_STAGING_SECONDS
+    for old in session_dir.glob(STAGING_PREFIX + "*"):
+        # A staging folder this old belongs to a process that ended before its run did.
+        try:
+            if old.is_dir() and old.stat().st_mtime < cutoff:
+                shutil.rmtree(old, ignore_errors=True)
+        except OSError:
+            pass
+    name = STAGING_PREFIX + uuid.uuid4().hex[:12]
+    (session_dir / name).mkdir(parents=True, exist_ok=True)
+    _staging_scope.set(name)
+    return name
+
+
+def commit_output_staging() -> int:
+    """Move the staged files into the session folder. Returns the number of files moved."""
+    name = _staging_scope.get()
+    if name is None:
+        return 0
+    _staging_scope.set(None)
+    session_dir = VIS_DIR.session_dir()
+    staging = session_dir / name
+    moved = 0
+    if staging.is_dir():
+        for source in sorted(staging.rglob("*")):
+            if not source.is_file():
+                continue
+            target = session_dir / source.relative_to(staging)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(source, target)
+            moved += 1
+        shutil.rmtree(staging, ignore_errors=True)
+    return moved
+
+
+def discard_output_staging() -> None:
+    """Remove the staging folder of this thread with the files in it."""
+    name = _staging_scope.get()
+    if name is None:
+        return
+    _staging_scope.set(None)
+    shutil.rmtree(VIS_DIR.session_dir() / name, ignore_errors=True)
+
+
 # The session whose output folder was used last. The desktop window has one
 # session, and its Save dialog reads files from the folder of that session alone.
 _LAST_SCOPE = None
@@ -106,7 +163,8 @@ class _ScopedVisDir:
     def _rebase(self, base: Path):
         self._base = Path(base)
 
-    def current(self) -> Path:
+    def session_dir(self) -> Path:
+        """The folder of the session, without the staging folder of a run."""
         scope = _session_scope.get()
         path = self._base if scope is None else self._base / scope
         path.mkdir(parents=True, exist_ok=True)
@@ -114,6 +172,14 @@ class _ScopedVisDir:
             touch_session_dir(path)
             global _LAST_SCOPE
             _LAST_SCOPE = scope
+        return path
+
+    def current(self) -> Path:
+        path = self.session_dir()
+        staging = _staging_scope.get()
+        if staging is not None:
+            path = path / staging
+            path.mkdir(parents=True, exist_ok=True)
         return path
 
     def __truediv__(self, other) -> Path:

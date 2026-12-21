@@ -323,3 +323,163 @@ def test_bundle_refusals_in_the_desktop_app_name_no_environment_variable_or_comm
 
 def test_the_module_keeps_the_names_the_page_and_the_routes_use():
     assert app_model_training.STOPPED_MESSAGE == "The run was stopped."
+
+
+# --- the files of a stopped run -----------------------------------------------------
+
+
+def _folder_state(folder):
+    return {
+        p.relative_to(folder).as_posix(): (p.stat().st_size, p.stat().st_mtime_ns, p.read_bytes())
+        for p in sorted(folder.rglob("*"))
+        if p.is_file()
+    }
+
+
+def test_a_run_stopped_late_leaves_the_files_of_the_finished_run(client, monkeypatch):
+    from python_scripts import config
+
+    _run(client, _frame(), [0, 1, 2], [3], "Ridge")
+    sid = client.get_cookie("digiterra_session").value
+    token = config.set_session_scope(sid)
+    try:
+        folder = config.VIS_DIR.session_dir()
+        before = _folder_state(folder)
+        assert "model_performance.xlsx" in before
+
+        run_id = uuid.uuid4().hex
+        tracker = get_tracker(run_id, sid)
+        original = tracker.begin_commit
+        seen = {}
+
+        def stop_then_commit():
+            # The second run has drawn its plots by now. They are in the staging folder.
+            seen["staged"] = [p.name for p in folder.glob(config.STAGING_PREFIX + "*/*")]
+            tracker.cancel()
+            original()
+
+        monkeypatch.setattr(tracker, "begin_commit", stop_then_commit)
+        run_model_training(run_id, _request([0, 1, 2], [3], "Linear"), sid, state.get_session_storage)
+
+        assert get_result(run_id)["cancelled"] is True
+        assert "model_performance.xlsx" in seen["staged"]
+        assert _folder_state(folder) == before
+        assert list(folder.glob(config.STAGING_PREFIX + "*")) == []
+    finally:
+        config.reset_session_scope(token)
+
+
+def test_a_finished_run_moves_its_files_into_the_session_folder(client):
+    from python_scripts import config
+
+    _run(client, _frame(), [0, 1, 2], [3], "Ridge")
+    sid = client.get_cookie("digiterra_session").value
+    token = config.set_session_scope(sid)
+    try:
+        folder = config.VIS_DIR.session_dir()
+        before = _folder_state(folder)
+        run_id = uuid.uuid4().hex
+        get_tracker(run_id, sid)
+        run_model_training(run_id, _request([0, 1, 2], [3], "Linear"), sid, state.get_session_storage)
+        assert "error" not in get_result(run_id)
+        after = _folder_state(folder)
+        assert after["model_performance.xlsx"][1] > before["model_performance.xlsx"][1]
+        assert list(folder.glob(config.STAGING_PREFIX + "*")) == []
+        assert config.VIS_DIR.current() == folder
+    finally:
+        config.reset_session_scope(token)
+
+
+def test_a_run_that_fails_removes_its_staged_files(client):
+    from python_scripts import config
+
+    _run(client, _frame(), [0, 1, 2], [3], "Ridge")
+    sid = client.get_cookie("digiterra_session").value
+    token = config.set_session_scope(sid)
+    try:
+        folder = config.VIS_DIR.session_dir()
+        before = _folder_state(folder)
+        run_id = uuid.uuid4().hex
+        get_tracker(run_id, sid)
+        run_model_training(run_id, _request([0, 1, 2], [3], "No such model"), sid, state.get_session_storage)
+        assert "error" in get_result(run_id)
+        assert _folder_state(folder) == before
+        assert list(folder.glob(config.STAGING_PREFIX + "*")) == []
+    finally:
+        config.reset_session_scope(token)
+
+
+def test_an_old_staging_folder_is_removed_when_a_run_starts(tmp_path, monkeypatch):
+    import os
+
+    from python_scripts import config
+
+    monkeypatch.setattr(config.VIS_DIR, "_base", tmp_path)
+    token = config.set_session_scope("abc")
+    try:
+        folder = config.VIS_DIR.session_dir()
+        old = folder / (config.STAGING_PREFIX + "old")
+        old.mkdir()
+        (old / "plot.png").write_bytes(b"x")
+        long_ago = time.time() - config.STALE_STAGING_SECONDS - 60
+        os.utime(old, (long_ago, long_ago))
+        recent = folder / (config.STAGING_PREFIX + "recent")
+        recent.mkdir()
+
+        config.begin_output_staging()
+        (config.VIS_DIR / "new.png").write_bytes(b"y")
+        assert not old.exists() and recent.exists()
+        assert not (folder / "new.png").exists()
+        assert config.commit_output_staging() == 1
+        assert (folder / "new.png").read_bytes() == b"y"
+    finally:
+        config.discard_output_staging()
+        config.reset_session_scope(token)
+
+
+# --- progress during a run ----------------------------------------------------------
+
+
+def test_a_classification_run_reports_its_training_and_plot_stages(client):
+    frame = _frame(120)
+    frame["label"] = np.where(frame["y"] > frame["y"].median(), "high", "low")
+    assert (
+        client.post(
+            "/upload",
+            data={"file": (_csv(frame[["a", "b", "c", "label"]]), "c.csv")},
+            content_type="multipart/form-data",
+        ).status_code
+        == 200
+    )
+    sid = client.get_cookie("digiterra_session").value
+    run_id = uuid.uuid4().hex
+    tracker = get_tracker(run_id, sid)
+    seen = []
+    original = tracker.update_stage
+
+    def record(stage, status, progress, message=None):
+        seen.append((stage, status, progress))
+        original(stage, status, progress, message)
+
+    tracker.update_stage = record
+    run_model_training(run_id, _request([0, 1, 2], [3], "Logistic_classifier"), sid, state.get_session_storage)
+    assert "error" not in get_result(run_id), get_result(run_id)
+    training = [p for stage, status, p in seen if stage == "model_training" and status == "running"]
+    assert max(training) >= 70 and len(set(training)) >= 4
+    assert ("model_training", "completed", 100) in seen
+    assert ("visualization", "running", 10) in seen
+    assert ("visualization", "completed", 100) in seen
+
+
+def test_progress_reports_the_time_since_the_last_change():
+    tracker = progress_tracker.ProgressTracker("p")
+    tracker.start()
+    assert tracker.get_progress()["seconds_in_step"] == 0
+    tracker.update_stage("model_training", "running", 30, "Training")
+    tracker.last_change_time -= 40
+    assert 40 <= tracker.get_progress()["seconds_in_step"] < 42
+    # The same update again is no change, so the time continues.
+    tracker.update_stage("model_training", "running", 30, "Training")
+    assert tracker.get_progress()["seconds_in_step"] >= 40
+    tracker.update_stage("model_training", "running", 70, "Predicting")
+    assert tracker.get_progress()["seconds_in_step"] < 2

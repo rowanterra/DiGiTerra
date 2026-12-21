@@ -1,7 +1,7 @@
 """Where a session's data lives.
 
 Frames and fitted models have been held in a dictionary in this process, which is
-why gunicorn runs one worker: a second worker would answer requests about a
+why the web server runs one process: a second worker would answer requests about a
 session it cannot see. That is a limit on how a deployment can be run, and the
 same limit applies to the rate-limit buckets and to a job queue.
 

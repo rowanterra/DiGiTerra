@@ -114,6 +114,15 @@ def run_classification(
     if "modeling_mode" in kwargs:
         modeling_mode = kwargs["modeling_mode"]
 
+    progress_tracker = kwargs.get("progress_tracker")
+
+    def _stage(stage, status, progress, message):
+        # A stage update is also the point where a stopped run ends.
+        if progress_tracker:
+            progress_tracker.update_stage(stage, status, progress, message)
+
+    _stage("model_training", "running", 5, f"Preparing data for {model_name}...")
+
     if target_variables is None:
         raise ValueError("Classification requires an explicit target_col.")
 
@@ -230,6 +239,7 @@ def run_classification(
         y_train_int = _encode_ordinal_target(y_train, label_to_int)
         _encode_ordinal_target(y_test, label_to_int)
 
+    _stage("model_training", "running", 15, "Transforming features...")
     # RAW splits for transformer
     X_train_raw = ddf.loc[X_train.index, nump + catp + textp].copy()
     # The spread of each raw predictor in the training rows, for the inference page.
@@ -327,6 +337,7 @@ def run_classification(
             "If the target still has blanks, run autodetect again with Targets selected."
         )
     if hyperparameter_search != "none":
+        _stage("hyperparameter_search", "running", 0, f"Starting {hyperparameter_search} search...")
         model = apply_hyperparameter_search(
             model,
             X_train_s,
@@ -337,12 +348,16 @@ def run_classification(
             n_iter=search_n_iter,
             problem_type="classification",
             model_name=model_name,
+            progress_tracker=progress_tracker,
             seed=seed,
         )
+        _stage("hyperparameter_search", "completed", 100, "Hyperparameter search complete")
     else:
+        _stage("model_training", "running", 30, f"Training {model_name} model...")
         model.fit(X_train_s, fit_y)
 
     # Evaluate
+    _stage("model_training", "running", 70, "Generating predictions...")
     y_pred = model.predict(X_test_s)
     if ordinal_classes is not None and int_to_label is not None:
         # Map integer predictions back to original bin labels for report and display
@@ -360,6 +375,7 @@ def run_classification(
         y_pred_1d = np.asarray(y_pred).ravel()
     report = classification_report(y_test_1d, y_pred_1d, output_dict=True)
     cm = confusion_matrix(y_test_1d, y_pred_1d, labels=classes)
+    _stage("model_training", "running", 85, "Calculating performance metrics...")
     # The most common training class, scored on the same validation rows.
     try:
         baseline_info = classification_baseline(y_train, y_test_1d, report.get("accuracy"))
@@ -406,6 +422,8 @@ def run_classification(
         "additional_metrics": additional_metrics,
     }
 
+    _stage("model_training", "completed", 100, "Model training complete")
+    _stage("visualization", "running", 10, "Generating visualizations...")
     pdf_pages = PdfPages(VIS_DIR / "visualizations.pdf")
     svctrue = False
     if model_name == "SVC":
@@ -414,6 +432,7 @@ def run_classification(
     export_plots(art, pdf_pages, units=units, svctrue=svctrue)
 
     pdf_pages.close()
+    _stage("visualization", "completed", 100, "Visualizations generated")
 
     logger.info("Classification pipeline completed")
     quantileBinResults = ""

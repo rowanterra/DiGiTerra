@@ -1,17 +1,15 @@
 """Measure whether an open progress stream blocks other requests.
 
-Starts gunicorn twice against this repository, once with the default synchronous
-worker and once with the threaded worker the Dockerfile uses, runs a training job
-in each, holds its progress stream open, and times an unrelated GET of the index
-page. Recorded on 2026-09-03 in the audit container: the synchronous worker did
-not answer within ten seconds, the threaded worker answered in 0.01 s.
+Starts waitress twice against this repository, once with one thread and once with
+the eight threads the Dockerfile uses, runs a training job in each, holds its
+progress stream open, and times an unrelated GET of the index page.
 
-Run with any interpreter that has the project and gunicorn installed; the
+Run with any interpreter that has the project and waitress installed; the
 repository root is found from this file and the ports are allocated free:
 
     python scripts/check_stream_starvation.py [--threshold 5.0]
 
-Exit code 0 when the threaded worker answers within the threshold and 1
+Exit code 0 when the eight-thread server answers within the threshold and 1
 otherwise, so the script can run as a CI check.
 """
 
@@ -48,18 +46,10 @@ def start(worker_class, port):
     args = [
         sys.executable,
         "-m",
-        "gunicorn",
-        "--bind",
-        f"127.0.0.1:{port}",
-        "--workers",
-        "1",
-        "--timeout",
-        "300",
-        "--log-level",
-        "error",
+        "waitress",
+        f"--listen=127.0.0.1:{port}",
+        "--threads=8" if worker_class == "threads=8" else "--threads=1",
     ]
-    if worker_class == "gthread":
-        args += ["--worker-class", "gthread", "--threads", "8"]
     p = subprocess.Popen(args + ["app:app"], env=env, cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(60):
         try:
@@ -152,7 +142,7 @@ def run(worker_class, port):
         except Exception as e:
             code = f"blocked ({type(e).__name__})"
         dt = time.time() - t0
-        print(f"{worker_class:8s}  unrelated GET / -> {code}  in {dt:.2f}s")
+        print(f"{worker_class:9s}  unrelated GET / -> {code}  in {dt:.2f}s")
         return dt, code
     finally:
         server.kill()
@@ -163,17 +153,17 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Measure whether an open progress stream blocks other requests.")
     ap.add_argument("--threshold", type=float, default=5.0, help="seconds the unrelated request may take")
     args = ap.parse_args()
-    sync_dt, sync_code = run("sync", free_port())
-    gt_dt, gt_code = run("gthread", free_port())
+    sync_dt, sync_code = run("threads=1", free_port())
+    gt_dt, gt_code = run("threads=8", free_port())
     print()
     blocked = isinstance(sync_code, str) or sync_dt > args.threshold
-    print("sync worker  :", "blocked" if blocked else f"served in {sync_dt:.2f}s")
+    print("one thread   :", "blocked" if blocked else f"served in {sync_dt:.2f}s")
     gt_blocked = isinstance(gt_code, str) or gt_dt > args.threshold
-    print("gthread      :", "blocked" if gt_blocked else f"served in {gt_dt:.2f}s")
+    print("eight threads:", "blocked" if gt_blocked else f"served in {gt_dt:.2f}s")
     if gt_code != 200 or gt_dt >= args.threshold:
-        print("FAIL: gthread did not serve the unrelated request", file=sys.stderr)
+        print("FAIL: eight threads did not serve the unrelated request", file=sys.stderr)
         return 1
-    print("\nPASS: with gthread an open stream does not block other requests.")
+    print("\nPASS: with eight threads an open stream does not block other requests.")
     return 0
 
 

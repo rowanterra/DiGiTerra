@@ -44,6 +44,9 @@ class ProgressTracker:
         # after which a stop comes too late.
         self.cancelled = False
         self.committed = False
+        # When the stage, its progress, or its message last changed. One long fit sends
+        # no update until it returns, and the page shows the time since this moment.
+        self.last_change_time = None
 
     def start(self):
         """Mark the start of processing."""
@@ -80,11 +83,15 @@ class ProgressTracker:
         self.checkpoint()
         with self.lock:
             if stage in self.stages:
-                self.stages[stage]["status"] = status
-                self.stages[stage]["progress"] = max(0, min(100, progress))
+                entry = self.stages[stage]
+                before = (self.current_stage, entry["status"], entry["progress"], entry["message"])
+                entry["status"] = status
+                entry["progress"] = max(0, min(100, progress))
                 if message:
-                    self.stages[stage]["message"] = message
+                    entry["message"] = message
                 self.current_stage = stage
+                if before != (stage, entry["status"], entry["progress"], entry["message"]):
+                    self.last_change_time = time.time()
                 self._update_overall_progress()
 
     def set_stage_enabled(self, stage: str, enabled: bool):
@@ -154,6 +161,7 @@ class ProgressTracker:
                 "stages": self.stages.copy(),
                 "estimated_time_remaining": self.estimated_time_remaining,
                 "elapsed_time": time.time() - self.start_time if self.start_time else 0,
+                "seconds_in_step": time.time() - self.last_change_time if self.last_change_time else 0,
             }
 
     def fail(self, message: str):

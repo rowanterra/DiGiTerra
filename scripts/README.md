@@ -11,7 +11,7 @@ usage line is in the docstring at the top of the file.
 | `check_artifact_roundtrip.py` | Writes and reads every estimator through the bundle format and compares predictions before and after. |
 | `check_language.py` | Checks the repository text against the two writing standards that CI enforces. |
 | `check_requirements.py` | Imports each package in `requirements.txt` and reports the ones that fail. |
-| `check_stream_starvation.py` | Measures whether an open progress stream blocks other requests under gunicorn. |
+| `check_stream_starvation.py` | Measures whether an open progress stream blocks other requests under waitress. |
 | `compare_roundtrip_records.py` | Compares two round-trip records, for example from Linux and from macOS, and marks tree models that differ by processor type. |
 | `compare_trainer_defaults.py` | Compares the estimator each trainer builds from an empty form with the scikit-learn defaults. |
 | `make_doc_banner.py` | Draws the contour banner of the Documentation view. |

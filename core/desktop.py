@@ -285,6 +285,25 @@ def _show_error_window(message: str) -> None:
     webview.start()
 
 
+# The question the window asks when it is closed while a model run is in progress.
+CLOSE_DURING_RUN_QUESTION = "A model run is in progress. Closing the window ends the run. Close the window?"
+
+
+def ask_before_close_during_run(window) -> None:
+    """Closing handler. The window asks for confirmation only while a run is in progress.
+
+    The window library reads confirm_close after the closing handlers return, so the
+    value set here decides whether the question appears for this close.
+    """
+    try:
+        from core import jobs
+
+        window.confirm_close = jobs.active_count() > 0
+    except Exception as error:
+        logging.warning("The run state could not be read at window close: %s", error)
+        window.confirm_close = False
+
+
 def main():
     debug = os.environ.get("DIGITERRA_DEBUG") == "1"
     _configure_logging(debug)
@@ -327,8 +346,10 @@ def main():
             height=860,
             min_size=(1024, 768),
             resizable=True,
+            localization={"global.quitConfirmation": CLOSE_DURING_RUN_QUESTION},
         )
         api._window = window
+        window.events.closing += lambda: ask_before_close_during_run(window)
         # Fallback for Save: let the web view hand a download to the system when
         # the js_api bridge is not available.
         webview.settings["ALLOW_DOWNLOADS"] = True

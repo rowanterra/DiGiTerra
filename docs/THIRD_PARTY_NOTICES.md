@@ -9,7 +9,7 @@ gave no expression; the full license text of each package is in its own distribu
 | Package | Version | License | Source |
 | --- | --- | --- | --- |
 | flask | 3.1.3 | BSD-3-Clause | https://github.com/pallets/flask/ |
-| gunicorn | 23.0.0 | MIT | https://gunicorn.org |
+| waitress | 3.0.2 | ZPL-2.1 | https://github.com/Pylons/waitress |
 | matplotlib | 3.11.1 | Python Software Foundation License | https://matplotlib.org |
 | numpy | 1.26.4 | BSD License | https://numpy.org |
 | openpyxl | 3.1.5 | MIT | https://openpyxl.readthedocs.io |

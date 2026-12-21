@@ -12,6 +12,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- The container runs waitress in place of gunicorn. waitress gives a thread only to a complete request, so connections that send their request slowly no longer stop the server. In the test of 2026-12-21, `/health` answered with 150 such connections open, where gunicorn with eight threads gave no answer with 8.
+- In the server profile the application writes one access line for each request, with the identity, to the `digiterra.access` logger. `DIGITERRA_ACCESS_LOG=0` turns the line off.
 - Where an identity is required, the session cookie has a signature over the session id and the user name. Another user's cookie, or an id the server did not issue, gets a new session. A request refused with 401 sets no cookie.
 - The CSRF token is a signature over the session id. A cookie and header that another party chose do not pass.
 - `DIGITERRA_ALLOWED_HOSTS` lists the host names the server answers to. The desktop profile answers only to a loopback host name.
@@ -54,6 +56,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The desktop Save dialog keeps the file extension. A name that the dialog cut, or a name typed without the extension, is saved with the extension of the file, and a message on the page gives the saved name.
 - A cancelled Save dialog writes no error into the log.
 - A save that fails shows a message on the page with the reason.
+- A run that is stopped or that fails leaves the plots and files of the earlier run in place. A run writes its files into a staging folder inside the session folder, and the files move into the session folder when the run finishes.
+- A classification run reports its training and plot stages. The Model Training stage stayed at 0% until the run ended.
+- A step that has run for 10 seconds or more shows its running time under the stage, so one long fit does not look stopped.
+- The desktop window asks for confirmation when the window is closed while a model run is in progress.
 
 ## [0.2.2] - 2026-12-21
 

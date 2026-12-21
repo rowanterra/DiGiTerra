@@ -2,7 +2,7 @@
 
 This page describes the security controls in the code and the open items. `tests/unit/test_docs.py` fails when the code reads a `DIGITERRA_*` variable that neither this page nor `docs/CONFIGURATION.md` names.
 
-DiGiTerra runs as a single-user desktop application and as a web app behind gunicorn, and the two need different defaults. `DIGITERRA_PROFILE` selects one set of defaults, so an operator does not have to set each control separately.
+DiGiTerra runs as a single-user desktop application and as a web app under waitress, and the two need different defaults. `DIGITERRA_PROFILE` selects one set of defaults, so an operator does not have to set each control separately.
 
 ## Deployment profile
 
@@ -60,7 +60,7 @@ The sweep and memory eviction do not delete the session record that the server p
 
 `GET /progress/<id>` in `routes/main.py` returns 404 for an id with no tracker and for an id that another browser session started, because each tracker records the session cookie that created the tracker. At most 256 trackers exist at once (`MAX_TRACKED_SESSIONS` in `python_scripts/preprocessing/progress_tracker.py`).
 
-An open stream uses a worker thread. The Dockerfile runs gunicorn with one worker process and `--worker-class gthread --threads 8`, which keeps session state in one process and still answers other requests while a stream is open. The default synchronous worker blocks other requests. `scripts/check_stream_starvation.py` measures both: in the record of 2026-09-03, an unrelated request had no answer within ten seconds under the synchronous worker and was answered in 0.01 s under the threaded worker. A stream closes without an error after `DIGITERRA_PROGRESS_TIMEOUT_SECONDS` (900), and the browser's EventSource reconnects, so a longer run still returns its result.
+An open stream uses a worker thread. The Dockerfile runs waitress with one process and `--threads=8`, which keeps session state in one process and still answers other requests while a stream is open. One thread blocks other requests. `scripts/check_stream_starvation.py` measures both: in the record of 2026-12-21, an unrelated request had no answer within ten seconds with one thread and was answered in under 0.01 s with eight threads. A stream closes without an error after `DIGITERRA_PROGRESS_TIMEOUT_SECONDS` (900), and the browser's EventSource reconnects, so a longer run still returns its result.
 
 Streams take a slot from `core/jobs.py`, one per training id and at most `DIGITERRA_MAX_CONCURRENT_STREAMS` (default 4, half the thread pool) per process. A request over either limit returns 429. The slot is released when the generator ends or the response closes, so a client that stops reading does not keep the slot. `tests/unit/test_capacity.py` opens two streams under a limit of two and checks that a third stream and a duplicate are refused, that an unrelated request is answered, and that closing a stream frees its slot.
 
@@ -157,11 +157,11 @@ The signature and the type allowlist are separate checks. The signature refuses 
 
 ## Container
 
-`deploy/docker/Dockerfile` builds from `python:3.11-slim`, creates an `app` user, and switches to that user before `CMD`. Gunicorn binds `0.0.0.0:5000` with one worker. The image is Linux, which enforces `RLIMIT_AS`. The application refuses to run the server profile directly on a macOS host.
+`deploy/docker/Dockerfile` builds from `python:3.11-slim`, creates an `app` user, and switches to that user before `CMD`. waitress listens on `0.0.0.0:5000` with one process. The image is Linux, which enforces `RLIMIT_AS`. The application refuses to run the server profile directly on a macOS host.
 
 The image and the Helm chart set `DIGITERRA_PROFILE=server`. Before 0.1.1 neither set the profile, so a container started in the desktop profile with no sign-in, CSRF token, or rate limit. In the server profile with no identity source, all requests except `/health` and static files return 401. The Helm probes use `/health`. Secrets reach the pod from the Kubernetes Secret named in `existingSecret`.
 
-A reverse proxy in front of the container is required. The gthread worker gives a thread to a connection while the request is read, and gunicorn has no time limit for that read. In the test of 2026-12-21, eight connections that did not finish their headers stopped every other request, `/health` included, until the connections closed. A proxy that reads the whole request before passing the request on, with time limits for the header and the body, removes this. nginx does so by default (`proxy_request_buffering on`, `client_header_timeout`, `client_body_timeout`). The gunicorn port must not be reachable except through the proxy.
+A reverse proxy in front of the container is recommended. Under gunicorn with the threaded worker, eight connections that did not finish their headers stopped every other request, `/health` included, in the test of 2026-12-21. The web server is now waitress, which reads a request in its input loop and gives a thread only to a complete request. In the same test under waitress with the Dockerfile settings, `/health` answered in 0.002 s with 8, 50, and 150 such connections open, and a model run with its progress stream finished. A slow connection still counts toward `--connection-limit` (1000): with the waitress default of 100, `/health` had no answer once 150 slow connections were open. A proxy that reads the whole request before passing the request on, with time limits for the header and the body, removes this remaining exposure. nginx does so by default (`proxy_request_buffering on`, `client_header_timeout`, `client_body_timeout`).
 
 ## Response headers
 

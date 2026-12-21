@@ -1,6 +1,6 @@
 # Desktop build instructions
 
-This page covers the desktop build on macOS, Windows, and Linux, and the web deployment with Docker or gunicorn.
+This page covers the desktop build on macOS, Windows, and Linux, and the web deployment with Docker or waitress.
 
 Build commands run from the project root (the directory with `app.py`, `requirements.txt`, and `build/`), because the PyInstaller spec files resolve paths relative to the project root.
 
@@ -10,8 +10,8 @@ Build commands run from the project root (the directory with `app.py`, `requirem
 |-----|---------|-----------|
 | Desktop app (macOS, Windows, Linux) | PyInstaller build, then distribute the `.app` or the `DiGiTerra/` folder | this file |
 | Web app, development | `python app.py` at http://127.0.0.1:5000 | README.md |
-| Web app, production | gunicorn with one worker (session state is in process memory) | docs/CONFIGURATION.md |
-| Web app, container | Docker or Helm, with gunicorn inside the image | deploy/README.md |
+| Web app, production | waitress with one process (session state is in process memory) | docs/CONFIGURATION.md |
+| Web app, container | Docker or Helm, with waitress inside the image | deploy/README.md |
 
 Under a URL prefix (`URL_PREFIX=digiterra` in Docker), the app serves both `/` and `/digiterra/`, so health checks and reverse-proxy mounts work at either path.
 

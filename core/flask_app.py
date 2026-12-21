@@ -49,7 +49,13 @@ logger = _configure_logging()
 from core import jobs  # noqa: E402  logging must be configured before the routes import
 from core.constants import DEFAULT_MAX_UPLOAD_MB  # noqa: E402  logging must be configured before the routes import
 from core.errors import register_error_handlers  # noqa: E402  logging must be configured before the routes import
-from core.security import auth_required, read_signed_session, resolve_identity, sign_session  # noqa: E402
+from core.security import (  # noqa: E402
+    auth_required,
+    is_server_profile,
+    read_signed_session,
+    resolve_identity,
+    sign_session,
+)
 from core.security import install as install_security  # noqa: E402  logging is configured above
 from core.state import flush as state_flush  # noqa: E402  logging is configured above
 from core.state import session_cookie_name  # noqa: E402  logging must be configured before the routes import
@@ -129,6 +135,42 @@ def _set_session_cookie(response):
             "on",
         }
         response.set_cookie(session_cookie_name(), new_id, httponly=True, samesite="Lax", secure=secure)
+    return response
+
+
+_access_log = logging.getLogger("digiterra.access")
+
+
+def access_line(remote, identity, method, path, status, length) -> str:
+    """One access line. The query string is left out, and control characters are removed."""
+
+    def clean(value):
+        text = "-" if value in (None, "") else str(value)
+        return "".join(ch for ch in text if ch.isprintable() and ch != '"')[:200]
+
+    return f'{clean(remote)} {clean(identity)} "{clean(method)} {clean(path)}" {status} {clean(length)}'
+
+
+@app.after_request
+def _write_access_line(response):
+    # waitress writes no access log, so the server profile writes the line here.
+    # DIGITERRA_ACCESS_LOG=0 turns the line off, for a proxy that keeps the access log.
+    if is_server_profile() and os.environ.get("DIGITERRA_ACCESS_LOG", "1").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }:
+        _access_log.info(
+            access_line(
+                request.remote_addr,
+                getattr(g, "session_identity", None),
+                request.method,
+                request.path,
+                response.status_code,
+                response.calculate_content_length(),
+            )
+        )
     return response
 
 

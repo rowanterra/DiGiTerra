@@ -6,13 +6,13 @@ This page covers running DiGiTerra as a web service or from the command line. Th
 
 `python app.py` starts the Flask development server on `127.0.0.1:5000`. `DIGITERRA_HOST` and `DIGITERRA_PORT` override the address.
 
-For production, gunicorn with one worker:
+For production, waitress with eight threads:
 
 ```bash
-gunicorn --bind 0.0.0.0:5000 --workers 1 --worker-class gthread --threads 8 --timeout 120 app:app
+waitress-serve --listen=0.0.0.0:5000 --threads=8 --connection-limit=1000 --channel-timeout=60 app:app
 ```
 
-Rate limits and part of the run coordination are in process memory, so the command starts one worker. The `desktop` profile also keeps session data in process memory, and the `server` profile writes session data to disk.
+Rate limits and part of the run coordination are in process memory, and waitress runs one process. In the server profile the application writes one access line for each request, with the identity, to the `digiterra.access` logger. The `desktop` profile also keeps session data in process memory, and the `server` profile writes session data to disk.
 
 `URL_PREFIX` serves the app under a prefix as well as at the root:
 
@@ -105,6 +105,7 @@ Authentication and request limits
 | `DIGITERRA_SHARED_SECRET` | none | Token accepted in the `X-DiGiTerra-Token` header. |
 | `DIGITERRA_REQUIRE_CSRF` | off (on under `server`) | Require the CSRF token on requests that change state. |
 | `DIGITERRA_COOKIE_SECURE` | off | Mark cookies as Secure when the request itself is not HTTPS. |
+| `DIGITERRA_ACCESS_LOG` | on | In the server profile, write one line for each request to the `digiterra.access` logger: address, identity, method, path, status, and size. `0` turns the line off. |
 | `DIGITERRA_RATE_LIMIT` | off (on under `server`) | Limit requests per client. |
 | `DIGITERRA_RATE_PER_MINUTE` | `120` | Sustained request rate per client. |
 | `DIGITERRA_RATE_BURST` | `40` | Requests allowed in a burst. |

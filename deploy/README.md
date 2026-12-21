@@ -24,7 +24,7 @@ docker run --rm -p 127.0.0.1:5000:5000 -e DIGITERRA_PROFILE=desktop digiterra:lo
 
 The app answers at `http://localhost:5000`. The image sets `URL_PREFIX=digiterra`, so the app also answers at `http://localhost:5000/digiterra/`. Both the root and the prefixed routes serve the page, so health checks and reverse proxies can use either.
 
-The Dockerfile `CMD` binds gunicorn to port 5000 with one worker process and eight threads.
+The Dockerfile `CMD` starts waitress on port 5000 with one process and eight threads.
 
 ## Kubernetes with Helm
 
@@ -69,7 +69,7 @@ For the rate limit to count each client behind the proxy, the proxy address must
 
 ### Reverse proxy
 
-The container must run behind a reverse proxy, and the gunicorn port must not be reachable in another way. gunicorn has no time limit for reading a request, so eight connections that send their request slowly occupy the eight threads and stop the server. A proxy that buffers the request and sets header and body time limits prevents this. nginx and the nginx Ingress controller buffer requests by default. For nginx, the settings are `proxy_request_buffering on`, `client_header_timeout`, and `client_body_timeout`.
+The container is meant to run behind a reverse proxy. waitress reads a request in its input loop and gives a thread only to a complete request, so a connection that sends its request slowly does not occupy one of the eight threads. Such a connection still counts toward `--connection-limit` (1000 in the Dockerfile), and waitress closes a connection with no activity after `--channel-timeout` (60 seconds). A proxy that buffers the request and sets header and body time limits removes the remaining exposure. nginx and the nginx Ingress controller buffer requests by default. For nginx, the settings are `proxy_request_buffering on`, `client_header_timeout`, and `client_body_timeout`.
 
 ### Persistence
 
@@ -108,7 +108,7 @@ helm upgrade --install digiterra deploy/helm/digiterra \
 
 - `replicaCount`: number of pods. Keep the default of 1. Sessions, trained models, and rate-limit counters are in process memory, so a second replica does not see the first one's sessions.
 - `image.repository`, `image.tag`: image to run. The repository has no default.
-- `service.port`: Service port and `containerPort` (default 5000). The Dockerfile `CMD` binds gunicorn to 5000, so a different value needs a matching change to the Dockerfile.
+- `service.port`: Service port and `containerPort` (default 5000). The Dockerfile `CMD` starts waitress on 5000, so a different value needs a matching change to the Dockerfile.
 - `persistence.enabled`, `persistence.size`, `persistence.storageClassName`: PVC settings.
 - `ingress.enabled`, `ingress.className`, `ingress.hosts`, `ingress.tls`: Ingress settings.
 - `resources`: CPU and memory requests and limits (default request 500m and 2Gi, limit 2 CPUs and 4Gi).
@@ -117,7 +117,7 @@ helm upgrade --install digiterra deploy/helm/digiterra \
 
 ## Production settings
 
-- Workers: one gunicorn worker process, because session state is in process memory, with `--worker-class gthread --threads 8` so an open progress stream does not hold up other requests. The thread count is the ceiling on concurrent requests, including open streams.
+- Workers: one waitress process, because session state is in process memory, with `--threads=8` so an open progress stream does not hold up other requests. The thread count is the ceiling on concurrent requests, including open streams.
 - HTTPS: a reverse proxy or an Ingress with TLS in front of the app.
 - Secrets: none in the repository. `DIGITERRA_BUNDLE_KEY` and `DIGITERRA_SHARED_SECRET` come from a Kubernetes Secret (`existingSecret`) or the environment.
 - Response headers: every response has Content-Security-Policy, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, and Permissions-Policy, set in `core/security.py`.

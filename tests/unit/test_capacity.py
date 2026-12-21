@@ -1,7 +1,7 @@
 """Process-wide capacity controls: progress-stream slots, the data budget, cores per job.
 
 These answer the second implementation review: eight open streams could hold
-every gthread request thread; thirty-two rotated cookies could hold thirty-two
+every request thread; thirty-two rotated cookies could hold thirty-two
 near-limit frames; two runs could each ask for every core.
 """
 

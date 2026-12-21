@@ -168,3 +168,48 @@ def test_the_page_shows_the_message_of_a_save():
     source = (Path(__file__).resolve().parents[2] / "static" / "js" / "core.js").read_text(encoding="utf-8")
     assert "showSaveNotice(result.message, !result.saved)" in source
     assert "File save was cancelled or failed" not in source
+
+
+# --- closing the window during a run --------------------------------------------------
+
+
+def test_the_window_asks_before_it_closes_only_while_a_run_is_in_progress():
+    from types import SimpleNamespace
+
+    from core import desktop, jobs
+
+    window = SimpleNamespace(confirm_close=False)
+    desktop.ask_before_close_during_run(window)
+    assert window.confirm_close is False
+
+    jobs.acquire("close-test-session", "close-test-run")
+    try:
+        desktop.ask_before_close_during_run(window)
+        assert window.confirm_close is True
+    finally:
+        jobs.release("close-test-session", "close-test-run")
+    desktop.ask_before_close_during_run(window)
+    assert window.confirm_close is False
+
+
+def test_the_close_question_reaches_the_window_library_and_names_the_run():
+    import inspect
+
+    from core import desktop
+
+    source = inspect.getsource(desktop.main)
+    assert '"global.quitConfirmation": CLOSE_DURING_RUN_QUESTION' in source
+    assert "window.events.closing +=" in source
+    assert "run is in progress" in desktop.CLOSE_DURING_RUN_QUESTION
+
+
+def test_the_closing_event_runs_the_handler_before_the_library_reads_the_setting():
+    # The handler has to finish before the platform code reads confirm_close.
+    from webview.window import Window
+
+    window = Window("uid", "DiGiTerra", "about:blank", localization={"global.quitConfirmation": "q"})
+    seen = []
+    window.events.closing += lambda: seen.append("handler")
+    cancelled = window.events.closing.set()
+    assert seen == ["handler"] and cancelled is False
+    assert window.localization_override == {"global.quitConfirmation": "q"}

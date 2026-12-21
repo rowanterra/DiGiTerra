@@ -375,6 +375,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
     store = StagedStore(session_store)
 
     try:
+        # The plots and files of the run go into a staging folder until the run commits.
+        _config.begin_output_staging()
         # Input validation
         missing_fields = [field for field in REQUIRED_TRAINING_FIELDS if field not in data]
         if missing_fields:
@@ -1548,6 +1550,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # From here the run writes its results. A stop that arrived earlier ends the run
         # now with nothing written into the session. A stop that arrives later is refused.
         tracker.begin_commit()
+        _config.commit_output_staging()
         store = store.commit()
 
         # The run record: what ran, on which bytes, with which versions, and what came out.
@@ -1621,3 +1624,6 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # fail() drives progress to the terminal value so the stream delivers this
         # result. Removing the tracker here would delete the result with it.
         tracker.fail(str(e))
+    finally:
+        # A run that did not commit leaves the files of the earlier run as they were.
+        _config.discard_output_staging()

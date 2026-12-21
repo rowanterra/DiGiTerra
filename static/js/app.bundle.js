@@ -7388,6 +7388,7 @@ processForm.addEventListener('submit', async (e) => {
     }
     
     // Function to update progress display
+    const STEP_TIME_NOTE_SECONDS = 10;
     function updateProgressDisplay(progress, container) {
         if (typeof narrativeSetStages === 'function') narrativeSetStages(progress);
         if (!container || !progress) return;
@@ -7411,6 +7412,15 @@ processForm.addEventListener('submit', async (e) => {
             return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
         };
         
+        // One long fit or search sends no update until it returns. The running stage
+        // then shows how long the step has taken, so the page does not look stopped.
+        const secondsInStep = progress.seconds_in_step || 0;
+        const stepTimeNote = (stageName, stage) => {
+            if (stage.status !== 'running' || stageName !== progress.current_stage) return '';
+            if (secondsInStep < STEP_TIME_NOTE_SECONDS || overallProgress >= 100) return '';
+            return `<div class="progress-stage-message progress-stage-time">This step has run for ${formatTime(secondsInStep)}. The percentage changes when the step ends.</div>`;
+        };
+
         // Generate HTML for stages
         let stagesHtml = '';
         for (const [stageName, stage] of Object.entries(stages)) {
@@ -7429,6 +7439,7 @@ processForm.addEventListener('submit', async (e) => {
                         <span class="progress-stage-percent">${Math.round(stage.progress)}%</span>
                     </div>
                     <div class="progress-stage-message">${stage.message || ''}</div>
+                    ${stepTimeNote(stageName, stage)}
                 </div>
             `;
         }

@@ -425,7 +425,11 @@
       $('progress').value = pct;
       const stage = d.current_stage || d.stage || '';
       const msg = d.message || (d.stages && stage && d.stages[stage] && d.stages[stage].message) || '';
-      $('progressText').textContent = pct + '%' + (stage ? ', ' + stage.replace(/_/g, ' ') : '') + (msg ? ': ' + msg : '');
+      const inStep = Math.floor(d.seconds_in_step || 0);
+      const stepTime = inStep >= 10 && pct < 100
+        ? ' This step has run for ' + (inStep >= 60 ? Math.floor(inStep / 60) + 'm ' : '') + (inStep % 60) + 's.'
+        : '';
+      $('progressText').textContent = pct + '%' + (stage ? ', ' + stage.replace(/_/g, ' ') : '') + (msg ? ': ' + msg : '') + stepTime;
     };
     let dropped = 0;
     es.onerror = () => {
