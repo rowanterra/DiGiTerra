@@ -155,6 +155,24 @@ function narrativeBuildShell() {
     views.className = 'narrative-views';
     while (main.firstChild) views.appendChild(main.firstChild);
 
+    // Shown by CSS only when the window is narrower than the layout was designed for.
+    const note = document.createElement('div');
+    note.id = 'narrowWindowNote';
+    note.className = 'narrow-window-note';
+    note.setAttribute('role', 'note');
+    note.innerHTML = `
+        <p>DiGiTerra is laid out for windows at least 900 pixels wide. At this width the page list moves to the top and some tables and plots are cramped. A wider window or a lower browser zoom restores the side rail.</p>
+        <button type="button" class="narrow-window-close" aria-label="Hide this note">Hide</button>
+    `;
+    try {
+        if (window.sessionStorage.getItem('digiterra-narrow-note') === 'hidden') note.hidden = true;
+    } catch (e) { /* storage blocked */ }
+    note.querySelector('button').addEventListener('click', () => {
+        note.hidden = true;
+        try { window.sessionStorage.setItem('digiterra-narrow-note', 'hidden'); } catch (e) { /* storage blocked */ }
+    });
+    views.insertBefore(note, views.firstChild);
+
     page.appendChild(rail);
     page.appendChild(views);
     main.appendChild(page);
@@ -354,7 +372,7 @@ function narrativeColumnLine() {
     };
     const parts = [];
     if (target) parts.push(`Target ${target.trim().toUpperCase()}${named(target)}`);
-    if (indicators) parts.push(`indicators ${indicators.trim().toUpperCase()}`);
+    if (indicators) parts.push(`features ${indicators.trim().toUpperCase()}`);
     return parts.join(', ');
 }
 
@@ -390,6 +408,25 @@ function narrativeRefreshData() {
     if (count) count.textContent = '1';
 }
 
+/** The scaler name for the rail, with the target transform of a regression. */
+function readScalerSetting() {
+    const scaler = document.getElementById('scaler');
+    if (!scaler) return '';
+    const name = (scaler.options[scaler.selectedIndex] || {}).text || scaler.value;
+    const transform = document.getElementById('targetTransform');
+    const task = (document.getElementById('outputType1') || {}).value;
+    return transform && transform.value === 'log' && task === 'Numeric' ? `${name}, log target` : name;
+}
+
+/** The train and test percentages for the rail, with the group column when one is set. */
+function readSplitSetting() {
+    const train = document.getElementById('trainSize');
+    if (!train || !train.value) return '';
+    const share = `${Math.round(Number(train.value) * 100)} / ${Math.round((1 - Number(train.value)) * 100)}`;
+    const group = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
+    return group ? `${share}, groups in ${group}` : share;
+}
+
 /* The choices the run will use, read from the controls on each page and listed
    under the file. The list is the same whichever page is open, so a person can
    see what Preprocessing decided while on Modeling. "change" opens the page and
@@ -400,7 +437,7 @@ const CHOICE_PAGES = [
             const drop = document.getElementById('dropMissing');
             const impute = document.getElementById('imputeStrategy');
             if (!drop) return '';
-            const scope = { indicatorAndTarget: 'indicators and target', indicator: 'indicators', target: 'target', all: 'all columns' }[drop.value];
+            const scope = { indicatorAndTarget: 'features and target', indicator: 'features', target: 'target', all: 'all columns' }[drop.value];
             if (!scope) return 'kept';
             const fill = impute && impute.value && impute.value !== 'none' ? (/^[0-9.]+$/.test(impute.value) ? `filled with ${impute.value}` : `filled with the ${impute.value}`) : 'rows removed';
             return `${fill} (${scope})`;
@@ -418,8 +455,8 @@ const CHOICE_PAGES = [
             if (!yn) return '';
             return (yn.value === 'Yes' || yn.value === 'yes') ? (col && col.value ? `by ${(col.options && col.options[col.selectedIndex]) ? col.options[col.selectedIndex].text : col.value}` : 'yes') : 'no';
         }, ids: ['scalingQuestion', 'scalingYes'] },
-        { name: 'Scaler', read: () => { const e = document.getElementById('scaler'); return e ? (e.options[e.selectedIndex] || {}).text || e.value : ''; }, ids: ['preprocessScaler'] },
-        { name: 'Split', read: () => { const e = document.getElementById('trainSize'); return e && e.value ? `${Math.round(Number(e.value) * 100)} / ${Math.round((1 - Number(e.value)) * 100)}` : ''; }, ids: ['preprocessSplit'] },
+        { name: 'Scaler', read: readScalerSetting, ids: ['preprocessScaler'] },
+        { name: 'Split', read: readSplitSetting, ids: ['preprocessSplit'] },
         { name: 'Seed', read: () => { const e = document.getElementById('seedValue'); return e && e.value ? String(e.value) : ''; }, ids: ['preprocessSeed'] },
     ] },
     // The model is chosen on Modeling, so its lines appear from Modeling onward.

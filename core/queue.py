@@ -142,11 +142,13 @@ def claim(worker: str, session_id: str | None = None) -> dict | None:
     while True:
         if session_id:
             row = conn.execute(
-                "SELECT id FROM jobs WHERE state = ? AND session_id = ? ORDER BY created_at LIMIT 1",
+                "SELECT id FROM jobs WHERE state = ? AND session_id = ? ORDER BY created_at, rowid LIMIT 1",
                 (QUEUED, session_id),
             ).fetchone()
         else:
-            row = conn.execute("SELECT id FROM jobs WHERE state = ? ORDER BY created_at LIMIT 1", (QUEUED,)).fetchone()
+            row = conn.execute(
+                "SELECT id FROM jobs WHERE state = ? ORDER BY created_at, rowid LIMIT 1", (QUEUED,)
+            ).fetchone()
         if row is None:
             return None
         now = time.time()
@@ -188,11 +190,14 @@ def get(job_id: str) -> dict | None:
 def position(job_id: str) -> int | None:
     """How many waiting jobs are ahead of this one. 0 means it is next."""
     conn = _connect()
-    row = conn.execute("SELECT state, created_at FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    row = conn.execute("SELECT rowid, state, created_at FROM jobs WHERE id = ?", (job_id,)).fetchone()
     if row is None or row["state"] != QUEUED:
         return None
+    # time.time() ticks every 15.6 ms on Windows, so jobs can share created_at;
+    # rowid (insertion order) breaks the tie.
     return conn.execute(
-        "SELECT COUNT(*) FROM jobs WHERE state = ? AND created_at < ?", (QUEUED, row["created_at"])
+        "SELECT COUNT(*) FROM jobs WHERE state = ? AND (created_at < ? OR (created_at = ? AND rowid < ?))",
+        (QUEUED, row["created_at"], row["created_at"], row["rowid"]),
     ).fetchone()[0]
 
 

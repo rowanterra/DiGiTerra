@@ -34,6 +34,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-dev.txt
 
+      - name: Check the pinned dependencies for known vulnerabilities
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt
+
       - name: Check that every package in requirements.txt imports
         run: python scripts/check_requirements.py
 
@@ -75,7 +80,13 @@ jobs:
       - name: Audit the runtime npm dependencies
         run: npm audit --omit=dev --audit-level=high
 
+      - name: Install Chromium for the browser and accessibility tests
+        run: python -m playwright install --with-deps chromium
+
       - name: Run tests
-        run: pytest tests/ -q --tb=short
+        run: pytest tests/ -q --tb=short -rs
         env:
           MPLBACKEND: Agg
+          # The browser tests skip themselves when Playwright, Chromium or axe-core is
+          # missing. In CI all three are installed, so a skip there is a failure.
+          DIGITERRA_REQUIRE_BROWSER: "1"

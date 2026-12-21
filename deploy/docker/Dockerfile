@@ -1,5 +1,8 @@
 FROM python:3.11-slim
 
+# DIGITERRA_PROFILE=server turns on identity, CSRF, and rate limits. With no
+# DIGITERRA_TRUSTED_PROXIES or DIGITERRA_SHARED_SECRET set, every request except
+# /health and static files is refused with 401; see deploy/README.md.
 # Writable XDG dirs for non-root user (defaults like /nonexistent break startup when libs try to create cache).
 ARG WORK_DIR=/app
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -7,6 +10,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     DIGITERRA_HOST=0.0.0.0 \
     DIGITERRA_PORT=5000 \
     URL_PREFIX=digiterra \
+    DIGITERRA_PROFILE=server \
     XDG_DATA_HOME=${WORK_DIR} \
     XDG_CACHE_HOME=${WORK_DIR}
 

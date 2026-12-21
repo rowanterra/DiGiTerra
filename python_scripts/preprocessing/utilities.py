@@ -109,6 +109,11 @@ def resolve_predictors(df: pd.DataFrame, numeric_predictors, categorical_predict
 
 def _get_scaler(kind: str):
     kind = (kind or "none").lower()
+    if kind.startswith("log:"):
+        # A target kind only: log10, then the named scaler on the log values.
+        from python_scripts.preprocessing.target_transform import LogTarget
+
+        return LogTarget(_get_scaler(kind[len("log:") :]))
     if kind == "standard":
         return StandardScaler()
     if kind == "robust":
@@ -167,7 +172,7 @@ def make_preprocessor(
             raise ValueError("cat_mode must be 'onehot' or 'passthrough'")
 
     if not transformers:
-        raise ValueError("No columns were provided to the preprocessor. The predictor lists are empty.")
+        raise ValueError("No columns were provided to the preprocessor. The feature list is empty.")
 
     coltx = ColumnTransformer(transformers, remainder="drop", sparse_threshold=0.3)
     group_step = FunctionTransformer(apply_group_map, kw_args={"group_maps": group_maps})

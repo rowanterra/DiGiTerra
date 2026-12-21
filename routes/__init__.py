@@ -9,6 +9,7 @@ from .main import bp as main_bp
 from .modeling import bp as modeling_bp
 from .prediction import bp as prediction_bp
 from .preprocess import bp as preprocess_bp
+from .system import bp as system_bp
 from .upload import bp as upload_bp
 
 
@@ -19,7 +20,17 @@ def register_blueprints(app):
     forms of every route answer.
     """
     prefix = config.URL_PREFIX or None
-    blueprints = [main_bp, upload_bp, exploration_bp, preprocess_bp, modeling_bp, prediction_bp, assets_bp, guided_bp]
+    blueprints = [
+        main_bp,
+        upload_bp,
+        exploration_bp,
+        preprocess_bp,
+        modeling_bp,
+        prediction_bp,
+        assets_bp,
+        guided_bp,
+        system_bp,
+    ]
     for bp in blueprints:
         app.register_blueprint(bp, url_prefix=None)
         if prefix:

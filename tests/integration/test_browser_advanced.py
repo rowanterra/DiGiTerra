@@ -20,8 +20,10 @@ playwright_sync = pytest.importorskip("playwright.sync_api")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXAMPLES = os.path.join(ROOT, "examples")
+# Predicates are written as functions: the page's Content-Security-Policy has no
+# 'unsafe-eval', and Playwright evaluates a bare expression string with eval.
 RESULTS_STEP_CURRENT = (
-    "document.querySelector('#narrativeFlow .narrative-step[data-step=\"results\"].is-current') !== null"
+    "() => document.querySelector('#narrativeFlow .narrative-step[data-step=\"results\"].is-current') !== null"
 )
 
 
@@ -34,6 +36,9 @@ def _free_port():
 
 
 def _chromium_executable():
+    """A Chromium for Playwright: DIGITERRA_CHROMIUM first, then a pinned browsers folder."""
+    if os.environ.get("DIGITERRA_CHROMIUM"):
+        return os.environ["DIGITERRA_CHROMIUM"]
     root = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")
     for pattern in ("chromium-*/chrome-linux/chrome", "chromium_headless_shell-*/chrome-linux/headless_shell"):
         hits = sorted(glob.glob(os.path.join(root, pattern)))
@@ -515,6 +520,7 @@ def test_try_an_example_loads_penguins_and_opens_exploration(session):
     p = session.page
     assert p.query_selector("#tryExampleButton"), "no Try an Example control"
     with p.expect_response(lambda r: r.url.endswith("/upload")) as up:
+        p.click("#tryExampleMenu")
         p.click("#tryExampleButton")
     assert up.value.status == 200, f"example upload failed: {up.value.status}"
     p.wait_for_timeout(1200)
@@ -536,6 +542,7 @@ def test_pairplot_same_column_and_its_errors_stay_in_the_pairplot_panel(session)
     """2026-09-25: X and Y set to one column failed, and the message went to the Modeling form."""
     p = session.page
     with p.expect_response(lambda r: r.url.endswith("/upload")):
+        p.click("#tryExampleMenu")
         p.click("#tryExampleButton")
     p.wait_for_timeout(1200)
     with p.expect_response(lambda r: r.url.endswith("/correlationMatrices"), timeout=60000):
@@ -586,6 +593,7 @@ def test_try_an_example_fills_the_run_in(session):
     """A reader should not have to type nine settings before anything will run."""
     p = session.page
     with p.expect_response(lambda r: r.url.endswith("/upload")):
+        p.click("#tryExampleMenu")
         p.click("#tryExampleButton")
     p.wait_for_timeout(1500)
     p.evaluate("() => { if (window.showTab) showTab('model-preprocessing'); }")
@@ -619,10 +627,12 @@ def test_a_persons_own_file_is_not_prefilled(session):
     p.wait_for_timeout(1200)
     p.evaluate("() => { if (window.showTab) showTab('model-preprocessing'); }")
     p.wait_for_timeout(600)
-    for field in ("indicators", "predictors", "seedValue"):
+    for field in ("indicators", "predictors"):
         assert p.evaluate("(id) => document.getElementById(id).value", field) == "", (
             f"{field} was filled for a file the app knows nothing about"
         )
+    # The seed is not an example value: both pages default to 33 for any file.
+    assert p.evaluate("() => document.getElementById('seedValue').value") == "33"
     assert not session.errors, session.errors
 
 
@@ -630,6 +640,7 @@ def test_the_page_states_what_the_detection_found(session):
     """Model Preprocessing reports blanks and text columns without a button."""
     p = session.page
     with p.expect_response(lambda r: r.url.endswith("/upload")):
+        p.click("#tryExampleMenu")
         p.click("#tryExampleButton")
     p.wait_for_timeout(1500)
     p.evaluate("() => { if (window.showTab) showTab('model-preprocessing'); }")
@@ -655,6 +666,7 @@ def test_the_example_path_runs_from_the_welcome_screen_to_a_prediction(live_sess
     s = live_session
     p = s.page
     with p.expect_response(lambda r: r.url.endswith("/upload")):
+        p.click("#tryExampleMenu")
         p.click("#tryExampleButton")
     p.wait_for_timeout(1500)
 
@@ -666,7 +678,7 @@ def test_the_example_path_runs_from_the_welcome_screen_to_a_prediction(live_sess
     p.wait_for_timeout(900)
 
     # The tutorial's model is chosen for the example once Modeling opens.
-    p.wait_for_function("document.getElementById('simpleClassModels').value === 'RF_classifier'", timeout=5000)
+    p.wait_for_function("() => document.getElementById('simpleClassModels').value === 'RF_classifier'", timeout=5000)
     p.wait_for_timeout(400)
     with p.expect_response(lambda r: r.url.endswith("/process"), timeout=180000) as run:
         p.click("#processButton", force=True)
@@ -679,7 +691,9 @@ def test_the_example_path_runs_from_the_welcome_screen_to_a_prediction(live_sess
     # The way on appears only once there is a model to apply. The page's own button
     # is hidden; the rail repeats it as the one forward step, with the same label.
     p.wait_for_selector("#continueToInferenceButton", state="attached", timeout=30000)
-    p.wait_for_function("document.getElementById('narrativeNext').textContent === 'Continue to Inference on New Data'")
+    p.wait_for_function(
+        "() => document.getElementById('narrativeNext').textContent === 'Continue to Inference on New Data'"
+    )
     assert p.is_visible("#narrativeNext")
     assert not p.is_visible("#continueToInferenceButton")
     p.click("#narrativeNext")
@@ -705,3 +719,45 @@ def test_the_example_path_runs_from_the_welcome_screen_to_a_prediction(live_sess
     # The model scores near 0.99 on held-out real rows, so this is a loose floor.
     assert agreed >= 15, f"only {agreed} of {total} synthetic rows came back as drawn"
     assert not s.errors, s.errors
+
+
+def test_advanced_run_with_no_model_says_so_under_its_run_button(session):
+    session.upload_and_preprocess("synthetic_regression.csv", "Numeric", "A-J", "K")
+    session.page.check("#advancedMode", force=True)
+    session.page.wait_for_timeout(500)
+    session.page.click("#advancedOptimizationSubmitButton", force=True)
+    session.page.wait_for_timeout(500)
+    assert session.visible("advancedErrorDiv") == "visible"
+    assert "Select a model" in session.page.inner_text("#advancedErrorDiv")
+
+
+def test_the_upload_page_states_the_computer_check(session):
+    page = session.page
+    if page.locator("#startModelingButton").is_visible():
+        page.click("#startModelingButton")
+    page.wait_for_function(
+        "() => document.getElementById('computerCheckLine').textContent.startsWith('Computer check: ')"
+    )
+    assert session.visible("computerCheckLine") == "visible"
+
+
+@pytest.mark.parametrize(
+    "button, task, select, model",
+    [
+        ("#tryRegressionExample", "Numeric", "simpleNModels", "RF"),
+        ("#tryClusteringExample", "Cluster", "simpleClModels", "kmeans"),
+    ],
+)
+def test_the_regression_and_clustering_examples_fill_the_run_in(session, button, task, select, model):
+    p = session.page
+    with p.expect_response(lambda r: r.url.endswith("/upload")):
+        p.click("#tryExampleMenu")
+        p.click(button)
+    p.wait_for_timeout(1500)
+    assert p.evaluate("() => document.getElementById('outputType1').value") == task
+    p.click("#narrativeNext")
+    p.wait_for_timeout(1500)
+    p.click("#narrativeNext")
+    p.wait_for_timeout(2500)
+    assert p.evaluate("(id) => document.getElementById(id).value", select) == model
+    assert not session.errors, session.errors

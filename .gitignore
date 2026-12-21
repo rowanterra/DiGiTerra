@@ -15,6 +15,7 @@ __pycache__/
 .Python
 # build/ contains build scripts and spec files and is tracked. Only PyInstaller output is ignored.
 build/DiGiTerra/
+build/DiGiTerra_Linux/
 build/*.toc
 build/*.pkg
 build/*.pyz
@@ -58,7 +59,7 @@ coverage.xml
 venv/
 ENV/
 env/
-.venv
+.venv*
 
 # Jupyter
 .ipynb_checkpoints/

@@ -17,6 +17,7 @@ from core.constants import MAX_CELLS, MAX_FRAME_MB
 from core.helpers import FrameTooLarge
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
 from python_scripts.helpers import prediction, preprocess_data
+from python_scripts.plotting.plot_feature_map import MAP_FILE, plot_feature_map
 from python_scripts.plotting.plot_predictor_spread import SPREAD_FILE, plot_predictor_spread
 
 logger = logging.getLogger(__name__)
@@ -81,6 +82,17 @@ def run_predict(
             logger.debug("Temporary prediction upload already removed or unavailable: %s", filepath)
     if data.empty:
         return ({"error": "The file has no data rows. Upload a file that contains data."}, 400)
+    # The new rows get the detection-limit rule of the training file, in the columns
+    # the rule changed there, so "<0.5" means the same number in both files.
+    training_limits = store.get("detection_limits") or {}
+    detection_limits_note = None
+    if training_limits.get("columns"):
+        from python_scripts.preprocessing.detection_limits import apply_detection_limits, describe
+
+        data, new_limits = apply_detection_limits(
+            data, training_limits.get("rule"), columns=set(training_limits["columns"])
+        )
+        detection_limits_note = describe(new_limits)
     if data.columns.duplicated().any():
         logger.warning("Duplicate column names detected in prediction file. Renaming duplicates.")
         new_columns = []
@@ -153,6 +165,9 @@ def run_predict(
                 },
                 400,
             )
+        problem = _feature_value_problem(df, required_features, store.get("data"))
+        if problem:
+            return ({"error": problem}, 400)
         y_scaler = store.get("y_scaler", None)
         target_names = store.get("predictor_names", None)
         if target_names is not None and hasattr(target_names, "tolist"):
@@ -202,6 +217,11 @@ def run_predict(
                         "coverage": 90,
                         "units": str(store.get("inference_config", {}).get("units") or ""),
                     }
+                    stored = store.get("conformal")
+                    if getattr(stored, "scale", "linear") == "log10" and stored.half_width:
+                        # The interval of a log model is a factor of the prediction, not a width.
+                        uncertainty_summary["kind"] = "interval_factor"
+                        uncertainty_summary["factor"] = float(10.0 ** next(iter(stored.half_width.values())))
                 elif "max_probability" in pred_df.columns:
                     lowest = pd.to_numeric(pred_df["max_probability"], errors="coerce").dropna()
                     uncertainty_summary = {
@@ -211,7 +231,10 @@ def run_predict(
                 pred_cols = [c for c in pred_df.columns if c.startswith("Predicted_")]
                 for col in pred_cols:
                     s = pred_df[col]
-                    if pd.api.types.is_numeric_dtype(s):
+                    # A cluster label is a category, so a clustering run is counted per
+                    # cluster rather than summarized as a number.
+                    is_cluster = store.get("model_type") == "cluster"
+                    if pd.api.types.is_numeric_dtype(s) and not is_cluster:
                         q = s.quantile([0.25, 0.5, 0.75]).tolist()
                         summary.append(
                             {
@@ -270,7 +293,15 @@ def run_predict(
                 with open(user_vis_dir / "training_plot_data.json") as f:
                     plot_data = json.load(f)
                 first_col = pred_cols[0]
-                inference_pred = pred_df[first_col].dropna().values.ravel()
+                rows = pred_df[pred_df[first_col].notna()]
+                inference_pred = pd.to_numeric(rows[first_col], errors="coerce").values.ravel()
+                measured = None
+                if check and check.get("found") and check.get("column") in rows.columns:
+                    measured = pd.to_numeric(rows[check["column"]], errors="coerce").values
+                lower_cols = [c for c in rows.columns if c.startswith("lower_90")]
+                upper_cols = [c for c in rows.columns if c.startswith("upper_90")]
+                lower = pd.to_numeric(rows[lower_cols[0]], errors="coerce").values if lower_cols else None
+                upper = pd.to_numeric(rows[upper_cols[0]], errors="coerce").values if upper_cols else None
                 if len(inference_pred) > 0:
                     from python_scripts.plotting.visualize_predictions import plot_inference_pred_vs_actual
 
@@ -285,6 +316,9 @@ def run_predict(
                         plot_data.get("units", ""),
                         plot_data.get("model_name", "Model"),
                         out_path,
+                        inference_measured=measured,
+                        inference_lower=lower,
+                        inference_upper=upper,
                     )
                     inference_visualization = "inference_pred_vs_actual_1.png"
                     inference_visualization_version = str(int(__import__("time").time() * 1000))
@@ -303,6 +337,18 @@ def run_predict(
                     spread_visualization_version = str(int(__import__("time").time() * 1000))
             except Exception as e:
                 logger.debug("Could not draw the predictor spread: %s", e)
+        # The new rows on the first two principal components of the training features.
+        map_visualization = None
+        map_visualization_version = None
+        if pred_df is not None and (user_vis_dir / MAP_FILE).exists():
+            try:
+                novel = pred_df["novel_row"] if "novel_row" in pred_df.columns else None
+                out_path = user_vis_dir / "feature_map.png"
+                if plot_feature_map(user_vis_dir / MAP_FILE, pred_df, novel, out_path) is not None:
+                    map_visualization = "feature_map.png"
+                    map_visualization_version = str(int(__import__("time").time() * 1000))
+            except Exception as e:
+                logger.debug("Could not draw the feature map: %s", e)
         filename = safe_filename_str[:31]
         if len(safe_filename_str) > 30:
             filename += "..."
@@ -311,11 +357,14 @@ def run_predict(
                 "results": with_prefix_fn("/download/predictions.csv"),
                 "spread_visualization": spread_visualization,
                 "spread_visualization_version": spread_visualization_version,
+                "map_visualization": map_visualization,
+                "map_visualization_version": map_visualization_version,
                 "filename": filename,
                 "summary": summary,
                 "check": check,
                 "applicability_summary": applicability_summary,
                 "uncertainty_summary": uncertainty_summary,
+                "detection_limits_note": detection_limits_note,
                 "predictions_preview": predictions_preview,
                 "model_type": model_type,
                 "training_visualization": training_visualization,
@@ -326,10 +375,73 @@ def run_predict(
             },
             200,
         )
+    except ValueError as e:
+        # The estimator refuses blank or infinite input with a ValueError; that is the
+        # file's fault, so it is a 400 that names the columns, not a server error.
+        blank_msg = _blank_cells_message(df, list(store.get("feature_order") or []))
+        if blank_msg and "NaN" in str(e):
+            return ({"error": blank_msg}, 400)
+        if "infinity" in str(e) or "too large" in str(e):
+            return (
+                {
+                    "error": "The prediction file has a value too large for the model (infinite or beyond float64). "
+                    "Fix the cell, then upload the file again."
+                },
+                400,
+            )
+        logger.error("Error in predict: %s", e, exc_info=True)
+        return ({"error": str(e) or "An error occurred during prediction."}, 500)
     except Exception as e:
         logger.error("Error in predict: %s", e, exc_info=True)
         err_msg = str(e) if e else "An error occurred during prediction."
         return ({"error": err_msg}, 500)
+
+
+def _feature_value_problem(df, required_features, training_frame) -> str | None:
+    """Describe values in the prediction file the model cannot take, or return None.
+
+    A column that was numeric in the training file must be numeric here, and a
+    blank reaches the model only when the model accepts blanks. Without this check
+    the estimator's own message came back as a server error (probe of 2026-12-18).
+    """
+    numeric_in_training = set()
+    if training_frame is not None and hasattr(training_frame, "columns"):
+        numeric_in_training = {
+            c
+            for c in required_features
+            if c in training_frame.columns and pd.api.types.is_numeric_dtype(training_frame[c])
+        }
+    text_cells = []
+    for col in required_features:
+        if col not in numeric_in_training or col not in df.columns:
+            continue
+        values = df[col]
+        if pd.api.types.is_numeric_dtype(values):
+            continue
+        coerced = pd.to_numeric(values, errors="coerce")
+        bad = values[coerced.isna() & values.notna()]
+        if len(bad):
+            rows = ", ".join(str(int(i) + 2) for i in bad.index[:5])
+            text_cells.append(f"'{col}' (file rows {rows}: {str(bad.iloc[0])[:20]!r})")
+    if text_cells:
+        return (
+            "The prediction file has text where the model expects numbers: "
+            + "; ".join(text_cells[:5])
+            + ". Fix those cells, then upload the file again."
+        )
+    return None
+
+
+def _blank_cells_message(df, required_features) -> str | None:
+    """Name the feature columns that hold blanks, for a model that cannot take them."""
+    blanks = [(c, int(df[c].isna().sum())) for c in required_features if c in df.columns and df[c].isna().any()]
+    if not blanks:
+        return None
+    listed = "; ".join(f"'{c}' ({n} blank)" for c, n in blanks[:5])
+    return (
+        f"The prediction file has blank cells in {listed}, and this model cannot predict from a blank. "
+        "Fill the cells, remove those rows, or train with a missing-value option, then run the prediction again."
+    )
 
 
 def _score_against_measured(pred_df, target_names, model_type):

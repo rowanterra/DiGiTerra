@@ -35,6 +35,12 @@
   --app-soft: #4a544d;
   --app-accent-wash: #eaf1ec;
 
+  /* Plum marks anything that writes a file (exports, downloads) and the links
+     in the documentation. */
+  --app-plum: #6a4a74;
+  --app-plum-wash: #f3eef5;
+  --app-plum-light: #c0a6c9;
+
   /* The caution note on the welcome screen and beside the risky options. */
   --app-caution-ink: #6f5a1e;
   --app-caution-bg: #f6f2e6;
@@ -2591,14 +2597,6 @@ body.dark-mode textarea:focus {
   background-color: #444;
 }
 
-body.dark-mode button:not(.dark-mode-toggle):not(.documentation-button) {
-  background-color: var(--app-accent);
-  color: #ffffff;
-}
-
-body.dark-mode button:not(.dark-mode-toggle):not(.documentation-button):hover {
-  background-color: #2d6545;
-}
 
 body.dark-mode .welcomebutton {
   background-color: var(--app-accent);
@@ -2609,18 +2607,6 @@ body.dark-mode .welcomebutton:hover {
   background-color: #2d6545;
 }
 
-body.dark-mode .tab-button:not(.dark-mode-toggle):not(.documentation-button) {
-  background-color: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
-}
-
-body.dark-mode .tab-button:not(.dark-mode-toggle):not(.documentation-button).active {
-  background-color: rgba(255, 255, 255, 0.2);
-}
-
-body.dark-mode .tab-button:not(.dark-mode-toggle):not(.documentation-button):hover {
-  background-color: rgba(255, 255, 255, 0.15);
-}
 
 body.dark-mode table {
   background-color: #2d2d2d !important;
@@ -2876,7 +2862,7 @@ body.dark-mode h4 {
    application keeps its own appearance.
 
    Colors are those of that page: paper #fbfaf7, ink #414a44, panel #f0f2ee,
-   rule #d7dbd4, masthead #122e24, heading #24503d, link #6a4a74.
+   rule #d7dbd4, masthead #122e24, heading #24503d, link #6a4a74 (--app-plum).
    -------------------------------------------------------------------------- */
 .documentation {
     --doc-paper: #fbfaf7;
@@ -2885,7 +2871,7 @@ body.dark-mode h4 {
     --doc-rule: #d7dbd4;
     --doc-evergreen: #122e24;
     --doc-heading: #24503d;
-    --doc-link: #6a4a74;
+    --doc-link: var(--app-plum);
     --doc-muted: #6c7069;
     --doc-code: #4a544d;
     --doc-stop: #6b2e2e;
@@ -3151,7 +3137,7 @@ body.dark-mode .documentation {
     --doc-panel: #232825;
     --doc-rule: #39413c;
     --doc-heading: #8fbfa3;
-    --doc-link: #c0a6c9;
+    --doc-link: var(--app-plum-light);
     --doc-muted: #9a9f97;
     --doc-code: #cfd6d0;
     --doc-stop: #d99a9a;
@@ -3920,9 +3906,19 @@ button[aria-disabled="true"] {
     font-weight: 600;
 }
 /* --- Documentation flow diagram -------------------------------------------
-   The diagram is inlined rather than loaded as an image so these rules reach
-   it, which is what lets it follow the light and dark palettes. Geometry lives
-   in the SVG; only colour and type live here. */
+   The diagram is Figure 9.1 of the dissertation, loaded as an image from
+   static/docs/digiterra_run_flow.svg. The dg-band and dg-edge rules below are
+   kept for the inline version in older templates. The figure has a white ground,
+   so a dark palette shows the figure on a white card. */
+.dg-flow-figure { margin: 16px auto 24px; max-width: 820px; }
+.dg-flow-figure .dg-flow { margin: 0 auto; background: #ffffff; border-radius: 4px; }
+.dg-flow-figure figcaption {
+    margin-top: 8px;
+    font-size: 0.9rem;
+    line-height: 1.45;
+    color: var(--doc-muted);
+}
+body.dark-mode .dg-flow-figure .dg-flow { padding: 8px; }
 
 .dg-flow {
     display: block;
@@ -5508,9 +5504,8 @@ label:has(input[type="radio"][name="modelingMode"]:checked) { background: none; 
 .exploration-graphic:not(.pairplot-graphic) .matrix-control select { width: 120px; min-width: 70px; max-width: 120px; }
 
 /* Exports. Anything that writes a file (PDF, XLSX, CSV, the model bundle) is
-   outlined in the documentation's plum, so a download reads apart from a step
-   in the run. The wording and the arrows are unchanged. */
-:root { --app-export: #6a4a74; --app-export-wash: #f3eef5; }
+   outlined in the palette plum, so a download is distinct from a step in the run. */
+:root { --app-export: var(--app-plum); --app-export-wash: var(--app-plum-wash); }
 .narrative-views .export-button,
 .narrative-views .corr-downloads button,
 .narrative-views .download-buttons button,
@@ -5585,3 +5580,482 @@ label:has(input[type="radio"][name="modelingMode"]:checked) { background: none; 
 .matrix-heading h3 { flex: 0 0 100%; }
 .pairplot-graphic .matrix-control { flex: 1 1 0; min-width: 0; }
 .pairplot-graphic .matrix-control select { flex: 1 1 auto; width: auto; min-width: 0; max-width: 200px; text-overflow: ellipsis; }
+
+/* -- Welcome screen, 2026-12-18 ------------------------------------------------
+   Centering a column that is taller than the window pushed the logo above the
+   scroll box, so the top of the logo was cut off. Auto margins center the content
+   when there is room and start it at the top when there is not. The sizes scale
+   with the window between a lower and an upper bound, so the screen fills a large
+   monitor instead of staying at laptop size. */
+.welcome {
+    justify-content: flex-start;
+    max-width: clamp(1100px, 72vw, 1600px);
+}
+.welcome > .welcomesection:first-child { margin-top: auto; }
+.welcome > .welcomesection:last-child { margin-bottom: auto; }
+.welcome .welcomesection:not(.logos):not(.disclaimer) { max-width: clamp(640px, 48vw, 1000px); }
+.welcome-header .logo-inline { width: clamp(84px, 6.5vw, 140px); }
+.welcome-header .welcome-text2 { font-size: clamp(2.6rem, 1.2rem + 2.4vw, 4.4rem); }
+.welcomesection h4 { font-size: clamp(1rem, 0.6rem + 0.55vw, 1.45rem); margin-bottom: clamp(20px, 1.6vw, 32px); }
+.welcome-actions { gap: clamp(16px, 1.4vw, 28px); }
+.welcome .welcomebutton,
+.welcome #startModelingButton,
+.welcome #tryExampleMenu {
+    min-width: clamp(200px, 15vw, 300px);
+    font-size: clamp(1.05rem, 0.6rem + 0.6vw, 1.45rem);
+    padding: clamp(12px, 0.9vw, 18px) clamp(22px, 1.6vw, 32px);
+}
+.welcome #tryExampleMenu {
+    background: transparent;
+    color: var(--app-accent-deep);
+    border: 1px solid var(--app-accent);
+}
+.welcome #tryExampleMenu:hover,
+.welcome #tryExampleMenu[aria-expanded="true"] { background: var(--app-accent-wash); }
+.welcomesection.logos { max-width: clamp(900px, 60vw, 1300px); }
+.welcomesection.logos img.ORISE { height: clamp(72px, 10vh, 130px); }
+.welcomesection.logos img.doe { height: clamp(76px, 10.8vh, 140px); }
+.welcomesection.logos img.bottomlogo { height: clamp(62px, 8.8vh, 116px); }
+.welcomesection.disclaimer p,
+.welcomesection.disclaimer #welcomeDisclaimerContent p { font-size: clamp(0.74rem, 0.5rem + 0.3vw, 0.92rem) !important; }
+
+/* Try an Example menu: two choices under the button, each with a note of a few words. */
+.welcome-example { position: relative; }
+.example-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px;
+    background: var(--app-panel, #fff);
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+}
+.example-menu[hidden] { display: none; }
+.welcome .example-choice,
+.welcome #tryExampleButton,
+.welcome #tryPresetButton {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    margin: 0;
+    padding: 10px 12px;
+    text-align: left;
+    background: transparent;
+    color: var(--app-heading);
+    border: 0;
+    border-radius: calc(var(--app-radius) - 2px);
+    box-shadow: none;
+    cursor: pointer;
+    font-size: 1rem;
+    line-height: 1.3;
+}
+.welcome .example-choice:hover { background: var(--app-accent-wash); }
+.welcome .example-choice span.example-choice-name {
+    font-weight: 600;
+    font-size: clamp(1rem, 0.6rem + 0.5vw, 1.3rem);
+    color: var(--app-heading);
+}
+.welcome .example-choice span.example-choice-note {
+    font-weight: 400;
+    font-size: clamp(0.82rem, 0.55rem + 0.35vw, 1rem);
+    line-height: 1.35;
+    color: var(--app-muted);
+}
+/* The menu takes the width of the button above the menu. */
+.welcome .welcome-action.welcome-example { max-width: none; }
+
+/* Keyboard focus ring on the welcome buttons. Earlier rules set box-shadow: none on
+   these ids, so the ring is set here with the same ids. */
+.welcome #startModelingButton:focus-visible,
+.welcome #tryExampleMenu:focus-visible,
+.welcome #tryExampleButton:focus-visible,
+.welcome #tryPresetButton:focus-visible {
+    outline: 3px solid var(--app-accent-deep);
+    outline-offset: 3px;
+    box-shadow: 0 0 0 1px #ffffff;
+}
+.welcome #startModelingButton:focus:not(:focus-visible),
+.welcome #tryExampleMenu:focus:not(:focus-visible) { outline: none; box-shadow: none; }
+body.dark-mode .welcome #tryExampleMenu { color: #cfe8d8; border-color: #5f9f7a; background: transparent; }
+body.dark-mode .welcome #tryExampleMenu:hover,
+body.dark-mode .welcome #tryExampleMenu[aria-expanded="true"] { background: rgba(95, 159, 122, 0.18); }
+body.dark-mode .welcome .example-choice:hover { background: rgba(95, 159, 122, 0.18); }
+.documentation .doc-demo { margin: 12px 0 20px; max-width: 800px; }
+.documentation .doc-demo img { display: block; width: 100%; height: auto; border: 1px solid var(--doc-rule); border-radius: 4px; }
+.documentation .doc-demo figcaption { margin-top: 6px; font-size: 0.9rem; color: var(--doc-muted); }
+
+/* -- Rail at 1100 px and narrower (2026-12-18) ----------------------------------
+   The rail ground is drawn by ::before at a fixed 312 px width. When the page drops
+   to one column, the ground stayed in place and the cards were drawn over the
+   ground. At this width the rail becomes a bar above the page: the steps in one row,
+   Continue at the end of the row, and the data and preprocessing summary on one
+   wrapped line below. Between 901 and 1100 px the rail stays on the left and the
+   cards beside the rail stack in one column (see the block after this one). */
+@media (max-width: 900px) {
+    .narrative-page:not(.is-single)::before { display: none; }
+    .narrative-page:not(.is-single) > .narrative-rail {
+        position: static;
+        max-height: none;
+        flex-direction: column;
+        flex-wrap: nowrap;
+        gap: 8px;
+        padding: 8px 12px;
+        margin-bottom: 4px;
+        background: var(--app-rail-bg);
+        border: 1px solid var(--app-rail-rule);
+        border-radius: var(--app-radius);
+    }
+    .narrative-page:not(.is-single) .narrative-nav {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+    }
+    .narrative-page:not(.is-single) .narrative-nav .tab-button {
+        width: auto;
+        padding: 6px 10px;
+    }
+    .narrative-page:not(.is-single) .narrative-nav #narrativeNext {
+        width: auto;
+        margin: 0 0 0 auto;
+    }
+    .narrative-page:not(.is-single) .narrative-panel { flex: none; width: 100%; }
+    .narrative-page:not(.is-single) .narrative-panel-body {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: 4px 20px;
+        max-height: none;
+    }
+    .narrative-page:not(.is-single) .narrative-choices {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px 16px;
+        flex: 1 1 400px;
+        margin: 0;
+    }
+    .narrative-page:not(.is-single) .narrative-choices li { width: auto; }
+}
+@media (max-width: 900px) {
+    .narrative-page:not(.is-single) { padding: 0 16px; }
+    .narrative-page:not(.is-single) .narrative-item-data { flex: 0 1 auto; }
+}
+/* Units and decimal places: two fields that wrap instead of running past the card. */
+.model-run-row { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.model-run-row .scaling-container { flex: 1 1 140px; min-width: 0; }
+.model-run-row .scaling-container input { width: 100%; max-width: 100%; box-sizing: border-box; }
+
+/* Columns and task: labels in one column of fixed width, so the three fields start
+   at the same place and have the same width. */
+.preprocess-card .selectcolumns {
+    display: grid;
+    grid-template-columns: 11.5rem minmax(0, 22rem);
+    align-items: center;
+    gap: 10px 12px;
+}
+.preprocess-card .selectcolumns > div:has(> br) { display: none; }
+.preprocess-card .selectcolumns .target-input-row { display: contents; }
+.preprocess-card .selectcolumns > label,
+.preprocess-card .selectcolumns .target-input-row > label { margin: 0; }
+.preprocess-card .selectcolumns > select,
+.preprocess-card .selectcolumns > input,
+.preprocess-card .selectcolumns .target-input-row > input {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    box-sizing: border-box;
+}
+.preprocess-card .selectcolumns .cluster-target-message { grid-column: 2; }
+.preprocess-card .selectcolumns input[readonly] { background: var(--app-sunken); color: var(--app-soft); }
+.column-entry-mode {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 18px;
+    font-size: 0.9rem;
+    color: var(--app-soft);
+}
+.column-entry-mode label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 500; }
+.column-picker { grid-column: 1 / -1; max-width: 34rem; }
+.column-picker[hidden] { display: none; }
+.column-picker-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+    background: var(--app-panel);
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius);
+}
+.column-picker-table th {
+    text-align: left;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--app-muted);
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--app-hairline);
+}
+.column-picker-table td { padding: 4px 10px; border-bottom: 1px solid var(--app-hairline); }
+.column-picker-table tr:last-child td { border-bottom: 0; }
+.column-picker-table th:nth-child(n+3),
+.column-picker-table td:nth-child(n+3) { text-align: center; width: 4.5rem; }
+.column-picker-letter { font-family: var(--doc-mono, monospace); color: var(--app-muted); width: 3.5rem; }
+.column-picker-name { word-break: break-word; }
+.column-picker-actions { display: flex; gap: 16px; margin: 6px 0 0; }
+.narrative-views .column-picker .link-button {
+    background: none;
+    border: 0;
+    padding: 0;
+    height: auto;
+    min-height: 0;
+    color: var(--app-accent-deep);
+    text-decoration: underline;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: none;
+}
+@media (max-width: 700px) {
+    .preprocess-card .selectcolumns { grid-template-columns: minmax(0, 1fr); }
+    .preprocess-card .selectcolumns .cluster-target-message { grid-column: 1; }
+}
+.preprocess-card .selectcolumns #outputType1,
+.preprocess-card .selectcolumns #indicators,
+.preprocess-card .selectcolumns #predictors { width: 100%; max-width: none; min-width: 0; margin: 0; }
+
+/* Descriptive statistics: the column name stays on one line and stays in view when
+   the table scrolls sideways. */
+.explore-stats-table th,
+.explore-stats-table td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.explore-stats-table td:not(:first-child) { text-align: right; }
+.explore-stats-table th:first-child,
+.explore-stats-table td:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--app-panel);
+    box-shadow: 1px 0 0 var(--app-hairline);
+    text-align: left;
+}
+.explore-stats-table thead th:first-child { z-index: 2; background: var(--app-panel-head); }
+body.dark-mode .explore-stats-table td:first-child,
+body.dark-mode .explore-stats-table th:first-child { background: #242424; }
+
+/* Pair plot: X and Y each on a row of their own, so the column names are not cut. */
+.pairplot-graphic .matrix-control {
+    flex: 1 1 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.pairplot-graphic .matrix-control label { flex: 0 0 1.2em; margin: 0; }
+.pairplot-graphic .matrix-control select { flex: 1 1 auto; width: auto; min-width: 0; max-width: none; }
+
+/* Plots open at full size on click. */
+#explorationOutput img, .exploration-graphic img, .pairplot-graphic img, .model-graphic img, .graphic-container img { cursor: zoom-in; }
+.plot-viewer {
+    max-width: 94vw;
+    max-height: 92vh;
+    padding: 40px 16px 16px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius);
+    background: #ffffff;
+}
+.plot-viewer::backdrop { background: rgba(0, 0, 0, 0.55); }
+.plot-viewer img { display: block; max-width: calc(94vw - 40px); max-height: calc(92vh - 70px); width: auto; height: auto; margin: 0 auto; }
+.plot-viewer .plot-viewer-close { position: absolute; top: 8px; right: 10px; height: auto; padding: 4px 12px; font-size: 0.9rem; }
+.model-stats-table.explore-stats-table th,
+.model-stats-table.explore-stats-table td { white-space: nowrap; word-break: normal; overflow-wrap: normal; }
+/* The units and decimal fields share one row inside the card: an earlier rule set a
+   150 px minimum with !important, which pushed the second field past the card edge. */
+.model-card #units .scaling-container input[type="text"],
+.model-card #units .scaling-container input[type="number"] {
+    min-width: 0;
+    width: 100% !important;
+    max-width: 100%;
+    flex: 1 1 auto !important;
+    box-sizing: border-box;
+}
+.model-card #units { width: 100%; }
+.model-card #units .scaling-container { align-items: stretch; }
+/* The prediction file field had width 100% and side margins, so the field ran past
+   the card by the width of the margins. */
+#predictionDiv form#uploadPredictDf > input[type="file"] {
+    display: block;
+    width: calc(100% - 2 * var(--app-pad, 14px));
+    max-width: calc(100% - 2 * var(--app-pad, 14px));
+    box-sizing: border-box;
+}
+
+/* Landing title and logo at twice the earlier size (Rowan, 2026-12-18). */
+.welcome-header .logo-inline { width: clamp(150px, 13vw, 280px); }
+.welcome-header .welcome-text2 { font-size: clamp(4.6rem, 2.4rem + 4.8vw, 8.8rem); line-height: 1.05; }
+.welcome-header > div { gap: clamp(14px, 1.6vw, 28px) !important; }
+/* Long column lists scroll inside a box of about ten rows, with the header pinned. */
+.column-picker-scroll {
+    max-height: 22rem;
+    overflow-y: auto;
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius);
+}
+.column-picker-scroll .column-picker-table { border: 0; border-radius: 0; }
+.column-picker-table thead th { position: sticky; top: 0; z-index: 1; background: var(--app-panel-head); }
+.narrative-views .column-picker-search { width: 100%; box-sizing: border-box; margin: 0 0 6px; }
+.column-picker-count { margin: 4px 0 0; font-size: 0.82rem; color: var(--app-muted); }
+.column-picker-count:empty { display: none; }
+.column-picker-table tr[hidden] { display: none; }
+
+/* 901 to 1100 px: the rail stays on the left at 240 px, and the two-column layouts
+   beside the rail become one column, so no card is drawn under the rail. */
+@media (min-width: 901px) and (max-width: 1100px) {
+    .narrative-page:not(.is-single) { grid-template-columns: 240px minmax(0, 1fr); }
+    .narrative-page:not(.is-single)::before { display: block; width: 264px; }
+    .narrative-page:not(.is-single) > .narrative-rail {
+        position: sticky;
+        top: var(--header-offset, 88px);
+        max-height: calc(100vh - var(--header-offset, 88px) - 32px);
+        flex-direction: column;
+        flex-wrap: nowrap;
+        overflow-y: auto;
+    }
+    .narrative-page:not(.is-single) .narrative-panel { flex: none; }
+    .narrative-views .model-layout,
+    .narrative-views .processing-layout,
+    .narrative-views .model-preprocess-layout,
+    .narrative-views .exploration-layout,
+    .narrative-views .upload-card .exploration-panel,
+    .narrative-views .exploration-grid { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+/* Note for windows narrower than the layout (rail moved to the top). */
+.narrow-window-note { display: none; }
+@media (max-width: 900px) {
+    .narrative-page:not(.is-single) .narrow-window-note:not([hidden]) {
+        display: flex; align-items: flex-start; gap: 12px;
+        margin: 0 0 12px; padding: 8px 12px;
+        background: var(--app-caution-bg); color: var(--app-caution-ink);
+        border: 1px solid var(--app-caution-rule); border-radius: var(--app-radius);
+        font-size: 0.9rem; line-height: 1.4;
+    }
+    .narrow-window-note p { margin: 0; flex: 1 1 auto; }
+    .narrow-window-close {
+        flex: 0 0 auto; background: transparent; border: 1px solid var(--app-caution-rule);
+        color: inherit; border-radius: var(--app-radius-sm); padding: 2px 8px; cursor: pointer; font-size: 0.85rem;
+    }
+}
+
+/* ---------------------------------------------------------------------------
+   Dark theme, chosen with the header toggle. The surfaces move to dark greys,
+   the accent green stays, and light text colors replace the deep green and plum
+   where those are used as text. Plots keep their white ground. */
+.header .theme-toggle {
+    margin-left: 8px;
+    padding: 6px 12px;
+    font-size: 0.9em;
+    color: #f6f3ee;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    border-radius: var(--app-radius);
+    cursor: pointer;
+}
+.header .theme-toggle:hover { background: rgba(255, 255, 255, 0.18); }
+.header .theme-toggle:focus-visible { outline: 2px solid #f6f3ee; outline-offset: 2px; }
+body.dark-mode {
+    --app-rail-bg: #20261f;
+    --app-rail-rule: #36403a;
+    --app-rail-ink: #c9d3cc;
+    --app-plum-text: #cfb3d9;
+    --app-plum-wash: #2f2634;
+    --app-accent-text: #8fc7a5;
+}
+body.dark-mode .narrative-nav .tab-button { color: var(--app-rail-ink); background: transparent; }
+body.dark-mode .narrative-nav .tab-button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); }
+body.dark-mode .narrative-nav .tab-button.active {
+    color: #ffffff; background: rgba(255, 255, 255, 0.09); border-left-color: var(--app-accent-lift);
+}
+body.dark-mode .narrative-choices li { color: var(--app-rail-ink); }
+body.dark-mode .narrative-choices li strong,
+body.dark-mode .narrative-item-data strong { color: #eef2ef; }
+body.dark-mode .narrative-choices .narrative-choice-page { color: #9aa69e; }
+body.dark-mode .narrative-choices button,
+body.dark-mode .narrative-replace,
+body.dark-mode button.narrative-choice-change {
+    color: var(--app-accent-text); background: none; border: 0; text-decoration: underline;
+}
+body.dark-mode .narrative-views a { color: var(--app-plum-text); }
+body.dark-mode .run-note { background: #252a26; border-left-color: #59625c; color: #d6dcd7; }
+body.dark-mode .run-note.field-note { color: #cfd6d0; }
+body.dark-mode .run-note-warn { background: #2d2818; border-left-color: #b8892f; }
+body.dark-mode .run-note-block { background: #2f1f1f; border-left-color: #b25555; }
+body.dark-mode .welcome img.logo,
+body.dark-mode .welcome .logo-inline { filter: brightness(0) invert(0.92); }
+body.dark-mode .welcomesection.logos {
+    background: #f4f2ec; border-radius: 8px; padding: 14px 24px;
+}
+body.dark-mode .welcomebutton--secondary { color: var(--app-accent-text); }
+body.dark-mode .narrow-window-note { --app-caution-bg: #2a2718; }
+body.dark-mode { --app-export: #cfb3d9; --app-export-wash: #2f2634; }
+#predictionResults { background-color: var(--app-panel); border-color: var(--app-border); }
+body.dark-mode #predictionErrorDiv { background-color: #2f1f1f; border-color: #6b3434; color: #f0b4b4; }
+body.dark-mode .welcomesection.disclaimer .welcome-disclaimer-box { padding: 10px 14px; border-radius: var(--app-radius); }
+body.dark-mode .narrative-nav .narrative-next { background: var(--app-accent); color: #ffffff; border-color: var(--app-accent); }
+body.dark-mode .link-button { color: var(--app-accent-text); }
+@media (max-width: 900px) {
+    /* The page keeps its full-height minimum; the rows stay at their content height. */
+    .narrative-page:not(.is-single) { align-content: start; }
+}
+/* The two landing actions share one center line. */
+.welcome .welcome-actions { align-items: center; }
+.welcome .welcome-action { display: flex; align-items: center; }
+.welcome #tryExampleButton { margin: 0; }
+
+/* Inference results in the layout of the Modeling results: one panel with a head,
+   run notes, the export, then graphics and tables side by side. */
+#predictionResults { background: none; border: 0; padding: 0; box-shadow: none; margin-top: 0; }
+#predictionResults .inference-card h2 { margin-top: 0; }
+.inference-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 4px 0 16px; }
+.inference-actions a { text-decoration: none; }
+.inference-layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 1100px) { .inference-layout { grid-template-columns: minmax(0, 1fr); } }
+.inference-layout h3 { margin: 0 0 8px; }
+.inference-layout .model-stats-table-wrapper { margin-bottom: 18px; overflow-x: auto; }
+.inference-graphic select { display: block; max-width: 100%; margin: 0 0 8px; }
+.inference-graphic .inference-model-graphic-img {
+    display: block; width: auto; max-width: 100%; height: auto;
+    max-height: min(460px, max(260px, calc(100vh - 440px)));
+    border: 1px solid var(--app-border); border-radius: var(--app-radius); background: #fff; cursor: zoom-in;
+}
+.inference-graphic .field-note { margin-top: 6px; }
+.inference-counts { margin-bottom: 10px; }
+#inferenceNotes .run-note { margin-bottom: 6px; }
+.inference-check h3 { margin-top: 0; }
+#inferenceNoteLine span + span::before { content: " "; }
+.inference-layout .model-stats-table-wrapper { border: 0; padding: 0; background: none; box-shadow: none; }
+.inference-counts > strong { font-size: 0.9em; font-weight: 600; }
+.inference-counts table { margin-top: 4px; }
+.inference-layout .model-stats-table-wrapper { max-height: none; }
+body.dark-mode .inference-layout .model-stats-table-wrapper { background-color: transparent !important; }
+
+/* Error box under the AutoML and Advanced run buttons */
+.mode-error:empty { display: none; }
+.mode-error { margin-top: 12px; }
+
+/* Computer check line and run estimate */
+.computer-check, .run-estimate { margin-top: 12px; }
+.run-note.check-fail { border-left-color: #a33a2a; }
+body.dark-mode .run-note.check-fail { border-left-color: #e07a68; }
+
+/* Result menus fit their column; the inline 360 px cap is wider than a half card. */
+.narrative-views .result-graphic-box select { width: 100%; max-width: 100% !important; box-sizing: border-box; }
+
+/* A status panel with the hidden class stays hidden; .app-panel sets display. */
+.app-panel.hidden { display: none !important; }

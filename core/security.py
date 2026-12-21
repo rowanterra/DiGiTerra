@@ -46,6 +46,49 @@ UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 # Paths that answer before a session can hold a token, and the static files.
 CSRF_EXEMPT_PATHS = {"/health"}
 
+# Sent with every response. The pages still use inline scripts and onclick
+# attributes, so script-src keeps 'unsafe-inline'; the policy blocks scripts,
+# styles, frames, and connections from any other origin, and framing by another
+# site. Images and downloads use data: and blob: URLs built in the page.
+#
+# The desktop profile also allows 'unsafe-eval'. pywebview builds
+# window.pywebview.api with new Function, so without it the Save dialog
+# (DesktopApi.save_file) never exists in the desktop window. The server profile
+# keeps eval blocked.
+_CSP_DIRECTIVES = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'self'",
+]
+CONTENT_SECURITY_POLICY = "; ".join(_CSP_DIRECTIVES)
+DESKTOP_CONTENT_SECURITY_POLICY = "; ".join(
+    "script-src 'self' 'unsafe-inline' 'unsafe-eval'" if d.startswith("script-src") else d for d in _CSP_DIRECTIVES
+)
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "SAMEORIGIN",
+    "Referrer-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
+
+
+def content_security_policy() -> str:
+    """The policy for the active profile."""
+    return CONTENT_SECURITY_POLICY if is_server_profile() else DESKTOP_CONTENT_SECURITY_POLICY
+
+
+def _url_prefix() -> str:
+    raw = os.environ.get("URL_PREFIX", "").strip().strip("/")
+    return f"/{raw}" if raw else ""
+
 
 def _flag(name: str, default: bool) -> bool:
     raw = os.environ.get(name)
@@ -197,9 +240,20 @@ def reset_rate_state() -> None:
 def install(app) -> None:
     """Attach the profile's controls to the application."""
 
+    def health():  # noqa: ANN202 - Flask view
+        """Liveness and readiness answer for a container probe; needs no identity."""
+        return jsonify({"status": "ok"})
+
+    app.add_url_rule("/health", "health", health)
+    prefix = _url_prefix()
+    if prefix:
+        app.add_url_rule(f"{prefix}/health", "prefixed_health", health)
+
     @app.before_request
     def _security_gate():  # noqa: ANN202 - Flask hook
         path = request.path or "/"
+        if prefix and path.startswith(prefix + "/"):
+            path = path[len(prefix) :]
         if path.startswith("/static/") or path in CSRF_EXEMPT_PATHS:
             return None
 
@@ -216,6 +270,14 @@ def install(app) -> None:
         if csrf_required() and request.method in UNSAFE_METHODS and not csrf_token_valid():
             return jsonify({"error": "Missing or stale CSRF token. Reload the page and try again."}), 403
         return None
+
+    @app.after_request
+    def _security_headers(response):  # noqa: ANN202 - Flask hook
+        for name, value in SECURITY_HEADERS.items():
+            if name == "Content-Security-Policy":
+                value = content_security_policy()
+            response.headers.setdefault(name, value)
+        return response
 
     @app.after_request
     def _issue_csrf_cookie(response):  # noqa: ANN202 - Flask hook

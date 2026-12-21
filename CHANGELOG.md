@@ -5,6 +5,73 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Found by an audit of 2026-12-19 that trained probe files through the training function and laid the figures of three runs side by side. Regression tests are in `tests/unit/test_fixes_2026_12_19.py`.
+
+### Changed
+
+- A regression run whose target has a missing or non-finite value after preprocessing and scaling now stops with a message. Such a value was replaced with 0.0 before, and the log file alone recorded the change.
+- Each value the regression pipeline fills or removes without a request (a missing feature value filled with the column mean, a column removed) is now listed with the result under "Values changed by DiGiTerra", in `manifest.json` (`data_checks.repairs`) and in the model card.
+- The heuristic that exchanged the feature scaler and the target scaler after training is removed. The scalers are stored as the pipeline fitted them.
+
+### Added
+
+- The 90 percent prediction interval of a model fitted to the logarithm of the target is measured on the logarithm. The interval of a new row is the prediction divided and multiplied by one factor, so the lower bound stays above 0. `manifest.json` records `uncertainty.scale`.
+- Text longer than 60 characters wraps inside its cell in the performance workbook, and the labels of the workbook have no colon at the end.
+- A data check for a model fitted to the logarithm of the target. An R² below 0 in the units of the data gives the warning `log_back_transform`, which states that some converted predictions are far from the measured values.
+- The AutoML settings panel states grouped folds when a group column is set, and the cross-validation sheet of the workbook has 6 decimal places.
+- Target transform for regression. Target Transform under Scaling has the options None and Log (base 10). With Log, the model fits the logarithm of the target, and the metrics, figures and predictions stay in the units of the data. A target at or below 0 stops the run with a message. The request field is `targetTransform`, and `manifest.json` records the value under `preprocessing.target_transform`.
+- Values below a detection limit. A cell such as `<0.5` in an otherwise numeric column is replaced on upload with half the limit, the limit or 0, or is left as text. A cell such as `ND` becomes a blank. The upload summary, the run notes and `manifest.json` state the rule and the counts, and a file of new rows gets the rule of the training file.
+- Group Column under Train/Test Split for the Simple and AutoML modes. All rows of one site or sample go to the same side of the split, and the AutoML model comparison and the hyperparameter search use grouped folds. The split note states which folds the search used.
+- The performance workbook has the full feature names, the class names on the confusion matrix, and column widths that fit the cell text.
+- `scripts/oat/oat_e1_features.py` is a one-at-a-time test of the settings added on 2026-12-19. The script changes one setting from a base case, saves every output of each case, and checks base-run controls, a negative control and the expected response of each setting. The plan is `scripts/oat/E1_PLAN.txt`.
+- The Preprocessing sheet of the performance workbook states the split of every run. A random split reads "Random split."
+- Each test run has its own temporary app folder.
+- Tests for these additions are in `tests/unit/test_features_2026_12_19.py` and `tests/unit/test_excel_labels.py`.
+- Data checks for six cases that trained with no finding. A feature that is a monotonic copy of the target (rank correlation of 0.999 or more) blocks the run, and 0.95 or more gives a warning. Values that are infinite or larger than 1e100 block the run, and the message names each column. Warnings report rows that are almost equal to another row, more features than training rows, a strongly right-skewed positive target, and a training R² more than 0.3 above the test R².
+
+### Fixed
+
+- In the built desktop app, a hyperparameter search or a cross-validation started worker processes, and each worker opened another DiGiTerra window. The built app now runs these steps in one process unless `DIGITERRA_JOB_CORES` sets a number, and the entry point calls `multiprocessing.freeze_support()`.
+- The Inference page states the values below a detection limit that were replaced in the new rows, and Model Preprocessing repeats the note of the upload.
+- The Preprocessing sheet of the performance workbook had two labels with no value. The stratify row reads "None" and the `train_groups` row is removed.
+- A run that failed during training left the progress indicator on the page, because the script that hides the indicator stopped with a reference error. The indicator is now hidden and the message is shown.
+- `regression_partial_dependence.png` was a copy of the feature importance figure. The file is no longer written; `partial_dependence.png` is the partial dependence figure.
+- The partial dependence figure named the features of the bottom row only, and the x axes were in scaled units. Every panel now has the feature name, and the axis shows the units of the data. The y axis of a regression with a scaled target was also in scaled units and now shows target units.
+- The predicted-against-measured density figure drew almost no cells for a small test set (3 cells for 89 rows). The bin count now follows the row count.
+- `ruff check`, `ruff format --check` and `scripts/check_language.py` pass again, so the CI workflow can pass on this branch.
+
+## [0.1.1] - unreleased
+
+Found by a test of 2026-12-18 that installed the repository in a new environment, reran the verification scripts, and sent about 100 malformed or unusual inputs to the routes. Regression tests are in `tests/unit/test_fixes_2026_12_18.py`.
+
+### Security
+
+- The bundle signature covered `model.skops` only, so a bundle whose `manifest.json` was edited (seed, data hash, metrics or versions) still imported. Bundle format 3 also signs the run record: a second HMAC-SHA256 over the manifest in canonical JSON. Import refuses a record that does not verify, a record without the signature, and a format 2 bundle. A format 2 bundle can still be scored with `scripts/score_bundle.py --trust-unsigned`.
+- The Dockerfile and Helm chart did not set `DIGITERRA_PROFILE`, so a container started in the desktop profile with no identity check, CSRF token, or rate limit. Both now set `server`. The Helm chart adds `DIGITERRA_TRUSTED_PROXIES`, `DIGITERRA_AUTH_HEADER`, and `existingSecret` for secrets, and the probes use a new `/health` route that needs no identity.
+- Every response now has Content-Security-Policy, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, and Permissions-Policy headers.
+- A request under `URL_PREFIX` paid the rate-limit cost of a page view for `/process`, `/predict`, and `/upload`. The prefix is now removed before the cost is set.
+- CI runs `pip-audit` on the pinned requirements, and Dependabot opens weekly update pull requests.
+- The Helm chart sets CPU and memory requests and limits, and `values.yaml` says why `replicaCount` stays at 1.
+- Werkzeug 3.1.8 is raised to 3.1.9 for advisory PYSEC-2026-4312 (`safe_join` and Windows device names), which applies to `send_from_directory` in the Windows build.
+
+### Fixed
+
+- `/predict` answered 500 with the estimator's message when a feature column of the new file contained text or a blank. The route now answers 400 and names the column and the file rows.
+- `/preprocess` answered 500 for a column selection sent as text. A selection that is text, a fraction, a bool, negative or outside the file is now refused with 400. A negative index was accepted before and counted from the last column.
+- `/process` passed a seed of "x", -1 or 2^40 to the run, which stopped with a Python or scikit-learn message. The seed is now checked before the run starts (a whole number from 0 to 2^32 - 1, or blank).
+- An unknown `crossValidationType` ran K-fold cross-validation without a message. The value is now checked against the types the two pages offer. A blank value means no cross-validation, as the classic page intends.
+- A regression target with one value trained and reported R² of 1.000 on the training and test rows. A constant target is now a blocking data check, as is a classification target with one class.
+- A numeric target with more than 20 distinct values on more than a fifth of the rows, run as classification, fitted and then stopped in the plotting step with an index error. The data checks now stop the run first and name Regression or binning as the choices.
+- On a file of 5 rows, the one-to-one leakage check blocked the run, because every column with distinct values maps one to one onto any target. The check now needs each value of the column to occur twice on average.
+- A CSV saved by Excel in Windows-1252 was refused with a decode error, and a semicolon-separated CSV was read as one column. The reader now falls back from UTF-8 to Windows-1252, and detects a semicolon, tab or bar separator and a decimal comma.
+- `scripts/rerun_bundle.py` compares the metrics at the precision the run recorded them, and now states that precision in the result line.
+
+### Changed
+
+- CI installs a Chromium with Playwright and runs the browser and axe-core accessibility tests with `DIGITERRA_REQUIRE_BROWSER=1`, so a skipped browser test fails the job. Before this change both browser test files skipped in every CI run. Playwright is in `requirements-dev.txt` and axe-core in `package.json`. `tests/integration/test_browser_advanced.py` reads `DIGITERRA_CHROMIUM`.
+- `requires-python` is `>=3.11,<3.13`, the versions CI tests.
+- `CONTRIBUTING.md` states where to report a problem and ask a question, and the repository has issue forms for both. `scripts/README.md` lists all 15 scripts.
+
 ## [0.1.0] - 2026-09-27
 
 ### Fixed

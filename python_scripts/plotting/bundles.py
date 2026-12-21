@@ -233,14 +233,17 @@ def plot_regression_bundle(art: dict, units: str = ""):
     plt.close(fig)
 
     # 4) Actual vs Predicted density
+    # The bin count follows the row count, so a small test set still fills cells: about
+    # the square root of n per axis, between 8 and 40. No cell is hidden by a threshold.
+    density_bins = int(min(40, max(8, round(np.sqrt(len(yt))))))
     fig, ax = plt.subplots(figsize=(6, 6))
     if sns is not None:
         try:
-            sns.histplot(x=yt.values, y=yp.values, bins=40, cmap="Blues", cbar=True, ax=ax, pthresh=0.05)
+            sns.histplot(x=yt.values, y=yp.values, bins=density_bins, cmap="Blues", cbar=True, ax=ax)
         except TypeError:
-            ax.hist2d(yt.values, yp.values, bins=40, cmap="Blues")
+            ax.hist2d(yt.values, yp.values, bins=density_bins, cmap="Blues")
     else:
-        ax.hist2d(yt.values, yp.values, bins=40, cmap="Blues")
+        ax.hist2d(yt.values, yp.values, bins=density_bins, cmap="Blues")
     ax.plot([lo, hi], [lo, hi], linestyle="--", color=".45", linewidth=1.5)
     ax.set_xlabel("Actual")
     ax.set_ylabel("Predicted")
@@ -256,6 +259,7 @@ def plot_regression_bundle(art: dict, units: str = ""):
     ok = _plot_feature_importance(model, feat_names, title="Feature importance (model)")
     if ok:
         save_plot("regression_feature_importance.png")
+        plt.close()
     else:
         # The model predicts in scaled target space when a y scaler was fit, so the
         # scores have to be compared against the scaled targets, not the raw ones.
@@ -295,8 +299,9 @@ def plot_regression_bundle(art: dict, units: str = ""):
                     feature_names=feat_names,
                     n_cols=3,
                     grid_resolution=50,
+                    x_scaler=art.get("X_scaler"),
+                    y_scaler=art.get("y_scaler"),
                 )
-                save_plot("regression_partial_dependence.png")
     except Exception as e:
         logger.debug(f"Could not generate partial dependence plots: {e}")
 
@@ -494,9 +499,20 @@ def plot_classification_bundle(art: dict, svctrue: bool):
 
         # 4) Calibration curves (require predict_proba; decision_function scores not in [0,1])
         if not svctrue and hasattr(model, "predict_proba"):
-            for i, cls in enumerate(classes):
+            # A class seen in the file but not in the training rows has no probability
+            # column, so only the columns both arrays have are drawn (probe of
+            # 2026-12-18: a 5-row file stopped here with an index error).
+            fitted = list(getattr(getattr(model, "best_estimator_", model), "classes_", classes))
+            pairs = [
+                (i, fitted.index(cls), cls)
+                for i, cls in enumerate(classes)
+                if cls in fitted and i < y_bin.shape[1] and fitted.index(cls) < y_score.shape[1]
+            ]
+            for i, (col_true, col_prob, cls) in enumerate(pairs):
                 fig_cal, ax_cal = plt.subplots(figsize=(6, 5))
-                CalibrationDisplay.from_predictions(y_true=y_bin[:, i], y_prob=y_score[:, i], n_bins=10, ax=ax_cal)
+                CalibrationDisplay.from_predictions(
+                    y_true=y_bin[:, col_true], y_prob=y_score[:, col_prob], n_bins=10, ax=ax_cal
+                )
                 ax_cal.set_title(f"{art.get('model_name', 'Model')} | Calibration: {cls}")
                 ax_cal.grid(False)
                 plt.tight_layout()
@@ -555,6 +571,7 @@ def plot_classification_bundle(art: dict, svctrue: bool):
                     feature_names=feat_names,
                     n_cols=3,
                     grid_resolution=50,
+                    x_scaler=art.get("X_scaler"),
                 )
     except Exception as e:
         logger.debug(f"Could not generate partial dependence plots: {e}")

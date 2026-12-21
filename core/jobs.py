@@ -10,6 +10,7 @@ process. A request past either limit is refused before a thread exists.
 from __future__ import annotations
 
 import os
+import sys
 import threading
 
 # Two runs at once already saturate a small host, because each one fans out over
@@ -97,6 +98,10 @@ def job_n_jobs() -> int:
     fixed = os.environ.get("DIGITERRA_JOB_CORES", "").strip()
     if fixed:
         return max(1, int(fixed))
+    # In the built desktop app a joblib worker process starts the app's own executable,
+    # and each worker opened another DiGiTerra window. The built app uses one process.
+    if getattr(sys, "frozen", False):
+        return 1
     cores = os.cpu_count() or 1
     concurrent = MAX_CONCURRENT_TRAINING or 1
     return max(1, cores // concurrent)

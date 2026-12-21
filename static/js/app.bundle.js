@@ -4,13 +4,33 @@
  */
 (function() {
     'use strict';
-    // Light mode (dark mode disabled) - prevent flash
-    if (document.documentElement) {
-        document.documentElement.classList.remove('dark-mode');
+    // Theme: light by default; dark only when the toggle stored "dark".
+    // The class goes on html at once (before first paint) and on body when it exists.
+    var KEY = 'digiterra-theme';
+    function stored() {
+        try { return window.localStorage.getItem(KEY); } catch (e) { return null; }
     }
-    if (document.body) {
-        document.body.classList.remove('dark-mode');
+    function apply(dark) {
+        document.documentElement.classList.toggle('dark-mode', dark);
+        if (document.body) document.body.classList.toggle('dark-mode', dark);
+        var btn = document.getElementById('themeToggle');
+        if (btn) {
+            btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+            btn.textContent = dark ? 'Light mode' : 'Dark mode';
+            btn.title = dark ? 'Switch to the light theme' : 'Switch to the dark theme';
+        }
     }
+    apply(stored() === 'dark');
+    document.addEventListener('DOMContentLoaded', function() {
+        apply(stored() === 'dark');
+        var btn = document.getElementById('themeToggle');
+        if (!btn) return;
+        btn.addEventListener('click', function() {
+            var dark = !document.body.classList.contains('dark-mode');
+            try { window.localStorage.setItem(KEY, dark ? 'dark' : 'light'); } catch (e) { /* storage blocked */ }
+            apply(dark);
+        });
+    });
 })();
 
 // Fallback so "Continue to Model Preprocessing" works even if main script fails or is cached
@@ -257,7 +277,26 @@ function escapeHtml(text) {
 }
 
 // Error display utility
-const _showError = (element, message, useErrorClass = true) => {
+// The shared errorDiv is in the Simple section. In AutoML or Advanced mode
+// that section is hidden, so the message goes to the error box under the run
+// button of the mode that is shown.
+const _modeErrorTarget = (element) => {
+    if (!element || element.id !== 'errorDiv') return element;
+    const simple = document.getElementById('simpleModelingSection');
+    if (!simple || !simple.classList.contains('hidden')) return element;
+    const mode = document.querySelector('input[name="modelingMode"]:checked')?.value;
+    return document.getElementById(`${mode}ErrorDiv`) || element;
+};
+
+const clearModeErrors = () => {
+    ['advancedErrorDiv', 'automlErrorDiv'].forEach((id) => {
+        const box = document.getElementById(id);
+        if (box) box.innerHTML = '';
+    });
+};
+
+const _showError = (target, message, useErrorClass = true) => {
+    const element = _modeErrorTarget(target);
     if (element) {
         showElement(element);
         const className = useErrorClass ? 'error-message' : '';
@@ -270,7 +309,9 @@ const _showError = (element, message, useErrorClass = true) => {
         element.setAttribute('role', 'alert');
         element.setAttribute('aria-live', 'assertive');
         element.setAttribute('aria-atomic', 'true');
+        if (element !== target) element.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
+    return element;
 };
 
 // Screen reader announcement utility
@@ -386,6 +427,7 @@ if (document.readyState === 'loading') {
 
 // Modeling mode switching handler
 function switchModelingMode(mode) {
+    clearModeErrors();
     // Hide all mode sections
     const simpleSection = document.getElementById('simpleModelingSection');
     const advancedSection = document.getElementById('advancedModelingSection');
@@ -1362,7 +1404,7 @@ function updateAutomlSettingsDisplay() {
         // Long: Comprehensive preprocessing + thorough search
         cvType = 'KFold';
         cvFolds = '10';
-        featureSelection = 'RFE (10 features)';
+        featureSelection = 'RFE (10 features at most)';
         outlierHandling = 'Isolation Forest (remove)';
         hyperparameterSearch = 'Grid Search (exhaustive, 10 CV folds)';
         crossValidation = `${cvType} (${cvFolds} folds)`;
@@ -1370,7 +1412,7 @@ function updateAutomlSettingsDisplay() {
         // Medium: Balanced approach with moderate preprocessing
         cvType = 'KFold';
         cvFolds = '5';
-        featureSelection = 'RFE (10 features)';
+        featureSelection = 'RFE (10 features at most)';
         outlierHandling = 'Isolation Forest (remove)';
         hyperparameterSearch = 'Randomized (50 iterations, 5 CV folds)';
         crossValidation = `${cvType} (${cvFolds} folds)`;
@@ -1388,6 +1430,13 @@ function updateAutomlSettingsDisplay() {
     if (scalerDisplay) scalerDisplay.textContent = scalerName;
     if (featureDisplay) featureDisplay.textContent = featureSelection;
     if (outlierDisplay) outlierDisplay.textContent = outlierHandling;
+    if (hyperparameterDisplay) hyperparameterDisplay.textContent = hyperparameterSearch;
+    // A run with a group column uses grouped folds in the search and in the cross-validation.
+    const groupColumn = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
+    if (groupColumn) {
+        hyperparameterSearch += `, grouped by column ${groupColumn}`;
+        crossValidation = crossValidation.replace('KFold', `Grouped by column ${groupColumn}`);
+    }
     if (hyperparameterDisplay) hyperparameterDisplay.textContent = hyperparameterSearch;
     if (cvDisplay) cvDisplay.textContent = crossValidation;
 }
@@ -1603,6 +1652,7 @@ window.predictionForm = document.getElementById('uploadPredictDf');
 window.predictionResultsDiv = document.getElementById('predictionResults');
 window.processButton = document.getElementById('processButton');
 window.showError = _showError;
+window.clearModeErrors = clearModeErrors;
 window.manageFocus = _manageFocus;
 
 
@@ -1659,6 +1709,35 @@ const EXAMPLE_PREFILL = {
     model: 'RF_classifier',
 };
 
+/* The three examples on the welcome screen, one per task. The regression and
+   clustering files are numeric and complete, so they need only the task, the
+   columns, the seed and the model. Each has a held-out file of new rows for the
+   Inference page; the regression file carries the measured value beside it. */
+const EXAMPLES = {
+    penguins: {
+        file: 'penguins.csv',
+        newRows: 'penguins_new.csv',
+        rowsNote: '22 rows drawn from the three species, with no blanks.',
+        prefill: EXAMPLE_PREFILL,
+        modelSelect: 'simpleClassModels',
+    },
+    diabetes: {
+        file: 'diabetes_example.csv',
+        newRows: 'diabetes_new.csv',
+        rowsNote: '20 patients held out of the training file, with the measured progression beside them.',
+        modelSelect: 'simpleNModels',
+        prefill: { outputType1: 'Numeric', indicators: 'A-J', predictors: 'K', corrCols: 'A-K', seedValue: '33', model: 'RF' },
+    },
+    iris: {
+        file: 'iris_clustering_example.csv',
+        newRows: 'iris_clustering_new.csv',
+        rowsNote: '15 flowers held out of the training file.',
+        modelSelect: 'simpleClModels',
+        prefill: { outputType1: 'Cluster', indicators: 'A-D', corrCols: 'A-D', seedValue: '33', model: 'kmeans', fields: { Kmeansn_clusters: '3' } },
+    },
+};
+
+
 /* Set a value and tell the page, so a section that opens on change opens now. */
 function setExampleField(id, value) {
     const el = document.getElementById(id);
@@ -1672,39 +1751,46 @@ function setExampleField(id, value) {
 /* Fill the preprocessing form with the tutorial's run.
    The order matters: the select that reveals a section is set before the field
    inside it, or the field is written into a section that is still closed. */
-function applyExamplePrefill() {
-    setExampleField('outputType1', EXAMPLE_PREFILL.outputType1);
-    setExampleField('indicators', EXAMPLE_PREFILL.indicators);
-    setExampleField('predictors', EXAMPLE_PREFILL.predictors);
-    setExampleField('corrCols', EXAMPLE_PREFILL.corrCols);
+function applyExamplePrefill(key = 'penguins') {
+    const example = EXAMPLES[key] || EXAMPLES.penguins;
+    const prefill = example.prefill;
+    setExampleField('outputType1', prefill.outputType1);
+    setExampleField('indicators', prefill.indicators);
+    if (prefill.predictors) setExampleField('predictors', prefill.predictors);
+    setExampleField('corrCols', prefill.corrCols);
 
-    // Remove the rows with a blank: the scope first, then the action.
-    setExampleField('missScopeAll', true);
-    setExampleField('imputeStrategy', EXAMPLE_PREFILL.imputeStrategy);
+    if (key === 'penguins') {
+        // Remove the rows with a blank: the scope first, then the action.
+        setExampleField('missScopeAll', true);
+        setExampleField('imputeStrategy', prefill.imputeStrategy);
 
-    // island and sex are text, so the transformer section has to open first.
-    setExampleField('useTransformer', EXAMPLE_PREFILL.useTransformer);
-    setExampleField('transformerColumn', EXAMPLE_PREFILL.transformerColumn);
+        // island and sex are text, so the transformer section has to open first.
+        setExampleField('useTransformer', prefill.useTransformer);
+        setExampleField('transformerColumn', prefill.transformerColumn);
 
-    // Stratify on the species column, which is what the tutorial's step 5 asks for.
-    setExampleField('scalingYesNo', EXAMPLE_PREFILL.scalingYesNo);
-    setExampleField('specificVariableSelect', EXAMPLE_PREFILL.specificVariableSelect);
+        // Stratify on the species column, which is what the tutorial's step 5 asks for.
+        setExampleField('scalingYesNo', prefill.scalingYesNo);
+        setExampleField('specificVariableSelect', prefill.specificVariableSelect);
+    }
 
-    setExampleField('seedValue', EXAMPLE_PREFILL.seedValue);
-    prefillExampleModel();
+    setExampleField('seedValue', prefill.seedValue);
+    prefillExampleModel(example);
 }
 
 /* Choose the tutorial's model once the Modeling view opens, so the example run is
    one click from there. The view is revealed by a class change after preprocessing,
    so the choice waits for that; it is made once, and only into an empty select, so a
    person's own choice is never overwritten. */
-function prefillExampleModel() {
+function prefillExampleModel(example = EXAMPLES.penguins) {
     const host = document.getElementById('columnSelection');
-    const select = document.getElementById('simpleClassModels');
+    const select = document.getElementById(example.modelSelect);
     if (!host || !select) return;
     const fill = () => {
         if (host.classList.contains('hidden')) return false;
-        if (!select.value) setExampleField('simpleClassModels', EXAMPLE_PREFILL.model);
+        if (!select.value) {
+            setExampleField(example.modelSelect, example.prefill.model);
+            Object.entries(example.prefill.fields || {}).forEach(([id, value]) => setExampleField(id, value));
+        }
         return true;
     };
     if (fill()) return;
@@ -1717,42 +1803,76 @@ function prefillExampleModel() {
 /* Load an example through the ordinary upload, so it meets the same parse, the same
    limits and the same data checks a chosen file meets. The file is fetched from the
    server and handed to the existing form rather than a second code path being built. */
-function initTryExample() {
-    const button = document.getElementById('tryExampleButton');
-    if (!button) return;
-    button.addEventListener('click', async () => {
-        const name = 'penguins.csv';
-        const input = document.getElementById('file');
-        const form = document.getElementById('uploadForm');
-        if (!input || !form) return;
-        const original = button.textContent;
-        button.disabled = true;
-        button.textContent = 'Loading the example...';
-        try {
-            const response = await fetch(`${API_ROOT}/example-data/${name}`);
-            if (!response.ok) throw new Error('status ' + response.status);
-            const blob = await response.blob();
-            const transfer = new DataTransfer();
-            transfer.items.add(new File([blob], name, { type: 'text/csv' }));
-            input.files = transfer.files;
-            if (typeof showTab === 'function') showTab('upload');
-            // The prefill runs on the upload's own response rather than on a timer,
-            // so the fields are set once the columns the app read are on the page.
-            const fill = (event) => {
-                if (!event || !event.detail || event.detail.ok !== false) applyExamplePrefill();
-            };
-            document.addEventListener('digiterra:upload-complete', fill, { once: true });
-            form.requestSubmit();
-        } catch (err) {
-            console.error('Example not loaded:', err);
-            button.disabled = false;
-            button.textContent = original;
-            const box = document.getElementById('uploadErrorDiv') || document.getElementById('errorDiv');
-            if (box && typeof showError === 'function') {
-                showError(box, 'DiGiTerra cannot load the example file. Choose a file instead.');
-            }
+/* The welcome screen has one Try an Example button. The button opens a short menu
+   with the two examples, Penguins and Mine drainage. */
+function initExampleMenu() {
+    const toggle = document.getElementById('tryExampleMenu');
+    const menu = document.getElementById('exampleMenu');
+    if (!toggle || !menu) return;
+    const setOpen = (open, refocus) => {
+        menu.hidden = !open;
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) {
+            const first = menu.querySelector('button');
+            if (first) first.focus();
+        } else if (refocus) {
+            toggle.focus();
         }
+    };
+    toggle.addEventListener('click', () => setOpen(menu.hidden, false));
+    menu.addEventListener('click', (event) => {
+        if (event.target.closest('button')) setOpen(false, false);
     });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !menu.hidden) setOpen(false, true);
+    });
+    document.addEventListener('click', (event) => {
+        if (!menu.hidden && !menu.contains(event.target) && event.target !== toggle) setOpen(false, false);
+    });
+}
+
+function initTryExample() {
+    document.querySelectorAll('#exampleMenu [data-example]').forEach((button) => {
+        button.addEventListener('click', () => loadExample(button.dataset.example, button));
+    });
+}
+
+async function loadExample(key, button) {
+    const example = EXAMPLES[key];
+    const input = document.getElementById('file');
+    const form = document.getElementById('uploadForm');
+    if (!example || !input || !form) return;
+    // The menu closes on the choice, so the progress text is shown on the menu button.
+    const label = document.getElementById('tryExampleMenu') || button;
+    const original = label.textContent;
+    label.disabled = true;
+    label.textContent = 'Loading the example...';
+    try {
+        const response = await fetch(`${API_ROOT}/example-data/${example.file}`);
+        if (!response.ok) throw new Error('status ' + response.status);
+        const blob = await response.blob();
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([blob], example.file, { type: 'text/csv' }));
+        input.files = transfer.files;
+        if (typeof showTab === 'function') showTab('upload');
+        // The prefill runs on the upload's own response rather than on a timer,
+        // so the fields are set once the columns the app read are on the page.
+        const fill = (event) => {
+            if (!event || !event.detail || event.detail.ok !== false) applyExamplePrefill(key);
+        };
+        document.addEventListener('digiterra:upload-complete', fill, { once: true });
+        form.requestSubmit();
+        label.disabled = false;
+        label.textContent = original;
+    } catch (err) {
+        console.error('Example not loaded:', err);
+        label.disabled = false;
+        label.textContent = original;
+        const box = document.getElementById('uploadErrorDiv') || document.getElementById('errorDiv');
+        if (box && typeof showError === 'function') {
+            showError(box, 'DiGiTerra cannot load the example file. Choose a file instead.');
+        }
+    }
 }
 
 
@@ -1847,14 +1967,21 @@ function initHeaderPresets() {
 /* The example rows for the inference page.
    Shown only for a session that loaded penguins.csv, because the file holds that
    file's six indicator columns and nothing else would accept them. */
+function loadedExample() {
+    if (typeof uploadedFileName !== 'string') return null;
+    return Object.values(EXAMPLES).find((example) => example.file === uploadedFileName) || null;
+}
+
 function penguinsIsLoaded() {
-    return typeof uploadedFileName === 'string' && uploadedFileName === 'penguins.csv';
+    return loadedExample() !== null;
 }
 
 function updateExampleRowsVisibility() {
     const button = document.getElementById('usePenguinRowsButton');
     const note = document.getElementById('usePenguinRowsNote');
     const show = penguinsIsLoaded();
+    const example = loadedExample();
+    if (note && example) note.textContent = `${example.rowsNote} Nothing is uploaded from this computer.`;
     if (button) button.classList.toggle('hidden', !show);
     if (note) note.classList.toggle('hidden', !show);
 }
@@ -1879,13 +2006,14 @@ function initUsePenguinRows() {
         button.disabled = true;
         button.textContent = 'Loading the rows...';
         try {
-            const response = await fetch(`${API_ROOT}/example-data/penguins_new.csv`);
+            const rowsFile = (loadedExample() || EXAMPLES.penguins).newRows;
+            const response = await fetch(`${API_ROOT}/example-data/${rowsFile}`);
             if (!response.ok) throw new Error('status ' + response.status);
             const blob = await response.blob();
             const transfer = new DataTransfer();
-            transfer.items.add(new File([blob], 'penguins_new.csv', { type: 'text/csv' }));
+            transfer.items.add(new File([blob], rowsFile, { type: 'text/csv' }));
             input.files = transfer.files;
-            window.digiterraExampleRows = true;
+            window.digiterraExampleRows = rowsFile === 'penguins_new.csv';
             form.requestSubmit();
         } catch (err) {
             console.error('Example rows not loaded:', err);
@@ -1898,10 +2026,38 @@ function initUsePenguinRows() {
 document.addEventListener('DOMContentLoaded', () => {
     initDocContents();
     initTutorialEntry();
+    initExampleMenu();
     initTryExample();
     initHeaderPresets();
     initUsePenguinRows();
 });
+
+/* Full-size view of a plot (2026-12-18). A click on a plot in Data Exploration, the model
+   results or the inference results opens the image at its own size in a dialog. Escape, the close
+   button or a click outside the image closes the dialog. */
+function initPlotViewer() {
+    const selector = '.exploration-graphic img, .pairplot-graphic img, .model-graphic img, .graphic-container img, #explorationOutput img, .result-graphic img, #predictionResults img';
+    let dialog = null;
+    const close = () => { if (dialog && dialog.open) dialog.close(); };
+    document.addEventListener('click', (event) => {
+        const img = event.target.closest && event.target.closest(selector);
+        if (!img || !img.src || typeof HTMLDialogElement === 'undefined') return;
+        if (!dialog) {
+            dialog = document.createElement('dialog');
+            dialog.className = 'plot-viewer';
+            dialog.innerHTML = '<button type="button" class="plot-viewer-close" aria-label="Close the full-size view">Close</button><img alt="">';
+            document.body.appendChild(dialog);
+            dialog.querySelector('.plot-viewer-close').addEventListener('click', close);
+            dialog.addEventListener('click', (e) => { if (e.target === dialog) close(); });
+        }
+        const big = dialog.querySelector('img');
+        big.src = img.src;
+        big.alt = img.alt || 'Plot';
+        dialog.showModal();
+    });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initPlotViewer);
+else initPlotViewer();
 
 
 // === upload.js ===
@@ -1959,6 +2115,8 @@ uploadForm.addEventListener('submit', async (e) => {
         uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
         // The rail names the column behind a letter, so it needs the header row.
         window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
+        // Model Preprocessing repeats this note, because the page leaves Upload after the file is read.
+        window.uploadDetectionLimitNote = data.detection_limits_note || '';
 
         // show the divs for preprocessing and selecting targets, indicators, output type, etc
         let columnDiv = document.getElementById('columnsection');
@@ -2112,14 +2270,14 @@ corrForm.addEventListener('submit', async(e) => {
             ]
             statsTableHtml = `
                 <div class="model-stats-table-wrapper">
-                    <table class="stats-table model-stats-table">
+                    <table class="stats-table model-stats-table explore-stats-table">
                         <thead>
                             <tr>${headers.map((header) => `<th>${header.label}</th>`).join('')}</tr>
                         </thead>
                         <tbody>
                             ${statsRows.map((row) => `
                                 <tr>
-                                    ${headers.map((header) => `<td>${escapeHtml(row[header.key] ?? '')}</td>`).join('')}
+                                    ${headers.map((header) => `<td>${escapeHtml(formatStatCell(header.key, row[header.key]))}</td>`).join('')}
                                 </tr>
                             `).join('')}
                         </tbody>
@@ -2355,6 +2513,20 @@ corrForm.addEventListener('submit', async(e) => {
 
 
 
+/* Descriptive statistics are rounded to the decimal places set on the Modeling page
+   (3 when that field is empty). The column name and the count are not rounded. */
+function formatStatCell(key, value) {
+    if (value === null || value === undefined || value === '') return '';
+    if (key === 'column') return String(value);
+    const number = Number(value);
+    if (!Number.isFinite(number)) return String(value);
+    if (key === 'n') return String(Math.round(number));
+    const field = document.getElementById('sigfig');
+    const places = field && field.value !== '' ? Math.max(0, Math.min(10, parseInt(field.value, 10) || 0)) : 3;
+    return number.toFixed(places);
+}
+
+
 // === preprocess.js ===
 /**
  * Preprocess tab: handlePreprocessFormSubmit, preprocess-form and exploration UI. Depends on core.js.
@@ -2525,7 +2697,7 @@ async function handlePreprocessFormSubmit(e) {
 
             // Displaying what was selected to user
             if (outputType === 'Cluster') {
-                const noteText = `<em>Columns ${escapeHtml((indicators || '').toUpperCase())} are selected as indicators for ${escapeHtml(outputTypeLabel)} based modeling.</em>`;
+                const noteText = `<em>Columns ${escapeHtml((indicators || '').toUpperCase())} are selected as features for ${escapeHtml(outputTypeLabel)} based modeling.</em>`;
                 const simpleNote = document.getElementById('simpleModelingSelectionNote');
                 const advancedNote = document.getElementById('advancedModelingSelectionNote');
                 const automlNote = document.getElementById('automlModelingSelectionNote');
@@ -2538,7 +2710,7 @@ async function handlePreprocessFormSubmit(e) {
                 </div>`;
             }
             else {
-                const noteText = `<em>Columns ${escapeHtml((indicators || '').toUpperCase())} are selected as indicators to predict column(s) ${escapeHtml((predictors || '').toUpperCase())} (${escapeHtml(predictorsColNameString)}) by ${escapeHtml(outputTypeLabel)} based modeling.</em>`;
+                const noteText = `<em>Columns ${escapeHtml((indicators || '').toUpperCase())} are selected as features to predict column(s) ${escapeHtml((predictors || '').toUpperCase())} (${escapeHtml(predictorsColNameString)}) by ${escapeHtml(outputTypeLabel)} based modeling.</em>`;
                 const simpleNote = document.getElementById('simpleModelingSelectionNote');
                 const advancedNote = document.getElementById('advancedModelingSelectionNote');
                 const automlNote = document.getElementById('automlModelingSelectionNote');
@@ -2862,11 +3034,11 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             const outputTypeEl = document.getElementById('outputType1');
             const isCluster = outputTypeEl && outputTypeEl.value === 'Cluster';
             if (!indicatorsSelect || !indicatorsSelect.value.trim()) {
-                alert('Enter the indicator columns first, for example A-D.');
+                alert('Enter the feature columns first, for example A-D.');
                 return;
             }
             if (!isCluster && (!predictorsSelect || !predictorsSelect.value.trim())) {
-                alert('Enter the indicator columns and the target columns first, for example A-D and E.');
+                alert('Enter the feature columns and the target column first, for example A-D and E.');
                 return;
             }
             const indicatorIndices = getColumnIndices(indicatorsSelect.value.toUpperCase().replace(/\s/g, ""));
@@ -2874,7 +3046,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
                 ? []
                 : getColumnIndices(predictorsSelect.value.toUpperCase().replace(/\s/g, ""));
             if (indicatorIndices.length === 0) {
-                alert('DiGiTerra cannot read the indicator columns. Use the form "A-D" or "A,B,C".');
+                alert('DiGiTerra cannot read the feature columns. Use the form "A-D" or "A,B,C".');
                 return;
             }
             if (!isCluster && predictorIndices.length === 0) {
@@ -2968,12 +3140,12 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
     if (autoDetectTransformersTopBtn) {
         autoDetectTransformersTopBtn.addEventListener('click', async function() {
             if (!indicatorsSelect || !indicatorsSelect.value.trim()) {
-                alert('Enter the indicator columns first, for example A-D.');
+                alert('Enter the feature columns first, for example A-D.');
                 return;
             }
             const indicatorIndices = getColumnIndices(indicatorsSelect.value.toUpperCase().replace(/\s/g, ""));
             if (indicatorIndices.length === 0) {
-                alert('DiGiTerra cannot read the indicator columns. Use the form "A-D" or "A,B,C".');
+                alert('DiGiTerra cannot read the feature columns. Use the form "A-D" or "A,B,C".');
                 return;
             }
             try {
@@ -3006,12 +3178,12 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
         autoDetectTransformersBtn.addEventListener('click', async function() {
             const indicatorsInput = document.getElementById('indicators');
             if (!indicatorsInput || !indicatorsInput.value.trim()) {
-                alert('Enter the indicator columns first, for example A-D.');
+                alert('Enter the feature columns first, for example A-D.');
                 return;
             }
             const indicatorIndices = getColumnIndices(indicatorsInput.value.toUpperCase().replace(/\s/g, ""));
             if (indicatorIndices.length === 0) {
-                alert('DiGiTerra cannot read the indicator columns. Use the form "A-D" or "A,B,C".');
+                alert('DiGiTerra cannot read the feature columns. Use the form "A-D" or "A,B,C".');
                 return;
             }
             try {
@@ -4013,14 +4185,19 @@ const SETTING_GROUPS = [
         const e = document.getElementById('scaler');
         if (!e) return '';
         const label = (e.options && e.options[e.selectedIndex] ? e.options[e.selectedIndex].text : e.value) || 'None';
-        return /^none$/i.test(e.value || label) ? 'Predictors are not scaled.' : `Predictors are scaled (${label}).`;
+        const scaled = /^none$/i.test(e.value || label) ? 'Features are not scaled.' : `Features are scaled (${label}).`;
+        const transform = document.getElementById('targetTransform');
+        const isRegression = (document.getElementById('outputType1') || {}).value === 'Numeric';
+        return transform && transform.value === 'log' && isRegression ? `${scaled} The model fits the base 10 logarithm of the target.` : scaled;
     } },
     { key: 'split', ids: ['preprocessSplit', 'preprocessSeed'], text: () => {
         const t = document.getElementById('trainSize');
         const seed = document.getElementById('seedValue');
         const train = t && t.value ? Math.round(Number(t.value) * 100) : 80;
         const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'No seed is set. One is drawn for the run.';
-        return `${train} percent of the rows train the model and ${100 - train} percent are held out. ${seedText}`;
+        const group = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
+        const groupText = group ? ` All rows of one group in column ${group} stay on one side.` : '';
+        return `${train} percent of the rows train the model and ${100 - train} percent form the test set.${groupText} ${seedText}`;
     } },
 ];
 
@@ -4032,7 +4209,7 @@ function buildPreprocessLayout() {
     const findings = document.createElement('div');
     findings.id = 'preprocessFindings';
     findings.className = 'preprocess-findings';
-    findings.innerHTML = '<p class="narrative-empty">Enter the indicator and target columns.</p>';
+    findings.innerHTML = '<p class="narrative-empty">Enter the feature and target columns.</p>';
 
     // The cleaning and transform controls wait in two panels, parked out of the
     // page until a finding sentence adopts one. The blocks themselves stay
@@ -4220,7 +4397,7 @@ async function runPreprocessDetection() {
     if (!host) return;
     if (!preprocessColumnsChosen()) {
         parkFindingPanels();
-        host.innerHTML = '<p class="narrative-empty">Enter the indicator and target columns.</p>';
+        host.innerHTML = '<p class="narrative-empty">Enter the feature and target columns.</p>';
         return;
     }
     const isCluster = (document.getElementById('outputType1') || {}).value === 'Cluster';
@@ -4228,7 +4405,7 @@ async function runPreprocessDetection() {
     const target = isCluster ? [] : getColumnIndices(document.getElementById('predictors').value.toUpperCase().replace(/\s/g, ''));
     if (!indicators.length) {
         parkFindingPanels();
-        host.innerHTML = '<p class="narrative-empty">DiGiTerra cannot read the indicator columns. Use the form "A-D" or "A,B,C".</p>';
+        host.innerHTML = '<p class="narrative-empty">DiGiTerra cannot read the feature columns. Use the form "A-D" or "A,B,C".</p>';
         return;
     }
     const body = JSON.stringify({ indicators: indicators, predictors: target });
@@ -4247,6 +4424,9 @@ async function runPreprocessDetection() {
     host.innerHTML = '';
 
     let found = false;
+    if (window.uploadDetectionLimitNote) {
+        host.appendChild(preprocessSentence(window.uploadDetectionLimitNote, null));
+    }
     if (clean && clean.blank_rows) {
         found = true;
         const rows = clean.blank_rows === 1 ? '1 row has a blank.' : `${clean.blank_rows} rows have a blank.`;
@@ -4369,6 +4549,131 @@ function initPreprocessPage() {
 
 document.addEventListener('DOMContentLoaded', initPreprocessPage);
 
+/* Column entry (2026-12-18). The feature and target columns can be typed as letters
+   or picked from a list of the column names. The list writes letters into the two
+   text boxes, so the rest of the page reads the same two values in both modes. */
+function columnLettersFromIndices(indices) {
+    const sorted = [...new Set(indices)].sort((a, b) => a - b);
+    const parts = [];
+    let start = null;
+    let prev = null;
+    sorted.forEach((i) => {
+        if (start === null) { start = i; prev = i; return; }
+        if (i === prev + 1) { prev = i; return; }
+        parts.push(start === prev ? getColumnLetter(start) : `${getColumnLetter(start)}-${getColumnLetter(prev)}`);
+        start = i; prev = i;
+    });
+    if (start !== null) parts.push(start === prev ? getColumnLetter(start) : `${getColumnLetter(start)}-${getColumnLetter(prev)}`);
+    return parts.join(',');
+}
+
+function indicesFromBox(id) {
+    const box = document.getElementById(id);
+    const text = (box && box.value || '').toUpperCase().replace(/\s/g, '');
+    return text && isValidColumnSpec(text) ? getColumnIndices(text) : [];
+}
+
+function renderColumnPicker() {
+    const host = document.getElementById('columnPicker');
+    const names = window.uploadedColumnNames;
+    if (!host) return;
+    if (!Array.isArray(names) || !names.length) {
+        host.innerHTML = '<p class="narrative-empty">Upload a file to list its columns.</p>';
+        return;
+    }
+    const features = new Set(indicesFromBox('indicators'));
+    const targets = new Set(indicesFromBox('predictors'));
+    const isCluster = (document.getElementById('outputType1') || {}).value === 'Cluster';
+    const rows = names.map((name, i) => {
+        const letter = getColumnLetter(i);
+        const safe = escapeHtml(String(name));
+        return `<tr>
+            <td class="column-picker-letter">${letter}</td>
+            <td class="column-picker-name">${safe}</td>
+            <td><input type="checkbox" data-role="feature" data-index="${i}" aria-label="Use ${safe} as a feature" ${features.has(i) ? 'checked' : ''}></td>
+            <td><input type="checkbox" data-role="target" data-index="${i}" aria-label="Use ${safe} as the target" ${targets.has(i) ? 'checked' : ''} ${isCluster ? 'disabled' : ''}></td>
+        </tr>`;
+    }).join('');
+    const search = names.length > 10
+        ? `<input type="search" class="column-picker-search" placeholder="Filter ${names.length} columns by name or letter" aria-label="Filter the column list">`
+        : '';
+    host.innerHTML = `${search}<div class="column-picker-scroll"><table class="column-picker-table">
+        <thead><tr><th>Column</th><th>Name</th><th>Feature</th><th>Target</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+        <p class="column-picker-count" aria-live="polite"></p>
+        <p class="column-picker-actions"><button type="button" class="link-button" data-action="all">All other columns as features</button>
+        <button type="button" class="link-button" data-action="none">Clear features</button></p>`;
+}
+
+function writeColumnPicker() {
+    const host = document.getElementById('columnPicker');
+    if (!host) return;
+    const pick = (role) => [...host.querySelectorAll(`input[data-role="${role}"]:checked`)].map((b) => Number(b.dataset.index));
+    const set = (id, value) => {
+        const box = document.getElementById(id);
+        if (!box || box.value === value) return;
+        box.value = value;
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    set('indicators', columnLettersFromIndices(pick('feature')));
+    set('predictors', columnLettersFromIndices(pick('target')));
+}
+
+function initColumnPicker() {
+    const host = document.getElementById('columnPicker');
+    const radios = document.querySelectorAll('input[name="columnEntryMode"]');
+    if (!host || !radios.length) return;
+    const showList = () => {
+        const list = document.querySelector('input[name="columnEntryMode"][value="list"]');
+        const on = !!(list && list.checked);
+        host.hidden = !on;
+        ['indicators', 'predictors'].forEach((id) => {
+            const box = document.getElementById(id);
+            if (box) box.readOnly = on;
+        });
+        if (on) renderColumnPicker();
+    };
+    radios.forEach((r) => r.addEventListener('change', showList));
+    host.addEventListener('change', (event) => {
+        const box = event.target;
+        if (!box.dataset || !box.dataset.role) return;
+        // A column is a feature or the target, not both.
+        const other = host.querySelector(`input[data-role="${box.dataset.role === 'feature' ? 'target' : 'feature'}"][data-index="${box.dataset.index}"]`);
+        if (box.checked && other) other.checked = false;
+        writeColumnPicker();
+    });
+    host.addEventListener('input', (event) => {
+        if (!event.target.classList.contains('column-picker-search')) return;
+        const term = event.target.value.trim().toLowerCase();
+        let shown = 0;
+        host.querySelectorAll('.column-picker-table tbody tr').forEach((row) => {
+            const text = row.textContent.toLowerCase();
+            const letter = row.querySelector('.column-picker-letter').textContent.toLowerCase();
+            const match = !term || text.includes(term) || letter === term;
+            row.hidden = !match;
+            if (match) shown += 1;
+        });
+        const count = host.querySelector('.column-picker-count');
+        if (count) count.textContent = term ? `${shown} of ${window.uploadedColumnNames.length} columns shown. Ticks on hidden columns are kept.` : '';
+    });
+    host.addEventListener('click', (event) => {
+        const action = event.target.dataset && event.target.dataset.action;
+        if (!action) return;
+        host.querySelectorAll('input[data-role="feature"]').forEach((b) => {
+            const target = host.querySelector(`input[data-role="target"][data-index="${b.dataset.index}"]`);
+            b.checked = action === 'all' && !(target && target.checked);
+        });
+        writeColumnPicker();
+    });
+    document.addEventListener('digiterra:upload-complete', () => { if (!host.hidden) renderColumnPicker(); });
+    const task = document.getElementById('outputType1');
+    if (task) task.addEventListener('change', () => { if (!host.hidden) renderColumnPicker(); });
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initColumnPicker);
+else initColumnPicker();
+
 
 // === modeling.js ===
 /**
@@ -4478,7 +4783,7 @@ processForm.addEventListener('submit', async (e) => {
     //ensure predictors and indicators - validate BEFORE clearing results
     let selectedOutputType = outputType.value
     if (!indicators.length || (!predictors.length && selectedOutputType !== 'Cluster')) {
-        showError(NumericResultDiv, 'At least one predictor column and one indicator column are required.');
+        showError(NumericResultDiv, 'At least one feature column and one target column are required.');
         if (runButton) runButton.disabled = false;
         if (stopButton) stopButton.style.display = 'none';
         return;
@@ -6533,10 +6838,25 @@ processForm.addEventListener('submit', async (e) => {
         splitMethod = splitMethodEl ? splitMethodEl.value : 'random';
         const splitLetter = splitColumnEl ? splitColumnEl.value.trim() : '';
         splitColumn = splitLetter !== '' ? columnToIndex(splitLetter.toUpperCase()) : '';
+        // The Group Column of the Train/Test Split card applies when Advanced keeps the random split.
+        if (splitMethod === 'random') {
+            const group = readGroupSplitColumn();
+            if (group !== '') {
+                splitMethod = 'group';
+                splitColumn = group;
+            }
+        }
         const allowUnsafeEl = document.getElementById('advancedAllowUnsafe');
         allowUnsafe = allowUnsafeEl ? allowUnsafeEl.value === 'yes' : false;
         const reasonEl = document.getElementById('advancedAllowUnsafeReason');
         allowUnsafeReason = reasonEl ? reasonEl.value.trim() : '';
+    } else {
+        // Simple and AutoML have no split controls of their own. The Group Column applies.
+        const group = readGroupSplitColumn();
+        if (group !== '') {
+            splitMethod = 'group';
+            splitColumn = group;
+        }
     }
 
     //sending all the data to the backend
@@ -6547,6 +6867,7 @@ processForm.addEventListener('submit', async (e) => {
         models: selectedModel,
         taskType: selectedOutputType,
         scaler: scaler.value,
+        targetTransform: (document.getElementById('targetTransform') || {}).value || 'none',
         hyperparameters: hyperparameters,
         nonreq: nonreq,
         units: unitStr,
@@ -6713,10 +7034,18 @@ processForm.addEventListener('submit', async (e) => {
                     }
                     if (stopButton) stopButton.style.display = 'none';
                     
-                    // Hide loading indicator
-                    if (loadingDiv) {
-                        loadingDiv.classList.add('hidden');
-                        loadingDiv.innerHTML = ``;
+                    // Hide the loading indicator of the mode that ran.
+                    let failedLoadingDiv;
+                    if (currentMode === 'advanced') {
+                        failedLoadingDiv = getAdvancedLoadingDiv();
+                    } else if (currentMode === 'automl') {
+                        failedLoadingDiv = document.getElementById('automlLoading');
+                    } else {
+                        failedLoadingDiv = getCachedElement('loading');
+                    }
+                    if (failedLoadingDiv) {
+                        failedLoadingDiv.classList.add('hidden');
+                        failedLoadingDiv.innerHTML = ``;
                     }
                     
                     eventSource.close();
@@ -7085,6 +7414,14 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 
+// The Group Column field of the Train/Test Split card, as a 0-based column index.
+// An empty field gives '' and the split stays random.
+function readGroupSplitColumn() {
+    const el = document.getElementById('groupSplitColumn');
+    const letter = el ? el.value.trim().toUpperCase() : '';
+    return /^[A-Z]{1,3}$/.test(letter) ? columnToIndex(letter) : '';
+}
+
 // Extract result processing into a separate function
 // Run notes shown above every result: data checks from the server, the split
 // method, and the comparison against a baseline that predicts the training mean
@@ -7102,17 +7439,27 @@ function renderRunNotes(data) {
         if (warnings.length > 0) {
             parts.push(`<p class="run-note run-note-warn"><strong>Data checks.</strong> ${escapeHtml(warnings.map(f => f.message).join(' '))}</p>`);
         }
+        const repairs = Array.isArray(checks.repairs) ? checks.repairs : [];
+        if (repairs.length > 0) {
+            parts.push(`<p class="run-note run-note-warn"><strong>Values changed by DiGiTerra.</strong> ${escapeHtml(repairs.join(' '))}</p>`);
+        }
         if (blocking.length === 0 && warnings.length === 0) {
             parts.push(`<p class="run-note field-note">Data checks passed on ${escapeHtml(String(checks.n_rows))} rows and ${escapeHtml(String(checks.n_features))} features.</p>`);
         }
     }
     const cmp = data && data.model_comparison;
     if (cmp && cmp.chosen) {
-        const rows = Array.isArray(cmp.summary) ? cmp.summary.map(r => `${escapeHtml(String(r.model).replace('_classifier', ''))} ${Number(r.mean).toFixed(3)} ± ${Number(r.std).toFixed(3)}`).join('; ') : '';
-        parts.push(`<p class="run-note field-note"><strong>AutoML chose ${escapeHtml(String(cmp.chosen).replace('_classifier', ''))}.</strong> ${escapeHtml(String(cmp.note || ''))} Mean ± SD over ${escapeHtml(String(cmp.folds))} folds and ${escapeHtml(String(cmp.seeds))} seed${cmp.seeds === 1 ? '' : 's'}: ${rows}. The comparison is drawn under Graphics.</p>`);
+        const rows = Array.isArray(cmp.summary) ? cmp.summary.map(r => `${escapeHtml(String(r.label || r.model).replace('_classifier', ''))} ${Number(r.mean).toFixed(3)} ± ${Number(r.std).toFixed(3)}`).join('; ') : '';
+        parts.push(`<p class="run-note field-note"><strong>AutoML selected ${escapeHtml(String(cmp.chosen_label || cmp.chosen).replace('_classifier', ''))}.</strong> ${escapeHtml(String(cmp.note || ''))} Mean ± SD over ${escapeHtml(String(cmp.folds))} folds and ${escapeHtml(String(cmp.seeds))} seed${cmp.seeds === 1 ? '' : 's'}: ${rows}. The comparison is drawn under Graphics.</p>`);
     }
     if (data && data.capacity_note) {
         parts.push(`<p class="run-note run-note-warn"><strong>Model not kept.</strong> ${escapeHtml(String(data.capacity_note))}</p>`);
+    }
+    if (data && data.detection_limits_note) {
+        parts.push(`<p class="run-note field-note">${escapeHtml(String(data.detection_limits_note))}</p>`);
+    }
+    if (data && data.target_transform === 'log10') {
+        parts.push('<p class="run-note field-note">The model was fitted to the base 10 logarithm of the target. The metrics, figures and predictions are in the units of the data.</p>');
     }
     if (data && data.split_note) {
         parts.push(`<p class="run-note field-note">${escapeHtml(String(data.split_note))}</p>`);
@@ -7120,8 +7467,9 @@ function renderRunNotes(data) {
     const base = data && data.baseline;
     if (base && base.metric) {
         const better = base.model_beats_baseline;
-        const verdict = better === true ? 'The model beats the baseline.' : (better === false ? 'The model does not beat the baseline. The score adds nothing beyond the target distribution.' : '');
-        parts.push(`<p class="run-note ${better === false ? 'run-note-warn' : 'field-note'}"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(String(base.baseline_value))} ${escapeHtml(base.metric)} on the validation split against ${escapeHtml(String(base.model_value))} for the model. ${verdict}</p>`);
+        const verdict = better === true ? 'The model scores better than the baseline.' : (better === false ? 'The model scores no better than the baseline, so the score contains no information beyond the target distribution.' : '');
+        const fmt3 = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v).toFixed(3) : String(v));
+        parts.push(`<p class="run-note ${better === false ? 'run-note-warn' : 'field-note'}"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(base.baseline_value))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(base.model_value))} for the model. ${verdict}</p>`);
     }
     if (data && data.model_card_url) {
         parts.push(`<p class="run-note field-note"><a href="${escapeHtml(data.model_card_url)}" target="_blank" rel="noopener">Model card</a> and <a href="${escapeHtml(data.bundle_url)}">model bundle (.zip)</a> for this run.</p>`);
@@ -7284,7 +7632,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                         .filter(v => !/combined/i.test(v.label || ''))
                         .map(v => ({
                             ...v,
-                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').trim()
+                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').replace(/\s*-\s*DiGiTerra\s+(AutoML|Advanced Modeling|Advanced)\s*$/i, '').trim()
                         }));
                     // Build hyperparameter table HTML using merged hyperparameters (without wrapper for Simple Modeling page)
                     const hyperparameterTableHtml = Object.keys(allHyperparameters).length > 0 ? `
@@ -7346,8 +7694,8 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                 <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
                                 <div class="model-stats-table-wrapper">
                                     <table class="stats-table model-stats-table performance-table">
-                                        <tr><th>Value</th><th>Training</th><th>Validation</th><th class="delta-col">Δ (Train-Validation)</th></tr>
-                                        <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col">${data.train_n != null && data.test_n != null ? (data.train_n - data.test_n) : 'N/A'}</td> </tr>
+                                        <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
+                                        <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col"></td> </tr>
                                         <tr> <td>R²</td> <td>${data.trainscore}</td> <td>${data.valscore}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
                                         <tr> <td>RMSE</td> <td>${data.trainrmse}  ${unitStr}</td> <td>${data.valrmse}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmse, data.valrmse, unitStr)}</td> </tr>
                                         ${data.trainrmsestd && data.trainrmsestd !== 'N/A' && data.valrmsestd && data.valrmsestd !== 'N/A' ? `<tr> <td>RMSE σ</td> <td>${data.trainrmsestd}  ${unitStr}</td> <td>${data.valrmsestd}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmsestd, data.valrmsestd, unitStr)}</td> </tr>` : ''}
@@ -7542,7 +7890,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                         .filter(v => !/combined/i.test(v.label || ''))
                         .map(v => ({
                             ...v,
-                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').trim()
+                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').replace(/\s*-\s*DiGiTerra\s+(AutoML|Advanced Modeling|Advanced)\s*$/i, '').trim()
                         }));
                     // Build hyperparameter table HTML for single target using merged hyperparameters (without wrapper for Simple Modeling page)
                     const hyperparameterTableHtmlSingle = Object.keys(allHyperparameters).length > 0 ? `
@@ -7604,8 +7952,8 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                             <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
                             <div class="model-stats-table-wrapper">
                                 <table class="stats-table model-stats-table performance-table">
-                                    <tr><th>Value</th><th>Training</th><th>Validation</th><th class="delta-col">Δ (Train-Validation)</th></tr>
-                                    <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col">${data.train_n != null && data.test_n != null ? (data.train_n - data.test_n) : 'N/A'}</td> </tr>
+                                    <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
+                                    <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col"></td> </tr>
                                     <tr> <td>R²</td> <td>${data.trainscore}</td> <td>${data.valscore}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
                                     <tr> <td>RMSE</td> <td>${data.trainrmse} ${unitStr}</td> <td>${data.valrmse}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmse, data.valrmse, unitStr)}</td> </tr>
                                     ${data.trainrmsestd && data.trainrmsestd !== 'N/A' && data.valrmsestd && data.valrmsestd !== 'N/A' ? `<tr> <td>RMSE σ</td> <td>${data.trainrmsestd} ${unitStr}</td> <td>${data.valrmsestd}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmsestd, data.valrmsestd, unitStr)}</td> </tr>` : ''}
@@ -7820,7 +8168,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                     <tr> <td>Error Rate (1 - Recall)</td> <td>${Number.isFinite(parseFloat(data.recall)) ? (1 - parseFloat(data.recall)).toFixed(3) : ''}</td> </tr>
                                     <tr> <td>Support (weighted)</td> <td>${data.support}</td> </tr>
                                     <tr> <td>Precision (macro)</td> <td>${data.macro_precision}</td> </tr>
-                                    <tr> <td>Recall (macro)</td> <td>${data.recmacro_recallall}</td> </tr>
+                                    <tr> <td>Recall (macro)</td> <td>${data.macro_recall}</td> </tr>
                                     <tr> <td>F1 Score (macro)</td> <td>${data.macro_f1score}</td> </tr>
                                     <tr> <td>Support (macro)</td> <td>${data.macro_support}</td> </tr>
                                     <tr> <td>Accuracy</td> <td>${data.accuracy}</td> </tr>
@@ -7978,7 +8326,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                 <h3 style="margin: 0; margin-bottom: 10px;">Cluster Performance</h3> 
                                 <div class="model-stats-table-wrapper">
                                     <table class="stats-table model-stats-table performance-table">
-                                        <tr><th>Value</th><th>Training</th><th>Validation</th><th class="delta-col">Δ (Train-Validation)</th></tr>
+                                        <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
                                         <tr> <td>Silhouette</td> <td>${data.train_silhouette}</td> <td>${data.test_silhouette}</td> <td class="delta-col">${formatDelta(data.train_silhouette, data.test_silhouette)}</td> </tr>
                                         <tr> <td>Calinski Harabasz</td> <td>${data.train_calinski_harabasz}</td> <td>${data.test_calinski_harabasz}</td> <td class="delta-col">${formatDelta(data.train_calinski_harabasz, data.test_calinski_harabasz)}</td> </tr>
                                         <tr> <td>Davies Bouldin</td> <td>${data.train_davies_bouldin}</td> <td>${data.test_davies_bouldin}</td> <td class="delta-col">${formatDelta(data.train_davies_bouldin, data.test_davies_bouldin)}</td> </tr>
@@ -8250,6 +8598,24 @@ function narrativeBuildShell() {
     views.className = 'narrative-views';
     while (main.firstChild) views.appendChild(main.firstChild);
 
+    // Shown by CSS only when the window is narrower than the layout was designed for.
+    const note = document.createElement('div');
+    note.id = 'narrowWindowNote';
+    note.className = 'narrow-window-note';
+    note.setAttribute('role', 'note');
+    note.innerHTML = `
+        <p>DiGiTerra is laid out for windows at least 900 pixels wide. At this width the page list moves to the top and some tables and plots are cramped. A wider window or a lower browser zoom restores the side rail.</p>
+        <button type="button" class="narrow-window-close" aria-label="Hide this note">Hide</button>
+    `;
+    try {
+        if (window.sessionStorage.getItem('digiterra-narrow-note') === 'hidden') note.hidden = true;
+    } catch (e) { /* storage blocked */ }
+    note.querySelector('button').addEventListener('click', () => {
+        note.hidden = true;
+        try { window.sessionStorage.setItem('digiterra-narrow-note', 'hidden'); } catch (e) { /* storage blocked */ }
+    });
+    views.insertBefore(note, views.firstChild);
+
     page.appendChild(rail);
     page.appendChild(views);
     main.appendChild(page);
@@ -8449,7 +8815,7 @@ function narrativeColumnLine() {
     };
     const parts = [];
     if (target) parts.push(`Target ${target.trim().toUpperCase()}${named(target)}`);
-    if (indicators) parts.push(`indicators ${indicators.trim().toUpperCase()}`);
+    if (indicators) parts.push(`features ${indicators.trim().toUpperCase()}`);
     return parts.join(', ');
 }
 
@@ -8485,6 +8851,25 @@ function narrativeRefreshData() {
     if (count) count.textContent = '1';
 }
 
+/** The scaler name for the rail, with the target transform of a regression. */
+function readScalerSetting() {
+    const scaler = document.getElementById('scaler');
+    if (!scaler) return '';
+    const name = (scaler.options[scaler.selectedIndex] || {}).text || scaler.value;
+    const transform = document.getElementById('targetTransform');
+    const task = (document.getElementById('outputType1') || {}).value;
+    return transform && transform.value === 'log' && task === 'Numeric' ? `${name}, log target` : name;
+}
+
+/** The train and test percentages for the rail, with the group column when one is set. */
+function readSplitSetting() {
+    const train = document.getElementById('trainSize');
+    if (!train || !train.value) return '';
+    const share = `${Math.round(Number(train.value) * 100)} / ${Math.round((1 - Number(train.value)) * 100)}`;
+    const group = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
+    return group ? `${share}, groups in ${group}` : share;
+}
+
 /* The choices the run will use, read from the controls on each page and listed
    under the file. The list is the same whichever page is open, so a person can
    see what Preprocessing decided while on Modeling. "change" opens the page and
@@ -8495,7 +8880,7 @@ const CHOICE_PAGES = [
             const drop = document.getElementById('dropMissing');
             const impute = document.getElementById('imputeStrategy');
             if (!drop) return '';
-            const scope = { indicatorAndTarget: 'indicators and target', indicator: 'indicators', target: 'target', all: 'all columns' }[drop.value];
+            const scope = { indicatorAndTarget: 'features and target', indicator: 'features', target: 'target', all: 'all columns' }[drop.value];
             if (!scope) return 'kept';
             const fill = impute && impute.value && impute.value !== 'none' ? (/^[0-9.]+$/.test(impute.value) ? `filled with ${impute.value}` : `filled with the ${impute.value}`) : 'rows removed';
             return `${fill} (${scope})`;
@@ -8513,8 +8898,8 @@ const CHOICE_PAGES = [
             if (!yn) return '';
             return (yn.value === 'Yes' || yn.value === 'yes') ? (col && col.value ? `by ${(col.options && col.options[col.selectedIndex]) ? col.options[col.selectedIndex].text : col.value}` : 'yes') : 'no';
         }, ids: ['scalingQuestion', 'scalingYes'] },
-        { name: 'Scaler', read: () => { const e = document.getElementById('scaler'); return e ? (e.options[e.selectedIndex] || {}).text || e.value : ''; }, ids: ['preprocessScaler'] },
-        { name: 'Split', read: () => { const e = document.getElementById('trainSize'); return e && e.value ? `${Math.round(Number(e.value) * 100)} / ${Math.round((1 - Number(e.value)) * 100)}` : ''; }, ids: ['preprocessSplit'] },
+        { name: 'Scaler', read: readScalerSetting, ids: ['preprocessScaler'] },
+        { name: 'Split', read: readSplitSetting, ids: ['preprocessSplit'] },
         { name: 'Seed', read: () => { const e = document.getElementById('seedValue'); return e && e.value ? String(e.value) : ''; }, ids: ['preprocessSeed'] },
     ] },
     // The model is chosen on Modeling, so its lines appear from Modeling onward.
@@ -8741,7 +9126,14 @@ predictionForm.addEventListener('submit', async (e) => {
         if (response.ok === true) {
             predictionErrorDiv.classList.add('hidden')
             predictionResults.classList.remove('hidden')
-            const summary = data.summary || [];
+            // The prediction column is named Predicted_Target in the CSV. On the page
+            // it reads "Predicted <target column>".
+            const targetName = (data.training_target_summary && data.training_target_summary.summary
+                && data.training_target_summary.summary[0] && data.training_target_summary.summary[0].column) || 'target';
+            const isCluster = data.model_type === 'cluster';
+            const summary = (data.summary || []).map(row => (
+                row && row.column === 'Predicted_Target'
+                    ? { ...row, column: isCluster ? 'Cluster' : `Predicted ${targetName}` } : row));
             const preview = data.predictions_preview || {};
             const trainingViz = data.training_visualization;
             const trainingVizVersion = data.training_visualization_version || Date.now();
@@ -8749,7 +9141,6 @@ predictionForm.addEventListener('submit', async (e) => {
             const inferenceVizVersion = data.inference_visualization_version || Date.now();
             let trainingVizUrl = '';
             let trainingPerfUrl = '';
-            let trainingPlotWithOverlayUrl = ''; // for regression: pred-vs-actual only (no composite) so overlay aligns
             let inferenceVizUrl = ''; // server-regenerated plot with train + test + inference points (no overlay)
             if (trainingViz) {
                 const base = withApiRoot('/user-visualizations/' + trainingViz);
@@ -8761,7 +9152,6 @@ predictionForm.addEventListener('submit', async (e) => {
                     predActualName = predActualName
                         .replace('target_plot_1_advanced', 'target_plot_pred_actual_1_advanced')
                         .replace('target_plot_1', 'target_plot_pred_actual_1');
-                    trainingPlotWithOverlayUrl = withApiRoot('/user-visualizations/' + predActualName) + cacheQuery;
                 }
                 trainingPerfUrl = withApiRoot('/user-visualizations/' + predActualName) + cacheQuery;
             }
@@ -8773,15 +9163,15 @@ predictionForm.addEventListener('submit', async (e) => {
 
             let summaryTableHtml = '';
             if (summary.length > 0) {
-                const numericKeys = ['column', 'n', 'min', 'max', 'mean', 'std', '25', '50', '75', '100'];
+                const numericKeys = ['column', 'n', 'min', '50', 'mean', 'max'];
                 const hasNumeric = summary.some(row => row.mean != null || row.min != null);
                 if (hasNumeric) {
                     summaryTableHtml = `
                         <table class="stats-table model-stats-table">
-                            <thead><tr>${numericKeys.map(k => `<th>${k === '25' ? '25%' : k === '50' ? '50%' : k === '75' ? '75%' : k === '100' ? '100%' : k}</th>`).join('')}</tr></thead>
+                            <thead><tr>${numericKeys.map(k => `<th>${k === '50' ? 'median' : k}</th>`).join('')}</tr></thead>
                             <tbody>
                                 ${summary.filter(r => r.mean != null || r.min != null).map(row => `
-                                    <tr>${numericKeys.map(k => `<td>${row[k] != null ? (typeof row[k] === 'number' ? Number(row[k]).toFixed(4) : escapeHtml(String(row[k]))) : ''}</td>`).join('')}</tr>
+                                    <tr>${numericKeys.map(k => `<td>${row[k] != null ? (typeof row[k] === 'number' ? (k === 'n' ? String(Math.round(row[k])) : Number(row[k]).toFixed(3)) : escapeHtml(String(row[k]))) : ''}</td>`).join('')}</tr>
                                 `).join('')}
                             </tbody>
                         </table>`;
@@ -8802,200 +9192,84 @@ predictionForm.addEventListener('submit', async (e) => {
                 summaryTableHtml = '<p>No inference summary available.</p>';
             }
 
-            let previewChartHtml = '';
-            const firstCol = summary.length ? summary[0].column : null;
-            const trainingSummaryForAxes = data.training_target_summary && data.training_target_summary.summary;
-            const axisMin = (trainingSummaryForAxes && trainingSummaryForAxes[0] && (trainingSummaryForAxes[0].min != null || trainingSummaryForAxes[0]['25'] != null))
-                ? (Number(trainingSummaryForAxes[0].min) ?? Number(trainingSummaryForAxes[0]['25']))
-                : null;
-            const axisMax = (trainingSummaryForAxes && trainingSummaryForAxes[0] && (trainingSummaryForAxes[0].max != null || trainingSummaryForAxes[0]['100'] != null))
-                ? (Number(trainingSummaryForAxes[0].max) ?? Number(trainingSummaryForAxes[0]['100']))
-                : null;
-            if (firstCol && preview[firstCol] && preview[firstCol].length > 0 && typeof preview[firstCol][0] === 'number') {
-                const vals = preview[firstCol];
-                const min = Math.min(...vals);
-                const max = Math.max(...vals);
-                const lo = (axisMin != null && axisMax != null) ? Math.min(axisMin, min) : min;
-                const hi = (axisMax != null && axisMin != null) ? Math.max(axisMax, max) : max;
-                const range = hi - lo || 1;
-                const bins = 10;
-                const step = (max - min) / bins || 1;
-                const counts = Array(bins).fill(0);
-                vals.forEach(v => {
-                    let i = Math.min(Math.floor((v - min) / step), bins - 1);
-                    if (i < 0) i = 0;
-                    counts[i]++;
-                });
-                const maxCount = Math.max(...counts, 1);
-                const histPad = { left: 42, right: 16, top: 12, bottom: 36 };
-                const histW = 280;
-                const histH = 200;
-                const histPlotW = histW - histPad.left - histPad.right;
-                const histPlotH = histH - histPad.top - histPad.bottom;
-                const histBarsSvg = counts.map((c, i) => {
-                    const barH = maxCount > 0 ? (c / maxCount) * histPlotH : 0;
-                    const x = histPad.left + (i / bins) * histPlotW;
-                    const bw = Math.max(2, histPlotW / bins - 2);
-                    const y = histPad.top + histPlotH - barH;
-                    return `<rect x="${x}" y="${y}" width="${bw}" height="${barH}" fill="#7f8c9a" rx="2"/>`;
-                }).join('');
-                const histYTicks = [0, Math.round(maxCount / 2), maxCount].filter((v, i, a) => a.indexOf(v) === i);
-                const histYTickLines = histYTicks.map(t => {
-                    const y = histPad.top + histPlotH - (t / maxCount) * histPlotH;
-                    return `<line x1="${histPad.left}" y1="${y}" x2="${histPad.left - 5}" y2="${y}" stroke="#444" stroke-width="1"/>`;
-                }).join('');
-                const xTickCount = 5;
-                const xTickValues = [];
-                for (let i = 0; i < xTickCount; i++) {
-                    const v = min + (max - min) * (i / (xTickCount - 1));
-                    xTickValues.push(v);
-                }
-                const xTickLines = xTickValues.map((v) => {
-                    const t = (v - min) / (max - min || 1);
-                    const x = histPad.left + t * histPlotW;
-                    return `<line x1="${x}" y1="${histPad.top + histPlotH}" x2="${x}" y2="${histPad.top + histPlotH + 5}" stroke="#444" stroke-width="1"/>`;
-                }).join('');
-                const xTickTexts = xTickValues.map((v) => {
-                    const t = (v - min) / (max - min || 1);
-                    const x = histPad.left + t * histPlotW;
-                    const label = (v === Math.floor(v) ? v : Number(v).toFixed(1)).toString();
-                    return `<text x="${x}" y="${histH - 10}" text-anchor="middle" font-size="10" fill="#444">${label}</text>`;
-                }).join('');
-                const leftPlotHtml = (trainingViz || inferenceVizUrl) ? (() => {
-                    // Prefer server-regenerated plot (train + test + inference) when present; else training image + overlay.
-                    if (inferenceVizUrl) {
-                        return `
-                        <div style="position: relative; display: inline-block; max-width: 100%;">
-                            <img src="${inferenceVizUrl}" alt="Predicted vs Actual (train, test, inference)" class="inference-model-graphic-img inference-training-plot-img" style="display: block; max-height: 300px; width: auto;">
-                        </div>
-                        <p style="margin: 4px 0 0 0; font-size: 0.8rem; color: #555;">Pink points = inference (predicted values only; we have no actuals for new data). Distribution to the right.</p>`;
-                    }
-                    const imgUrl = trainingPlotWithOverlayUrl || trainingVizUrl;
-                    const toNormX = v => 10 + ((v - lo) / range) * 80;
-                    const toNormY = v => 85 - ((v - lo) / range) * 75;
-                    const overlayPoints = vals.map(v => {
-                        const cx = toNormX(v);
-                        const cy = toNormY(v);
-                        return `<circle cx="${cx}" cy="${cy}" r="0.38" fill="#5a7a9a" opacity="0.5"/>`;
-                    }).join('');
-                    return `
-                        <div style="position: relative; display: inline-block; max-width: 100%;">
-                            <img src="${imgUrl}" alt="Training Predicted vs Actual" class="inference-model-graphic-img inference-training-plot-img" style="display: block; max-height: 300px; width: auto;">
-                            <svg class="inference-overlay-svg" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none;" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">${overlayPoints}</svg>
-                        </div>
-                        <p style="margin: 4px 0 0 0; font-size: 0.8rem; color: #555;">Same plot as Modeling page; inference points (gray) on diagonal.</p>`;
-                })() : '';
-                const inferenceDistLabel = 'Inference distribution';
-                previewChartHtml = `
-                    <h4 style="margin: 0 0 8px 0;">Inference visuals (${escapeHtml(firstCol)})</h4>
-                    <p style="margin: 0 0 10px 0; font-size: 0.9rem; color: #666;">Training Predicted vs Actual with inference points overlaid (left); inference distribution (right).</p>
-                    <div class="inference-visuals-row" style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start;">
-                        ${(trainingViz || inferenceVizUrl) ? `<div class="inference-training-plot-wrap" style="flex: 0 1 320px; min-width: 200px;"><p style="margin: 0 0 6px 0; font-size: 0.85rem; font-weight: 600;">${inferenceVizUrl ? 'Predicted vs Actual (training + inference)' : 'Training plot + inference overlay'}</p>${leftPlotHtml}</div>` : ''}
-                        <div class="inference-dist-wrap" style="flex: 1 1 280px; min-width: 200px;">
-                            <p style="margin: 0 0 6px 0; font-size: 0.85rem; font-weight: 600;">${inferenceDistLabel}</p>
-                            <svg width="${histW}" height="${histH}" viewBox="0 0 ${histW} ${histH}" class="inference-dist-svg" style="max-width: 100%; height: auto;">
-                                ${histBarsSvg}
-                                <line x1="${histPad.left}" y1="${histPad.top}" x2="${histPad.left}" y2="${histPad.top + histPlotH}" stroke="#333" stroke-width="1"/>
-                                <line x1="${histPad.left}" y1="${histPad.top + histPlotH}" x2="${histPad.left + histPlotW}" y2="${histPad.top + histPlotH}" stroke="#333" stroke-width="1"/>
-                                ${histYTickLines}
-                                ${histYTicks.map(t => `<text x="${histPad.left - 8}" y="${histPad.top + histPlotH - (t / maxCount) * histPlotH + 4}" text-anchor="end" font-size="10" fill="#444">${t}</text>`).join('')}
-                                ${xTickLines}${xTickTexts}
-                                <text x="${histPad.left + histPlotW/2}" y="${histH - 2}" text-anchor="middle" font-size="10" fill="#444">Predicted units</text>
-                                <text x="14" y="${histPad.top + histPlotH/2}" text-anchor="middle" font-size="10" fill="#444" transform="rotate(-90, 14, ${histPad.top + histPlotH/2})">Count</text>
-                            </svg>
-                        </div>
-                    </div>
-                    <p style="margin-top: 8px; font-size: 0.85rem; color: #666;">Range: ${min.toFixed(4)} – ${max.toFixed(4)} (${vals.length} points)</p>
-                `;
-            }
-            // Classification: predicted class counts are already in the summary table; no duplicate "Inference distribution" block
-
-            const numericKeysForPanels = ['column', 'n', 'min', 'max', 'mean', 'std', '25', '50', '75', '100'];
+            const numericKeysForPanels = ['column', 'n', 'min', '50', 'mean', 'max'];
             const trainingSummaryForPanel = data.training_target_summary && data.training_target_summary.summary;
-
-            const classificationNote = modelType === 'classification' ? `
-                <p class="inference-classification-note" style="margin: 0 0 12px 0; font-size: 0.9rem; color: #555; font-style: italic;">No true labels for new data, so we only show predicted class counts below and the model's test-set performance (confusion matrix) on the right.</p>
-            ` : '';
-
             function renderSummaryTable(rows, numericKeys) {
                 if (!rows || rows.length === 0) return '<p>No data.</p>';
                 const hasNumeric = rows.some(r => r.mean != null || r.min != null);
                 if (hasNumeric) {
-                    return `<table class="stats-table model-stats-table"><thead><tr>${numericKeys.map(k => `<th>${k === '25' ? '25%' : k === '50' ? '50%' : k === '75' ? '75%' : k === '100' ? '100%' : k}</th>`).join('')}</tr></thead><tbody>
+                    return `<table class="stats-table model-stats-table"><thead><tr>${numericKeys.map(k => `<th>${k === '50' ? 'median' : k}</th>`).join('')}</tr></thead><tbody>
                         ${rows.filter(r => r.mean != null || r.min != null).map(row => `
-                            <tr>${numericKeys.map(k => `<td>${row[k] != null ? (typeof row[k] === 'number' ? Number(row[k]).toFixed(4) : escapeHtml(String(row[k]))) : ''}</td>`).join('')}</tr>
+                            <tr>${numericKeys.map(k => `<td>${row[k] != null ? (typeof row[k] === 'number' ? (k === 'n' ? String(Math.round(row[k])) : Number(row[k]).toFixed(3)) : escapeHtml(String(row[k]))) : ''}</td>`).join('')}</tr>
                         `).join('')}
                     </tbody></table>`;
                 }
                 return rows.map(row => `
-                    <div style="margin-bottom: 8px;">
+                    <div class="inference-counts">
                         <strong>${escapeHtml(row.column)}</strong> (n=${row.n})
                         ${row.value_counts && row.value_counts.length ? `
-                            <table class="stats-table model-stats-table" style="margin-top: 4px;"><tr><th>Value</th><th>Count</th></tr>
+                            <table class="stats-table model-stats-table"><tr><th>Value</th><th>Count</th></tr>
                                 ${row.value_counts.map(vc => `<tr><td>${escapeHtml(vc.value)}</td><td>${vc.count}</td></tr>`).join('')}
                             </table>
                         ` : ''}
                     </div>
                 `).join('');
             }
-            const _numericKeys = ['column', 'n', 'min', 'max', 'mean', 'std', '25', '50', '75', '100'];
             const trainingSummaryTableHtml = trainingSummaryForPanel && trainingSummaryForPanel.length ? `
-                <h3 style="margin: 0 0 8px 0;">Training data (target)</h3>
-                <p style="margin: 0 0 12px 0; font-size: 0.95rem; color: #666;">Spread the model was built on.</p>
-                <div class="model-stats-table-wrapper" style="margin-bottom: 20px;">${renderSummaryTable(trainingSummaryForPanel, numericKeysForPanels)}</div>
+                <h3>Training target</h3>
+                <div class="model-stats-table-wrapper">${renderSummaryTable(trainingSummaryForPanel, numericKeysForPanels)}</div>
             ` : '';
-            // Two graphics share one frame: the trained model's performance, and the
-            // spread of every predictor in the training rows against the rows just
-            // predicted (the check that the new data lies where the model was fitted).
-            const spreadUrl = data.spread_visualization
-                ? withApiRoot('/user-visualizations/' + data.spread_visualization) + '?v=' + encodeURIComponent(data.spread_visualization_version || Date.now())
-                : '';
+            const versioned = (name, version) => withApiRoot('/user-visualizations/' + name) + '?v=' + encodeURIComponent(version || Date.now());
+            const mapUrl = data.map_visualization ? versioned(data.map_visualization, data.map_visualization_version) : '';
+            const spreadUrl = data.spread_visualization ? versioned(data.spread_visualization, data.spread_visualization_version) : '';
             const perfUrl = trainingViz ? (trainingPerfUrl || trainingVizUrl) : '';
             const graphicChoices = [
-                spreadUrl ? { key: 'spread', label: 'Predictor spread: training rows against new rows', url: spreadUrl, alt: 'Predictor spread of training rows and new rows' } : null,
-                perfUrl ? { key: 'performance', label: 'Model used (training performance)', url: perfUrl, alt: 'Training performance' } : null,
+                mapUrl ? { key: 'map', label: 'Feature space', url: mapUrl, alt: 'New rows on the first two principal components of the training features', note: data.model_type === 'cluster'
+                    ? 'Training rows are gray and new rows are outlined. New rows outside the training points are extrapolations.'
+                    : 'Training rows are colored by the target and new rows are outlined. New rows outside the training points are extrapolations.' } : null,
+                inferenceVizUrl ? { key: 'measured', label: 'Predicted and measured values', url: inferenceVizUrl, alt: 'Predicted and measured values for the training, test, and new rows', note: 'New rows with a measured value in the file are drawn at that value with the 90% interval. The right panel shows every new row.' } : null,
+                spreadUrl ? { key: 'spread', label: 'Feature spread', url: spreadUrl, alt: 'Feature spread of training rows and new rows', note: 'Each feature in the training rows (filled) and the new rows (hatched).' } : null,
+                perfUrl ? { key: 'performance', label: 'Model performance', url: perfUrl, alt: 'Training performance', note: 'Training and test performance of the model.' } : null,
             ].filter(Boolean);
-            const imgStyle = 'display: block; width: 100%; max-width: 860px; height: auto; object-fit: contain;';
-            const modelGraphicSectionHtml = graphicChoices.length ? `
-                <h3 style="margin: 0 0 8px 0;">Graphic</h3>
-                <label for="inferenceGraphicSelect" class="sr-only">Select graphic</label>
-                <select id="inferenceGraphicSelect" style="margin: 0 0 8px 0; max-width: 100%;">
+            const graphicHtml = graphicChoices.length ? `
+                <label for="inferenceGraphicSelect" class="sr-only">Graphic</label>
+                <select id="inferenceGraphicSelect">
                     ${graphicChoices.map(g => `<option value="${g.key}">${escapeHtml(g.label)}</option>`).join('')}
                 </select>
-                <img id="inferenceGraphic" src="${graphicChoices[0].url}" alt="${escapeHtml(graphicChoices[0].alt)}" class="inference-model-graphic-img" style="${imgStyle}">
-            ` : '';
-            const rightPanelHtml = (trainingSummaryTableHtml || modelGraphicSectionHtml) ? `
-                <div class="inference-model-graphic" style="flex: 1.6 1 480px; min-width: 0; align-self: flex-start;">
-                    ${modelGraphicSectionHtml}
-                    ${trainingSummaryTableHtml}
-                </div>
-            ` : '';
+                <img id="inferenceGraphic" src="${graphicChoices[0].url}" alt="${escapeHtml(graphicChoices[0].alt)}" class="inference-model-graphic-img">
+                <p class="field-note" id="inferenceGraphicNote">${escapeHtml(graphicChoices[0].note)}</p>
+            ` : '<p class="field-note">No graphic for this run.</p>';
+            const rowCount = summary.length && summary[0].n != null ? summary[0].n : null;
 
             predictionResults.innerHTML = `
-                <h2>Inference Results</h2>
-                <p class="inference-model-type" style="margin: 0 0 16px 0; font-size: 0.95rem; color: #555;"><strong>Model type:</strong> ${escapeHtml(modelTypeLabel)}</p>
-                <p>Your inference results for '<strong>${escapeHtml(data.filename || 'file')}</strong>' are ready to download.</p>
-                <div class="button-group" style="margin-bottom: 24px;">
-                    <a href="${withApiRoot('/download/predictions.csv')}?download_name=${encodeURIComponent(predictionDownloadName)}" onclick="return downloadFile('predictions.csv', '${predictionDownloadName}')">
-                        <button class="predictionresultButton export-button">Download Results CSV</button>
-                    </a>
-                    <button class="secondary-button" onclick="backToModel()">Back to Modeling</button>
-                    <button class="secondary-button" onclick="newPredict()">Run inference on another dataset</button>
-                </div>
-                <div class="inference-results-content" style="display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start;">
-                    <div class="inference-summary-section" style="flex: 1 1 360px; min-width: 0; align-self: flex-start;">
-                        <h3 style="margin: 0 0 8px 0;">Inference summary</h3>
-                        <p style="margin: 0 0 12px 0; font-size: 0.95rem; color: #666;">Descriptive statistics for inferred (predicted) values (same style as Data Exploration).</p>
-                        ${classificationNote}
-                        <div class="model-stats-table-wrapper" style="margin-bottom: 16px;">${summaryTableHtml}</div>
-                        ${previewChartHtml ? `<div class="inference-preview-chart" style="margin-top: 16px;">${previewChartHtml}</div>` : ''}
+                <div class="model-card inference-card">
+                    <h2>Inference Results</h2>
+                    <div class="run-notes" id="inferenceNotes">
+                        <p class="run-note field-note" id="inferenceNoteLine"><span>${rowCount != null ? `${rowCount} rows` : 'Rows'} of <strong>${escapeHtml(data.filename || 'file')}</strong> predicted (${escapeHtml(modelTypeLabel.toLowerCase())}).</span></p>
                     </div>
-                    ${rightPanelHtml}
+                    <div class="inference-actions">
+                        <a href="${withApiRoot('/download/predictions.csv')}?download_name=${encodeURIComponent(predictionDownloadName)}" onclick="return downloadFile('predictions.csv', '${predictionDownloadName}')">
+                            <button type="button" class="predictionresultButton export-button">Predictions CSV</button>
+                        </a>
+                        <button type="button" class="secondary-button" onclick="newPredict()">Predict another file</button>
+                    </div>
+                    <div class="inference-layout">
+                        <section class="inference-graphic">
+                            <h3>Graphics</h3>
+                            ${graphicHtml}
+                        </section>
+                        <section class="inference-summary-section">
+                            <h3>Predictions</h3>
+                            <div class="model-stats-table-wrapper">${summaryTableHtml}</div>
+                            ${trainingSummaryTableHtml}
+                        </section>
+                    </div>
                 </div>
             `
             showApplicabilityLine(data.applicability_summary)
             showUncertaintyLine(data.uncertainty_summary)
-            showCheckBlock(data.check)
+            showDetectionLimitLine(data.detection_limits_note)
+            if (data.model_type !== 'cluster') showCheckBlock(data.check)
             // The example rows were drawn from a known species each, so the page can
             // say how many came back the way they were drawn. Only for those rows:
             // a person's own file has no key to compare against.
@@ -9009,6 +9283,8 @@ predictionForm.addEventListener('submit', async (e) => {
                     const g = graphicChoices.find(x => x.key === graphicSelect.value)
                     const img = document.getElementById('inferenceGraphic')
                     if (g && img) { img.src = g.url; img.alt = g.alt }
+                    const noteEl = document.getElementById('inferenceGraphicNote')
+                    if (g && noteEl) noteEl.textContent = g.note
                 })
             }
             uploadPredictDf.classList.add('hidden')
@@ -9037,7 +9313,8 @@ const automlForm = document.getElementById('automlForm');
 if (automlForm) {
     automlForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        
+        clearModeErrors();
+
         // AutoML mode is selected - trigger processForm submission with AutoML defaults
         // The processForm handler will detect AutoML mode and set appropriate defaults
         const automlModeRadio = document.getElementById('automlMode');
@@ -9075,7 +9352,7 @@ if (automlForm) {
                     </p>
                     <p style="color: #856404; margin-bottom: 16px; font-size: 1.05em;">Setting up automated model selection and optimization. This may take several hours for large datasets.</p>
                     <div class="spinner" style="margin: 0 auto; border-top-color: #856404;"></div>
-                    <p style="color: #666; margin-top: 16px; font-size: 0.95em; font-style: italic;">Progress updates will appear here as AutoML evaluates different models and configurations.</p>
+                    <p style="color: var(--app-muted); margin-top: 16px; font-size: 0.95em; font-style: italic;">Progress updates will appear here as AutoML evaluates different models and configurations.</p>
                 </div>
             `;
         }
@@ -9098,6 +9375,7 @@ function wireAdvancedOptimizationFormSubmit(form) {
     if (!form) return;
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
+        clearModeErrors();
 
         // Switch to Advanced mode if not already selected
         const advancedModeRadio = document.getElementById('advancedMode');
@@ -9203,11 +9481,10 @@ async function showExampleRowAgreement(preview) {
         for (let i = 0; i < expected.length; i += 1) {
             if (String(predicted[i]).trim() === expected[i]) agree += 1
         }
-        const host = document.querySelector('.inference-summary-section')
+        const host = inferenceNoteHost()
         if (!host) return
-        const line = document.createElement('p')
+        const line = document.createElement('span')
         line.id = 'exampleRowAgreement'
-        line.className = 'field-note'
         line.textContent = `${agree} of ${expected.length} rows match the species each row was drawn from.`
         host.appendChild(line)
     } catch (err) {
@@ -9216,43 +9493,64 @@ async function showExampleRowAgreement(preview) {
 }
 
 
+/* The run notes on the Inference page are one paragraph; each helper adds a sentence. */
+function inferenceNoteHost() {
+    return document.getElementById('inferenceNoteLine')
+}
+
 /* One line saying how many of these predictions rest on data the model has seen.
    A model answers for any row whose columns parse, and nothing else on the page
    separates a prediction on familiar data from one on a row nothing like it. */
 function showApplicabilityLine(summary) {
     if (!summary || !summary.rows) return
-    const host = document.querySelector('.inference-summary-section')
+    const host = inferenceNoteHost()
     if (!host) return
-    const line = document.createElement('p')
+    const line = document.createElement('span')
     line.id = 'applicabilitySummary'
-    line.className = 'field-note'
     const outOfRange = summary.out_of_range === 1
         ? '1 row has a value outside the training range.'
         : `${summary.out_of_range} rows have a value outside the training range.`
-    line.textContent = summary.novel === 0
-        ? `No row scores as unlike the training data. ${outOfRange}`
-        : `${summary.novel} of ${summary.rows} rows score as unlike the training data. ${outOfRange}`
+    if (summary.novel === 0 && summary.out_of_range === 0) {
+        line.textContent = 'All rows are inside the range of the training data.'
+    } else if (summary.novel === 0) {
+        line.textContent = `No row is far from the training data in feature space. ${outOfRange}`
+    } else {
+        const far = summary.novel === 1 ? '1 row is' : `${summary.novel} of ${summary.rows} rows are`
+        line.textContent = `${far} far from the training data in feature space. ${outOfRange}`
+    }
     host.appendChild(line)
 }
 
 
 /* One line on how much to trust a single prediction: the interval's half-width for a
    regression run, or the least confident prediction for a classifier. */
+/** One line when values below a detection limit were replaced in the new rows. */
+function showDetectionLimitLine(note) {
+    if (!note) return
+    const host = inferenceNoteHost()
+    if (!host) return
+    const line = document.createElement('span')
+    line.id = 'detectionLimitSummary'
+    line.textContent = String(note)
+    host.appendChild(line)
+}
+
 function showUncertaintyLine(summary) {
     if (!summary) return
-    const host = document.querySelector('.inference-summary-section')
+    const host = inferenceNoteHost()
     if (!host) return
     let text = ''
     if (summary.kind === 'interval' && summary.half_width !== null && summary.half_width !== undefined) {
         const units = summary.units ? ` ${summary.units}` : ''
-        text = `${summary.coverage}% intervals are half-width ${summary.half_width.toPrecision(4)}${units}.`
+        text = `The ${summary.coverage}% prediction interval is ±${summary.half_width.toPrecision(3)}${units}.`
+    } else if (summary.kind === 'interval_factor' && summary.factor) {
+        text = `The ${summary.coverage}% prediction interval is the prediction divided and multiplied by ${summary.factor.toPrecision(3)}.`
     } else if (summary.kind === 'probability' && summary.lowest !== null && summary.lowest !== undefined) {
         text = `Lowest class probability among predictions is ${summary.lowest.toFixed(3)}.`
     }
     if (!text) return
-    const line = document.createElement('p')
+    const line = document.createElement('span')
     line.id = 'uncertaintySummary'
-    line.className = 'field-note'
     line.textContent = text
     host.appendChild(line)
 }
@@ -9272,8 +9570,12 @@ function showCheckBlock(check) {
     const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
     if (!check.found) {
         const names = (check.accepted || []).slice(0, 2).map((n) => `<code>${esc(n)}</code>`).join(' or ')
-        block.innerHTML = `<p class="field-note">Scored blind. To check the predictions against measured values, include a column named ${names} in the file.</p>`
-        host.appendChild(block)
+        const notes = inferenceNoteHost()
+        if (!notes) return
+        const span = document.createElement('span')
+        span.id = 'inferenceCheck'
+        span.innerHTML = `No measured values in the file. A column named ${names} adds a check.`
+        notes.appendChild(span)
         return
     }
     // The note that says there are no true labels no longer applies.
@@ -9298,9 +9600,139 @@ function showCheckBlock(check) {
         body = `<p>Accuracy ${(check.accuracy * 100).toFixed(1)}%, macro F1 ${Number(check.macro_f1).toFixed(3)} on ${check.n} rows.</p>
             <table class="inference-check-table confusion"><thead><tr><th>measured \\ predicted</th>${labels.map((l) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`
     }
-    block.innerHTML = `<h4>Check against measured values</h4><p class="field-note">Column <code>${esc(check.column)}</code> in the scored file.${dropped}</p>${body}`
+    block.innerHTML = `<h3>Check against measured values</h3><p class="field-note">Column <code>${esc(check.column)}</code>.${dropped}</p>${body}`
     host.appendChild(block)
 }
+
+
+// === system_check.js ===
+/* Computer check. At launch, one line on the Upload page states the RAM, CPU
+   cores, free disk and system, and marks the computer as pass, warn or fail.
+   On the Modeling page, when the planned run looks slow or too large for this
+   computer, one line under the run button of the shown mode states the
+   estimated memory and number of fits and names a lighter setting. */
+(function () {
+    const STATUS_CLASS = { pass: 'check-pass', warn: 'run-note-warn check-warn', fail: 'run-note-warn check-fail' };
+
+    function paint(el, data) {
+        if (!el) return;
+        el.classList.remove('hidden', 'check-pass', 'check-warn', 'check-fail', 'run-note-warn');
+        if (!data || !data.line) {
+            el.classList.add('hidden');
+            el.textContent = '';
+            return;
+        }
+        (STATUS_CLASS[data.status] || 'check-pass').split(' ').forEach((c) => el.classList.add(c));
+        el.textContent = data.line;
+    }
+
+    function loadComputerLine() {
+        const el = document.getElementById('computerCheckLine');
+        if (!el) return;
+        fetch(withApiRoot('/system-check'))
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => paint(el, data))
+            .catch(() => paint(el, null));
+    }
+
+    function visibleValue(ids) {
+        for (const id of ids) {
+            const el = document.getElementById(id);
+            if (el && el.offsetParent !== null && el.value) return el.value;
+        }
+        return '';
+    }
+
+    function currentMode() {
+        return document.querySelector('input[name="modelingMode"]:checked')?.value || 'simple';
+    }
+
+    function planForMode(mode) {
+        if (mode === 'automl') {
+            return {
+                mode,
+                model: visibleValue(['automlNModels', 'automlClassModels', 'automlClModels']) || 'auto',
+                intensity: document.getElementById('automlIntensity')?.value || 'medium',
+            };
+        }
+        if (mode === 'advanced') {
+            return {
+                mode,
+                model: visibleValue(['advancedNModels', 'advancedClassModels', 'advancedClModels']),
+                search: document.getElementById('hyperparameterSearch')?.value || 'none',
+                iterations: document.getElementById('searchNIter')?.value,
+                search_folds: document.getElementById('searchCVFolds')?.value,
+                cv_folds: document.getElementById('advancedCrossValidationType')?.value === 'none'
+                    ? 0 : document.getElementById('advancedCrossValidationFolds')?.value,
+            };
+        }
+        return {
+            mode: 'simple',
+            model: visibleValue(['simpleNModels', 'simpleClassModels', 'simpleClModels', 'headerNModels', 'headerClassModels', 'headerClModels']),
+        };
+    }
+
+    let timer = null;
+    let requestNo = 0;
+    function refreshRunEstimate() {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+            const mode = currentMode();
+            const el = document.getElementById(`${mode}RunEstimate`);
+            ['simpleRunEstimate', 'advancedRunEstimate', 'automlRunEstimate'].forEach((id) => {
+                if (id !== `${mode}RunEstimate`) paint(document.getElementById(id), null);
+            });
+            if (!el) return;
+            const plan = planForMode(mode);
+            if (mode !== 'automl' && !plan.model) {
+                paint(el, null);
+                return;
+            }
+            const mine = ++requestNo;
+            fetch(withApiRoot('/system-check/run'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(plan),
+            })
+                .then((r) => (r.ok ? r.json() : null))
+                // A run that fits this computer adds no line; the estimate is drawn
+                // only when the run looks slow or too large.
+                .then((data) => { if (mine === requestNo) paint(el, data && data.status !== 'pass' ? data : null); })
+                .catch(() => paint(el, null));
+        }, 250);
+    }
+
+    const WATCH = new Set([
+        'simpleNModels', 'simpleClassModels', 'simpleClModels', 'headerNModels', 'headerClassModels', 'headerClModels',
+        'advancedNModels', 'advancedClassModels', 'advancedClModels',
+        'automlNModels', 'automlClassModels', 'automlClModels', 'automlIntensity',
+        'hyperparameterSearch', 'searchNIter', 'searchCVFolds',
+        'advancedCrossValidationType', 'advancedCrossValidationFolds',
+    ]);
+    document.addEventListener('change', (e) => {
+        const t = e.target;
+        if (!t) return;
+        if (WATCH.has(t.id) || t.name === 'modelingMode') refreshRunEstimate();
+    });
+    document.addEventListener('input', (e) => {
+        if (e.target && WATCH.has(e.target.id)) refreshRunEstimate();
+    });
+    // The Modeling view becomes visible after preprocessing; the estimate is
+    // drawn when it appears.
+    const modelingView = document.getElementById('modelingModeCard');
+    if (modelingView && 'IntersectionObserver' in window) {
+        new IntersectionObserver((entries) => {
+            if (entries.some((en) => en.isIntersecting)) refreshRunEstimate();
+        }).observe(modelingView);
+    }
+    window.refreshRunEstimate = refreshRunEstimate;
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', loadComputerLine);
+    } else {
+        loadComputerLine();
+    }
+})();
 
 
 // === app.js ===
@@ -9897,11 +10329,6 @@ function stopModelRun() {
 /// Section 6: running the model
     //after user selects model and hyperparameters
 
-// Force light mode (dark mode disabled)
-(function() {
-    document.documentElement.classList.remove('dark-mode');
-    document.body.classList.remove('dark-mode');
-})();
 
 /* ==========================================================================
    Hover explanations on the classic page (review of 2026-09-27).
@@ -9917,11 +10344,11 @@ function stopModelRun() {
 (function classicHelp() {
     const HELP = {
         file: 'A table with one header row. CSV, Excel (.xlsx, .xlsm) and Parquet are read. Nothing is sent anywhere except this server.',
-        corrCols: 'The columns the statistics, correlation matrix and pairplot read, as letters: "C-F" or "B,D,F". Text columns are skipped by the correlation.',
+        corrCols: 'Columns used for the statistics, correlation matrix, and pairplot, as letters: "C-F" or "B,D,F". Text columns are skipped by the correlation.',
         exploreDropMissing: 'Whether rows with a blank in the explored columns are left out of the statistics.',
         exploreZeroHandle: 'What to do with zeros in the explored columns, for data where zero means not measured.',
         outputType1: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The example sets this choice. Change it if the proposal does not fit the data.',
-        indicators: 'The columns the model reads, as spreadsheet letters: "B-G" or "B,C,E". Identifier columns and anything that leaks the target should be left out.',
+        indicators: 'Columns used as model inputs, as spreadsheet letters: "B-G" or "B,C,E". Identifier columns and anything that leaks the target should be left out.',
         predictors: 'The column the model predicts, as a letter. A text column or a number with few distinct values is treated as a class. Other numbers are treated as a quantity.',
         useTransformer: 'Text columns cannot enter an estimator as they are. One-hot encoding turns each text value into its own 0/1 column. The page detects text columns itself. This setting overrides the detection.',
         transformerColumn: 'The text columns to one-hot encode, as letters.',
@@ -9930,7 +10357,7 @@ function stopModelRun() {
         scalingYesNo: 'Keeps the mix of one column the same in both halves of the split. A rare class or a site is then not left out of the test rows by chance.',
         specificVariableSelect: 'The column whose mix the split preserves.',
         quantileBins: 'A numeric column is stratified by binning it first: equal-count quantiles, or thresholds typed in the box.',
-        scaler: 'Rescales the predictors before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, min-max maps to 0 to 1, and robust uses the median and quartiles.',
+        scaler: 'Rescales the features before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, min-max maps to 0 to 1, and robust uses the median and quartiles.',
         seedValue: 'The random seed. The same seed and settings give the same split and the same fit. It is written to the run record.',
         trainSize: 'The fraction of rows the model is fitted on. The rest is held out as the test set. 0.80 keeps one row in five for testing.',
         testSize: 'The fraction held out for the test score. It follows the train size.',
@@ -9939,7 +10366,7 @@ function stopModelRun() {
         simpleClusterModels: 'The clustering method. The number of groups is a setting of the model.',
         units: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
         sigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
-        predictFile: 'A table with the same predictor columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
+        predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
     };
     const PARAM_HELP = {
         n_estimators: 'Number of trees or rounds. More is slower and usually a little better, with diminishing returns.',
@@ -9960,7 +10387,7 @@ function stopModelRun() {
         splitter: 'How each split is chosen: the best split, or a random one among the best.',
         min_samples_leaf: 'Fewest rows a leaf may contain. Larger values smooth the tree.',
         min_samples_split: 'Fewest rows a node needs before it can split.',
-        max_features: 'How many predictors each split considers. Fewer predictors decorrelate the trees.',
+        max_features: 'How many features each split considers. Fewer features decorrelate the trees.',
         max_leaf_nodes: 'Cap on leaves per tree. Blank means no cap.',
         min_impurity_decrease: 'A split must reduce impurity by at least this much.',
         ccp_alpha: 'Cost-complexity pruning strength. Larger values prune more.',
@@ -9980,7 +10407,7 @@ function stopModelRun() {
         momentum: 'Momentum of the sgd solver.',
         nesterovs_momentum: 'Uses the Nesterov form of momentum with the sgd solver.',
         early_stopping: 'Holds out a fraction of the training rows and stops when its score stops improving.',
-        validation_fraction: 'The fraction of training rows early stopping holds out.',
+        validation_fraction: 'The fraction of training rows set aside for early stopping.',
         beta_1: 'Decay rate of the first-moment estimate in adam.',
         beta_2: 'Decay rate of the second-moment estimate in adam.',
         epsilon: 'Numerical stability term of adam, or the tube width of epsilon-insensitive loss.',

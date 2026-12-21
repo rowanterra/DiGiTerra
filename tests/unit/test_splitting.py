@@ -95,7 +95,7 @@ def test_split_column_that_is_a_feature_is_named_in_the_note():
     X = frame[["a", "step"]]
     plan = SplitPlan(method="time", column="step")
     split_indices(X, 0.2, 1, plan=plan, feature_columns=X.columns)
-    assert "also an indicator" in plan.note
+    assert "also a feature column" in plan.note
 
 
 def test_plan_validation():

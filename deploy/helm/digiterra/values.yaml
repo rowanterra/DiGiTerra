@@ -1,3 +1,5 @@
+# Keep at 1. Sessions, trained models, and rate-limit counters are in the memory
+# of one process, so a second replica would not see the first one's sessions.
 replicaCount: 1
 
 image:
@@ -26,7 +28,15 @@ ingress:
           pathType: Prefix
   tls: []
 
-resources: {}
+# Starting values for typical datasets; training on a large file can need the
+# upper limit. Raise both for larger data.
+resources:
+  requests:
+    cpu: 500m
+    memory: 2Gi
+  limits:
+    cpu: "2"
+    memory: 4Gi
 
 nodeSelector: {}
 
@@ -42,7 +52,19 @@ persistence:
   # Linux path. App uses XDG_DATA_HOME; uploads and user_visualizations live under /data/DiGiTerra.
   mountPath: "/data"
 
+# Name of an existing Kubernetes Secret whose keys become environment variables,
+# for example DIGITERRA_SHARED_SECRET and DIGITERRA_BUNDLE_KEY. Empty: none.
+existingSecret: ""
+
 env:
+  # server: identity, CSRF, and rate limits are on. Requests are refused with 401
+  # until DIGITERRA_TRUSTED_PROXIES (the proxy that sets the identity header) or a
+  # DIGITERRA_SHARED_SECRET in existingSecret is set.
+  DIGITERRA_PROFILE: "server"
+  # Comma-separated addresses or CIDR ranges of the single sign-on proxy.
+  DIGITERRA_TRUSTED_PROXIES: ""
+  # Header the proxy sets to the signed-in user's name.
+  DIGITERRA_AUTH_HEADER: "X-Forwarded-User"
   DIGITERRA_HOST: "0.0.0.0"
   DIGITERRA_PORT: "5000"
   DIGITERRA_WARN_UPLOAD_MB: "1"

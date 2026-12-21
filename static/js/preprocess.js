@@ -167,7 +167,7 @@ async function handlePreprocessFormSubmit(e) {
 
             // Displaying what was selected to user
             if (outputType === 'Cluster') {
-                const noteText = `<em>Columns ${escapeHtml((indicators || '').toUpperCase())} are selected as indicators for ${escapeHtml(outputTypeLabel)} based modeling.</em>`;
+                const noteText = `<em>Columns ${escapeHtml((indicators || '').toUpperCase())} are selected as features for ${escapeHtml(outputTypeLabel)} based modeling.</em>`;
                 const simpleNote = document.getElementById('simpleModelingSelectionNote');
                 const advancedNote = document.getElementById('advancedModelingSelectionNote');
                 const automlNote = document.getElementById('automlModelingSelectionNote');
@@ -180,7 +180,7 @@ async function handlePreprocessFormSubmit(e) {
                 </div>`;
             }
             else {
-                const noteText = `<em>Columns ${escapeHtml((indicators || '').toUpperCase())} are selected as indicators to predict column(s) ${escapeHtml((predictors || '').toUpperCase())} (${escapeHtml(predictorsColNameString)}) by ${escapeHtml(outputTypeLabel)} based modeling.</em>`;
+                const noteText = `<em>Columns ${escapeHtml((indicators || '').toUpperCase())} are selected as features to predict column(s) ${escapeHtml((predictors || '').toUpperCase())} (${escapeHtml(predictorsColNameString)}) by ${escapeHtml(outputTypeLabel)} based modeling.</em>`;
                 const simpleNote = document.getElementById('simpleModelingSelectionNote');
                 const advancedNote = document.getElementById('advancedModelingSelectionNote');
                 const automlNote = document.getElementById('automlModelingSelectionNote');
@@ -504,11 +504,11 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             const outputTypeEl = document.getElementById('outputType1');
             const isCluster = outputTypeEl && outputTypeEl.value === 'Cluster';
             if (!indicatorsSelect || !indicatorsSelect.value.trim()) {
-                alert('Enter the indicator columns first, for example A-D.');
+                alert('Enter the feature columns first, for example A-D.');
                 return;
             }
             if (!isCluster && (!predictorsSelect || !predictorsSelect.value.trim())) {
-                alert('Enter the indicator columns and the target columns first, for example A-D and E.');
+                alert('Enter the feature columns and the target column first, for example A-D and E.');
                 return;
             }
             const indicatorIndices = getColumnIndices(indicatorsSelect.value.toUpperCase().replace(/\s/g, ""));
@@ -516,7 +516,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
                 ? []
                 : getColumnIndices(predictorsSelect.value.toUpperCase().replace(/\s/g, ""));
             if (indicatorIndices.length === 0) {
-                alert('DiGiTerra cannot read the indicator columns. Use the form "A-D" or "A,B,C".');
+                alert('DiGiTerra cannot read the feature columns. Use the form "A-D" or "A,B,C".');
                 return;
             }
             if (!isCluster && predictorIndices.length === 0) {
@@ -610,12 +610,12 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
     if (autoDetectTransformersTopBtn) {
         autoDetectTransformersTopBtn.addEventListener('click', async function() {
             if (!indicatorsSelect || !indicatorsSelect.value.trim()) {
-                alert('Enter the indicator columns first, for example A-D.');
+                alert('Enter the feature columns first, for example A-D.');
                 return;
             }
             const indicatorIndices = getColumnIndices(indicatorsSelect.value.toUpperCase().replace(/\s/g, ""));
             if (indicatorIndices.length === 0) {
-                alert('DiGiTerra cannot read the indicator columns. Use the form "A-D" or "A,B,C".');
+                alert('DiGiTerra cannot read the feature columns. Use the form "A-D" or "A,B,C".');
                 return;
             }
             try {
@@ -648,12 +648,12 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
         autoDetectTransformersBtn.addEventListener('click', async function() {
             const indicatorsInput = document.getElementById('indicators');
             if (!indicatorsInput || !indicatorsInput.value.trim()) {
-                alert('Enter the indicator columns first, for example A-D.');
+                alert('Enter the feature columns first, for example A-D.');
                 return;
             }
             const indicatorIndices = getColumnIndices(indicatorsInput.value.toUpperCase().replace(/\s/g, ""));
             if (indicatorIndices.length === 0) {
-                alert('DiGiTerra cannot read the indicator columns. Use the form "A-D" or "A,B,C".');
+                alert('DiGiTerra cannot read the feature columns. Use the form "A-D" or "A,B,C".');
                 return;
             }
             try {
@@ -1655,14 +1655,19 @@ const SETTING_GROUPS = [
         const e = document.getElementById('scaler');
         if (!e) return '';
         const label = (e.options && e.options[e.selectedIndex] ? e.options[e.selectedIndex].text : e.value) || 'None';
-        return /^none$/i.test(e.value || label) ? 'Predictors are not scaled.' : `Predictors are scaled (${label}).`;
+        const scaled = /^none$/i.test(e.value || label) ? 'Features are not scaled.' : `Features are scaled (${label}).`;
+        const transform = document.getElementById('targetTransform');
+        const isRegression = (document.getElementById('outputType1') || {}).value === 'Numeric';
+        return transform && transform.value === 'log' && isRegression ? `${scaled} The model fits the base 10 logarithm of the target.` : scaled;
     } },
     { key: 'split', ids: ['preprocessSplit', 'preprocessSeed'], text: () => {
         const t = document.getElementById('trainSize');
         const seed = document.getElementById('seedValue');
         const train = t && t.value ? Math.round(Number(t.value) * 100) : 80;
         const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'No seed is set. One is drawn for the run.';
-        return `${train} percent of the rows train the model and ${100 - train} percent are held out. ${seedText}`;
+        const group = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
+        const groupText = group ? ` All rows of one group in column ${group} stay on one side.` : '';
+        return `${train} percent of the rows train the model and ${100 - train} percent form the test set.${groupText} ${seedText}`;
     } },
 ];
 
@@ -1674,7 +1679,7 @@ function buildPreprocessLayout() {
     const findings = document.createElement('div');
     findings.id = 'preprocessFindings';
     findings.className = 'preprocess-findings';
-    findings.innerHTML = '<p class="narrative-empty">Enter the indicator and target columns.</p>';
+    findings.innerHTML = '<p class="narrative-empty">Enter the feature and target columns.</p>';
 
     // The cleaning and transform controls wait in two panels, parked out of the
     // page until a finding sentence adopts one. The blocks themselves stay
@@ -1862,7 +1867,7 @@ async function runPreprocessDetection() {
     if (!host) return;
     if (!preprocessColumnsChosen()) {
         parkFindingPanels();
-        host.innerHTML = '<p class="narrative-empty">Enter the indicator and target columns.</p>';
+        host.innerHTML = '<p class="narrative-empty">Enter the feature and target columns.</p>';
         return;
     }
     const isCluster = (document.getElementById('outputType1') || {}).value === 'Cluster';
@@ -1870,7 +1875,7 @@ async function runPreprocessDetection() {
     const target = isCluster ? [] : getColumnIndices(document.getElementById('predictors').value.toUpperCase().replace(/\s/g, ''));
     if (!indicators.length) {
         parkFindingPanels();
-        host.innerHTML = '<p class="narrative-empty">DiGiTerra cannot read the indicator columns. Use the form "A-D" or "A,B,C".</p>';
+        host.innerHTML = '<p class="narrative-empty">DiGiTerra cannot read the feature columns. Use the form "A-D" or "A,B,C".</p>';
         return;
     }
     const body = JSON.stringify({ indicators: indicators, predictors: target });
@@ -1889,6 +1894,9 @@ async function runPreprocessDetection() {
     host.innerHTML = '';
 
     let found = false;
+    if (window.uploadDetectionLimitNote) {
+        host.appendChild(preprocessSentence(window.uploadDetectionLimitNote, null));
+    }
     if (clean && clean.blank_rows) {
         found = true;
         const rows = clean.blank_rows === 1 ? '1 row has a blank.' : `${clean.blank_rows} rows have a blank.`;
@@ -2010,3 +2018,128 @@ function initPreprocessPage() {
 }
 
 document.addEventListener('DOMContentLoaded', initPreprocessPage);
+
+/* Column entry (2026-12-18). The feature and target columns can be typed as letters
+   or picked from a list of the column names. The list writes letters into the two
+   text boxes, so the rest of the page reads the same two values in both modes. */
+function columnLettersFromIndices(indices) {
+    const sorted = [...new Set(indices)].sort((a, b) => a - b);
+    const parts = [];
+    let start = null;
+    let prev = null;
+    sorted.forEach((i) => {
+        if (start === null) { start = i; prev = i; return; }
+        if (i === prev + 1) { prev = i; return; }
+        parts.push(start === prev ? getColumnLetter(start) : `${getColumnLetter(start)}-${getColumnLetter(prev)}`);
+        start = i; prev = i;
+    });
+    if (start !== null) parts.push(start === prev ? getColumnLetter(start) : `${getColumnLetter(start)}-${getColumnLetter(prev)}`);
+    return parts.join(',');
+}
+
+function indicesFromBox(id) {
+    const box = document.getElementById(id);
+    const text = (box && box.value || '').toUpperCase().replace(/\s/g, '');
+    return text && isValidColumnSpec(text) ? getColumnIndices(text) : [];
+}
+
+function renderColumnPicker() {
+    const host = document.getElementById('columnPicker');
+    const names = window.uploadedColumnNames;
+    if (!host) return;
+    if (!Array.isArray(names) || !names.length) {
+        host.innerHTML = '<p class="narrative-empty">Upload a file to list its columns.</p>';
+        return;
+    }
+    const features = new Set(indicesFromBox('indicators'));
+    const targets = new Set(indicesFromBox('predictors'));
+    const isCluster = (document.getElementById('outputType1') || {}).value === 'Cluster';
+    const rows = names.map((name, i) => {
+        const letter = getColumnLetter(i);
+        const safe = escapeHtml(String(name));
+        return `<tr>
+            <td class="column-picker-letter">${letter}</td>
+            <td class="column-picker-name">${safe}</td>
+            <td><input type="checkbox" data-role="feature" data-index="${i}" aria-label="Use ${safe} as a feature" ${features.has(i) ? 'checked' : ''}></td>
+            <td><input type="checkbox" data-role="target" data-index="${i}" aria-label="Use ${safe} as the target" ${targets.has(i) ? 'checked' : ''} ${isCluster ? 'disabled' : ''}></td>
+        </tr>`;
+    }).join('');
+    const search = names.length > 10
+        ? `<input type="search" class="column-picker-search" placeholder="Filter ${names.length} columns by name or letter" aria-label="Filter the column list">`
+        : '';
+    host.innerHTML = `${search}<div class="column-picker-scroll"><table class="column-picker-table">
+        <thead><tr><th>Column</th><th>Name</th><th>Feature</th><th>Target</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+        <p class="column-picker-count" aria-live="polite"></p>
+        <p class="column-picker-actions"><button type="button" class="link-button" data-action="all">All other columns as features</button>
+        <button type="button" class="link-button" data-action="none">Clear features</button></p>`;
+}
+
+function writeColumnPicker() {
+    const host = document.getElementById('columnPicker');
+    if (!host) return;
+    const pick = (role) => [...host.querySelectorAll(`input[data-role="${role}"]:checked`)].map((b) => Number(b.dataset.index));
+    const set = (id, value) => {
+        const box = document.getElementById(id);
+        if (!box || box.value === value) return;
+        box.value = value;
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    set('indicators', columnLettersFromIndices(pick('feature')));
+    set('predictors', columnLettersFromIndices(pick('target')));
+}
+
+function initColumnPicker() {
+    const host = document.getElementById('columnPicker');
+    const radios = document.querySelectorAll('input[name="columnEntryMode"]');
+    if (!host || !radios.length) return;
+    const showList = () => {
+        const list = document.querySelector('input[name="columnEntryMode"][value="list"]');
+        const on = !!(list && list.checked);
+        host.hidden = !on;
+        ['indicators', 'predictors'].forEach((id) => {
+            const box = document.getElementById(id);
+            if (box) box.readOnly = on;
+        });
+        if (on) renderColumnPicker();
+    };
+    radios.forEach((r) => r.addEventListener('change', showList));
+    host.addEventListener('change', (event) => {
+        const box = event.target;
+        if (!box.dataset || !box.dataset.role) return;
+        // A column is a feature or the target, not both.
+        const other = host.querySelector(`input[data-role="${box.dataset.role === 'feature' ? 'target' : 'feature'}"][data-index="${box.dataset.index}"]`);
+        if (box.checked && other) other.checked = false;
+        writeColumnPicker();
+    });
+    host.addEventListener('input', (event) => {
+        if (!event.target.classList.contains('column-picker-search')) return;
+        const term = event.target.value.trim().toLowerCase();
+        let shown = 0;
+        host.querySelectorAll('.column-picker-table tbody tr').forEach((row) => {
+            const text = row.textContent.toLowerCase();
+            const letter = row.querySelector('.column-picker-letter').textContent.toLowerCase();
+            const match = !term || text.includes(term) || letter === term;
+            row.hidden = !match;
+            if (match) shown += 1;
+        });
+        const count = host.querySelector('.column-picker-count');
+        if (count) count.textContent = term ? `${shown} of ${window.uploadedColumnNames.length} columns shown. Ticks on hidden columns are kept.` : '';
+    });
+    host.addEventListener('click', (event) => {
+        const action = event.target.dataset && event.target.dataset.action;
+        if (!action) return;
+        host.querySelectorAll('input[data-role="feature"]').forEach((b) => {
+            const target = host.querySelector(`input[data-role="target"][data-index="${b.dataset.index}"]`);
+            b.checked = action === 'all' && !(target && target.checked);
+        });
+        writeColumnPicker();
+    });
+    document.addEventListener('digiterra:upload-complete', () => { if (!host.hidden) renderColumnPicker(); });
+    const task = document.getElementById('outputType1');
+    if (task) task.addEventListener('change', () => { if (!host.hidden) renderColumnPicker(); });
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initColumnPicker);
+else initColumnPicker();

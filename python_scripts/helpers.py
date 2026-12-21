@@ -23,6 +23,7 @@ from sklearn.model_selection import (
 from sklearn.pipeline import Pipeline
 
 from python_scripts.config import VIS_DIR
+from python_scripts.preprocessing.uncertainty import interval_bounds
 from python_scripts.preprocessing.utilities import _get_scaler, make_preprocessor
 
 logger = logging.getLogger(__name__)
@@ -249,12 +250,12 @@ def write_to_excelRegression(
     worksheet = workbook.add_worksheet("Preprocessing")
     worksheet.write("A1", "Filename")
     worksheet.write("B1", data["filename"])
-    worksheet.write("A2", "Indicators")
+    worksheet.write("A2", "Features")
     indicator_list = indicator_names.tolist() if hasattr(indicator_names, "tolist") else list(indicator_names)
-    worksheet.write("B2", f"{[str(i)[:10] for i in indicator_list]}")
-    worksheet.write("A3", "Predictors")
+    worksheet.write("B2", f"{[str(i) for i in indicator_list]}")
+    worksheet.write("A3", "Targets")
     predictor_list = predictor_names.tolist() if hasattr(predictor_names, "tolist") else list(predictor_names)
-    worksheet.write("B3", f"{[str(p)[:10] for p in predictor_list]}")
+    worksheet.write("B3", f"{[str(p) for p in predictor_list]}")
     worksheet.write("A4", "Stratify Variable")
     worksheet.write("B4", stratify_name)
     worksheet.write("A5", "Scaling")
@@ -358,7 +359,8 @@ def write_to_excelRegression(
 
         # Add Cross Validation sheet if available
         if cross_validation_summary and len(cross_validation_summary) > 0:
-            cv_df = pd.DataFrame(cross_validation_summary)
+            # The fold statistics get 6 decimal places, as the full float has no use in a table.
+            cv_df = pd.DataFrame(cross_validation_summary).round(6)
             cv_df.to_excel(writer, sheet_name="Cross Validation", index=False)
 
         # Add Feature Selection sheet if available
@@ -409,6 +411,20 @@ def write_to_excelRegression(
 write_to_excel = write_to_excelRegression
 
 
+_REPORT_SUMMARY_KEYS = {"accuracy", "macro avg", "weighted avg", "micro avg", "samples avg"}
+
+
+def _class_labels(report, cm):
+    """Class names for the rows and columns of the confusion matrix, read from the
+    classification report; numbers when the report does not name every class."""
+    n = cm.shape[0]
+    if isinstance(report, dict):
+        labels = [str(k) for k in report if k not in _REPORT_SUMMARY_KEYS]
+        if len(labels) == n:
+            return labels
+    return [str(i) for i in range(n)]
+
+
 def write_to_excelClassifier(
     data,
     indicator_names,
@@ -437,12 +453,12 @@ def write_to_excelClassifier(
     worksheet = workbook.add_worksheet("Preprocessing")
     worksheet.write("A1", "Filename")
     worksheet.write("B1", data["filename"])
-    worksheet.write("A2", "Indicators")
+    worksheet.write("A2", "Features")
     indicator_list = indicator_names.tolist() if hasattr(indicator_names, "tolist") else list(indicator_names)
-    worksheet.write("B2", f"{[str(i)[:10] for i in indicator_list]}")
-    worksheet.write("A3", "Predictors")
+    worksheet.write("B2", f"{[str(i) for i in indicator_list]}")
+    worksheet.write("A3", "Targets")
     predictor_list = predictor_names.tolist() if hasattr(predictor_names, "tolist") else list(predictor_names)
-    worksheet.write("B3", f"{[str(p)[:10] for p in predictor_list]}")
+    worksheet.write("B3", f"{[str(p) for p in predictor_list]}")
     worksheet.write("A4", "Stratify Variable")
     worksheet.write("B4", stratify_name)
     worksheet.write("A5", "Scaling")
@@ -485,12 +501,18 @@ def write_to_excelClassifier(
                 row += 1
         row += 1
 
-    # Add confusion matrix
+    # Add confusion matrix, labeled by class. The classification report lists the
+    # classes in the order confusion_matrix uses (sorted labels), so its keys name
+    # the rows and columns. Rows are true classes, columns are predicted classes.
+    class_labels = _class_labels(report, cm)
     col = 1
-    worksheet3.write(row, 0, "Confusion Matrix")
+    worksheet3.write(row, 0, "Confusion Matrix (rows true, columns predicted)")
+    for j, label in enumerate(class_labels):
+        worksheet3.write(row, col + j + 1, label)
     for i in range(cm.shape[0]):
+        worksheet3.write(row + i + 1, col, class_labels[i])
         for j in range(cm.shape[1]):
-            worksheet3.write(row + i + 1, col + j, cm[i, j])
+            worksheet3.write(row + i + 1, col + j + 1, cm[i, j])
 
     row += cm.shape[0] + 2
 
@@ -557,8 +579,12 @@ def write_to_excelClassifier(
                 report_df.to_excel(writer, sheet_name="Classification Report", index=False)
 
         # Confusion Matrix as DataFrame
-        cm_df = pd.DataFrame(cm)
-        cm_df.to_excel(writer, sheet_name="Confusion Matrix", index=False)
+        cm_df = pd.DataFrame(
+            cm,
+            index=pd.Index(class_labels, name="True class"),
+            columns=[f"Predicted {label}" for label in class_labels],
+        )
+        cm_df.to_excel(writer, sheet_name="Confusion Matrix", index=True)
 
         # Additional Metrics as DataFrame
         if additional_metrics:
@@ -643,6 +669,62 @@ def write_to_excelClassifier(
                 removed_df.to_excel(writer, sheet_name="Outlier Samples Removed", index=False)
 
 
+XLSX_MIN_WIDTH = 8
+XLSX_MAX_WIDTH = 60
+
+
+def fit_xlsx_column_widths(file_path, preprocessing_rows=None) -> None:
+    """Set every column of every sheet wide enough for its longest cell.
+
+    preprocessing_rows is a list of (label, value) pairs added below the last row
+    of the Preprocessing sheet, for settings the sheet writers do not know.
+
+    A workbook opens with the default width of about 8 characters, which cuts a
+    label such as "Precision (macro)". The width is the longest text in the
+    column plus 2, between XLSX_MIN_WIDTH and XLSX_MAX_WIDTH characters. A failure
+    is logged and the workbook is left as written.
+    """
+    try:
+        from openpyxl import load_workbook
+        from openpyxl.styles import Alignment
+        from openpyxl.utils import get_column_letter
+
+        workbook = load_workbook(file_path)
+        if "Preprocessing" in workbook.sheetnames:
+            sheet = workbook["Preprocessing"]
+            # The writers leave two labels with no value. The sheet states "None" for
+            # the stratify column and has no train_groups row.
+            for row in range(sheet.max_row, 0, -1):
+                label, value = sheet.cell(row, 1).value, sheet.cell(row, 2).value
+                if label == "train_groups" and value is None:
+                    sheet.delete_rows(row)
+                elif label == "Stratify Variable" and value is None:
+                    sheet.cell(row, 2).value = "None"
+            for label, value in preprocessing_rows or []:
+                sheet.append([label, value])
+        for sheet in workbook.worksheets:
+            widths: dict[int, int] = {}
+            for row in sheet.iter_rows():
+                for cell in row:
+                    if cell.value is None:
+                        continue
+                    if cell.column == 1 and isinstance(cell.value, str) and cell.value.endswith(":"):
+                        # A label is a name, not the start of a sentence.
+                        cell.value = cell.value.rstrip(": ")
+                    if isinstance(cell.value, str) and len(cell.value) > XLSX_MAX_WIDTH:
+                        # Text longer than the widest column wraps inside its cell.
+                        cell.alignment = Alignment(wrap_text=True, vertical="top")
+                    text = f"{cell.value:.6g}" if isinstance(cell.value, float) else str(cell.value)
+                    longest = max(len(line) for line in text.splitlines()) if text else 0
+                    widths[cell.column] = max(widths.get(cell.column, 0), longest)
+            for column, longest in widths.items():
+                width = min(XLSX_MAX_WIDTH, max(XLSX_MIN_WIDTH, longest + 2))
+                sheet.column_dimensions[get_column_letter(column)].width = width
+        workbook.save(file_path)
+    except Exception as e:
+        logger.warning("Column widths not set in %s: %s", file_path, e)
+
+
 def _xlsx_safe_metric(value):
     """xlsxwriter with nan_inf_to_errors can raise on NaN/Inf; use a safe cell value."""
     try:
@@ -682,9 +764,9 @@ def write_to_excelCluster(
     worksheet = workbook.add_worksheet("Preprocessing")
     worksheet.write("A1", "Filename")
     worksheet.write("B1", data["filename"])
-    worksheet.write("A2", "Indicators")
+    worksheet.write("A2", "Features")
     indicator_list = indicator_names.tolist() if hasattr(indicator_names, "tolist") else list(indicator_names)
-    worksheet.write("B2", f"{[str(i)[:10] for i in indicator_list]}")
+    worksheet.write("B2", f"{[str(i) for i in indicator_list]}")
     worksheet.write("A3", "Stratify Variable")
     worksheet.write("B3", stratify_name)
     worksheet.write("A4", "Scaling")
@@ -796,6 +878,7 @@ def write_cross_validation_results(
         fold_df.to_excel(writer, sheet_name="Fold Scores", index=False)
         meta_df = pd.DataFrame([{"CV Type": cv_type, "Folds": cv_folds}])
         meta_df.to_excel(writer, sheet_name="Settings", index=False)
+    fit_xlsx_column_widths(file_path)
     return file_path
 
 
@@ -1089,8 +1172,7 @@ def prediction(
                     continue
                 values = pd.to_numeric(df_clean[column], errors="coerce")
                 suffix = "" if len(pred_columns) == 1 else f"_{name}"
-                df_clean[f"lower_90{suffix}"] = values - width
-                df_clean[f"upper_90{suffix}"] = values + width
+                df_clean[f"lower_90{suffix}"], df_clean[f"upper_90{suffix}"] = interval_bounds(conformal, values, width)
         elif task != "regression" and hasattr(model_for_attrs, "predict_proba"):
             probabilities = model_for_attrs.predict_proba(X_new_scaled)
             classes = list(getattr(model_for_attrs, "classes_", []))

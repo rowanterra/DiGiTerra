@@ -68,7 +68,8 @@ def no_scroll(page):
 def upload_iris(page):
     page.set_input_files("#file", os.path.join(ROOT, "examples", "iris.csv"))
     page.click("#uploadForm button[type=submit]")
-    page.wait_for_function("document.getElementById('uploadStatus').textContent.includes('rows')", timeout=30000)
+    # A function, not a bare expression: the page's CSP has no 'unsafe-eval'.
+    page.wait_for_function("() => document.getElementById('uploadStatus').textContent.includes('rows')", timeout=30000)
 
 
 def test_landmarks_labels_and_keyboard_order(server, page):
@@ -140,7 +141,7 @@ def test_full_run_and_typed_hyperparameter_reaches_the_estimator(server, page):
     page.fill("#hp_n_neighbors", "3")
     page.dispatch_event("#hp_n_neighbors", "change")
     page.click("#runBtn")
-    page.wait_for_function("document.getElementById('result').textContent.includes('Accuracy')", timeout=180000)
+    page.wait_for_function("() => document.getElementById('result').textContent.includes('Accuracy')", timeout=180000)
     raw = page.text_content("#resultRaw")
     m = re.search(r'"n_neighbors":\s*(\d+)', raw)
     assert m and m.group(1) == "3", "the typed n_neighbors did not reach the estimator"
@@ -168,12 +169,12 @@ def test_text_predictors_reach_the_model(server, page):
     page.check("input[name=mode][value=guided]")
     page.set_input_files("#file", os.path.join(ROOT, "examples", "penguins.csv"))
     page.click("#uploadForm button[type=submit]")
-    page.wait_for_function("document.getElementById('uploadStatus').textContent.includes('rows')", timeout=30000)
+    page.wait_for_function("() => document.getElementById('uploadStatus').textContent.includes('rows')", timeout=30000)
     page.select_option("#target", label="species (text)")
     page.click("nav.steps button[data-step='3']")
-    page.wait_for_function("document.getElementById('model').value !== ''", timeout=10000)
+    page.wait_for_function("() => document.getElementById('model').value !== ''", timeout=10000)
     page.click("#runBtn")
-    page.wait_for_function("document.getElementById('result').textContent.includes('Accuracy')", timeout=180000)
+    page.wait_for_function("() => document.getElementById('result').textContent.includes('Accuracy')", timeout=180000)
     m = _manifest(page, server)
     assert {"island", "sex"} <= set(m["model"]["features"])
     assert m["request"]["useTransformer"] == "Yes"
@@ -185,7 +186,7 @@ def test_typed_value_reaches_a_model_with_its_own_trainer_names(server, page):
     page.check("input[name=mode][value=full]")
     page.set_input_files("#file", os.path.join(ROOT, "examples", "diabetes.csv"))
     page.click("#uploadForm button[type=submit]")
-    page.wait_for_function("document.getElementById('uploadStatus').textContent.includes('rows')", timeout=30000)
+    page.wait_for_function("() => document.getElementById('uploadStatus').textContent.includes('rows')", timeout=30000)
     page.click("nav.steps button[data-step='3']")
     page.check("input[name=task][value=regression]")
     page.select_option("#model", "Ridge")
@@ -193,7 +194,7 @@ def test_typed_value_reaches_a_model_with_its_own_trainer_names(server, page):
     page.fill("#hp_alpha", "10")
     page.dispatch_event("#hp_alpha", "change")
     page.click("#runBtn")
-    page.wait_for_function("document.getElementById('result').textContent.length > 50", timeout=180000)
+    page.wait_for_function("() => document.getElementById('result').textContent.length > 50", timeout=180000)
     m = _manifest(page, server)
     assert m["model"]["estimator"] == "Ridge" and m["model"]["params"]["alpha"] == 10
     assert m["request"]["estimatorParams"] == {"alpha": 10}
@@ -223,7 +224,7 @@ def test_result_step_fits_the_window(server, page):
     page.click("nav.steps button[data-step='3']")
     page.select_option("#model", "KNeighbors_classifier")
     page.click("#runBtn")
-    page.wait_for_function("document.getElementById('result').textContent.includes('Accuracy')", timeout=180000)
+    page.wait_for_function("() => document.getElementById('result').textContent.includes('Accuracy')", timeout=180000)
     assert no_scroll(page), "the result step scrolls"
 
 

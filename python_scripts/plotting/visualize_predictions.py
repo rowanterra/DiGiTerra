@@ -53,10 +53,8 @@ def visualize_predictions(
         else:
             fig, axs = plt.subplots(1, 2, figsize=(13, 5))
 
-        if not units:
-            unitstr = "units"
-        else:
-            unitstr = units
+        # Axis labels name the unit in parentheses, and no unit when none was given.
+        unitstr = f" ({units})" if units else ""
 
         # === Scatter Plot ===
         # Align y_train with y_train_pred indices if they're DataFrames
@@ -106,8 +104,8 @@ def visualize_predictions(
         title_base = f"{model_name} | {target}\nPredicted vs Actual"
         title_with_label = f"{title_base} {label_suffix}" if label_suffix else title_base
         axs[0].set_title(title_with_label)
-        axs[0].set_xlabel(f"Actual '{unitstr}'")
-        axs[0].set_ylabel(f"Predicted '{unitstr}'")
+        axs[0].set_xlabel(f"Actual{unitstr}")
+        axs[0].set_ylabel(f"Predicted{unitstr}")
         axs[0].legend()
         axs[0].grid(True, alpha=0.7)
 
@@ -118,7 +116,7 @@ def visualize_predictions(
         residuals_title_base = f"{model_name} | {target}\nTest Residuals"
         residuals_title_with_label = f"{residuals_title_base} {label_suffix}" if label_suffix else residuals_title_base
         axs[1].set_title(residuals_title_with_label)
-        axs[1].set_xlabel(f"Residual '{unitstr}'")
+        axs[1].set_xlabel(f"Residual{unitstr}")
         axs[1].set_ylabel("Count")
         # === Metrics Table (only if present) ===
         if train_results is not None and test_results is not None:
@@ -161,8 +159,8 @@ def visualize_predictions(
         )
         ax_pa.plot([min_val, max_val], [min_val, max_val], "--", color=".45", lw=1.5)
         ax_pa.set_title(title_with_label)
-        ax_pa.set_xlabel(f"Actual '{unitstr}'")
-        ax_pa.set_ylabel(f"Predicted '{unitstr}'")
+        ax_pa.set_xlabel(f"Actual{unitstr}")
+        ax_pa.set_ylabel(f"Predicted{unitstr}")
         ax_pa.legend()
         ax_pa.grid(True, alpha=0.7)
         plt.tight_layout()
@@ -176,7 +174,7 @@ def visualize_predictions(
         sns.histplot(residuals_test, bins=15, ax=ax_res, kde=True, color="#3d8f5c", edgecolor="white", linewidth=0.8)
         ax_res.axvline(0, color=".5", linestyle="--")
         ax_res.set_title(residuals_title_with_label)
-        ax_res.set_xlabel(f"Residual '{unitstr}'")
+        ax_res.set_xlabel(f"Residual{unitstr}")
         ax_res.set_ylabel("Count")
         plt.tight_layout()
         res_filename = f"target_plot_residuals_{i + 1}{file_suffix}.png"
@@ -195,52 +193,109 @@ def plot_inference_pred_vs_actual(
     units,
     model_name,
     out_path,
+    inference_measured=None,
+    inference_lower=None,
+    inference_upper=None,
 ):
-    """Draw Predicted vs Actual with train, test, and inference.
-    Inference has no actual values, so the plot draws (pred, pred) on the diagonal with a label.
+    """Draw predicted against measured values for the training, test, and new rows.
+
+    New rows with a measured value are drawn at (measured, predicted), with the 90%
+    interval as a vertical bar when one is given. New rows without a measured value
+    have no x position on this plot, so they are drawn in a narrow panel on the
+    right, on the same predicted axis.
     """
     apply_plot_style()
-    y_train_actual = np.asarray(y_train_actual).ravel()
-    y_train_pred = np.asarray(y_train_pred).ravel()
-    y_test_actual = np.asarray(y_test_actual).ravel()
-    y_test_pred = np.asarray(y_test_pred).ravel()
-    inference_pred = np.asarray(inference_pred).ravel()
-    unitstr = units if units else "units"
-    fig, ax = plt.subplots(figsize=(6, 5))
-    ax.scatter(y_train_actual, y_train_pred, alpha=0.65, label="Train", color="#4a7cb8", s=28, edgecolors="none")
-    ax.scatter(y_test_actual, y_test_pred, alpha=0.65, label="Test", color="#3d8f5c", s=28, edgecolors="none")
-    if len(inference_pred) > 0:
+    y_train_actual = np.asarray(y_train_actual, dtype=float).ravel()
+    y_train_pred = np.asarray(y_train_pred, dtype=float).ravel()
+    y_test_actual = np.asarray(y_test_actual, dtype=float).ravel()
+    y_test_pred = np.asarray(y_test_pred, dtype=float).ravel()
+    inference_pred = np.asarray(inference_pred, dtype=float).ravel()
+    n = len(inference_pred)
+
+    def _arr(v):
+        if v is None:
+            return None
+        a = np.asarray(v, dtype=float).ravel()
+        return a if len(a) == n else None
+
+    measured = _arr(inference_measured)
+    lower = _arr(inference_lower)
+    upper = _arr(inference_upper)
+    has_measured = np.isfinite(measured) if measured is not None else np.zeros(n, dtype=bool)
+    blind = ~has_measured
+    unitstr = f" ({units})" if units else ""
+    new_color = "#c71585"
+
+    fig, (ax, ax_new) = plt.subplots(
+        1, 2, figsize=(7.2, 5), sharey=True, gridspec_kw={"width_ratios": [5, 1.1], "wspace": 0.05}
+    )
+    ax.scatter(y_train_actual, y_train_pred, alpha=0.55, label="Train", color="#4a7cb8", s=24, edgecolors="none")
+    ax.scatter(y_test_actual, y_test_pred, alpha=0.65, label="Test", color="#3d8f5c", s=24, edgecolors="none")
+    if has_measured.any():
+        if lower is not None and upper is not None:
+            ok = has_measured & np.isfinite(lower) & np.isfinite(upper)
+            ax.errorbar(
+                measured[ok],
+                inference_pred[ok],
+                yerr=[inference_pred[ok] - lower[ok], upper[ok] - inference_pred[ok]],
+                fmt="none",
+                ecolor=new_color,
+                alpha=0.45,
+                elinewidth=1,
+                zorder=4,
+            )
         ax.scatter(
-            inference_pred,
-            inference_pred,
-            alpha=0.7,
-            label="Inference (predicted only; no actuals)",
-            color="#c71585",
-            s=32,
+            measured[has_measured],
+            inference_pred[has_measured],
+            label="New rows (measured value in file)",
+            color=new_color,
+            s=34,
             edgecolors="white",
-            linewidths=0.5,
+            linewidths=0.6,
             zorder=5,
         )
-    lo = min(
-        y_train_actual.min(),
-        y_train_pred.min(),
-        y_test_actual.min(),
-        y_test_pred.min(),
-        inference_pred.min() if len(inference_pred) > 0 else y_train_actual.min(),
-    )
-    hi = max(
-        y_train_actual.max(),
-        y_train_pred.max(),
-        y_test_actual.max(),
-        y_test_pred.max(),
-        inference_pred.max() if len(inference_pred) > 0 else y_train_actual.max(),
-    )
-    ax.plot([lo, hi], [lo, hi], "--", color=".45", lw=1.5)
-    ax.set_xlabel(f"Actual '{unitstr}'")
-    ax.set_ylabel(f"Predicted '{unitstr}'")
-    ax.set_title(f"{model_name} | {target_name}\nPredicted vs Actual (training + inference)")
-    ax.legend()
-    ax.grid(True, alpha=0.7)
-    plt.tight_layout()
+    finite = [a[np.isfinite(a)] for a in (y_train_actual, y_train_pred, y_test_actual, y_test_pred, inference_pred)]
+    if has_measured.any():
+        finite.append(measured[has_measured])
+    allv = np.concatenate([a for a in finite if len(a)])
+    lo, hi = float(allv.min()), float(allv.max())
+    ax.plot([lo, hi], [lo, hi], "--", color=".45", lw=1.3)
+    ax.set_xlabel(f"Measured{unitstr}")
+    ax.set_ylabel(f"Predicted{unitstr}")
+    ax.set_title(f"{model_name} | {target_name}\nPredicted and measured values", fontsize=9)
+    ax.legend(fontsize=7)
+    ax.grid(True, alpha=0.5)
+
+    # Right panel: every new row on the predicted axis, with its interval when one is given.
+    x = np.random.default_rng(0).uniform(-0.25, 0.25, size=n)
+    if blind.any():
+        if lower is not None and upper is not None:
+            ok = blind & np.isfinite(lower) & np.isfinite(upper)
+            ax_new.errorbar(
+                x[ok],
+                inference_pred[ok],
+                yerr=[inference_pred[ok] - lower[ok], upper[ok] - inference_pred[ok]],
+                fmt="none",
+                ecolor=new_color,
+                alpha=0.35,
+                elinewidth=1,
+            )
+        ax_new.scatter(
+            x[blind], inference_pred[blind], color=new_color, s=26, edgecolors="white", linewidths=0.5, zorder=3
+        )
+    if has_measured.any():
+        ax_new.scatter(
+            x[has_measured],
+            inference_pred[has_measured],
+            facecolors="none",
+            edgecolors=new_color,
+            s=22,
+            linewidths=0.8,
+            zorder=3,
+        )
+    ax_new.set_xlim(-0.6, 0.6)
+    ax_new.set_xticks([])
+    ax_new.set_title("New rows\n(predicted)", fontsize=8)
+    ax_new.grid(True, axis="y", alpha=0.5)
     fig.savefig(out_path, dpi=150, bbox_inches="tight", facecolor="white")
     plt.close(fig)

@@ -23,10 +23,77 @@ LOG_DIR = config.LOG_DIR
 LOG_FILE = LOG_DIR / "digiterra.log"
 
 
+def default_save_directory() -> str:
+    """Folder the Save dialog opens in: Downloads when it exists, else home.
+
+    Without a directory the GTK dialog on Linux opens in the working folder,
+    which in the built app is the bundle's _internal folder.
+    """
+    home = Path.home()
+    downloads = home / "Downloads"
+    return str(downloads if downloads.is_dir() else home)
+
+
+class _IgnoreUnsupportedResult(logging.Filter):
+    """Drop the pywebview GTK message "Unsupported result type". WebKit logs it
+    when a bridge call returns a value it does not convert; the save still
+    completes."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        text = record.getMessage()
+        if record.exc_info and record.exc_info[1] is not None:
+            text += " " + str(record.exc_info[1])
+        return "Unsupported result type" not in text
+
+
+logging.getLogger("pywebview").addFilter(_IgnoreUnsupportedResult())
+
+
+def resolve_download_source(output_dir, filename: str) -> Path | None:
+    """Return the file to save for a name sent by the page, or None.
+
+    The server writes each session's files to output_dir/<session_id>/, and the
+    page sends only the file name. The name is looked up at the root of
+    output_dir first and then in the session folders, newest copy first. Every
+    candidate is resolved and must be inside output_dir.
+    """
+    base = Path(output_dir).resolve()
+
+    def inside(path: Path) -> bool:
+        try:
+            path.relative_to(base)
+        except ValueError:
+            return False
+        return True
+
+    direct = (base / filename).resolve()
+    if not inside(direct):
+        logging.error("Refusing download outside the output directory: %s", filename)
+        return None
+    if direct.is_file():
+        return direct
+
+    name = Path(filename).name
+    if "/" in filename or "\\" in filename or name in ("", ".", ".."):
+        logging.error("Download source not found: %s", direct)
+        return None
+    candidates = []
+    for folder in base.iterdir():
+        if not folder.is_dir():
+            continue
+        resolved = (folder / name).resolve()
+        if inside(resolved) and resolved.is_file():
+            candidates.append(resolved)
+    if not candidates:
+        logging.error("Download source not found: %s", direct)
+        return None
+    return max(candidates, key=lambda p: p.stat().st_mtime)
+
+
 class DesktopApi:
     def __init__(self, output_dir: Path, window=None) -> None:
-        self.output_dir = output_dir
-        self.window = window
+        self._output_dir = output_dir
+        self._window = window
         self._saving = False
 
     def test_api(self) -> str:
@@ -46,23 +113,16 @@ class DesktopApi:
             # filename arrives from page JavaScript. Path's / operator discards the
             # base when the right operand is absolute, so an unchecked value here
             # would copy any file the user can read to wherever the dialog points.
-            base = Path(self.output_dir).resolve()
-            source_path = (base / filename).resolve()
-            try:
-                source_path.relative_to(base)
-            except ValueError:
-                logging.error("Refusing download outside the output directory: %s", filename)
-                return False
-            if not source_path.is_file():
-                logging.error("Download source not found: %s", source_path)
+            source_path = resolve_download_source(self._output_dir, filename)
+            if source_path is None:
                 return False
 
-            window = self.window
+            window = self._window
             if window is None:
                 try:
                     if webview.windows:
                         window = webview.windows[0]
-                        self.window = window
+                        self._window = window
                 except (AttributeError, IndexError) as e:
                     logging.warning("Could not access webview.windows: %s", e)
 
@@ -71,6 +131,7 @@ class DesktopApi:
                 try:
                     result = window.create_file_dialog(
                         webview.SAVE_DIALOG,
+                        directory=default_save_directory(),
                         save_filename=download_name or filename,
                     )
                     logging.debug("File dialog opened using window instance")
@@ -81,6 +142,7 @@ class DesktopApi:
                 try:
                     result = webview.create_file_dialog(
                         webview.SAVE_DIALOG,
+                        directory=default_save_directory(),
                         save_filename=download_name or filename,
                     )
                     logging.debug("File dialog opened using module-level function")
@@ -133,9 +195,17 @@ def _find_free_port():
         return sock.getsockname()[1]
 
 
-def _wait_for_server(host, port, timeout=10.0):
+# The first launch after an install builds the matplotlib font cache and imports
+# the scientific stack from a cold disk, which took about 35 s on a 2026 Mac, so a
+# 10 s wait showed the error window although the server came up later.
+SERVER_START_TIMEOUT_SECONDS = 180.0
+
+
+def _wait_for_server(host, port, timeout=SERVER_START_TIMEOUT_SECONDS, thread=None):
     deadline = time.time() + timeout
     while time.time() < deadline:
+        if thread is not None and not thread.is_alive():
+            return False
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.settimeout(0.5)
             if sock.connect_ex((host, port)) == 0:
@@ -198,17 +268,22 @@ def main():
         )
         server_thread.start()
 
-        if not _wait_for_server(host, port):
+        if not _wait_for_server(host, port, thread=server_thread):
             raise RuntimeError("Failed to start DiGiTerra server.")
 
         window = webview.create_window(
             "DiGiTerra",
             f"http://{host}:{port}",
             js_api=api,
+            width=1280,
+            height=860,
             min_size=(1024, 768),
             resizable=True,
         )
-        api.window = window
+        api._window = window
+        # Fallback for Save: let the web view hand a download to the system when
+        # the js_api bridge is not available.
+        webview.settings["ALLOW_DOWNLOADS"] = True
         webview.start(debug=debug)
     except Exception as error:
         _log_exception("Desktop app failed to launch", error)

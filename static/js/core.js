@@ -220,7 +220,26 @@ function escapeHtml(text) {
 }
 
 // Error display utility
-const _showError = (element, message, useErrorClass = true) => {
+// The shared errorDiv is in the Simple section. In AutoML or Advanced mode
+// that section is hidden, so the message goes to the error box under the run
+// button of the mode that is shown.
+const _modeErrorTarget = (element) => {
+    if (!element || element.id !== 'errorDiv') return element;
+    const simple = document.getElementById('simpleModelingSection');
+    if (!simple || !simple.classList.contains('hidden')) return element;
+    const mode = document.querySelector('input[name="modelingMode"]:checked')?.value;
+    return document.getElementById(`${mode}ErrorDiv`) || element;
+};
+
+const clearModeErrors = () => {
+    ['advancedErrorDiv', 'automlErrorDiv'].forEach((id) => {
+        const box = document.getElementById(id);
+        if (box) box.innerHTML = '';
+    });
+};
+
+const _showError = (target, message, useErrorClass = true) => {
+    const element = _modeErrorTarget(target);
     if (element) {
         showElement(element);
         const className = useErrorClass ? 'error-message' : '';
@@ -233,7 +252,9 @@ const _showError = (element, message, useErrorClass = true) => {
         element.setAttribute('role', 'alert');
         element.setAttribute('aria-live', 'assertive');
         element.setAttribute('aria-atomic', 'true');
+        if (element !== target) element.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
+    return element;
 };
 
 // Screen reader announcement utility
@@ -349,6 +370,7 @@ if (document.readyState === 'loading') {
 
 // Modeling mode switching handler
 function switchModelingMode(mode) {
+    clearModeErrors();
     // Hide all mode sections
     const simpleSection = document.getElementById('simpleModelingSection');
     const advancedSection = document.getElementById('advancedModelingSection');
@@ -1325,7 +1347,7 @@ function updateAutomlSettingsDisplay() {
         // Long: Comprehensive preprocessing + thorough search
         cvType = 'KFold';
         cvFolds = '10';
-        featureSelection = 'RFE (10 features)';
+        featureSelection = 'RFE (10 features at most)';
         outlierHandling = 'Isolation Forest (remove)';
         hyperparameterSearch = 'Grid Search (exhaustive, 10 CV folds)';
         crossValidation = `${cvType} (${cvFolds} folds)`;
@@ -1333,7 +1355,7 @@ function updateAutomlSettingsDisplay() {
         // Medium: Balanced approach with moderate preprocessing
         cvType = 'KFold';
         cvFolds = '5';
-        featureSelection = 'RFE (10 features)';
+        featureSelection = 'RFE (10 features at most)';
         outlierHandling = 'Isolation Forest (remove)';
         hyperparameterSearch = 'Randomized (50 iterations, 5 CV folds)';
         crossValidation = `${cvType} (${cvFolds} folds)`;
@@ -1351,6 +1373,13 @@ function updateAutomlSettingsDisplay() {
     if (scalerDisplay) scalerDisplay.textContent = scalerName;
     if (featureDisplay) featureDisplay.textContent = featureSelection;
     if (outlierDisplay) outlierDisplay.textContent = outlierHandling;
+    if (hyperparameterDisplay) hyperparameterDisplay.textContent = hyperparameterSearch;
+    // A run with a group column uses grouped folds in the search and in the cross-validation.
+    const groupColumn = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
+    if (groupColumn) {
+        hyperparameterSearch += `, grouped by column ${groupColumn}`;
+        crossValidation = crossValidation.replace('KFold', `Grouped by column ${groupColumn}`);
+    }
     if (hyperparameterDisplay) hyperparameterDisplay.textContent = hyperparameterSearch;
     if (cvDisplay) cvDisplay.textContent = crossValidation;
 }
@@ -1566,6 +1595,7 @@ window.predictionForm = document.getElementById('uploadPredictDf');
 window.predictionResultsDiv = document.getElementById('predictionResults');
 window.processButton = document.getElementById('processButton');
 window.showError = _showError;
+window.clearModeErrors = clearModeErrors;
 window.manageFocus = _manageFocus;
 
 
@@ -1622,6 +1652,35 @@ const EXAMPLE_PREFILL = {
     model: 'RF_classifier',
 };
 
+/* The three examples on the welcome screen, one per task. The regression and
+   clustering files are numeric and complete, so they need only the task, the
+   columns, the seed and the model. Each has a held-out file of new rows for the
+   Inference page; the regression file carries the measured value beside it. */
+const EXAMPLES = {
+    penguins: {
+        file: 'penguins.csv',
+        newRows: 'penguins_new.csv',
+        rowsNote: '22 rows drawn from the three species, with no blanks.',
+        prefill: EXAMPLE_PREFILL,
+        modelSelect: 'simpleClassModels',
+    },
+    diabetes: {
+        file: 'diabetes_example.csv',
+        newRows: 'diabetes_new.csv',
+        rowsNote: '20 patients held out of the training file, with the measured progression beside them.',
+        modelSelect: 'simpleNModels',
+        prefill: { outputType1: 'Numeric', indicators: 'A-J', predictors: 'K', corrCols: 'A-K', seedValue: '33', model: 'RF' },
+    },
+    iris: {
+        file: 'iris_clustering_example.csv',
+        newRows: 'iris_clustering_new.csv',
+        rowsNote: '15 flowers held out of the training file.',
+        modelSelect: 'simpleClModels',
+        prefill: { outputType1: 'Cluster', indicators: 'A-D', corrCols: 'A-D', seedValue: '33', model: 'kmeans', fields: { Kmeansn_clusters: '3' } },
+    },
+};
+
+
 /* Set a value and tell the page, so a section that opens on change opens now. */
 function setExampleField(id, value) {
     const el = document.getElementById(id);
@@ -1635,39 +1694,46 @@ function setExampleField(id, value) {
 /* Fill the preprocessing form with the tutorial's run.
    The order matters: the select that reveals a section is set before the field
    inside it, or the field is written into a section that is still closed. */
-function applyExamplePrefill() {
-    setExampleField('outputType1', EXAMPLE_PREFILL.outputType1);
-    setExampleField('indicators', EXAMPLE_PREFILL.indicators);
-    setExampleField('predictors', EXAMPLE_PREFILL.predictors);
-    setExampleField('corrCols', EXAMPLE_PREFILL.corrCols);
+function applyExamplePrefill(key = 'penguins') {
+    const example = EXAMPLES[key] || EXAMPLES.penguins;
+    const prefill = example.prefill;
+    setExampleField('outputType1', prefill.outputType1);
+    setExampleField('indicators', prefill.indicators);
+    if (prefill.predictors) setExampleField('predictors', prefill.predictors);
+    setExampleField('corrCols', prefill.corrCols);
 
-    // Remove the rows with a blank: the scope first, then the action.
-    setExampleField('missScopeAll', true);
-    setExampleField('imputeStrategy', EXAMPLE_PREFILL.imputeStrategy);
+    if (key === 'penguins') {
+        // Remove the rows with a blank: the scope first, then the action.
+        setExampleField('missScopeAll', true);
+        setExampleField('imputeStrategy', prefill.imputeStrategy);
 
-    // island and sex are text, so the transformer section has to open first.
-    setExampleField('useTransformer', EXAMPLE_PREFILL.useTransformer);
-    setExampleField('transformerColumn', EXAMPLE_PREFILL.transformerColumn);
+        // island and sex are text, so the transformer section has to open first.
+        setExampleField('useTransformer', prefill.useTransformer);
+        setExampleField('transformerColumn', prefill.transformerColumn);
 
-    // Stratify on the species column, which is what the tutorial's step 5 asks for.
-    setExampleField('scalingYesNo', EXAMPLE_PREFILL.scalingYesNo);
-    setExampleField('specificVariableSelect', EXAMPLE_PREFILL.specificVariableSelect);
+        // Stratify on the species column, which is what the tutorial's step 5 asks for.
+        setExampleField('scalingYesNo', prefill.scalingYesNo);
+        setExampleField('specificVariableSelect', prefill.specificVariableSelect);
+    }
 
-    setExampleField('seedValue', EXAMPLE_PREFILL.seedValue);
-    prefillExampleModel();
+    setExampleField('seedValue', prefill.seedValue);
+    prefillExampleModel(example);
 }
 
 /* Choose the tutorial's model once the Modeling view opens, so the example run is
    one click from there. The view is revealed by a class change after preprocessing,
    so the choice waits for that; it is made once, and only into an empty select, so a
    person's own choice is never overwritten. */
-function prefillExampleModel() {
+function prefillExampleModel(example = EXAMPLES.penguins) {
     const host = document.getElementById('columnSelection');
-    const select = document.getElementById('simpleClassModels');
+    const select = document.getElementById(example.modelSelect);
     if (!host || !select) return;
     const fill = () => {
         if (host.classList.contains('hidden')) return false;
-        if (!select.value) setExampleField('simpleClassModels', EXAMPLE_PREFILL.model);
+        if (!select.value) {
+            setExampleField(example.modelSelect, example.prefill.model);
+            Object.entries(example.prefill.fields || {}).forEach(([id, value]) => setExampleField(id, value));
+        }
         return true;
     };
     if (fill()) return;
@@ -1680,42 +1746,76 @@ function prefillExampleModel() {
 /* Load an example through the ordinary upload, so it meets the same parse, the same
    limits and the same data checks a chosen file meets. The file is fetched from the
    server and handed to the existing form rather than a second code path being built. */
-function initTryExample() {
-    const button = document.getElementById('tryExampleButton');
-    if (!button) return;
-    button.addEventListener('click', async () => {
-        const name = 'penguins.csv';
-        const input = document.getElementById('file');
-        const form = document.getElementById('uploadForm');
-        if (!input || !form) return;
-        const original = button.textContent;
-        button.disabled = true;
-        button.textContent = 'Loading the example...';
-        try {
-            const response = await fetch(`${API_ROOT}/example-data/${name}`);
-            if (!response.ok) throw new Error('status ' + response.status);
-            const blob = await response.blob();
-            const transfer = new DataTransfer();
-            transfer.items.add(new File([blob], name, { type: 'text/csv' }));
-            input.files = transfer.files;
-            if (typeof showTab === 'function') showTab('upload');
-            // The prefill runs on the upload's own response rather than on a timer,
-            // so the fields are set once the columns the app read are on the page.
-            const fill = (event) => {
-                if (!event || !event.detail || event.detail.ok !== false) applyExamplePrefill();
-            };
-            document.addEventListener('digiterra:upload-complete', fill, { once: true });
-            form.requestSubmit();
-        } catch (err) {
-            console.error('Example not loaded:', err);
-            button.disabled = false;
-            button.textContent = original;
-            const box = document.getElementById('uploadErrorDiv') || document.getElementById('errorDiv');
-            if (box && typeof showError === 'function') {
-                showError(box, 'DiGiTerra cannot load the example file. Choose a file instead.');
-            }
+/* The welcome screen has one Try an Example button. The button opens a short menu
+   with the two examples, Penguins and Mine drainage. */
+function initExampleMenu() {
+    const toggle = document.getElementById('tryExampleMenu');
+    const menu = document.getElementById('exampleMenu');
+    if (!toggle || !menu) return;
+    const setOpen = (open, refocus) => {
+        menu.hidden = !open;
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) {
+            const first = menu.querySelector('button');
+            if (first) first.focus();
+        } else if (refocus) {
+            toggle.focus();
         }
+    };
+    toggle.addEventListener('click', () => setOpen(menu.hidden, false));
+    menu.addEventListener('click', (event) => {
+        if (event.target.closest('button')) setOpen(false, false);
     });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !menu.hidden) setOpen(false, true);
+    });
+    document.addEventListener('click', (event) => {
+        if (!menu.hidden && !menu.contains(event.target) && event.target !== toggle) setOpen(false, false);
+    });
+}
+
+function initTryExample() {
+    document.querySelectorAll('#exampleMenu [data-example]').forEach((button) => {
+        button.addEventListener('click', () => loadExample(button.dataset.example, button));
+    });
+}
+
+async function loadExample(key, button) {
+    const example = EXAMPLES[key];
+    const input = document.getElementById('file');
+    const form = document.getElementById('uploadForm');
+    if (!example || !input || !form) return;
+    // The menu closes on the choice, so the progress text is shown on the menu button.
+    const label = document.getElementById('tryExampleMenu') || button;
+    const original = label.textContent;
+    label.disabled = true;
+    label.textContent = 'Loading the example...';
+    try {
+        const response = await fetch(`${API_ROOT}/example-data/${example.file}`);
+        if (!response.ok) throw new Error('status ' + response.status);
+        const blob = await response.blob();
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([blob], example.file, { type: 'text/csv' }));
+        input.files = transfer.files;
+        if (typeof showTab === 'function') showTab('upload');
+        // The prefill runs on the upload's own response rather than on a timer,
+        // so the fields are set once the columns the app read are on the page.
+        const fill = (event) => {
+            if (!event || !event.detail || event.detail.ok !== false) applyExamplePrefill(key);
+        };
+        document.addEventListener('digiterra:upload-complete', fill, { once: true });
+        form.requestSubmit();
+        label.disabled = false;
+        label.textContent = original;
+    } catch (err) {
+        console.error('Example not loaded:', err);
+        label.disabled = false;
+        label.textContent = original;
+        const box = document.getElementById('uploadErrorDiv') || document.getElementById('errorDiv');
+        if (box && typeof showError === 'function') {
+            showError(box, 'DiGiTerra cannot load the example file. Choose a file instead.');
+        }
+    }
 }
 
 
@@ -1810,14 +1910,21 @@ function initHeaderPresets() {
 /* The example rows for the inference page.
    Shown only for a session that loaded penguins.csv, because the file holds that
    file's six indicator columns and nothing else would accept them. */
+function loadedExample() {
+    if (typeof uploadedFileName !== 'string') return null;
+    return Object.values(EXAMPLES).find((example) => example.file === uploadedFileName) || null;
+}
+
 function penguinsIsLoaded() {
-    return typeof uploadedFileName === 'string' && uploadedFileName === 'penguins.csv';
+    return loadedExample() !== null;
 }
 
 function updateExampleRowsVisibility() {
     const button = document.getElementById('usePenguinRowsButton');
     const note = document.getElementById('usePenguinRowsNote');
     const show = penguinsIsLoaded();
+    const example = loadedExample();
+    if (note && example) note.textContent = `${example.rowsNote} Nothing is uploaded from this computer.`;
     if (button) button.classList.toggle('hidden', !show);
     if (note) note.classList.toggle('hidden', !show);
 }
@@ -1842,13 +1949,14 @@ function initUsePenguinRows() {
         button.disabled = true;
         button.textContent = 'Loading the rows...';
         try {
-            const response = await fetch(`${API_ROOT}/example-data/penguins_new.csv`);
+            const rowsFile = (loadedExample() || EXAMPLES.penguins).newRows;
+            const response = await fetch(`${API_ROOT}/example-data/${rowsFile}`);
             if (!response.ok) throw new Error('status ' + response.status);
             const blob = await response.blob();
             const transfer = new DataTransfer();
-            transfer.items.add(new File([blob], 'penguins_new.csv', { type: 'text/csv' }));
+            transfer.items.add(new File([blob], rowsFile, { type: 'text/csv' }));
             input.files = transfer.files;
-            window.digiterraExampleRows = true;
+            window.digiterraExampleRows = rowsFile === 'penguins_new.csv';
             form.requestSubmit();
         } catch (err) {
             console.error('Example rows not loaded:', err);
@@ -1861,7 +1969,35 @@ function initUsePenguinRows() {
 document.addEventListener('DOMContentLoaded', () => {
     initDocContents();
     initTutorialEntry();
+    initExampleMenu();
     initTryExample();
     initHeaderPresets();
     initUsePenguinRows();
 });
+
+/* Full-size view of a plot (2026-12-18). A click on a plot in Data Exploration, the model
+   results or the inference results opens the image at its own size in a dialog. Escape, the close
+   button or a click outside the image closes the dialog. */
+function initPlotViewer() {
+    const selector = '.exploration-graphic img, .pairplot-graphic img, .model-graphic img, .graphic-container img, #explorationOutput img, .result-graphic img, #predictionResults img';
+    let dialog = null;
+    const close = () => { if (dialog && dialog.open) dialog.close(); };
+    document.addEventListener('click', (event) => {
+        const img = event.target.closest && event.target.closest(selector);
+        if (!img || !img.src || typeof HTMLDialogElement === 'undefined') return;
+        if (!dialog) {
+            dialog = document.createElement('dialog');
+            dialog.className = 'plot-viewer';
+            dialog.innerHTML = '<button type="button" class="plot-viewer-close" aria-label="Close the full-size view">Close</button><img alt="">';
+            document.body.appendChild(dialog);
+            dialog.querySelector('.plot-viewer-close').addEventListener('click', close);
+            dialog.addEventListener('click', (e) => { if (e.target === dialog) close(); });
+        }
+        const big = dialog.querySelector('img');
+        big.src = img.src;
+        big.alt = img.alt || 'Plot';
+        dialog.showModal();
+    });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initPlotViewer);
+else initPlotViewer();

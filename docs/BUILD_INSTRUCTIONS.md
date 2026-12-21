@@ -27,7 +27,14 @@ macOS: macOS 10.13 or later and the Xcode Command Line Tools.
 
 Windows: Windows 10 or later. Some packages need the Visual C++ Redistributable.
 
-Linux: a current distribution (Ubuntu 20.04 or later, Fedora 32 or later), `build-essential` or the equivalent, and the GTK 3 development libraries for pywebview (`sudo apt-get install python3-dev libgtk-3-dev` on Debian and Ubuntu, `sudo dnf install python3-devel gtk3-devel` on Fedora).
+Linux: a current distribution (Ubuntu 20.04 or later, Fedora 32 or later), `build-essential` or the equivalent, and the GTK 3 development libraries for pywebview (`sudo apt-get install python3-dev libgtk-3-dev` on Debian and Ubuntu, `sudo dnf install python3-devel gtk3-devel` on Fedora). On Ubuntu, the build also needs the cairo, GObject introspection, and WebKit2GTK packages, and PyGObject from pip:
+
+```bash
+sudo apt-get install build-essential pkg-config libcairo2-dev libgirepository-2.0-dev gir1.2-webkit2-4.1
+pip3 install PyGObject
+```
+
+Running the built app on Ubuntu needs `gir1.2-webkit2-4.1`. The browser tests (`tests/integration/test_browser_*.py`) need `libnss3`, `libnspr4`, and `libasound2t64`, or `playwright install --with-deps chromium`, which installs them.
 
 ## macOS
 

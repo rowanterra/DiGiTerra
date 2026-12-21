@@ -1,0 +1,71 @@
+E1 PLAN. One-at-a-time (OAT) test of the DiGiTerra features added on 2026-12-19
+Written 2026-12-20 (UTC) before the first run. Changes after the first run go to NOTEBOOK.txt.
+
+Question
+  Does each new setting change the outputs that it is meant to change, and no other?
+  New settings: Target Transform (none, log), rule for values below a detection limit
+  (half, limit, zero, text), Group Column for the train/test split, and the performance
+  workbook (column widths, rows for the new settings).
+
+Data
+  Program: rowanterra/DiGiTerra, branch updates-2026-12-18, commit adefb08. The script
+  records the commit, the Python version, the scikit-learn version and the platform.
+  Base data: E1_sites.csv, made by the script with numpy default_rng(5). 40 sites, 6 rows
+  per site, 240 rows. Columns: site, Fe_mg_L (text "<0.5" where the value is below 0.5),
+  b, c, REE_ug_L (positive, right-skewed). The script records the md5 of the file.
+  New rows for prediction: E1_new_rows.csv, 4 rows, Fe_mg_L = "<0.5", 0.25, 0.5, 0.
+
+Method
+  The program is driven through its routes with the Flask test client, in the order of
+  the app: /upload, /preprocess, /process, /predict, /download. One session per case.
+  Base case: Linear regression, features B-D, target E, scaler standard, seed 33, test
+  size 0.20, Target Transform none, detection-limit rule half, random split.
+  One case per setting value, all other settings at base:
+    c010_transform_log         targetTransform = log
+    c020_rule_limit            detectionLimitRule = limit
+    c021_rule_zero             detectionLimitRule = zero
+    c022_rule_text             detectionLimitRule = text
+    c030_group_site            splitMethod = group, splitColumn = site (column A)
+    c040_limit_x110            every "<0.5" cell becomes "<0.55" (limit x 1.10), by text edit
+    c041_target_x110           every target value x 1.10, by text edit of that column
+  Two-setting cases, used only as invariants and named as such:
+    c050_zero_limit_x110       rule zero with the x 1.10 limit. Must equal c021.
+    c051_log_target_x110       log with target x 1.10. R2 must equal c010 and the
+                               predictions must be 1.10 times those of c010.
+
+Controls
+  c000_base_a, c001_base_b at the start and c999_base_c at the end. Pass rule: every
+  compared value equal in the three. Items expected to differ: session ids, file URLs,
+  version stamps and times. Any other difference makes the run void.
+  Negative control: c900_seed_34 (seed 34). The comparison must report a difference.
+  Control not read by the model: c060_class_base and c061_class_log (iris classification,
+  Target Transform none and log). Every compared value must be equal.
+
+Measure
+  Per case: train and test R2, RMSE, MAE, row counts, data-check codes, split note,
+  detection-limit note, target_transform, the 4 predictions, and every cell of the
+  performance workbook. Values are compared as printed with 10 significant digits.
+  Expected responses, stated before the run:
+    c010  metrics and predictions change. All predictions above 0. Workbook row
+          "Target transform" = log10. No skewed_target data check.
+    c020, c021  metrics and predictions change. The prediction for "<0.5" equals the
+          prediction for 0.5 (limit), 0.25 (half, base) and 0 (zero).
+    c022  the Fe column stays text. The response is recorded as found.
+    c030  split note names the group column. Test rows are a multiple of 6. train + test = 240.
+    c040  metrics change under rule half.
+    c041  RMSE and MAE x 1.10 and R2 unchanged, for a linear model with a scaled target.
+    c050, c051  as stated above.
+  Workbook, every case: each column is as wide as its longest cell text plus 2, between
+  8 and 60 characters. The Preprocessing sheet states the transform, the split and the
+  detection-limit rule of the case.
+
+Checkpoint
+  Each case writes <out>/cases/<case>/ and done.txt last. A restart skips a case that
+  has done.txt.
+
+Saved outputs, per case
+  request.json, upload_response.json, result.json, predict_response.json,
+  model_performance.xlsx, bundle.zip and model_card file when the run gives them,
+  error.txt when a step fails. Size limit 50 MB per file, larger files go to not_saved.txt.
+  Run level: design.csv, values.csv, comparison.csv, RESULT_<date>.txt, NOTEBOOK.txt, env.json,
+  figure E1_response.pdf and .png with its data.

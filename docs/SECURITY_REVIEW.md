@@ -116,7 +116,7 @@ The artifact is written by `python_scripts/reporting/artifact.py` with `skops`, 
 
 Bundles in the older format contain a joblib pickle instead. Reading one runs code from the file, so it is refused unless `DIGITERRA_ALLOW_LEGACY_PICKLE` is set, and the message says why.
 
-`POST /import-bundle` loads a bundle's objects into the session for `/predict`. A hash in the manifest proves nothing about who wrote the file, so every exported artifact is also signed with HMAC-SHA256 under a key that belongs to the installation: `DIGITERRA_BUNDLE_KEY` when set, otherwise `bundle_signing.key` generated once (32 random bytes, owner-only permissions) in the app support directory. Import verifies the signature before anything is unpickled and refuses a bundle that is unsigned, altered, or signed by another installation, naming both key ids in the message. Two installations that set the same `DIGITERRA_BUNDLE_KEY` can exchange bundles; that is the trust decision, made by the people who share the key. The route also answers 403 unless `DIGITERRA_ALLOW_BUNDLE_IMPORT` is set; the desktop launcher sets it, the container and Helm defaults do not. `tests/unit/test_bundle.py` exports under one key and shows the import refused under another and with the signature removed. `scripts/score_bundle.py` checks the same signature and has `--trust-unsigned` for a file whose origin the operator has verified another way; `scripts/rerun_bundle.py` reads only the manifest and unpickles nothing.
+`POST /import-bundle` loads a bundle's objects into the session for `/predict`. A hash in the manifest proves nothing about who wrote the file, so every exported artifact is also signed with HMAC-SHA256 under a key that belongs to the installation: `DIGITERRA_BUNDLE_KEY` when set, otherwise `bundle_signing.key` generated once (32 random bytes, owner-only permissions) in the app support directory. Import verifies the signature before anything is unpickled and refuses a bundle that is unsigned, altered, or signed by another installation, naming both key ids in the message. From bundle format 3 (2026-12-18) the signature also covers the run record: a second HMAC over manifest.json in canonical form (sorted keys, without the record signature itself), so an edit to the seed, the data hash, the metrics or the versions is refused. Format 2 signed the fitted objects only, and a bundle with an edited manifest imported; the web import now refuses format 2 bundles. model_card.html is a rendering of the manifest and is not itself verified. Two installations that set the same `DIGITERRA_BUNDLE_KEY` can exchange bundles; that is the trust decision, made by the people who share the key. The route also answers 403 unless `DIGITERRA_ALLOW_BUNDLE_IMPORT` is set; the desktop launcher sets it, the container and Helm defaults do not. `tests/unit/test_bundle.py` exports under one key and shows the import refused under another and with the signature removed. `scripts/score_bundle.py` checks the same signature and has `--trust-unsigned` for a file whose origin the operator has verified another way; `scripts/rerun_bundle.py` reads only the manifest and unpickles nothing.
 
 A signature stops a stranger's bundle from being loaded; the allowlist stops a file, signed or not, from building a type this application does not fit. The two answer different questions and both are in place.
 
@@ -134,6 +134,16 @@ There is no rate limiting, so a client can still send requests that are rejected
 
 `deploy/docker/Dockerfile` builds from `python:3.11-slim`, creates an `app` user, and switches to that user before the `CMD`. Gunicorn binds `0.0.0.0:5000` with one worker. The image is Linux, whose kernel applies `RLIMIT_AS`, which is what the memory bound on isolated work requires. Running the server profile directly on a macOS host is a configuration the application refuses rather than serves.
 
+The image and the Helm chart set `DIGITERRA_PROFILE=server`. Before 0.1.1 neither set it, so a container started in the desktop profile, with no identity check, CSRF token, or rate limit. With the server profile and no identity source, every request except `/health` and static files returns 401. The Helm probes use `/health`. Secrets reach the pod from a Kubernetes Secret named in `existingSecret`.
+
+## Response headers
+
+`core/security.py` adds Content-Security-Policy, X-Content-Type-Options `nosniff`, X-Frame-Options `SAMEORIGIN`, Referrer-Policy `same-origin`, and a Permissions-Policy that turns off camera, microphone, and location. The policy allows scripts, styles, connections, and frames from the app's own origin only. `script-src` still allows `'unsafe-inline'`, because `templates/index.html` has inline scripts and `onclick` attributes. Moving those into the JavaScript files would allow a policy without `'unsafe-inline'`.
+
+## Dependency monitoring
+
+CI runs `pip-audit -r requirements.txt` on every push, and `.github/dependabot.yml` opens weekly update pull requests for pip, npm, GitHub Actions, and the Docker base image.
+
 ## Open items
 
 - Build an account system with its own sessions, so that identity is per person rather than per browser and a proxy is not the only place a name can come from.
@@ -142,3 +152,4 @@ There is no rate limiting, so a client can still send requests that are rejected
 - Run training in the isolated worker as parsing already is, which means moving the fitted objects across the process boundary through the artifact format and the session store, both of which now exist.
 - Give the queue a worker process of its own, so a waiting run starts without a request arriving to notice the free slot.
 - Put the app behind HTTPS and a reverse proxy for any network deployment.
+- Move the inline scripts and `onclick` attributes into the JavaScript files, so the Content-Security-Policy can drop `'unsafe-inline'`.

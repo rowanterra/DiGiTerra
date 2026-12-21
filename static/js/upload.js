@@ -52,6 +52,8 @@ uploadForm.addEventListener('submit', async (e) => {
         uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
         // The rail names the column behind a letter, so it needs the header row.
         window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
+        // Model Preprocessing repeats this note, because the page leaves Upload after the file is read.
+        window.uploadDetectionLimitNote = data.detection_limits_note || '';
 
         // show the divs for preprocessing and selecting targets, indicators, output type, etc
         let columnDiv = document.getElementById('columnsection');
@@ -205,14 +207,14 @@ corrForm.addEventListener('submit', async(e) => {
             ]
             statsTableHtml = `
                 <div class="model-stats-table-wrapper">
-                    <table class="stats-table model-stats-table">
+                    <table class="stats-table model-stats-table explore-stats-table">
                         <thead>
                             <tr>${headers.map((header) => `<th>${header.label}</th>`).join('')}</tr>
                         </thead>
                         <tbody>
                             ${statsRows.map((row) => `
                                 <tr>
-                                    ${headers.map((header) => `<td>${escapeHtml(row[header.key] ?? '')}</td>`).join('')}
+                                    ${headers.map((header) => `<td>${escapeHtml(formatStatCell(header.key, row[header.key]))}</td>`).join('')}
                                 </tr>
                             `).join('')}
                         </tbody>
@@ -446,3 +448,17 @@ corrForm.addEventListener('submit', async(e) => {
 
 });
 
+
+
+/* Descriptive statistics are rounded to the decimal places set on the Modeling page
+   (3 when that field is empty). The column name and the count are not rounded. */
+function formatStatCell(key, value) {
+    if (value === null || value === undefined || value === '') return '';
+    if (key === 'column') return String(value);
+    const number = Number(value);
+    if (!Number.isFinite(number)) return String(value);
+    if (key === 'n') return String(Math.round(number));
+    const field = document.getElementById('sigfig');
+    const places = field && field.value !== '' ? Math.max(0, Math.min(10, parseInt(field.value, 10) || 0)) : 3;
+    return number.toFixed(places);
+}

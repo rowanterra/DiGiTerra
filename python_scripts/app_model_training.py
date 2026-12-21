@@ -17,6 +17,7 @@ from core.state import MemoryBudgetExceeded, admit_model, discard_model
 from python_scripts import config as _config
 from python_scripts.estimator_params import built_estimator, reset_estimator_params, set_estimator_params
 from python_scripts.helpers import (
+    fit_xlsx_column_widths,
     preprocess_data,
     run_cross_validation,
     unpack_classification_result,
@@ -26,10 +27,17 @@ from python_scripts.helpers import (
 )
 from python_scripts.model_registry import CLUSTER_MODELS, MODEL_REGISTRY, get_model_kwargs
 from python_scripts.preprocessing.applicability import get_applicability, set_applicability
-from python_scripts.preprocessing.guardrails import run_guardrails
+from python_scripts.preprocessing.detection_limits import describe as describe_detection_limits
+from python_scripts.preprocessing.guardrails import log_back_transform_finding, overfit_finding, run_guardrails
 from python_scripts.preprocessing.progress_tracker import get_tracker, set_result
+from python_scripts.preprocessing.repairs import start_repairs
 from python_scripts.preprocessing.split_fill import FillPlan, reset_fill_plan, set_fill_plan
 from python_scripts.preprocessing.splitting import SplitPlan, reset_split_plan, set_split_plan
+from python_scripts.preprocessing.target_transform import (
+    check_positive_target,
+    parse_target_transform,
+    target_scaler_kind,
+)
 from python_scripts.preprocessing.uncertainty import get_conformal, set_conformal
 from python_scripts.reporting.bundle import build_manifest, serialized_size, write_run_record
 
@@ -89,6 +97,7 @@ def validate_training_request(data: dict) -> None:
     missing = [f for f in REQUIRED_TRAINING_FIELDS if f not in data]
     if missing:
         raise ValueError(f"Missing required fields: {', '.join(missing)}")
+    parse_target_transform(data.get("targetTransform"))
     if _truthy(data.get("allowUnsafe")):
         if not _constants.ALLOW_UNSAFE_OVERRIDE:
             raise ValueError("The data-check override is not available on this deployment.")
@@ -109,9 +118,14 @@ def validate_training_request(data: dict) -> None:
     if model_name == "TerraFORMER" or model_name not in MODEL_REGISTRY or MODEL_REGISTRY[model_name][0] is None:
         raise ValueError(f"Invalid or unsupported model: {model_name!r}.")
     _float_in_range(data.get("testSize", "0.20"), "testSize", MIN_TEST_SIZE, MAX_TEST_SIZE, 0.2)
+    parse_seed(data.get("seedValue"))
+    cv_type = data.get("crossValidationType", "None")
+    if cv_type not in CROSS_VALIDATION_TYPES:
+        allowed = ", ".join(sorted(t for t in CROSS_VALIDATION_TYPES if t))
+        raise ValueError(f"crossValidationType {cv_type!r} is not one DiGiTerra offers. Use one of: {allowed}.")
     # Folds matter only when cross-validation runs; a cleared field with it off
     # must not block the run (browser review of 2026-09-24).
-    if str(data.get("crossValidationType", "None")) != "None":
+    if cv_type not in ("None", "", None):
         _int_in_range(
             data.get("crossValidationFolds", DEFAULT_CV_FOLDS),
             "crossValidationFolds",
@@ -127,6 +141,44 @@ def validate_training_request(data: dict) -> None:
         MAX_SEARCH_ITERATIONS,
         DEFAULT_SEARCH_ITERATIONS,
     )
+
+
+# The values the classic and guided pages send. A blank is what the classic page
+# sends when the Advanced list was left unset, and it means no cross-validation.
+CROSS_VALIDATION_TYPES = frozenset(
+    {
+        "None",
+        "",
+        None,
+        "KFold",
+        "StratifiedKFold",
+        "RepeatedKFold",
+        "RepeatedStratifiedKFold",
+        "ShuffleSplit",
+        "StratifiedShuffleSplit",
+    }
+)
+MAX_SEED = 2**32 - 1
+
+
+def parse_seed(raw_value) -> int | None:
+    """Return the seed as an int, or None for a blank. Raises ValueError for anything else.
+
+    scikit-learn accepts 0 to 2**32 - 1 as a random_state, so the same range is
+    checked here, where the message can name the field.
+    """
+    if raw_value in (None, ""):
+        return None
+    message = f"seedValue must be a whole number from 0 to {MAX_SEED}."
+    if isinstance(raw_value, bool):
+        raise ValueError(message)
+    try:
+        value = float(raw_value)
+    except (TypeError, ValueError):
+        raise ValueError(message) from None
+    if not value.is_integer() or not 0 <= value <= MAX_SEED:
+        raise ValueError(message)
+    return int(value)
 
 
 def _float_in_range(raw_value, name: str, minimum: float, maximum: float, default: float) -> float:
@@ -198,47 +250,6 @@ def _safe_select_columns(df, column_names_or_indices):
             raise
 
 
-def _maybe_fix_swapped_scalers(y_scaler, X_scaler, y_train_array):
-    """Heuristic guard against swapped scalers.
-
-    If the scaler stored as y_scaler looks like it was fit on X (or vice versa),
-    inverse-transforming predictions will explode (e.g., target values predicted in the
-    millions). This check swaps the two when that signature is detected.
-
-    Parameters
-    ----------
-    y_scaler, X_scaler : sklearn-like scalers or None
-    y_train_array : np.ndarray
-        The training target values used to fit y_scaler.
-
-    Returns
-    -------
-    (y_scaler, X_scaler)
-    """
-    if y_scaler is None or X_scaler is None:
-        return y_scaler, X_scaler
-
-    # Only scalers like StandardScaler/RobustScaler/MinMaxScaler expose mean_/scale_
-    y_mean_attr = getattr(y_scaler, "mean_", None)
-    x_mean_attr = getattr(X_scaler, "mean_", None)
-    if y_mean_attr is None or x_mean_attr is None:
-        return y_scaler, X_scaler
-
-    try:
-        y_train_mean = float(np.mean(y_train_array))
-        y_train_std = float(np.std(y_train_array))
-        ys_mean = float(np.mean(y_mean_attr))
-        # If y_scaler's mean is wildly far from the target mean, it's likely swapped.
-        if np.isfinite(ys_mean) and abs(ys_mean - y_train_mean) > 10 * max(1.0, y_train_std):
-            logger.warning("y_scaler looks incorrect (likely swapped with X_scaler). Swapping them.")
-            return X_scaler, y_scaler
-    except Exception:
-        # If anything goes wrong, do nothing rather than break the app.
-        return y_scaler, X_scaler
-
-    return y_scaler, X_scaler
-
-
 def _json_safe_params(obj):
     """Recursively sanitize params from model.get_params() for JSON.
     Replaces estimators, ndarrays, and other non-serializable values with placeholders.
@@ -308,9 +319,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # A cleared field arrives as "", null or 0 depending on the form; 0 decimal
         # places is a choice only when typed, so the blank forms fall to the default.
         sigfig = _int_in_range(data["sigfig"], "sigfig", 0, 15, 3)
-        seed = data["seedValue"]
         # Seed 0 is a seed. Only a blank or null means "draw one" (review of 2026-09-24).
-        seed = None if seed in (None, "") else int(seed)
+        seed = parse_seed(data["seedValue"])
         testSize = _float_in_range(data.get("testSize", "0.20"), "testSize", MIN_TEST_SIZE, MAX_TEST_SIZE, 0.2)
         stratifyBool = data["stratifyBool"]
         drop_missing = data["dropMissing"]
@@ -328,6 +338,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         useTransformer = data["useTransformer"]
         transformerCols = data["transformerCols"]
         cross_validation_type = data.get("crossValidationType", "None")
+        if cross_validation_type in ("", None):
+            cross_validation_type = "None"
         cross_validation_folds = _int_in_range(
             data.get("crossValidationFolds", DEFAULT_CV_FOLDS) if cross_validation_type != "None" else None,
             "crossValidationFolds",
@@ -566,6 +578,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         )
         fill_plan_token = set_fill_plan(fill_plan)
         split_plan_token = set_split_plan(split_plan)
+        run_repairs = start_repairs()
         store["impute_fill_values"] = impute_fills
         store["zero_fill_values"] = {}
         tracker.update_stage("data_preprocessing", "completed", 100, "Data preprocessing complete")
@@ -583,6 +596,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             )
         else:
             train_fn, problem_type = MODEL_REGISTRY[modelName]
+            target_transform = parse_target_transform(data.get("targetTransform"))
             # Data checks run on the cleaned frame with the columns the model will see.
             # A blocking finding stops the run unless the request set allowUnsafe.
             guardrail_report = run_guardrails(
@@ -592,6 +606,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 problem_type,
                 test_size=testSize,
                 cv_folds=cross_validation_folds if cv_enabled else None,
+                target_transform=target_transform,
             )
             for finding in guardrail_report.findings:
                 logger.warning("data check %s (%s): %s", finding.code, finding.severity, finding.message)
@@ -605,6 +620,25 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 raise ValueError(guardrail_report.block_message())
             X_data = _safe_select_columns(df, indicator_names)
             y_data = _safe_select_columns(df, predictor_names)
+            # The log transform applies to a regression target. Other tasks ignore the field.
+            if problem_type != "regression":
+                target_transform = "none"
+            if target_transform == "log":
+                check_positive_target(y_data, list(y_data.columns))
+            y_scaler_kind = target_scaler_kind(scaler, target_transform)
+
+            def _setting_rows():
+                """Rows for the Preprocessing sheet of the workbook: settings its writers do not receive."""
+                rows = []
+                if problem_type == "regression":
+                    rows.append(("Target transform", "log10" if target_transform == "log" else "none"))
+                if problem_type != "cluster":
+                    rows.append(("Train/test split", split_plan.note or "Random split."))
+                limits_note = describe_detection_limits(store.get("detection_limits"))
+                if limits_note:
+                    rows.append(("Values below a detection limit", limits_note))
+                return rows
+
             model_comparison = None
             if compare_models and problem_type in ("regression", "classification"):
                 from python_scripts.config import VIS_DIR
@@ -621,6 +655,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     nan_strategy=fill_plan.nan_strategy if fill_plan.nan_columns else None,
                     out_dir=VIS_DIR,
                     progress=lambda pct, msg: tracker.update_stage("model_training", "running", pct // 4, msg),
+                    target_transformer=_get_scaler("log:none") if target_transform == "log" else None,
+                    groups=df[split_plan.column] if split_plan.method == "group" else None,
                 )
                 if model_comparison.get("chosen"):
                     modelName = model_comparison["chosen"]
@@ -629,7 +665,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     nonreq = False
                     estimator_params = {}
                 model_comparison = {
-                    k: v for k, v in model_comparison.items() if k in ("chosen", "summary", "note", "seeds", "folds")
+                    k: v
+                    for k, v in model_comparison.items()
+                    if k in ("chosen", "chosen_label", "summary", "note", "seeds", "folds")
                 }
                 if (VIS_DIR / "model_comparison.png").exists():
                     model_comparison["figure"] = "model_comparison.png"
@@ -659,7 +697,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 modeling_mode=modeling_mode,
             )
             if problem_type == "regression":
-                base["y_scaler_type"] = scaler
+                base["y_scaler_type"] = y_scaler_kind
             kwargs = get_model_kwargs(modelName, hyperparameters, nonreq, seed)
             # Advanced-form values whose names are the estimator's own parameters reach
             # the estimator even where the trainer does not read them (LinearSVR dual,
@@ -826,7 +864,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     transformer_cols=transformer_names,
                     seed=seed,
                     problem_type="regression",
-                    y_scaler_type=scaler,
+                    y_scaler_type=y_scaler_kind,
                     fill_plan=fill_plan,
                     split_plan=split_plan,
                 )
@@ -874,11 +912,11 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "precision": format(round(report["weighted avg"]["precision"], sigfig), fmt),
                 "recall": format(round(report["weighted avg"]["recall"], sigfig), fmt),
                 "f1score": format(round(report["weighted avg"]["f1-score"], sigfig), fmt),
-                "support": format(round(report["weighted avg"]["support"], sigfig), fmt),
+                "support": str(int(round(report["weighted avg"]["support"]))),
                 "macro_precision": format(round(report["macro avg"]["precision"], sigfig), fmt),
                 "macro_recall": format(round(report["macro avg"]["recall"], sigfig), fmt),
                 "macro_f1score": format(round(report["macro avg"]["f1-score"], sigfig), fmt),
-                "macro_support": format(round(report["macro avg"]["support"], sigfig), fmt),
+                "macro_support": str(int(round(report["macro avg"]["support"]))),
                 "indicators": [str(i) for i in indicator_list],
                 "predictors": [str(p) for p in predictor_list],
                 "cross_validation_file": cv_file,
@@ -906,6 +944,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 )
             except Exception as excel_err:
                 logger.warning("Excel export failed (model results unchanged): %s", excel_err)
+            else:
+                fit_xlsx_column_widths(_config.VIS_DIR / "model_performance.xlsx", _setting_rows())
 
         ## Cluster results
         elif modelName in CLUSTER_MODELS:
@@ -946,6 +986,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 )
             except Exception as excel_err:
                 logger.warning("Excel export failed for cluster (model results unchanged): %s", excel_err)
+            else:
+                fit_xlsx_column_widths(_config.VIS_DIR / "model_performance.xlsx", _setting_rows())
 
         ## Regression results
         else:
@@ -1126,13 +1168,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 )
             except Exception as excel_err:
                 logger.warning("Excel export failed (model results unchanged): %s", excel_err)
-
-            # Guard against swapped scalers (common cause of wildly wrong predictions)
-            try:
-                y_train_array = df[predictor_names].to_numpy()
-                y_scaler, X_scaler = _maybe_fix_swapped_scalers(y_scaler, X_scaler, y_train_array)
-            except Exception:
-                pass
+            else:
+                fit_xlsx_column_widths(_config.VIS_DIR / "model_performance.xlsx", _setting_rows())
 
             try:
                 _y_train = df[predictor_names].to_numpy()
@@ -1194,13 +1231,24 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             store["training_visualization_version"] = str(int(time.time() * 1000))
 
         result["split_note"] = split_plan.note
+        # A finding that needs the fitted model: the gap between the training and test scores.
+        gap = overfit_finding(result.get("trainscore"), result.get("valscore"), problem_type)
+        back = log_back_transform_finding(result.get("trainscore"), result.get("valscore"), target_transform)
+        for finding in (gap, back):
+            if finding is not None:
+                guardrail_report.findings.append(finding)
+                logger.warning("data check %s (%s): %s", finding.code, finding.severity, finding.message)
         result["data_checks"] = guardrail_report.to_dict()
+        # Every value the pipeline changed without a request, in the order the changes were made.
+        result["data_checks"]["repairs"] = list(run_repairs)
         forced = bool(allow_unsafe and guardrail_report.blocking)
         result["data_checks"]["allow_unsafe"] = bool(allow_unsafe)
         result["data_checks"]["forced"] = forced
         result["data_checks"]["override_reason"] = override_reason if allow_unsafe else None
         # A run trained past a blocking finding is labeled here and in the model card.
         result["data_checks"]["decision_use"] = "not valid for decision use" if forced else "no blocking findings"
+        result["target_transform"] = "log10" if locals().get("target_transform") == "log" else "none"
+        result["detection_limits_note"] = describe_detection_limits(store.get("detection_limits"))
         result["baseline"] = baseline_info
         result["model_comparison"] = model_comparison if compare_models else None
         result["model_name"] = modelName

@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 # PyInstaller spec file for Linux. Run from project root: pyinstaller build/DiGiTerra_Linux.spec
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 import os
 
 # Paths relative to spec file (build/); SPECPATH is the directory containing the spec
@@ -16,7 +16,24 @@ hiddenimports = (
     # scikit-learn 1.9 indexes frames through narwhals, whose interchange module is
     # imported inside a function (narwhals/translate.py), so the analysis misses it
     + collect_submodules("narwhals")
+    # skops.io imports its per-library serializers (skops.io._sklearn etc.) by name
+    # at save time, so the analysis misses them and every fitted model is discarded
+    + collect_submodules("skops")
+    # skops/io/old has no __init__.py, so collect_submodules skips it, but
+    # skops.io._persist imports these by name to read older bundle protocols
+    + ["skops.io.old._general_v0", "skops.io.old._numpy_v0", "skops.io.old._numpy_v1"]
 )
+
+# package_versions() in reporting/bundle.py reads installed versions with
+# importlib.metadata, which needs the dist-info folders, and the app's own version
+# from pyproject.toml when it is not installed as a package.
+_metadata = []
+for _pkg in ("numpy", "pandas", "scikit-learn", "scipy", "matplotlib", "seaborn", "shap", "skops",
+             "scikit-optimize", "openpyxl", "xlsxwriter", "flask", "pyarrow", "joblib"):
+    try:
+        _metadata += copy_metadata(_pkg)
+    except Exception:
+        pass
 
 datas = [
     (os.path.join(_PROJECT_ROOT, "templates"), "templates"),
@@ -25,7 +42,8 @@ datas = [
     # The welcome screen's example and the inference page's example rows are served
     # from this folder, so the built application has to carry it.
     (os.path.join(_PROJECT_ROOT, "examples"), "examples"),
-]
+    (os.path.join(_PROJECT_ROOT, "pyproject.toml"), "."),
+] + _metadata
 
 block_cipher = None
 

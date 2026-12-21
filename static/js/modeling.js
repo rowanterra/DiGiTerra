@@ -105,7 +105,7 @@ processForm.addEventListener('submit', async (e) => {
     //ensure predictors and indicators - validate BEFORE clearing results
     let selectedOutputType = outputType.value
     if (!indicators.length || (!predictors.length && selectedOutputType !== 'Cluster')) {
-        showError(NumericResultDiv, 'At least one predictor column and one indicator column are required.');
+        showError(NumericResultDiv, 'At least one feature column and one target column are required.');
         if (runButton) runButton.disabled = false;
         if (stopButton) stopButton.style.display = 'none';
         return;
@@ -2160,10 +2160,25 @@ processForm.addEventListener('submit', async (e) => {
         splitMethod = splitMethodEl ? splitMethodEl.value : 'random';
         const splitLetter = splitColumnEl ? splitColumnEl.value.trim() : '';
         splitColumn = splitLetter !== '' ? columnToIndex(splitLetter.toUpperCase()) : '';
+        // The Group Column of the Train/Test Split card applies when Advanced keeps the random split.
+        if (splitMethod === 'random') {
+            const group = readGroupSplitColumn();
+            if (group !== '') {
+                splitMethod = 'group';
+                splitColumn = group;
+            }
+        }
         const allowUnsafeEl = document.getElementById('advancedAllowUnsafe');
         allowUnsafe = allowUnsafeEl ? allowUnsafeEl.value === 'yes' : false;
         const reasonEl = document.getElementById('advancedAllowUnsafeReason');
         allowUnsafeReason = reasonEl ? reasonEl.value.trim() : '';
+    } else {
+        // Simple and AutoML have no split controls of their own. The Group Column applies.
+        const group = readGroupSplitColumn();
+        if (group !== '') {
+            splitMethod = 'group';
+            splitColumn = group;
+        }
     }
 
     //sending all the data to the backend
@@ -2174,6 +2189,7 @@ processForm.addEventListener('submit', async (e) => {
         models: selectedModel,
         taskType: selectedOutputType,
         scaler: scaler.value,
+        targetTransform: (document.getElementById('targetTransform') || {}).value || 'none',
         hyperparameters: hyperparameters,
         nonreq: nonreq,
         units: unitStr,
@@ -2340,10 +2356,18 @@ processForm.addEventListener('submit', async (e) => {
                     }
                     if (stopButton) stopButton.style.display = 'none';
                     
-                    // Hide loading indicator
-                    if (loadingDiv) {
-                        loadingDiv.classList.add('hidden');
-                        loadingDiv.innerHTML = ``;
+                    // Hide the loading indicator of the mode that ran.
+                    let failedLoadingDiv;
+                    if (currentMode === 'advanced') {
+                        failedLoadingDiv = getAdvancedLoadingDiv();
+                    } else if (currentMode === 'automl') {
+                        failedLoadingDiv = document.getElementById('automlLoading');
+                    } else {
+                        failedLoadingDiv = getCachedElement('loading');
+                    }
+                    if (failedLoadingDiv) {
+                        failedLoadingDiv.classList.add('hidden');
+                        failedLoadingDiv.innerHTML = ``;
                     }
                     
                     eventSource.close();
@@ -2712,6 +2736,14 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 
+// The Group Column field of the Train/Test Split card, as a 0-based column index.
+// An empty field gives '' and the split stays random.
+function readGroupSplitColumn() {
+    const el = document.getElementById('groupSplitColumn');
+    const letter = el ? el.value.trim().toUpperCase() : '';
+    return /^[A-Z]{1,3}$/.test(letter) ? columnToIndex(letter) : '';
+}
+
 // Extract result processing into a separate function
 // Run notes shown above every result: data checks from the server, the split
 // method, and the comparison against a baseline that predicts the training mean
@@ -2729,17 +2761,27 @@ function renderRunNotes(data) {
         if (warnings.length > 0) {
             parts.push(`<p class="run-note run-note-warn"><strong>Data checks.</strong> ${escapeHtml(warnings.map(f => f.message).join(' '))}</p>`);
         }
+        const repairs = Array.isArray(checks.repairs) ? checks.repairs : [];
+        if (repairs.length > 0) {
+            parts.push(`<p class="run-note run-note-warn"><strong>Values changed by DiGiTerra.</strong> ${escapeHtml(repairs.join(' '))}</p>`);
+        }
         if (blocking.length === 0 && warnings.length === 0) {
             parts.push(`<p class="run-note field-note">Data checks passed on ${escapeHtml(String(checks.n_rows))} rows and ${escapeHtml(String(checks.n_features))} features.</p>`);
         }
     }
     const cmp = data && data.model_comparison;
     if (cmp && cmp.chosen) {
-        const rows = Array.isArray(cmp.summary) ? cmp.summary.map(r => `${escapeHtml(String(r.model).replace('_classifier', ''))} ${Number(r.mean).toFixed(3)} ± ${Number(r.std).toFixed(3)}`).join('; ') : '';
-        parts.push(`<p class="run-note field-note"><strong>AutoML chose ${escapeHtml(String(cmp.chosen).replace('_classifier', ''))}.</strong> ${escapeHtml(String(cmp.note || ''))} Mean ± SD over ${escapeHtml(String(cmp.folds))} folds and ${escapeHtml(String(cmp.seeds))} seed${cmp.seeds === 1 ? '' : 's'}: ${rows}. The comparison is drawn under Graphics.</p>`);
+        const rows = Array.isArray(cmp.summary) ? cmp.summary.map(r => `${escapeHtml(String(r.label || r.model).replace('_classifier', ''))} ${Number(r.mean).toFixed(3)} ± ${Number(r.std).toFixed(3)}`).join('; ') : '';
+        parts.push(`<p class="run-note field-note"><strong>AutoML selected ${escapeHtml(String(cmp.chosen_label || cmp.chosen).replace('_classifier', ''))}.</strong> ${escapeHtml(String(cmp.note || ''))} Mean ± SD over ${escapeHtml(String(cmp.folds))} folds and ${escapeHtml(String(cmp.seeds))} seed${cmp.seeds === 1 ? '' : 's'}: ${rows}. The comparison is drawn under Graphics.</p>`);
     }
     if (data && data.capacity_note) {
         parts.push(`<p class="run-note run-note-warn"><strong>Model not kept.</strong> ${escapeHtml(String(data.capacity_note))}</p>`);
+    }
+    if (data && data.detection_limits_note) {
+        parts.push(`<p class="run-note field-note">${escapeHtml(String(data.detection_limits_note))}</p>`);
+    }
+    if (data && data.target_transform === 'log10') {
+        parts.push('<p class="run-note field-note">The model was fitted to the base 10 logarithm of the target. The metrics, figures and predictions are in the units of the data.</p>');
     }
     if (data && data.split_note) {
         parts.push(`<p class="run-note field-note">${escapeHtml(String(data.split_note))}</p>`);
@@ -2747,8 +2789,9 @@ function renderRunNotes(data) {
     const base = data && data.baseline;
     if (base && base.metric) {
         const better = base.model_beats_baseline;
-        const verdict = better === true ? 'The model beats the baseline.' : (better === false ? 'The model does not beat the baseline. The score adds nothing beyond the target distribution.' : '');
-        parts.push(`<p class="run-note ${better === false ? 'run-note-warn' : 'field-note'}"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(String(base.baseline_value))} ${escapeHtml(base.metric)} on the validation split against ${escapeHtml(String(base.model_value))} for the model. ${verdict}</p>`);
+        const verdict = better === true ? 'The model scores better than the baseline.' : (better === false ? 'The model scores no better than the baseline, so the score contains no information beyond the target distribution.' : '');
+        const fmt3 = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v).toFixed(3) : String(v));
+        parts.push(`<p class="run-note ${better === false ? 'run-note-warn' : 'field-note'}"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(base.baseline_value))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(base.model_value))} for the model. ${verdict}</p>`);
     }
     if (data && data.model_card_url) {
         parts.push(`<p class="run-note field-note"><a href="${escapeHtml(data.model_card_url)}" target="_blank" rel="noopener">Model card</a> and <a href="${escapeHtml(data.bundle_url)}">model bundle (.zip)</a> for this run.</p>`);
@@ -2911,7 +2954,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                         .filter(v => !/combined/i.test(v.label || ''))
                         .map(v => ({
                             ...v,
-                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').trim()
+                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').replace(/\s*-\s*DiGiTerra\s+(AutoML|Advanced Modeling|Advanced)\s*$/i, '').trim()
                         }));
                     // Build hyperparameter table HTML using merged hyperparameters (without wrapper for Simple Modeling page)
                     const hyperparameterTableHtml = Object.keys(allHyperparameters).length > 0 ? `
@@ -2973,8 +3016,8 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                 <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
                                 <div class="model-stats-table-wrapper">
                                     <table class="stats-table model-stats-table performance-table">
-                                        <tr><th>Value</th><th>Training</th><th>Validation</th><th class="delta-col">Δ (Train-Validation)</th></tr>
-                                        <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col">${data.train_n != null && data.test_n != null ? (data.train_n - data.test_n) : 'N/A'}</td> </tr>
+                                        <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
+                                        <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col"></td> </tr>
                                         <tr> <td>R²</td> <td>${data.trainscore}</td> <td>${data.valscore}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
                                         <tr> <td>RMSE</td> <td>${data.trainrmse}  ${unitStr}</td> <td>${data.valrmse}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmse, data.valrmse, unitStr)}</td> </tr>
                                         ${data.trainrmsestd && data.trainrmsestd !== 'N/A' && data.valrmsestd && data.valrmsestd !== 'N/A' ? `<tr> <td>RMSE σ</td> <td>${data.trainrmsestd}  ${unitStr}</td> <td>${data.valrmsestd}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmsestd, data.valrmsestd, unitStr)}</td> </tr>` : ''}
@@ -3169,7 +3212,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                         .filter(v => !/combined/i.test(v.label || ''))
                         .map(v => ({
                             ...v,
-                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').trim()
+                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').replace(/\s*-\s*DiGiTerra\s+(AutoML|Advanced Modeling|Advanced)\s*$/i, '').trim()
                         }));
                     // Build hyperparameter table HTML for single target using merged hyperparameters (without wrapper for Simple Modeling page)
                     const hyperparameterTableHtmlSingle = Object.keys(allHyperparameters).length > 0 ? `
@@ -3231,8 +3274,8 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                             <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
                             <div class="model-stats-table-wrapper">
                                 <table class="stats-table model-stats-table performance-table">
-                                    <tr><th>Value</th><th>Training</th><th>Validation</th><th class="delta-col">Δ (Train-Validation)</th></tr>
-                                    <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col">${data.train_n != null && data.test_n != null ? (data.train_n - data.test_n) : 'N/A'}</td> </tr>
+                                    <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
+                                    <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col"></td> </tr>
                                     <tr> <td>R²</td> <td>${data.trainscore}</td> <td>${data.valscore}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
                                     <tr> <td>RMSE</td> <td>${data.trainrmse} ${unitStr}</td> <td>${data.valrmse}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmse, data.valrmse, unitStr)}</td> </tr>
                                     ${data.trainrmsestd && data.trainrmsestd !== 'N/A' && data.valrmsestd && data.valrmsestd !== 'N/A' ? `<tr> <td>RMSE σ</td> <td>${data.trainrmsestd} ${unitStr}</td> <td>${data.valrmsestd}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmsestd, data.valrmsestd, unitStr)}</td> </tr>` : ''}
@@ -3447,7 +3490,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                     <tr> <td>Error Rate (1 - Recall)</td> <td>${Number.isFinite(parseFloat(data.recall)) ? (1 - parseFloat(data.recall)).toFixed(3) : ''}</td> </tr>
                                     <tr> <td>Support (weighted)</td> <td>${data.support}</td> </tr>
                                     <tr> <td>Precision (macro)</td> <td>${data.macro_precision}</td> </tr>
-                                    <tr> <td>Recall (macro)</td> <td>${data.recmacro_recallall}</td> </tr>
+                                    <tr> <td>Recall (macro)</td> <td>${data.macro_recall}</td> </tr>
                                     <tr> <td>F1 Score (macro)</td> <td>${data.macro_f1score}</td> </tr>
                                     <tr> <td>Support (macro)</td> <td>${data.macro_support}</td> </tr>
                                     <tr> <td>Accuracy</td> <td>${data.accuracy}</td> </tr>
@@ -3605,7 +3648,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                 <h3 style="margin: 0; margin-bottom: 10px;">Cluster Performance</h3> 
                                 <div class="model-stats-table-wrapper">
                                     <table class="stats-table model-stats-table performance-table">
-                                        <tr><th>Value</th><th>Training</th><th>Validation</th><th class="delta-col">Δ (Train-Validation)</th></tr>
+                                        <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
                                         <tr> <td>Silhouette</td> <td>${data.train_silhouette}</td> <td>${data.test_silhouette}</td> <td class="delta-col">${formatDelta(data.train_silhouette, data.test_silhouette)}</td> </tr>
                                         <tr> <td>Calinski Harabasz</td> <td>${data.train_calinski_harabasz}</td> <td>${data.test_calinski_harabasz}</td> <td class="delta-col">${formatDelta(data.train_calinski_harabasz, data.test_calinski_harabasz)}</td> </tr>
                                         <tr> <td>Davies Bouldin</td> <td>${data.train_davies_bouldin}</td> <td>${data.test_davies_bouldin}</td> <td class="delta-col">${formatDelta(data.train_davies_bouldin, data.test_davies_bouldin)}</td> </tr>

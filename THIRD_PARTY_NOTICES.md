@@ -19,7 +19,7 @@ gave no expression; the full license text of each package is in its own distribu
 | scikit-optimize | 0.10.2 | BSD 3-clause | https://scikit-optimize.readthedocs.io/en/latest/contents.html |
 | seaborn | 0.13.2 | BSD License | https://github.com/mwaskom/seaborn |
 | shap | 0.49.1 | MIT License | http://github.com/shap/shap |
-| werkzeug | 3.1.8 | BSD-3-Clause | https://github.com/pallets/werkzeug/ |
+| werkzeug | 3.1.9 | BSD-3-Clause | https://github.com/pallets/werkzeug/ |
 | xlsxwriter | 3.2.9 | BSD-2-Clause | https://github.com/jmcnamara/XlsxWriter |
 | pywebview | 5.4 | BSD License | https://pywebview.flowrl.com/ |
 | pyarrow | 25.0.1 | Apache-2.0 | https://arrow.apache.org/ |

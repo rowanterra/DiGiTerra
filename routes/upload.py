@@ -27,6 +27,7 @@ from core.constants import (
 from core.helpers import FrameTooLarge, allowed_file, estimate_decoded_bytes
 from core.state import MemoryBudgetExceeded, admit_frame, get_session_id, get_session_storage, reserve_frame
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
+from python_scripts.preprocessing.detection_limits import apply_detection_limits, describe, parse_rule
 from python_scripts.reporting.bundle import sha256_file
 
 bp = Blueprint("upload", __name__)
@@ -143,6 +144,14 @@ def upload_file():
                 new_columns.append(col)
         data.columns = new_columns
 
+    # Cells such as "<0.5" become numbers by the rule the form sent, so the column stays numeric.
+    try:
+        detection_rule = parse_rule(request.form.get("detectionLimitRule"))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), HTTP_BAD_REQUEST
+    data, detection_summary = apply_detection_limits(data, detection_rule)
+    detection_message = describe(detection_summary)
+
     total_cells = len(data) * len(data.columns)
     if total_cells > CELL_COUNT_WARNING_LARGE:
         cell_warning = (
@@ -168,6 +177,7 @@ def upload_file():
         "columns": int(len(data.columns)),
         "uploaded_at": _dt.datetime.now(_dt.UTC).replace(microsecond=0).isoformat(),
     }
+    store["detection_limits"] = detection_summary
     # A new file invalidates the previous run's record.
     for stale in ("manifest_written",):
         store.pop(stale, None)
@@ -199,6 +209,10 @@ def upload_file():
         warnings.append(size_warning)
     if cell_warning:
         warnings.append(cell_warning)
+    if detection_message:
+        warnings.append(detection_message)
+        response_data["detection_limits"] = detection_summary
+        response_data["detection_limits_note"] = detection_message
     if warnings:
         response_data["warnings"] = warnings
         logger.info("Upload warnings for %s: %s", filename_display, "; ".join(warnings))

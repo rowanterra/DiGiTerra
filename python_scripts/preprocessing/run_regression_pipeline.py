@@ -14,6 +14,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 from python_scripts.config import VIS_DIR
 from python_scripts.estimator_params import apply_estimator_params
 from python_scripts.plotting.bundles import export_plots
+from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.plotting.plot_shap_summary_graphic import plot_shap_summary
 from python_scripts.plotting.plot_style import apply_plot_style
@@ -24,8 +25,10 @@ from python_scripts.preprocessing.evaluate_by_quantile import evaluate_by_quanti
 from python_scripts.preprocessing.feature_selection import apply_feature_selection
 from python_scripts.preprocessing.hyperparameter_search import _estimate_param_combinations, apply_hyperparameter_search
 from python_scripts.preprocessing.outlier_handling import apply_outlier_handling
+from python_scripts.preprocessing.repairs import note_repair
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
 from python_scripts.preprocessing.splitting import get_split_plan, split_indices
+from python_scripts.preprocessing.target_transform import LogTarget
 from python_scripts.preprocessing.uncertainty import record_conformal, set_conformal
 from python_scripts.preprocessing.utilities import (
     _scale_pairs,
@@ -200,6 +203,8 @@ def run_regression(
     X_train_raw = ddf.loc[X_train.index, nump + catp + textp].copy()
     # The spread of each raw predictor in the training rows, for the inference page.
     write_training_spread(X_train_raw[nump], VIS_DIR)
+    write_training_map(X_train_raw[nump], y_train, VIS_DIR)
+    y_train_for_map = y_train
     X_test_raw = ddf.loc[X_test.index, nump + catp + textp].copy()
 
     if progress_tracker:
@@ -426,6 +431,21 @@ def run_regression(
             "original_samples": int(original_sample_count),
             "remaining_samples": int(remaining_sample_count),
         }
+
+        # The inference page draws the rows the model was fit on, so the spread
+        # and feature map are written again without the removed rows.
+        if outlier_action == "remove" and int((~np.asarray(outlier_mask)).sum()) > 0:
+            try:
+                keep = np.asarray(outlier_mask, dtype=bool)
+                kept_raw = X_train_raw[nump].iloc[keep]
+                if hasattr(y_train_for_map, "iloc"):
+                    kept_y = y_train_for_map.iloc[keep]
+                else:
+                    kept_y = np.asarray(y_train_for_map)[keep]
+                write_training_spread(kept_raw, VIS_DIR)
+                write_training_map(kept_raw, kept_y, VIS_DIR)
+            except Exception as e:
+                logger.debug("Could not rewrite the training map after outlier removal: %s", e)
         if outlier_action == "remove" and n_outliers > 0:
             outlier_info["removed_row_indices"] = train_index_before[~outlier_mask].tolist()
         if progress_tracker:
@@ -518,18 +538,31 @@ def run_regression(
                 )
                 for col in nan_numeric_cols:
                     col_mean = X_train_s[col].mean()
+                    n_missing = int(X_train_s[col].isna().sum())
                     if pd.isna(col_mean):
                         # If column mean is also NaN (all values are NaN), fill with 0
                         X_train_s[col] = X_train_s[col].fillna(0.0)
                         logger.warning(f"Column {col} had all NaN values, filled with 0.0")
+                        note_repair(
+                            f"The training column '{col}' had no values after preprocessing. "
+                            "DiGiTerra filled the column with 0."
+                        )
                     else:
                         X_train_s[col] = X_train_s[col].fillna(col_mean)
+                        note_repair(
+                            f"The training column '{col}' had {n_missing} missing values after preprocessing. "
+                            "DiGiTerra filled them with the column mean."
+                        )
 
             # Drop any remaining columns with NaN (non-numeric columns)
             remaining_nan_cols = X_train_s.columns[X_train_s.isna().any()].tolist()
             if remaining_nan_cols:
                 logger.warning(f"Dropping columns with remaining NaN values: {remaining_nan_cols}")
                 X_train_s = X_train_s.drop(columns=remaining_nan_cols)
+                note_repair(
+                    "DiGiTerra removed these columns from the model because they had missing values that "
+                    f"could not be filled. {', '.join(str(c) for c in remaining_nan_cols)}."
+                )
 
             # Final check - if NaN still exists, raise error with detailed info
             if X_train_s.isna().any().any():
@@ -553,6 +586,7 @@ def run_regression(
                 f"NaN values detected in X_train_array after conversion. Replacing {nan_count} NaN values with 0.0"
             )
             X_train_array = np.nan_to_num(X_train_array, nan=0.0, posinf=0.0, neginf=0.0)
+            note_repair(f"DiGiTerra replaced {int(nan_count)} missing values in the training features with 0.")
     else:
         X_train_array = X_train_s
         if np.isnan(X_train_array).any():
@@ -561,12 +595,17 @@ def run_regression(
             nan_count = nan_positions.sum()
             logger.warning(f"NaN values detected in X_train_s (numpy array). Replacing {nan_count} NaN values with 0.0")
             X_train_array = np.nan_to_num(X_train_array, nan=0.0, posinf=0.0, neginf=0.0)
+            note_repair(f"DiGiTerra replaced {int(nan_count)} missing values in the training features with 0.")
 
-    # Check y_train_fit for NaN
-    if np.isnan(y_train_fit).any():
-        nan_count = np.isnan(y_train_fit).sum()
-        logger.warning(f"NaN values detected in y_train_fit ({nan_count} values). Replacing with 0.0")
-        y_train_fit = np.nan_to_num(y_train_fit, nan=0.0, posinf=0.0, neginf=0.0)
+    # A target value is never invented. A model fitted to a filled target reports a
+    # score for values that are not in the file, so the run stops instead.
+    bad_target = ~np.isfinite(np.asarray(y_train_fit, dtype=float))
+    if bad_target.any():
+        raise ValueError(
+            f"The target has {int(bad_target.sum())} training values that are missing or not finite "
+            "after preprocessing and scaling. DiGiTerra does not fill a target value. "
+            "Remove these rows or change the target scaling, then train again."
+        )
 
     # Validate X and y have matching sample counts before training
     y_train_fit_samples = len(y_train_fit) if y_train_fit.ndim == 1 else y_train_fit.shape[0]
@@ -672,7 +711,8 @@ def run_regression(
 
     # The interval a later prediction carries, from the residuals on these same
     # validation rows and in the same units a reader sees.
-    record_conformal(y_test, y_te_pred)
+    # A model fitted to the logarithm of the target gets its interval on the log scale.
+    record_conformal(y_test, y_te_pred, scale="log10" if isinstance(y_scaler, LogTarget) else "linear")
 
     # Metrics
     # The request's decimal setting reaches the metric table here. Without it the

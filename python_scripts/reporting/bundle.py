@@ -44,8 +44,11 @@ from python_scripts.reporting.artifact import serialized_size as artifact_serial
 
 logger = logging.getLogger(__name__)
 
-BUNDLE_FORMAT = "digiterra-bundle/2"
+BUNDLE_FORMAT = "digiterra-bundle/3"
 LEGACY_BUNDLE_FORMAT = "digiterra-bundle/1"
+# Format 2 signed the fitted objects but not the run record, so an edited
+# manifest.json still imported (probe of 2026-12-18). Format 3 also signs the record.
+UNSIGNED_RECORD_FORMATS = ("digiterra-bundle/2", LEGACY_BUNDLE_FORMAT)
 # A bundle is a small, known set of files. Anything else in the zip, or a part
 # larger than these caps, is refused from the directory before a byte is
 # inflated, because the signature can only be checked after model.joblib is read.
@@ -129,6 +132,16 @@ def key_id(key: bytes) -> str:
 
 def sign_bytes(data: bytes, key: bytes) -> str:
     return hmac.new(key, data, hashlib.sha256).hexdigest()
+
+
+def record_bytes(manifest: dict) -> bytes:
+    """The run record in the canonical form that is signed: sorted keys, no spaces,
+    and without the record signature itself."""
+    record = json.loads(json.dumps(manifest, default=str))
+    artifact = record.get("artifact")
+    if isinstance(artifact, dict):
+        artifact.pop("record_signature", None)
+    return json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
 
 
 def signature_valid(data: bytes, signature: str | None, key: bytes | None) -> bool:
@@ -220,7 +233,7 @@ _METRIC_LABELS = {
     "trainmae": "MAE (training)",
     "valmae": "MAE (validation)",
     "train_n": "Training rows",
-    "test_n": "Validation rows",
+    "test_n": "Test rows",
     "accuracy": "Accuracy",
     "precision": "Precision (weighted)",
     "recall": "Recall (weighted)",
@@ -228,7 +241,7 @@ _METRIC_LABELS = {
     "macro_precision": "Precision (macro)",
     "macro_recall": "Recall (macro)",
     "macro_f1score": "F1 (macro)",
-    "support": "Validation rows",
+    "support": "Test rows",
     "best_k": "Clusters",
     "train_silhouette": "Silhouette (training)",
     "test_silhouette": "Silhouette (validation)",
@@ -272,6 +285,7 @@ def _uncertainty_record(store: dict) -> dict | None:
         "coverage": 1.0 - float(conformal.alpha),
         "n_validation": int(conformal.n_validation),
         "half_width": {k: float(v) for k, v in conformal.half_width.items()},
+        "scale": getattr(conformal, "scale", "linear"),
         "per_row": True,
     }
 
@@ -304,6 +318,8 @@ def build_manifest(store: dict, request: dict, result: dict, problem_type: str, 
             "impute_fill_values": store.get("impute_fill_values"),
             "zero_fill_values": store.get("zero_fill_values"),
             "split_note": result.get("split_note"),
+            "target_transform": result.get("target_transform") or "none",
+            "detection_limits": store.get("detection_limits"),
             "feature_selection": result.get("feature_selection_info"),
             "outliers": result.get("outlier_info"),
         },
@@ -372,11 +388,25 @@ def render_model_card(manifest: dict) -> str:
         widths = ", ".join(
             f"{html.escape(str(k))} plus or minus {v:.4g}" for k, v in uncertainty.get("half_width", {}).items()
         )
+        if uncertainty.get("scale") == "log10":
+            widths = ", ".join(
+                f"{html.escape(str(k))} divided and multiplied by {10.0**v:.4g}"
+                for k, v in uncertainty.get("half_width", {}).items()
+            )
+            measure = (
+                "The model was fitted to the base 10 logarithm of the target, so the interval is a factor of the "
+                f"prediction. The factor is 10 to the quantile of the absolute residuals of the logarithm on the "
+                f"{uncertainty['n_validation']} test rows: {widths}."
+            )
+        else:
+            measure = (
+                "The half-width is the quantile of the absolute "
+                f"residuals on the {uncertainty['n_validation']} test rows, in target units: {widths}."
+            )
         uncertainty_html = (
             f"<p>Each prediction carries a {uncertainty['coverage'] * 100:.0f} percent interval from split "
-            f"conformal, with alpha {uncertainty['alpha']:.2f}. The half-width is the quantile of the absolute "
-            f"residuals on the {uncertainty['n_validation']} validation rows, in target units: {widths}.</p>"
-            "<p>Split conformal assumes the new rows are exchangeable with the validation rows. Where they are "
+            f"conformal, with alpha {uncertainty['alpha']:.2f}. {measure}</p>"
+            "<p>Split conformal assumes the new rows are exchangeable with the test rows. Where they are "
             "not, the interval does not hold. The novelty score under Applicability is the check on that "
             "assumption: a row reported as unlike the training data is a row whose interval should not be "
             "relied on.</p>"
@@ -415,6 +445,13 @@ def render_model_card(manifest: dict) -> str:
             f"<p>Data checks passed on {checks.get('n_rows')} rows and {checks.get('n_features')} features.</p>"
         )
 
+    repairs = checks.get("repairs") or []
+    if repairs:
+        findings_html += "<p class='warn'><strong>Values changed by DiGiTerra.</strong> " + html.escape(
+            " ".join(str(r) for r in repairs)
+        )
+        findings_html += "</p>"
+
     baseline_html = ""
     if baseline.get("metric"):
         verdict = {
@@ -425,7 +462,7 @@ def render_model_card(manifest: dict) -> str:
         baseline_html = (
             f"<p>{html.escape(str(baseline.get('description')))} scores "
             f"{html.escape(str(baseline.get('baseline_value')))} {html.escape(str(baseline.get('metric')))} on the "
-            f"validation split; the model scores {html.escape(str(baseline.get('model_value')))}. {verdict}</p>"
+            f"test set; the model scores {html.escape(str(baseline.get('model_value')))}. {verdict}</p>"
         )
 
     metric_rows = _rows((_METRIC_LABELS.get(k, k), v) for k, v in metrics.items())
@@ -444,7 +481,7 @@ def render_model_card(manifest: dict) -> str:
 
     intended = (
         "This card describes one training run of one estimator on one file. The scores are from a single "
-        "train/validation split at the seed shown; they are not a claim about other data, other sites, or "
+        "train/test split at the seed shown; they are not a claim about other data, other sites, or "
         "other time periods. Predictions on rows outside the training ranges are extrapolations."
     )
 
@@ -626,6 +663,11 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
         "signature_algorithm": "HMAC-SHA256" if key else None,
         "key_id": key_id(key) if key else None,
     }
+    manifest["format"] = BUNDLE_FORMAT
+    # The record is signed after it is complete, so a change to any field of it
+    # (seed, data hash, metrics, versions) fails the check on import.
+    manifest = json.loads(json.dumps(manifest, default=str))
+    manifest["artifact"]["record_signature"] = sign_bytes(record_bytes(manifest), key) if key else None
     manifest_path.write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
     (vis_dir / CARD_JSON_NAME).write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
     (vis_dir / CARD_HTML_NAME).write_text(render_model_card(manifest), encoding="utf-8")
@@ -701,7 +743,7 @@ def read_manifest(bundle_path: str | Path) -> dict:
         except (UnicodeDecodeError, json.JSONDecodeError) as e:
             raise BundleError("manifest.json is not readable JSON; it is not a DiGiTerra bundle.") from e
     fmt = manifest.get("format") if isinstance(manifest, dict) else None
-    if fmt not in (BUNDLE_FORMAT, LEGACY_BUNDLE_FORMAT):
+    if fmt not in (BUNDLE_FORMAT, *UNSIGNED_RECORD_FORMATS):
         raise BundleError(f"Unsupported bundle format {fmt!r}; expected {BUNDLE_FORMAT}.")
     return manifest
 
@@ -756,6 +798,22 @@ def load_bundle(bundle_path: str | Path, *, force: bool = False, trust_unsigned:
                 f"(bundle key {theirs}, this key {mine}). DiGiTerra refused the bundle before it read "
                 f"the artifact.{risk} "
                 "Load a bundle exported by this installation, or by one that shares its DIGITERRA_BUNDLE_KEY."
+            )
+        fmt = manifest.get("format")
+        if fmt == LEGACY_BUNDLE_FORMAT and member == LEGACY_MODEL_NAME:
+            # Format 1 is a pickle, refused below unless DIGITERRA_ALLOW_LEGACY_PICKLE
+            # is set; an operator who sets it has chosen to trust those files whole.
+            pass
+        elif fmt in UNSIGNED_RECORD_FORMATS:
+            raise BundleError(
+                "The bundle was exported by an earlier DiGiTerra that did not sign the run record, so an edit to "
+                "manifest.json could not be detected. Train the model again and export a new bundle. "
+                "A trusted file can still be scored from the command line with --trust-unsigned."
+            )
+        elif not signature_valid(record_bytes(manifest), artifact_meta.get("record_signature"), key):
+            raise BundleError(
+                "The bundle's run record (manifest.json) does not match its signature. The record was altered "
+                "after export. DiGiTerra refused the bundle before it read the artifact."
             )
     try:
         objects = artifact_loads(model_bytes) if member == MODEL_NAME else artifact_loads_legacy(model_bytes)
