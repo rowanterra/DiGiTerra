@@ -5,6 +5,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Advanced mode shows the two settings of the Linear model, the intercept and non-negative coefficients.
+
 ### Fixed
 
 - The data check for a small test set states the row count that the split uses. For 36 rows and a test size of 0.20, the check stated 7 rows and the split used 8.

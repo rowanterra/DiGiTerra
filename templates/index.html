@@ -2648,6 +2648,21 @@
                                 
                                 <!-- Hyperparameter blocks are mirrored in #advancedOptimization (legacy panel) for cloning; active advanced run uses this section + #advancedOptimizationForm / #advancedOptimizationSubmitButton -->
                                 
+                            <!-- Linear Hyperparameters -->
+                            <div id="advancedLinearFields" class="hidden">
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Linear fits ordinary least squares with no penalty. The standard scaler centers the target, and the intercept setting then leaves the fit unchanged.</p>
+                                <label for="advancedLinearFitIntercept">Fit Intercept:</label>
+                                <select name="advancedLinearFitIntercept" id="advancedLinearFitIntercept">
+                                    <option value="true">True</option>
+                                    <option value="false">False</option>
+                                </select>
+                                <label for="advancedLinearPositive">Positive:</label>
+                                <select name="advancedLinearPositive" id="advancedLinearPositive">
+                                    <option value="false">False</option>
+                                    <option value="true">True</option>
+                                </select>
+                            </div>
+
                             <!-- Ridge Hyperparameters -->
                             <div id="advancedRidgeFields" class="hidden">
                                 <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Ridge adds an L2 penalty. Alpha scales the penalty.</p>

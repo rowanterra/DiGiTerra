@@ -302,7 +302,8 @@ def _model_kwargs(
     if modelName in _PASSTHROUGH_CLASSIFIERS:
         return _passthrough(h or {})
     if modelName == "Linear":
-        return {}
+        # Both settings are on the Advanced page with no More options switch.
+        return {"fit_intercept": _b(h, "fit_intercept"), "positive": _b(h, "positive")}
     if modelName == "BayesianRidge":
         return {}
     if modelName == "ARDRegression":

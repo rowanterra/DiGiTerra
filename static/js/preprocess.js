@@ -805,7 +805,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             let outputType = this.value;
             
             // Hide all fields initially (both regular and advanced)
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -901,7 +901,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
             toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
             toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -956,7 +956,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
         toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
         toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
         toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-        toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+        toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
         toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
         toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
         toggleFieldVisibility('polynomialFields', null, false);
@@ -1029,7 +1029,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
             toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
             toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -1424,7 +1424,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             let selectedModel = this.value;
             
             // Hide all fields (both regular and advanced)
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -1457,7 +1457,9 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility(null, 'advancedRidgeCVFields', false);
 
             // Show fields based on selection (both regular and advanced)
-            if (selectedModel === "Ridge") {
+            if (selectedModel === "Linear") {
+                toggleFieldVisibility(null, 'advancedLinearFields', true);
+            } else if (selectedModel === "Ridge") {
                 toggleFieldVisibility(null, 'advancedRidgeFields', true);
             } else if (selectedModel === "Lasso") {
                 toggleFieldVisibility(null, 'advancedLassoFields', true);
@@ -1534,7 +1536,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
             toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
             toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -1606,7 +1608,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
             toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
             toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);

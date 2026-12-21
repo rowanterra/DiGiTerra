@@ -41,3 +41,8 @@ def test_get_model_kwargs_kmeans_simple():
 def test_get_model_kwargs_linear_empty():
     kw = get_model_kwargs("Linear", {}, False, 42)
     assert kw == {}
+
+
+def test_get_model_kwargs_linear_passes_the_two_settings():
+    kw = get_model_kwargs("Linear", {"fit_intercept": False, "positive": True}, False, 42)
+    assert kw == {"fit_intercept": False, "positive": True}

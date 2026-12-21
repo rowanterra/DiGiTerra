@@ -222,3 +222,29 @@ def test_stale_y_scaler_cleared_after_cluster_run():
     _train(store, None, [0, 1, 2, 3], [], "kmeans", hyperparameters={"n_clusters": 3})
     assert store["y_scaler"] is None
     assert store["model_type"] == "cluster"
+
+
+def _linear_fit(**settings):
+    store = {}
+    extra = dict(modelingMode="advanced", hyperparameters=settings.pop("hyperparameters", {}), **settings)
+    _train(store, "examples/diabetes.csv", list(range(10)), [10], "Linear", **extra)
+    return store["model"]
+
+
+def test_linear_settings_of_the_advanced_page_reach_the_estimator():
+    """Each Linear setting changes the fit; a request with no setting gives the default fit."""
+    default = _linear_fit()
+    assert default.fit_intercept is True and default.positive is False
+    assert (default.coef_ < 0).any()
+
+    positive = _linear_fit(hyperparameters={"fit_intercept": True, "positive": True})
+    assert positive.positive is True
+    assert (np.ravel(positive.coef_) >= 0).all()
+    assert not np.allclose(positive.coef_, default.coef_)
+
+    # Without a scaler the target keeps its mean, so the intercept is far from zero.
+    with_intercept = _linear_fit(scaler="none")
+    no_intercept = _linear_fit(scaler="none", hyperparameters={"fit_intercept": False, "positive": False})
+    assert abs(float(np.ravel(with_intercept.intercept_)[0])) > 1
+    assert float(np.ravel(no_intercept.intercept_)[0]) == 0.0
+    assert not np.allclose(no_intercept.coef_, with_intercept.coef_)

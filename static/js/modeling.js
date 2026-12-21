@@ -282,7 +282,12 @@ processForm.addEventListener('submit', async (e) => {
 
     } 
     else if (selectedModel === "Linear") {
-        
+        // The two settings are on the Advanced page. Simple mode sends none, and the
+        // trainer then uses the scikit-learn defaults.
+        const fitIntercept = isAdvancedPage ? document.getElementById('advancedLinearFitIntercept') : null;
+        const positive = isAdvancedPage ? document.getElementById('advancedLinearPositive') : null;
+        if (fitIntercept) hyperparameters['fit_intercept'] = fitIntercept.value === 'true';
+        if (positive) hyperparameters['positive'] = positive.value === 'true';
     } 
     else if (selectedModel === "Ridge") {
         // Get essential hyperparameters - check advanced page first, then regular
