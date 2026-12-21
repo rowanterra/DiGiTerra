@@ -51,7 +51,7 @@ def upload_file():
     logger.info("Processing file upload: %s", file.filename)
     if not allowed_file(file.filename):
         return jsonify(
-            {"error": "DiGiTerra cannot read this file type. Use a .csv, .xlsx, .xlsm, or .parquet file."}
+            {"error": "DiGiTerra cannot read this file type. Use a .csv, .tsv, .txt, .xlsx, .xlsm, or .parquet file."}
         ), HTTP_BAD_REQUEST
     safe_filename_val = secure_filename(file.filename)
     if not safe_filename_val:

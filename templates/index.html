@@ -193,7 +193,7 @@
                 <div class="doc-tip-item">
                     <div>
                         <strong>Accepted files</strong>
-                        <p>DiGiTerra reads <code>.csv</code>, <code>.xlsx</code>, <code>.xlsm</code>, and <code>.parquet</code>. DiGiTerra reads only the first sheet of an Excel workbook.</p>
+                        <p>DiGiTerra reads <code>.csv</code>, <code>.tsv</code>, <code>.txt</code>, <code>.xlsx</code>, <code>.xlsm</code>, and <code>.parquet</code>. A <code>.txt</code> file is delimited text with commas, tabs, semicolons, or vertical bars. DiGiTerra reads only the first sheet of an Excel workbook.</p>
                     </div>
                 </div>
                 <div class="doc-tip-item">
@@ -454,7 +454,7 @@
             <h2 id="uploadHeader" class="hidden">Upload Data</h2>
             <div id="redobutton" class="hidden"></div>
             <form id="uploadForm" enctype="multipart/form-data">
-                <input type="file" name="file" id="file" accept=".csv,.xlsx,.xlsm,.parquet" required>
+                <input type="file" name="file" id="file" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.parquet" required>
                 <div class="scaling-container detection-limit-rule">
                     <label for="detectionLimitRule" data-help="A laboratory reports a value below its detection limit as text, such as &lt;0.5. DiGiTerra replaces each such value with a number, so the column stays numeric. The rule and the counts are in the run record.">Values below a detection limit</label>
                     <select name="detectionLimitRule" id="detectionLimitRule">
@@ -6081,7 +6081,7 @@
         <!-- Navigation is the rail. -->
         <form id="uploadPredictDf" enctype="multipart/form-data">
             <h3>Upload New Data File to Predict With</h3>
-            <input type="file" name="predictFile" id="predictFile" accept=".csv,.xlsx,.xlsm,.parquet" required>
+            <input type="file" name="predictFile" id="predictFile" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.parquet" required>
             <div id="uploadPredictDFButton" class="predict-actions">
                 <button type="submit">Upload</button>
                 <div class="predict-example">

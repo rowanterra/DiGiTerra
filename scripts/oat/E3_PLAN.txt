@@ -1,0 +1,55 @@
+E3 PLAN. One-at-a-time test of tab-separated (.tsv) and delimited text (.txt) upload.
+Written 2026-12-21 (UTC), before the first run. Changes after the first run go to NOTEBOOK.txt.
+
+Question
+  Does a table give the same results when its training file and its new-rows file are saved
+  as .tsv or .txt, compared with the same table saved as .csv?
+
+Data
+  Program: DiGiTerra working tree (env.json records the commit). Engine: scikit-learn 1.9.0,
+  Python 3.12.
+  Base file E3_sites.csv: the E2 table (script oat_e2_audit_fixes.py, numpy seed 20261221),
+  300 rows, columns site, a, b, c, kind, t, y. Cell b of data row 1 is replaced by "<0.5", so
+  column b is text in every format and the detection-limit rule acts. md5 in env.json.
+  New rows file: 4 rows (a, b, c). md5 in env.json.
+
+Method
+  The program runs through its routes with the Flask test client (/upload, /preprocess,
+  /process, /predict, /download), one session per case. Base case: Simple mode, Linear,
+  features a b c, target y, random split, test size 0.20, seed 33, detection-limit rule half,
+  files E3_sites.csv and E3_new_rows.csv with commas.
+  Each case changes one item, the format of both files. The script converts the base text by
+  replacing the separator, so the cell text is the same in every case. No cell of the base
+  file contains a separator character.
+
+  c010_tsv            extension .tsv, tabs
+  c020_txt_tab        extension .txt, tabs
+  c021_txt_comma      extension .txt, commas
+  c022_txt_semicolon  extension .txt, semicolons
+  c023_txt_bar        extension .txt, vertical bars
+
+Controls
+  c000_base_a, c001_base_b at the start and c999_base_c at the end. Pass rule: every compared
+  value equal in the three.
+  Negative control c900_tsv_x110: c010 with cell a of data row 2 multiplied by 1.10 (10
+  significant digits). The comparison must report a difference from c010. If it reports none,
+  the run is void.
+  A void run is kept as results_void_runN with VOID_README.txt.
+
+Measure
+  Compared values of a case: test and training metrics, row counts, notes, data-check codes,
+  predictions for the new rows, and every cell of model_performance.xlsx.
+  Pass rule for c010 to c023: every compared value equals the base value after the file name
+  of the case is replaced by the file name of the base case in the value text. The count of
+  values that differ only in the file name is recorded.
+  Upload response of each case: 300 rows, 7 columns, and a detection-limit note that names b.
+
+Checkpoint
+  Each case is written to <out>/cases/<case>/ when it finishes, with done.txt last. A restart
+  skips a case that has done.txt.
+
+Saved outputs
+  Per case: input file, new rows file, request.json, every route response, result.json,
+  predictions.csv, model_performance.xlsx, bundle.zip, model_card.md. Size limit 50 MB per
+  file; a larger file is listed in not_saved.txt.
+  Per run: design.csv, values.csv, comparison.csv, env.json, NOTEBOOK.txt, RESULT_<date>.txt.

@@ -42,7 +42,10 @@ def run_predict(
     if file.filename == "":
         return ({"error": "No file is selected. Select a file and click Upload."}, 400)
     if not allowed_file_fn(file.filename):
-        return ({"error": "DiGiTerra cannot read this file type. Use a .csv, .xlsx, .xlsm, or .parquet file."}, 400)
+        return (
+            {"error": "DiGiTerra cannot read this file type. Use a .csv, .tsv, .txt, .xlsx, .xlsm, or .parquet file."},
+            400,
+        )
     safe_filename_str = secure_filename(file.filename)
     if not safe_filename_str:
         return ({"error": "The file name is not valid. Rename the file and upload it again."}, 400)

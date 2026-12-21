@@ -35,7 +35,7 @@ The script writes `output/tree_robustness_per_seed.csv` (one row per seed, model
 
 ## File format and column entry
 
-DiGiTerra reads CSV, Excel (.xlsx and .xlsm, first sheet only), and Parquet files. The first row of a CSV or Excel file is the header, and the Parquet schema names the columns.
+DiGiTerra reads CSV, tab-separated text (.tsv), delimited text (.txt), Excel (.xlsx and .xlsm, first sheet only), and Parquet files. A .tsv file is read with tabs. The separator of a .csv or .txt file is detected as a comma, tab, semicolon, or vertical bar. The first row of a text or Excel file is the header, and the Parquet schema names the columns.
 
 Columns are selected with spreadsheet-style letters (A, B, C, ...). A range is written `A-D`, and several selections are separated with commas, for example `A-D, F, H`.
 

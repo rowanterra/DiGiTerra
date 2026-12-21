@@ -1,4 +1,4 @@
-E2 PLAN. One-at-a-time test of the fixes of the code review of 2026-12-21.
+E2 PLAN. One-at-a-time test of the fixes of the pipeline audit of 2026-12-21.
 Written 2026-12-21 (UTC), before the first run. Changes after the first run go to NOTEBOOK.txt.
 
 Question

@@ -7,13 +7,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Found by an audit of 2026-12-19 that trained probe files through the training function and laid the figures of three runs side by side. Regression tests are in `tests/unit/test_fixes_2026_12_19.py`.
 
+### Added
+
+- Tab-separated (`.tsv`) and delimited text (`.txt`) upload for training files and new-rows files. A `.tsv` file is read with tabs. The separator of a `.txt` file is detected as a comma, tab, semicolon, or vertical bar. The one-at-a-time test is `scripts/oat/oat_e3_text_formats.py` with the plan `scripts/oat/E3_PLAN.txt`.
+- `CODE_OF_CONDUCT.md`, the Contributor Covenant, version 2.1.
+- Continuous integration runs on Windows in addition to Linux and macOS.
+
 ### Fixed
 
-Found by a code review of 2026-12-21. Regression tests are in `tests/unit/test_audit_fixes_2026_12_21.py`, and the one-at-a-time test is `scripts/oat/oat_e2_audit_fixes.py` with the plan `scripts/oat/E2_PLAN.txt`.
+Found by an audit of the pipeline on 2026-12-21. Regression tests are in `tests/unit/test_audit_fixes_2026_12_21.py`, and the one-at-a-time test is `scripts/oat/oat_e2_audit_fixes.py` with the plan `scripts/oat/E2_PLAN.txt`.
 
 - AutoML compares the candidate models on the training rows of the run. The comparison used every row, so the test rows had a part in the choice of the model. The comparison record states the row counts.
 - The AutoML comparison encodes the category columns that the run encodes, and a time-ordered run compares on time-ordered folds.
-- Outlier capping is stored with the model, and Inference and `scripts/score_bundle.py` limit the feature values of new rows to the same bounds. The response states the count of limited values.
+- Outlier capping is stored with the model, and Inference and `scripts/score_bundle.py` limit the feature values of new rows to the same bounds. The response states the count of limited values. The novelty score and the out-of-range columns describe the values as uploaded.
 - A time-ordered run tunes hyperparameters on time-ordered folds. The group labels of a grouped run follow outlier removal, so the search keeps grouped folds.
 - A grouped split selects the draw whose share of test rows is nearest the requested test size. With groups of unequal size the share of rows was far from the request.
 - The zero rule "All columns" with row removal removes a row that has a 0 in a numeric column. The rule kept every row that had one nonzero cell.

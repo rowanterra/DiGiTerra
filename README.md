@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-forestgreen.svg)](https://github.com/rowanterra/DiGiTerra/blob/main/LICENSE)
 ![Python 3.11 to 3.12](https://img.shields.io/badge/python-3.11%20to%203.12-forestgreen.svg)
 
-DiGiTerra is a Flask application for data exploration, preprocessing, model training, and inference on tabular data (CSV, Excel, and Parquet files). A desktop wrapper runs the same application on macOS, Windows, and Linux.
+DiGiTerra is a Flask application for data exploration, preprocessing, model training, and inference on tabular data (CSV, delimited text, Excel, and Parquet files). A desktop wrapper runs the same application on macOS, Windows, and Linux.
 
 ## Install and run
 
@@ -51,7 +51,7 @@ The prebuilt application contains the Python interpreter and every dependency.
 | Version pins and the install check | `docs/DEPENDENCIES.md` |
 | Accessibility | `docs/ACCESSIBILITY.md` |
 | Software and datasets that DiGiTerra uses, with references | `docs/ACKNOWLEDGEMENTS.md` and `THIRD_PARTY_NOTICES.md` |
-| Contributions and security reports | `CONTRIBUTING.md` and `SECURITY.md` |
+| Contributions, conduct, and security reports | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md` |
 
 ## Configuration
 

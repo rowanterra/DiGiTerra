@@ -1,4 +1,4 @@
-"""Tests for the fixes of the code review of 2026-12-21.
+"""Tests for the fixes of the pipeline audit of 2026-12-21.
 
 Each test checks a number, a row set, or a fold, not the wording of a note alone.
 """
@@ -419,6 +419,8 @@ def _as_format(frame, ext):
     buffer = io.BytesIO()
     if ext == "csv":
         buffer.write(frame.to_csv(index=False).encode())
+    elif ext in ("tsv", "txt"):
+        buffer.write(frame.to_csv(index=False, sep="\t").encode())
     elif ext == "parquet":
         frame.to_parquet(buffer, index=False, engine="pyarrow")
     else:
@@ -459,7 +461,7 @@ def _format_run(client, ext, frame, new):
     return upload, res, table[next(c for c in table.columns if c.startswith("Predicted"))].tolist()
 
 
-@pytest.mark.parametrize("ext", ["xlsx", "xlsm", "parquet"])
+@pytest.mark.parametrize("ext", ["tsv", "txt", "xlsx", "xlsm", "parquet"])
 def test_each_upload_format_trains_and_predicts_like_csv(client, ext):
     """Upload, training and prediction of new rows in one format give the numbers of the CSV run.
 

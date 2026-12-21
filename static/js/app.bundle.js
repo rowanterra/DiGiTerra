@@ -2079,9 +2079,9 @@ uploadForm.addEventListener('submit', async (e) => {
     
     // Validate file extension
     const fileName = fileInput.files[0].name.toLowerCase();
-    const accepted = ['.csv', '.xlsx', '.xlsm', '.parquet'];
+    const accepted = ['.csv', '.tsv', '.txt', '.xlsx', '.xlsm', '.parquet'];
     if (!accepted.some(ext => fileName.endsWith(ext))) {
-        alert('Accepted file types are .csv, .xlsx, .xlsm, and .parquet.');
+        alert('Accepted file types are .csv, .tsv, .txt, .xlsx, .xlsm, and .parquet.');
         return;
     }
     

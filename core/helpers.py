@@ -14,7 +14,10 @@ class FrameTooLarge(ValueError):
     """The file is larger than the reader is allowed to parse or keep."""
 
 
-TABLE_EXTENSIONS = {"csv", "xlsx", "xlsm", "parquet"}
+TABLE_EXTENSIONS = {"csv", "tsv", "txt", "xlsx", "xlsm", "parquet"}
+# Delimited text. A .tsv file is read with tabs. The separator of a .csv or .txt file
+# is detected from the first lines (comma, semicolon, tab, or vertical bar).
+TEXT_EXTENSIONS = {"csv", "tsv", "txt"}
 
 # A compressed container is measured before it is opened. Its decoded size may be
 # this many times the frame limit: sheet XML and Arrow buffers are larger than the
@@ -29,7 +32,7 @@ MAX_ZIP_MEMBERS = 10_000
 def _table_extension(filepath) -> str:
     ext = Path(str(filepath)).suffix.lower().lstrip(".")
     if ext not in TABLE_EXTENSIONS:
-        raise ValueError(f"Unsupported file type '.{ext}'. Accepted types: .csv, .xlsx, .xlsm, .parquet.")
+        raise ValueError(f"Unsupported file type '.{ext}'. Accepted types: .csv, .tsv, .txt, .xlsx, .xlsm, .parquet.")
     return ext
 
 
@@ -58,7 +61,7 @@ def estimate_decoded_bytes(filepath) -> int:
     row groups' uncompressed byte sizes from the footer. Nothing is decompressed.
     """
     ext = _table_extension(filepath)
-    if ext == "csv":
+    if ext in TEXT_EXTENSIONS:
         return int(Path(filepath).stat().st_size)
     if ext in ("xlsx", "xlsm"):
         import zipfile
@@ -217,10 +220,14 @@ def _csv_options(filepath) -> dict:
     return options
 
 
-def _read_csv(filepath, max_cells: int):
+def _read_csv(filepath, max_cells: int, tab_separated: bool = False):
     import pandas as pd
 
     opts = _csv_options(filepath)
+    if tab_separated:
+        # The extension states the separator, so a comma in a column name is kept.
+        opts["sep"] = "\t"
+        opts.pop("decimal", None)
     header = pd.read_csv(filepath, nrows=0, **opts)
     n_cols = len(header.columns)
     _check_width(n_cols, max_cells)
@@ -302,7 +309,7 @@ def _read_parquet(filepath, max_cells: int, max_decoded_bytes: int = 0):
 
 
 def read_table_bounded(filepath, max_cells: int = 0, max_frame_mb: float = 0):
-    """Read a CSV, Excel, or Parquet file without letting the parse exceed the cell budget.
+    """Read a delimited text, Excel, or Parquet file without letting the parse exceed the cell budget.
 
     A full read allocates before any size check can run, so the column count is
     taken from the header (CSV, Excel) or the schema (Parquet) first and the row
@@ -312,8 +319,8 @@ def read_table_bounded(filepath, max_cells: int = 0, max_frame_mb: float = 0):
     """
     ext = _table_extension(filepath)
     max_decoded = int(max_frame_mb * DECODED_BUDGET_FACTOR * 1024 * 1024) if max_frame_mb else 0
-    if ext == "csv":
-        data = _read_csv(filepath, max_cells)
+    if ext in TEXT_EXTENSIONS:
+        data = _read_csv(filepath, max_cells, tab_separated=ext == "tsv")
     elif ext in ("xlsx", "xlsm"):
         data = _read_excel(filepath, max_cells, max_decoded)
     else:
@@ -341,7 +348,7 @@ def with_prefix(path: str) -> str:
 
 
 def allowed_file(filename: str) -> bool:
-    """Return True when the filename extension is one of ALLOWED_EXTENSIONS (csv, xlsx, xlsm, parquet)."""
+    """Return True when the filename extension is one of ALLOWED_EXTENSIONS (csv, tsv, txt, xlsx, xlsm, parquet)."""
     from core.constants import ALLOWED_EXTENSIONS
 
     return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS

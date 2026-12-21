@@ -15,7 +15,7 @@ Usage:
     .venv/bin/python scripts/score_bundle.py BUNDLE.zip NEW_ROWS.csv [--out predictions.csv] [--trust-unsigned]
     .venv/bin/python scripts/score_bundle.py BUNDLE.zip --show    # print the manifest only
 
-Input: a csv, xlsx, xlsm, or parquet file with the feature columns the manifest
+Input: a csv, tsv, txt, xlsx, xlsm, or parquet file with the feature columns the manifest
 lists under model.features. Extra columns are ignored; missing ones stop the run.
 """
 

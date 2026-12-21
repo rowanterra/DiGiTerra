@@ -19,7 +19,7 @@
   // ---- explanations, one per control (plain language, one or two sentences)
   const HELP = {
     modeGroup: 'Guided uses default settings. Full shows additional model and preprocessing options in the same four steps. The choice is stored in this browser.',
-    file: 'A table with one header row. CSV, Excel (.xlsx, .xlsm) and Parquet are read. Nothing is sent anywhere except this server.',
+    file: 'A table with one header row. CSV, tab-separated text (.tsv), delimited text (.txt), Excel (.xlsx, .xlsm) and Parquet are read. Nothing is sent anywhere except this server.',
     detectionLimitRule: 'A laboratory reports a value below its detection limit as text, such as <0.5. Each such value is replaced with a number by this rule, so the column stays numeric. New rows at prediction follow the same rule.',
     target: 'The column the model predicts. A text column or a number with few distinct values is treated as a class. Other numbers are treated as a quantity to regress.',
     predictors: 'Columns used as model inputs. All columns except the target are used unless changed here. Identifier columns and anything that leaks the target should be removed.',

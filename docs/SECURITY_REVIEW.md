@@ -14,7 +14,7 @@ The rate limit is a token bucket per identity, or per address when there is none
 
 ## Uploads
 
-`.csv`, `.xlsx`, `.xlsm`, and `.parquet` files are accepted. `allowed_file` in `core/helpers.py` checks the extension, and `routes/upload.py` rejects anything else with a 400.
+`.csv`, `.tsv`, `.txt`, `.xlsx`, `.xlsm`, and `.parquet` files are accepted. `allowed_file` in `core/helpers.py` checks the extension, and `routes/upload.py` rejects anything else with a 400.
 
 Uploaded filenames pass through `werkzeug.utils.secure_filename` before the file is written under `UPLOAD_DIR`.
 
