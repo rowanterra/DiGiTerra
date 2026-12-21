@@ -577,7 +577,7 @@ all recorded metrics reproduced</code></pre>
   --input /path/to/data.xlsx --sheet Literature --target TREE \
   --features pH,Fe,Mn,Al,SO4 --keep-feature pH --stratify-col pH \
   --seed-start 0 --seed-count 30 --output-dir output --output-stem tree_robustness</code></pre>
-<p>The run writes <code>output/tree_robustness_per_seed.csv</code>, with one row per seed, model, and feature set, and <code>output/tree_robustness_summary.csv</code>. Thirty seeds are enough for a screen, and the finalist is then confirmed on an external validation dataset.</p>
+<p>The run writes <code>output/tree_robustness_per_seed.csv</code>, with one row per seed, model, and feature set, and <code>output/tree_robustness_summary.csv</code>. This example uses 30 seeds, and the summary file reports the spread across seeds. A model selected this way is evaluated on an independent dataset before conclusions about generalization are drawn.</p>
 
 <h2 id="code">Code map</h2>
 <details class="more"><summary>Where each part of the application is in the repository</summary>

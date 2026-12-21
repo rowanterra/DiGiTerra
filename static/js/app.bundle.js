@@ -6781,12 +6781,12 @@ processForm.addEventListener('submit', async (e) => {
     
     if (currentMode === 'automl') {
         // AutoML mode: set automatic defaults based on intensity level
-        // Rationale: Quick focuses on speed (minimal preprocessing), Long is comprehensive
+        // Quick and Long use the settings listed below.
         const intensitySelect = document.getElementById('automlIntensity');
         const intensity = intensitySelect ? intensitySelect.value : 'medium';
         
         if (intensity === 'quick') {
-            // Quick: Skip preprocessing that may not help, focus on fast hyperparameter optimization
+            // Quick: no feature selection or outlier removal; randomized search, 3 folds, 20 candidates
             featureSelectionMethod = 'none';
             featureSelectionK = '';
             outlierMethod = 'none';
@@ -6795,7 +6795,7 @@ processForm.addEventListener('submit', async (e) => {
             searchCVFolds = 3;
             searchNIter = 20;
         } else if (intensity === 'long') {
-            // Long: Comprehensive preprocessing + exhaustive search
+            // Long: RFE to 10 features, Isolation Forest outlier removal; grid search, 10 folds
             featureSelectionMethod = 'RFE';
             featureSelectionK = '10';
             outlierMethod = 'IsolationForest';
@@ -6804,7 +6804,7 @@ processForm.addEventListener('submit', async (e) => {
             searchCVFolds = 10;
             searchNIter = 100;
         } else {
-            // Medium: Balanced preprocessing with moderate search
+            // Medium: RFE to 10 features, Isolation Forest outlier removal; randomized search, 5 folds, 50 candidates
             featureSelectionMethod = 'RFE';
             featureSelectionK = '10';
             outlierMethod = 'IsolationForest';
@@ -8458,18 +8458,16 @@ function showInferenceForward() {
  * The five-step strip is not navigation. It stays inside the Modeling view and
  * reports where a run has got to.
  *
- * Everything is built from the page that is already there. The mode sections keep
- * their markup, their element ids and their listeners; nodes are moved, never
- * rebuilt, so nothing that reads a control by id is affected. The chosen model is read
+ * The rail reuses existing navigation and control nodes. The mode sections keep
+ * their markup, element ids, and listeners, and nodes are moved rather than
+ * rebuilt, so code that reads a control by id is not affected. The chosen model is read
  * from the model <select> elements rather than from a second list, so it cannot
  * drift from the registry. Depends on core.js.
  */
 
 /* eslint-disable no-unused-vars */
 
-// The five steps of a run, in order. The names match what the rest of the page
-// calls them, so a person reading the strip and a person reading the tabs see
-// the same words.
+// The five steps of a run, in order. Step labels match the page navigation.
 const RUN_STEPS = [
     { key: 'upload', label: 'Data' },
     { key: 'preprocess', label: 'Preprocessing' },
@@ -8517,10 +8515,8 @@ function narrativeTaskKey() {
 /**
  * The model select the choices list reads.
  *
- * The task comes from the recorded choice rather than from which select happens to
- * be on screen. Picking by visibility made the count follow the page: on Modeling a
- * classification select was visible and the chip read 23, and on Documentation
- * nothing was visible so the first entry won and the same session read 31.
+ * The task is read from outputType1. Visibility does not reliably identify the
+ * task, because the visible select depends on the page that is open.
  */
 function narrativeActiveSelect() {
     const byTask = MODEL_SELECTS[narrativeCurrentMode()] || {};

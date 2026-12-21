@@ -15,7 +15,7 @@ Indicators are the input columns. Targets are the output columns to predict or c
 
 ## Regression stability across seeds
 
-`python_scripts/preprocessing/evaluate_regression_robustness.py` repeats the train/test split and cross-validation over a set of seeds, keeps the split consistent within each seed, and writes per-seed metrics for every model and feature-set combination together with aggregate statistics (median, mean, standard deviation, and 95% empirical interval). A run of 30 seeds is a reasonable screen. The finalist is then confirmed on an external validation dataset.
+`python_scripts/preprocessing/evaluate_regression_robustness.py` repeats the train/test split and cross-validation over a set of seeds, keeps the split consistent within each seed, and writes per-seed metrics for every model and feature-set combination together with aggregate statistics (median, mean, standard deviation, and 95% empirical interval). The guide example uses 30 seeds, and the summary file reports the spread across seeds. A model selected this way is evaluated on an independent dataset before conclusions about generalization are drawn.
 
 ```bash
 python python_scripts/preprocessing/evaluate_regression_robustness.py \

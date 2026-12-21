@@ -32,8 +32,8 @@ every registered estimator and compares its predictions before and after the rou
 import (`POST /import-bundle`) is on in the desktop build and off in the container unless
 `DIGITERRA_ALLOW_BUNDLE_IMPORT` is set.
 
-A fitted model read from a bundle is not refitted, so the bundle's predictions do not depend
-on the processor that trained the model. Retraining reproduces a run on the same type of processor. Tree models grown to full depth (random
+Loading a bundle does not refit the model. Agreement of predictions before and after the round trip
+was checked in the environments that the round-trip records name. The recorded reruns that agreed used matching data, package versions, seeds, and processor types. Tree models grown to full depth (random
 forest, extra trees, bagging) can resolve exact ties between splits differently on
 x86_64 and arm64, because the Apple silicon build of scikit-learn fuses multiplies and
 adds, so a retrained RF, ExtraTrees or Bagging model can differ between an Intel machine

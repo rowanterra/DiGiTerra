@@ -5,7 +5,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Found by an audit of 2026-12-19 that trained probe files through the training function and laid the figures of three runs side by side. Regression tests are in `tests/unit/test_fixes_2026_12_19.py`.
+The audit of 2026-12-19 identified the changes below. Regression tests are in `tests/unit/test_fixes_2026_12_19.py`.
 
 ### Added
 

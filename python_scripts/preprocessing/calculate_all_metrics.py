@@ -1,6 +1,6 @@
 """
 Metric calculation for classification, regression, and clustering.
-This module ensures all relevant scikit-learn statistics are calculated and available for export.
+Computes the classification, regression, and clustering metrics with scikit-learn for display and export.
 """
 
 import logging

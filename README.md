@@ -28,7 +28,7 @@ Tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg py
 
 ## Desktop application without a terminal
 
-The prebuilt application contains the Python interpreter and every dependency.
+The prebuilt application includes Python and the Python packages that DiGiTerra uses. The web view requirements of the operating system, listed under Install and run, still apply.
 
 | Platform | Steps |
 |----------|-------|

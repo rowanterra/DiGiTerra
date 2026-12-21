@@ -2103,12 +2103,12 @@ processForm.addEventListener('submit', async (e) => {
     
     if (currentMode === 'automl') {
         // AutoML mode: set automatic defaults based on intensity level
-        // Rationale: Quick focuses on speed (minimal preprocessing), Long is comprehensive
+        // Quick and Long use the settings listed below.
         const intensitySelect = document.getElementById('automlIntensity');
         const intensity = intensitySelect ? intensitySelect.value : 'medium';
         
         if (intensity === 'quick') {
-            // Quick: Skip preprocessing that may not help, focus on fast hyperparameter optimization
+            // Quick: no feature selection or outlier removal; randomized search, 3 folds, 20 candidates
             featureSelectionMethod = 'none';
             featureSelectionK = '';
             outlierMethod = 'none';
@@ -2117,7 +2117,7 @@ processForm.addEventListener('submit', async (e) => {
             searchCVFolds = 3;
             searchNIter = 20;
         } else if (intensity === 'long') {
-            // Long: Comprehensive preprocessing + exhaustive search
+            // Long: RFE to 10 features, Isolation Forest outlier removal; grid search, 10 folds
             featureSelectionMethod = 'RFE';
             featureSelectionK = '10';
             outlierMethod = 'IsolationForest';
@@ -2126,7 +2126,7 @@ processForm.addEventListener('submit', async (e) => {
             searchCVFolds = 10;
             searchNIter = 100;
         } else {
-            // Medium: Balanced preprocessing with moderate search
+            // Medium: RFE to 10 features, Isolation Forest outlier removal; randomized search, 5 folds, 50 candidates
             featureSelectionMethod = 'RFE';
             featureSelectionK = '10';
             outlierMethod = 'IsolationForest';

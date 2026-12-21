@@ -5,8 +5,9 @@ number might be from the truth. Split conformal gives an interval: the absolute
 residuals on the validation rows are measured, their (1 - alpha) quantile is kept,
 and every later prediction carries that half-width. The interval covers the truth
 for at least 1 - alpha of new rows, provided those rows are exchangeable with the
-validation rows. That proviso is the whole of the method's weakness, and the
-novelty score in applicability.py is what checks it.
+validation rows. Group dependence and temporal drift can invalidate that
+assumption. The novelty score in applicability.py detects some unusual feature
+rows, and the score does not establish exchangeability or coverage.
 
 A classifier that reports probabilities needs none of this: the probability is the
 per-row statement, and it is written out beside the prediction. A classifier without

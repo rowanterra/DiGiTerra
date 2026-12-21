@@ -7,8 +7,9 @@ same weight.
 
 LogTarget has the interface of a scaler (fit, transform, inverse_transform), so
 the pipelines use it wherever they use the target scaler. The model is fitted in
-log units, and each prediction is converted back, so every metric, figure,
-interval and prediction file is in the units of the data.
+log units, and each prediction is converted back. Predictions, intervals, and
+reported error metrics are in the units of the data. Explanation plots (partial
+dependence, SHAP) state their output scale.
 
 The request names the transform in the scaler kind: "log:standard" is log10
 followed by the standard scaler, and "log:none" is log10 alone.

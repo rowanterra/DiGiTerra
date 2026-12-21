@@ -92,10 +92,8 @@ def apply_estimator_params(model):
 
 # ---------------------------------------------------------------------------
 # The estimator a trainer builds from an empty form. The guided page's Default
-# column shows these values, because a blank field leaves the trainer's value in
-# place and several trainers set values other than scikit-learn's (a gradient
-# boosting regressor with absolute_error loss, a random forest regressor with
-# max_features "sqrt", an MLP with max_iter 10000). Every pipeline calls
+# column shows these values, because the table reads the estimator that the
+# trainer builds and a blank field leaves that value in place. Every pipeline calls
 # apply_estimator_params before it reads the data, so a capture there returns the
 # built estimator without fitting anything.
 

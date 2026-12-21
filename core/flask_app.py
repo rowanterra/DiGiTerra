@@ -79,8 +79,8 @@ def _ensure_session_cookie():
         g.session_id = existing
         g.new_session_id = None
     else:
-        # A cookie the server never issued gets replaced rather than trusted, so a
-        # crafted value cannot name another session's storage or output directory.
+        # A cookie that is not 32 lowercase hexadecimal characters is replaced, so a
+        # crafted value cannot name a path outside the session storage or output directory.
         new_id = uuid.uuid4().hex
         g.session_id = new_id
         g.new_session_id = new_id
