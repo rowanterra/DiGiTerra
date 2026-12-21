@@ -14,7 +14,8 @@ import pandas as pd
 from werkzeug.utils import secure_filename
 
 from core.constants import MAX_CELLS, MAX_FRAME_MB
-from core.helpers import FrameTooLarge
+from core.helpers import FrameTooLarge, estimate_decoded_bytes
+from core.state import MemoryBudgetExceeded, get_session_id, reserve_transient
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
 from python_scripts.helpers import prediction, preprocess_data
 from python_scripts.plotting.plot_feature_map import MAP_FILE, plot_feature_map
@@ -53,6 +54,14 @@ def run_predict(
     stored_filename = f"{unique_prefix}_{safe_filename_str}"
     filepath = os.path.join(upload_folder, stored_filename)
     file.save(filepath)
+    # The total held by the server is checked before the parse, as for an upload.
+    try:
+        reserve_transient(get_session_id(), estimate_decoded_bytes(filepath))
+    except MemoryBudgetExceeded as e:
+        os.remove(filepath)
+        return ({"error": str(e)}, 429)
+    except Exception as e:  # unreadable container; the parser gives the specific message
+        logger.debug("Decoded-size estimate unavailable for %s: %s", stored_filename, e)
     try:
         data = read_table_isolated(filepath, max_cells=MAX_CELLS, max_frame_mb=MAX_FRAME_MB)
     except FrameTooLarge as e:

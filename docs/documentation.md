@@ -148,7 +148,7 @@ Upload and memory limits
 | `DIGITERRA_MAX_CELLS` | `5000000` | `200000000` | Most cells the reader parses from one file. |
 | `DIGITERRA_MAX_FRAME_MB` | `256` | `4096` | Largest parsed table in memory, in MB. |
 | `DIGITERRA_MAX_TOTAL_FRAME_MB` | `1024` | `0` | Total memory for parsed tables across sessions, in MB. |
-| `DIGITERRA_MAX_SESSIONS` | `32` | same | Most sessions kept at once. |
+| `DIGITERRA_MAX_SESSIONS` | `32` | same | Most sessions kept in memory at once. A session record on disk stays after its session leaves memory. |
 
 Training limits
 

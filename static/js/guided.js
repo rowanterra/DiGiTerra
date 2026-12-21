@@ -199,11 +199,18 @@
     $('uploadStatus').textContent = 'Uploading ' + f.name + '.';
     const fd = new FormData(); fd.append('file', f);
     const limitRule = $('detectionLimitRule');
-    if (limitRule) fd.append('detectionLimitRule', limitRule.value);
+    // No rule is preset. With no rule, the upload counts the values and replaces none.
+    if (limitRule && limitRule.value) fd.append('detectionLimitRule', limitRule.value);
     try {
       const r = await fetch(API + '/upload', { method: 'POST', headers: csrfHeaders(), body: fd });
       const j = await r.json();
       if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
+      if (j.detection_limit_count > 0) {
+        $('uploadStatus').textContent = '';
+        showError(String(j.detection_limits_note || '').replace(/\s*Select the rule for these values on Model Preprocessing\.?\s*$/, '') + ' Select a rule for these values under the file, then upload the file again.');
+        limitRule.focus();
+        return;
+      }
       state.columns = j.columns;
       let t;
       try { t = await getJSON('/column-types'); } catch (e2) { throw new Error('The file was received, but its columns could not be read. ' + e2.message); }

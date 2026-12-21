@@ -49,13 +49,15 @@ class _IgnoreUnsupportedResult(logging.Filter):
 logging.getLogger("pywebview").addFilter(_IgnoreUnsupportedResult())
 
 
-def resolve_download_source(output_dir, filename: str) -> Path | None:
+def resolve_download_source(output_dir, filename: str, session: str | None = None) -> Path | None:
     """Return the file to save for a name sent by the page, or None.
 
     The server writes each session's files to output_dir/<session_id>/, and the
     page sends only the file name. The name is looked up at the root of
-    output_dir first and then in the session folders, newest copy first. Every
-    candidate is resolved and must be inside output_dir.
+    output_dir first and then in the folder of ``session``. A file of another
+    session is not returned. With no session given, as in a script, the newest
+    copy in any session folder is returned. Every candidate is resolved and
+    must be inside output_dir.
     """
     base = Path(output_dir).resolve()
 
@@ -76,6 +78,13 @@ def resolve_download_source(output_dir, filename: str) -> Path | None:
     name = Path(filename).name
     if "/" in filename or "\\" in filename or name in ("", ".", ".."):
         logging.error("Download source not found: %s", direct)
+        return None
+    if session:
+        # The folder of the session of this window, and no other session's folder.
+        own = (base / session / name).resolve()
+        if inside(own) and own.is_file():
+            return own
+        logging.error("Download source not found in the session folder: %s", name)
         return None
     candidates = []
     for folder in base.iterdir():
@@ -113,7 +122,9 @@ class DesktopApi:
             # filename arrives from page JavaScript. Path's / operator discards the
             # base when the right operand is absolute, so an unchecked value here
             # would copy any file the user can read to wherever the dialog points.
-            source_path = resolve_download_source(self._output_dir, filename)
+            from python_scripts import config
+
+            source_path = resolve_download_source(self._output_dir, filename, config.last_session_scope())
             if source_path is None:
                 return False
 

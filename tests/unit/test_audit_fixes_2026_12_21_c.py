@@ -2,6 +2,7 @@
 
 import io
 import logging
+import os
 import time
 import uuid
 
@@ -198,3 +199,98 @@ def test_every_help_entry_of_the_main_page_names_a_control():
     )
     assert len(keys) > 10
     assert [k for k in keys if f'id="{k}"' not in pages and f"'{k}'" not in pages] == []
+
+
+# --- one session cannot read another session ---------------------------------------
+
+
+def _second_client():
+    other = app.test_client()
+    other.set_cookie("digiterra_session", uuid.uuid4().hex)
+    return other
+
+
+def test_a_second_session_cannot_download_or_read_the_files_of_the_first(client):
+    frame = pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0], "b": [2.0, 4.0, 3.0, 5.0]})
+    data = {"file": (io.BytesIO(frame.to_csv(index=False).encode()), "x.csv")}
+    assert client.post("/upload", data=data, content_type="multipart/form-data").status_code == 200
+    r = client.post("/correlationMatrices", json={"colsIgnore": "all"})
+    assert r.status_code == 200, r.get_json()
+    assert client.get("/download/correlation_matrices.xlsx").status_code == 200
+    first = client.get_cookie("digiterra_session").value
+    other = _second_client()
+    assert other.get("/download/correlation_matrices.xlsx").status_code == 404
+    for path in (
+        f"/download/../{first}/correlation_matrices.xlsx",
+        f"/download/%2e%2e/{first}/correlation_matrices.xlsx",
+        f"/user-visualizations/../{first}/correlation_matrices.xlsx",
+        f"/download/{first}/correlation_matrices.xlsx",
+    ):
+        assert other.get(path).status_code in (400, 404), path
+    # The second session has no data, so its own requests find none of the first session's rows.
+    assert other.post("/correlationMatrices", json={"colsIgnore": "all"}).status_code == 400
+    assert other.post("/preprocess", json={"indicators": [0], "predictors": [1]}).status_code == 400
+
+
+def test_a_run_answers_only_the_session_that_started_it(client):
+    frame = _year_headers()
+    assert (
+        client.post("/upload", data={"file": (_xlsx(frame), "x.xlsx")}, content_type="multipart/form-data").status_code
+        == 200
+    )
+    body = {"indicators": [0, 1, 2], "predictors": [3], "stratify": 0, "outputType": "Regressor"}
+    assert client.post("/preprocess", json=body).status_code == 200
+    request = _request([0, 1, 2], [3], "Linear", imputeStrategy="mean", dropMissing="indicator", filename="x.xlsx")
+    run = client.post("/process", json=request).get_json()["session_id"]
+    assert _second_client().get(f"/progress/{run}").status_code == 404
+    for _ in range(480):
+        if get_result(run) is not None:
+            break
+        time.sleep(0.25)
+
+
+def test_desktop_save_reads_the_folder_of_its_own_session_only(tmp_path):
+    from core.desktop import resolve_download_source
+
+    for name in ("mine", "theirs"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "theirs" / "predictions.csv").write_text("other", encoding="utf-8")
+    assert resolve_download_source(tmp_path, "predictions.csv", session="mine") is None
+    (tmp_path / "mine" / "predictions.csv").write_text("own", encoding="utf-8")
+    newer = time.time() + 600
+    os.utime(tmp_path / "theirs" / "predictions.csv", (newer, newer))
+    found = resolve_download_source(tmp_path, "predictions.csv", session="mine")
+    assert found is not None and found.read_text(encoding="utf-8") == "own"
+
+
+# --- second report: limits and exports -------------------------------------------
+
+
+def test_a_file_of_new_rows_is_checked_against_the_total_memory_limit(client, monkeypatch):
+    from core import state
+
+    frame = pd.DataFrame({"a": np.arange(40000.0), "b": np.arange(40000.0)})
+    monkeypatch.setattr(state, "MAX_TOTAL_FRAME_MB", 0.0001)
+    data = {"predictFile": (io.BytesIO(frame.to_csv(index=False).encode()), "new.csv")}
+    r = client.post("/predict", data=data, content_type="multipart/form-data")
+    assert r.status_code == 429, r.get_json()
+
+
+def test_additional_information_workbook_keeps_text_as_text_and_numbers_as_written(client):
+    import openpyxl
+
+    rows = [["tab", "\t=1+1"], ["minus", "-5"], ["formula", "=2+2"]]
+    r = client.post("/downloadAdditionalInfo", json={"table_data": rows})
+    assert r.status_code == 200, r.get_json()
+    got = client.get("/download/" + r.get_json()["filename"])
+    book = openpyxl.load_workbook(io.BytesIO(got.data))
+    values = {row[0].value: row[1] for row in book.active.iter_rows(min_row=2)}
+    assert values["tab"].value.startswith("'") and values["formula"].value.startswith("'")
+    assert values["minus"].value == "-5"
+    assert not [c for c in values.values() if c.data_type == "f"]
+
+
+def test_performance_workbook_options_write_text_as_text():
+    from python_scripts.helpers import _WORKBOOK_OPTIONS
+
+    assert _WORKBOOK_OPTIONS["strings_to_formulas"] is False

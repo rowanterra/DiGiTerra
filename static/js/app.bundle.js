@@ -2246,6 +2246,8 @@ uploadForm.addEventListener('submit', async (e) => {
         window.uploadDetectionLimitNote = data.detection_limits_note || '';
         // Cells such as <0.5 wait for a rule chosen on Model Preprocessing.
         window.uploadDetectionLimitCount = Number(data.detection_limit_count) || 0;
+        // A new file starts with no rule chosen.
+        if (window.resetDetectionLimitRule) window.resetDetectionLimitRule();
 
         // show the divs for preprocessing and selecting targets, indicators, output type, etc
         let columnDiv = document.getElementById('columnsection');
@@ -2314,6 +2316,7 @@ uploadForm.addEventListener('submit', async (e) => {
                     ${data.total_cells ? `<tr><th>Total cells</th><td>${data.total_cells.toLocaleString()}</td></tr>` : ''}
                 </tbody>
             </table>
+            ${data.detection_limits_note ? `<p class="upload-detection-note">${escapeHtml(String(data.detection_limits_note))}</p>` : ''}
             ${warningsHtml}
         `
 
@@ -4497,9 +4500,13 @@ function syncPreprocessLinks() {
 /** A finding sentence; `panelKey` names the panel its change link toggles. */
 /* Values such as <0.5 need a replacement rule before the run. The choice starts
    empty, so no rule is applied without a person picking one. */
+let chosenDetectionLimitRule = '';
+window.resetDetectionLimitRule = () => { chosenDetectionLimitRule = ''; };
 function detectionLimitLine() {
+    // The findings are drawn again after a change on this page, such as another
+    // scaler. The chosen rule is kept in chosenDetectionLimitRule across the redraw.
     const previous = document.getElementById('preprocessDetectionLimitRule');
-    const keep = previous ? previous.value : '';
+    const keep = previous ? previous.value : chosenDetectionLimitRule;
     const line = document.createElement('div');
     line.className = 'preprocess-finding detection-limit-line';
     line.innerHTML = `<label for="preprocessDetectionLimitRule">Values below a detection limit</label>
@@ -4516,6 +4523,7 @@ function detectionLimitLine() {
     select.value = keep;
     if (!select.value) select.selectedIndex = 0;
     select.addEventListener('change', () => {
+        chosenDetectionLimitRule = select.value;
         line.querySelector('#preprocessDetectionLimitError').textContent = '';
         select.removeAttribute('aria-invalid');
     });
@@ -10623,19 +10631,19 @@ function stopModelRun() {
         predictors: 'The column the model predicts, as a letter. A text column or a number with few distinct values is treated as a class. Other numbers are treated as a quantity.',
         useTransformer: 'Text columns cannot enter an estimator as they are. One-hot encoding turns each text value into its own 0/1 column. The page detects text columns itself. This setting overrides the detection.',
         transformerColumn: 'The text columns to one-hot encode, as letters.',
-        imputeStrategy: 'What to do with a blank in a modeling column. The row is removed, or the blank is filled with the column mean, median or mode of the training rows.',
+        imputeStrategy: 'What to do with a blank in a modeling column. The row is removed, or the blank is filled with the column mean or median of the training rows, with 0, or with 0.01.',
         zeroHandle: 'What to do with zeros in the modeling columns, for data where zero means not measured: keep them, remove the rows, or fill them.',
         scalingYesNo: 'Keeps the mix of one column the same in both halves of the split. A rare class or a site is then not left out of the test rows by chance.',
         specificVariableSelect: 'The column whose mix the split preserves.',
         quantileBins: 'A numeric column is stratified by binning it first: equal-count quantiles, or thresholds typed in the box.',
-        scaler: 'Rescales the features before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, min-max maps to 0 to 1, and robust uses the median and quartiles.',
+        scaler: 'Rescales the features before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, quantile maps the values to a uniform distribution, and robust uses the median and quartiles.',
         seedValue: 'The seed for random steps, written to the run record. The same seed, settings, data and package versions give the same split.',
         trainSize: 'The fraction of rows the model is fitted on. The rest is held out as the test set. 0.80 keeps one row in five for testing.',
         testSize: 'The fraction held out for the test score. It follows the train size.',
         simpleClassModels: 'The estimator to fit, from scikit-learn. Every model in the list is trained through the same route.',
         simpleNModels: 'The estimator to fit, from scikit-learn. Every model in the list is trained through the same route.',
-        simpleClusterModels: 'The clustering method. The number of groups is a setting of the model.',
-        units: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
+        simpleClModels: 'The clustering method. The number of groups is a setting of the model.',
+        unitName: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
         sigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
         predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
     };
@@ -10689,7 +10697,7 @@ function stopModelRun() {
         n_clusters: 'Number of groups to form.',
         n_init: 'How many times the clustering is started from new centers. The best run is kept.',
         init: 'How the starting centres of a clustering model are chosen. For gradient boosting, the estimator of the first prediction.',
-        eps: 'Neighbourhood radius of DBSCAN.',
+        eps: 'Neighbourhood radius of DBSCAN. For a LARS model, the machine precision of the computation.',
         min_samples: 'Rows a neighbourhood needs to form a core point.',
         loss: 'The loss the model minimizes.',
         n_components: 'Number of components kept.',
@@ -10753,7 +10761,9 @@ function stopModelRun() {
             const ctl = document.getElementById(id);
             if (!ctl) return;
             // Buttons get no hover tip: an open tip would sit over the button.
-            const label = document.querySelector('label[for="' + id + '"]');
+            // A control without a label of its own is named by a heading (aria-labelledby).
+            const named = ctl.getAttribute('aria-labelledby');
+            const label = document.querySelector('label[for="' + id + '"]') || (named ? document.getElementById(named) : null);
             if (label) attachHelp(label, HELP[id], ctl);
         });
         // A label or heading that carries its explanation in the markup as

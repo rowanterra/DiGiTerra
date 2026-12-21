@@ -129,10 +129,11 @@
     <h2 id="h1s" tabindex="-1">1. Upload a table</h2>
     <div class="body">
       <form id="uploadForm">
-        <label class="block" for="file">CSV, Excel or Parquet file</label>
+        <label class="block" for="file">CSV, TSV, TXT, Excel or Parquet file</label>
         <input type="file" id="file" name="file" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.parquet" required>
         <label class="block" for="detectionLimitRule">Values below a detection limit, such as &lt;0.5</label>
         <select id="detectionLimitRule" name="detectionLimitRule">
+          <option value="" selected>-- Select an option --</option>
           <option value="half">Replace with half the limit</option>
           <option value="limit">Replace with the limit</option>
           <option value="zero">Replace with 0</option>

@@ -56,6 +56,8 @@ uploadForm.addEventListener('submit', async (e) => {
         window.uploadDetectionLimitNote = data.detection_limits_note || '';
         // Cells such as <0.5 wait for a rule chosen on Model Preprocessing.
         window.uploadDetectionLimitCount = Number(data.detection_limit_count) || 0;
+        // A new file starts with no rule chosen.
+        if (window.resetDetectionLimitRule) window.resetDetectionLimitRule();
 
         // show the divs for preprocessing and selecting targets, indicators, output type, etc
         let columnDiv = document.getElementById('columnsection');
@@ -124,6 +126,7 @@ uploadForm.addEventListener('submit', async (e) => {
                     ${data.total_cells ? `<tr><th>Total cells</th><td>${data.total_cells.toLocaleString()}</td></tr>` : ''}
                 </tbody>
             </table>
+            ${data.detection_limits_note ? `<p class="upload-detection-note">${escapeHtml(String(data.detection_limits_note))}</p>` : ''}
             ${warningsHtml}
         `
 

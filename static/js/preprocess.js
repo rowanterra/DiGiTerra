@@ -1838,9 +1838,13 @@ function syncPreprocessLinks() {
 /** A finding sentence; `panelKey` names the panel its change link toggles. */
 /* Values such as <0.5 need a replacement rule before the run. The choice starts
    empty, so no rule is applied without a person picking one. */
+let chosenDetectionLimitRule = '';
+window.resetDetectionLimitRule = () => { chosenDetectionLimitRule = ''; };
 function detectionLimitLine() {
+    // The findings are drawn again after a change on this page, such as another
+    // scaler. The chosen rule is kept in chosenDetectionLimitRule across the redraw.
     const previous = document.getElementById('preprocessDetectionLimitRule');
-    const keep = previous ? previous.value : '';
+    const keep = previous ? previous.value : chosenDetectionLimitRule;
     const line = document.createElement('div');
     line.className = 'preprocess-finding detection-limit-line';
     line.innerHTML = `<label for="preprocessDetectionLimitRule">Values below a detection limit</label>
@@ -1857,6 +1861,7 @@ function detectionLimitLine() {
     select.value = keep;
     if (!select.value) select.selectedIndex = 0;
     select.addEventListener('change', () => {
+        chosenDetectionLimitRule = select.value;
         line.querySelector('#preprocessDetectionLimitError').textContent = '';
         select.removeAttribute('aria-invalid');
     });
