@@ -3945,7 +3945,7 @@ body.dark-mode .dg-flow-figure .dg-flow { padding: 8px; }
 .dg-tag--stop  { fill: var(--doc-stop, #6b2e2e); }
 
 .dg-data,
-.dg-decision { fill: var(--doc-paper); stroke: var(--doc-ink); stroke-width: 1; }
+.dg-branch { fill: var(--doc-paper); stroke: var(--doc-ink); stroke-width: 1; }
 .dg-terminal { fill: var(--doc-paper); stroke: var(--doc-stop, #6b2e2e);
                stroke-width: 1; stroke-dasharray: 5 4; }
 

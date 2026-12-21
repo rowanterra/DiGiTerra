@@ -1439,7 +1439,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         result["data_checks"]["forced"] = forced
         result["data_checks"]["override_reason"] = override_reason if allow_unsafe else None
         # A run trained past a blocking finding is labeled here and in the model card.
-        result["data_checks"]["decision_use"] = "not valid for decision use" if forced else "no blocking findings"
+        result["data_checks"]["status"] = "less valid for conclusion making" if forced else "no blocking findings"
         result["target_transform"] = "log10" if locals().get("target_transform") == "log" else "none"
         result["detection_limits_note"] = describe_detection_limits(store.get("detection_limits"))
         result["baseline"] = baseline_info

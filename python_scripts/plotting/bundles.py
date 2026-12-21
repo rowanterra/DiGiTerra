@@ -389,7 +389,7 @@ def plot_classification_bundle(art: dict, svctrue: bool):
     # RocCurveDisplay.from_estimator takes a binary classifier only. On a three-class
     # target it raised, the warning was logged, and roc_curve.png was never written,
     # so the page asked for a file that did not exist and drew its alt text instead.
-    # The micro-average is what the option names: every one-against-rest decision
+    # The micro-average is what the option names: every one-against-rest score
     # pooled into a single curve, which is defined for any number of classes.
     if y_score is not None:
         if len(classes) == 2:

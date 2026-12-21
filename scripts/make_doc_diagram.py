@@ -56,7 +56,7 @@ def box(cx, cy, text, w=BOX_W, cls="dg-data", size=13, stadium=False):
 
 def diamond(cx, cy, text):
     pts = f"{cx},{cy - DIA_H / 2:g} {cx + DIA_W / 2:g},{cy:g} {cx},{cy + DIA_H / 2:g} {cx - DIA_W / 2:g},{cy:g}"
-    add(f'  <polygon class="dg-decision" points="{pts}"/>')
+    add(f'  <polygon class="dg-branch" points="{pts}"/>')
     add(f'  <text class="dg-label" x="{cx:g}" y="{cy:g}" font-size="12">{escape(text)}</text>')
 
 
@@ -95,7 +95,7 @@ add(
     "takes and the right lane holds the steps the application takes. A shaded band behind "
     "each group of steps names the page they belong to: Upload, Data Exploration, Model "
     "Preprocessing, Modeling, and Inference on New Data. Rectangles are steps and diamonds "
-    "are decisions. A blocking data check stops the run, a run with no free training slot "
+    "are branch points. A blocking data check stops the run, a run with no free training slot "
     "is queued, and a prediction file whose columns do not match is refused.</desc>"
 )
 add("  <defs>")
@@ -213,7 +213,7 @@ CSS = """
 .dg-tag--stop  { fill: var(--doc-stop, #6b2e2e); }
 
 .dg-data,
-.dg-decision { fill: var(--doc-paper); stroke: var(--doc-ink); stroke-width: 1; }
+.dg-branch { fill: var(--doc-paper); stroke: var(--doc-ink); stroke-width: 1; }
 .dg-terminal { fill: var(--doc-paper); stroke: var(--doc-stop, #6b2e2e);
                stroke-width: 1; stroke-dasharray: 5 4; }
 

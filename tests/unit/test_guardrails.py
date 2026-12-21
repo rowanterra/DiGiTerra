@@ -107,7 +107,7 @@ def test_training_request_honors_the_block_and_the_override(allow_unsafe, expect
         assert "error" not in result
         checks = result["data_checks"]
         assert checks["allow_unsafe"] is True and checks["forced"] is True
-        assert checks["decision_use"] == "not valid for decision use"
+        assert checks["status"] == "less valid for conclusion making"
         assert checks["override_reason"].startswith("leak column")
         assert any(f["code"] == "target_leakage" for f in checks["blocking"])
 
@@ -145,7 +145,7 @@ def test_forced_run_is_labeled_in_the_model_card():
         },
     }
     card = render_model_card(manifest)
-    assert "not valid for decision use" in card
+    assert "less valid for conclusion making" in card
     assert "known proxy kept" in card
 
 
