@@ -7478,6 +7478,9 @@ function renderRunNotes(data) {
 }
 
 function processModelResult(data, unitStr = '', predictorCols = [], hyperparameters = {}) {
+    // The units are text that a person typed. They go into table HTML below, so the
+    // markup characters are escaped here, once, for every use in this function.
+    unitStr = escapeHtml(unitStr);
     if (typeof narrativeSetStep === 'function') narrativeSetStep('results');
     // The way on shows once there is a model to apply, inside the results panel.
     // Queued rather than called: the panel this appends to is revealed by the render
@@ -8672,6 +8675,12 @@ const NEXT_SOURCE = {
     modeling: 'continueToInferenceButton',
 };
 
+// The type shown on the file tile: the extension of the uploaded file, in capitals.
+function narrativeFileType(name) {
+    const match = /\.([A-Za-z0-9]{2,7})\s*(\.\.\.)?$/.exec(String(name || ''));
+    return match ? match[1].toUpperCase() : 'FILE';
+}
+
 function narrativeNextSource() {
     const active = document.querySelector('#narrativeNav .tab-button.active');
     const id = active ? NEXT_SOURCE[active.dataset.tab] : null;
@@ -8838,7 +8847,7 @@ function narrativeRefreshData() {
     const columns = narrativeColumnLine();
     body.innerHTML = `
         <div class="narrative-item narrative-item-data">
-            <span class="narrative-tile">CSV</span>
+            <span class="narrative-tile">${escapeHtml(narrativeFileType(name))}</span>
             <div>
                 <strong>${escapeHtml(name)}</strong>
                 <button type="button" class="narrative-replace" id="narrativeReplaceFile">Replace</button>
@@ -9268,6 +9277,7 @@ predictionForm.addEventListener('submit', async (e) => {
             showUncertaintyLine(data.uncertainty_summary)
             showDetectionLimitLine(data.detection_limits_note)
             showCappingLine(data.outlier_capping_note)
+            showPredictionNotes(data.prediction_notes)
             if (data.model_type !== 'cluster') showCheckBlock(data.check)
             // The example rows were drawn from a known species each, so the page can
             // say how many came back the way they were drawn. Only for those rows:
@@ -9543,6 +9553,18 @@ function showCappingLine(note) {
     line.id = 'outlierCappingSummary'
     line.textContent = String(note)
     host.appendChild(line)
+}
+
+/** One line for each note on how the predictions of this request were made. */
+function showPredictionNotes(notes) {
+    const host = inferenceNoteHost()
+    if (!host || !Array.isArray(notes)) return
+    notes.forEach((note) => {
+        const line = document.createElement('span')
+        line.className = 'prediction-note'
+        line.textContent = String(note)
+        host.appendChild(line)
+    })
 }
 
 function showUncertaintyLine(summary) {

@@ -36,6 +36,10 @@ OBJECT_KEYS = (
     "model",
     "X_scaler",
     "y_scaler",
+    # The interval record and the novelty record are objects, not JSON. Without
+    # them a reloaded session predicts with no interval and no novelty columns.
+    "conformal",
+    "applicability",
 )
 META_NAME = "meta.json"
 FRAME_NAME = "data.parquet"

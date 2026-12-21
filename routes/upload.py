@@ -27,7 +27,14 @@ from core.constants import (
 from core.helpers import FrameTooLarge, allowed_file, estimate_decoded_bytes
 from core.state import MemoryBudgetExceeded, admit_frame, get_session_id, get_session_storage, reserve_frame
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
-from python_scripts.preprocessing.detection_limits import apply_detection_limits, describe, parse_rule
+from python_scripts.preprocessing.detection_limits import (
+    PENDING_KEY,
+    apply_detection_limits,
+    describe,
+    describe_pending,
+    parse_rule,
+    scan_detection_limits,
+)
 from python_scripts.reporting.bundle import sha256_file
 
 bp = Blueprint("upload", __name__)
@@ -144,13 +151,22 @@ def upload_file():
                 new_columns.append(col)
         data.columns = new_columns
 
-    # Cells such as "<0.5" become numbers by the rule the form sent, so the column stays numeric.
-    try:
-        detection_rule = parse_rule(request.form.get("detectionLimitRule"))
-    except ValueError as e:
-        return jsonify({"error": str(e)}), HTTP_BAD_REQUEST
-    data, detection_summary = apply_detection_limits(data, detection_rule)
-    detection_message = describe(detection_summary)
+    # Cells such as "<0.5". The rule is chosen on Model Preprocessing, so the upload
+    # counts the cells and leaves them as read. A request that sends the rule here,
+    # as the guided page and scripts do, gets the replacement at upload.
+    detection_pending = None
+    sent_rule = (request.form.get("detectionLimitRule") or "").strip()
+    if sent_rule:
+        try:
+            detection_rule = parse_rule(sent_rule)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), HTTP_BAD_REQUEST
+        data, detection_summary = apply_detection_limits(data, detection_rule)
+        detection_message = describe(detection_summary)
+    else:
+        detection_pending = scan_detection_limits(data)
+        detection_summary = {"rule": None, "columns": {}}
+        detection_message = describe_pending(detection_pending) if detection_pending else None
 
     total_cells = len(data) * len(data.columns)
     if total_cells > CELL_COUNT_WARNING_LARGE:
@@ -178,6 +194,10 @@ def upload_file():
         "uploaded_at": _dt.datetime.now(_dt.UTC).replace(microsecond=0).isoformat(),
     }
     store["detection_limits"] = detection_summary
+    if detection_pending:
+        store[PENDING_KEY] = detection_pending
+    else:
+        store.pop(PENDING_KEY, None)
     # A new file invalidates the previous run's record.
     for stale in ("manifest_written",):
         store.pop(stale, None)
@@ -211,8 +231,12 @@ def upload_file():
         warnings.append(cell_warning)
     if detection_message:
         warnings.append(detection_message)
-        response_data["detection_limits"] = detection_summary
         response_data["detection_limits_note"] = detection_message
+        if detection_pending:
+            response_data["detection_limit_count"] = detection_pending["count"]
+            response_data["detection_limit_columns"] = detection_pending["columns"]
+        else:
+            response_data["detection_limits"] = detection_summary
     if warnings:
         response_data["warnings"] = warnings
         logger.info("Upload warnings for %s: %s", filename_display, "; ".join(warnings))

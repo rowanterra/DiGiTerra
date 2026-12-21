@@ -34,6 +34,23 @@ class RadiusNeighborsWithFallback(RadiusNeighborsRegressor):
         return pred
 
 
+def fallback_count(model) -> int:
+    """Rows of the last predict call that had no neighbor inside the radius. 0 for any other model."""
+    seen = 0
+    stack = [model]
+    while stack and seen < 50:
+        seen += 1
+        item = stack.pop()
+        if isinstance(item, RadiusNeighborsWithFallback):
+            return int(getattr(item, "n_fallback_", 0) or 0)
+        for name in ("best_estimator_", "regressor_", "estimator_"):
+            inner = getattr(item, name, None)
+            if inner is not None:
+                stack.append(inner)
+        stack.extend(getattr(item, "estimators_", None) or [])
+    return 0
+
+
 def train_radius_neighbors_regressor(
     model_type,
     train_data,

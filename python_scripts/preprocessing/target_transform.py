@@ -47,6 +47,15 @@ def target_scaler_kind(scaler_kind: str | None, target_transform: str | None) ->
     return f"{LOG_PREFIX}{kind}" if (target_transform or "none").lower() == "log" else kind
 
 
+def shap_output_scale(y_scaler_kind: str | None) -> str:
+    """Words for the axis of a SHAP plot: the scale of the model output for this target kind."""
+    kind = (y_scaler_kind or "none").lower()
+    if kind.startswith(LOG_PREFIX):
+        inner = kind[len(LOG_PREFIX) :]
+        return "log10 of the target" if inner == "none" else f"log10 of the target, {inner} scaled"
+    return "units of the target" if kind == "none" else f"{kind} scaled target"
+
+
 def parse_target_transform(raw) -> str:
     """The transform a request asks for. A blank value means none."""
     value = str(raw or "none").strip().lower()
@@ -116,5 +125,6 @@ __all__ = [
     "limited_count",
     "parse_target_transform",
     "reset_limited_count",
+    "shap_output_scale",
     "target_scaler_kind",
 ]

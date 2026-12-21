@@ -41,7 +41,7 @@ Columns are selected with spreadsheet-style letters (A, B, C, ...). A range is w
 
 ## Values below a detection limit
 
-A laboratory reports a value below its detection limit as text, such as `<0.5`. On upload, DiGiTerra reads each text column in which every other cell is a number or a blank. The Upload page has four rules for a value below a limit: half the limit (the default), the limit, 0, or no replacement. A cell such as `ND` or `BDL`, which states no limit, becomes a blank, and the blank follows the cleaning settings of Model Preprocessing. The upload summary, the run notes and `manifest.json` (`preprocessing.detection_limits`) state the rule, the columns and the counts. A file of new rows on the Inference page gets the rule of the training file in the same columns. Substitution is a simple approximation. A high share of values below the limit in one column biases the statistics of that column.
+A laboratory reports a value below its detection limit as text, such as `<0.5`. On upload, DiGiTerra reads each text column in which every other cell is a number or a blank. The upload counts such values and leaves the cells as read. Model Preprocessing then shows four rules for a value below a limit: half the limit, the limit, 0, or no replacement. No rule is preset, and the page does not continue until a rule is selected. The guided page and `scripts/score_bundle.py` send the rule with the file. A value above an upper limit, such as `>100`, becomes the limit under each of the three replacement rules. A cell such as `ND` or `BDL`, which states no limit, becomes a blank, and the blank follows the cleaning settings of Model Preprocessing. The upload summary, the run notes and `manifest.json` (`preprocessing.detection_limits`) state the rule, the columns and the counts. A file of new rows on the Inference page gets the rule of the training file in the same columns. Substitution is a simple approximation. A high share of values below the limit in one column biases the statistics of that column.
 
 ## Target transform
 
@@ -129,7 +129,7 @@ Server and profile
 
 | Variable | Default | Desktop | Description |
 | --- | --- | --- | --- |
-| `DIGITERRA_PROFILE` | `desktop` | `desktop` | `server` turns on authentication, CSRF checks, rate limits, worker isolation, the run queue, and disk sessions, unless a variable below sets one of them. |
+| `DIGITERRA_PROFILE` | `desktop` | `desktop` | `server` turns on authentication, CSRF checks, rate limits, worker isolation, the run queue, and disk sessions, unless a variable below sets one of them. A value other than `desktop` or `server` stops the start with an error. |
 | `DIGITERRA_HOST` | `127.0.0.1` | `127.0.0.1` | Address the server listens on. |
 | `DIGITERRA_PORT` | `5000` | a free port | Port the server listens on. |
 | `URL_PREFIX` | none | none | Path prefix for a hosted instance, for example `digiterra`. |
@@ -224,6 +224,8 @@ rows' own scores. That threshold is recorded when the model is trained and is no
 recomputed from the new file, because a file of unusual rows would otherwise look
 ordinary compared with itself. `out_of_range_columns` lists the numeric columns whose value
 for that row falls outside the range seen in training, and is empty when none do.
+A run with outlier capping also writes `capped_columns`, the feature columns whose value
+the capping limited to the bounds of the training rows in that row.
 
 A regression run also writes `lower_90` and `upper_90`, a 90 percent interval from
 split conformal. The half-width is the quantile of the absolute residuals on the

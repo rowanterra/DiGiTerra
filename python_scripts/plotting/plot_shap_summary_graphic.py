@@ -15,7 +15,9 @@ from python_scripts.config import VIS_DIR
 logger = logging.getLogger(__name__)
 
 
-def plot_shap_summary(model, X_train, feature_names, model_name, pdf_pages, file_suffix="", label_suffix="", seed=42):
+def plot_shap_summary(
+    model, X_train, feature_names, model_name, pdf_pages, file_suffix="", label_suffix="", seed=42, output_scale=""
+):
     """
     Generate SHAP summary plot with optimized background sampling.
 
@@ -135,7 +137,9 @@ def plot_shap_summary(model, X_train, feature_names, model_name, pdf_pages, file
             ax.barh(y_pos, mean_shap)
             ax.set_yticks(y_pos)
             ax.set_yticklabels(feature_names)
-            ax.set_xlabel("Mean |SHAP value|", fontsize=12)
+            # The values explain the output of the model. With a scaled or log target that
+            # output is not in the units of the data, so the axis states the scale.
+            ax.set_xlabel(f"Mean |SHAP value| ({output_scale})" if output_scale else "Mean |SHAP value|", fontsize=12)
             title_base = f"{model_name} | SHAP Feature Importance (Mean Absolute)"
             title_with_label = f"{title_base} {label_suffix}" if label_suffix else title_base
             ax.set_title(title_with_label, fontsize=14, pad=20)

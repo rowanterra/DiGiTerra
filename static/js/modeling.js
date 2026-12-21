@@ -2800,6 +2800,9 @@ function renderRunNotes(data) {
 }
 
 function processModelResult(data, unitStr = '', predictorCols = [], hyperparameters = {}) {
+    // The units are text that a person typed. They go into table HTML below, so the
+    // markup characters are escaped here, once, for every use in this function.
+    unitStr = escapeHtml(unitStr);
     if (typeof narrativeSetStep === 'function') narrativeSetStep('results');
     // The way on shows once there is a model to apply, inside the results panel.
     // Queued rather than called: the panel this appends to is revealed by the render

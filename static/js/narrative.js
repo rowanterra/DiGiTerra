@@ -225,6 +225,12 @@ const NEXT_SOURCE = {
     modeling: 'continueToInferenceButton',
 };
 
+// The type shown on the file tile: the extension of the uploaded file, in capitals.
+function narrativeFileType(name) {
+    const match = /\.([A-Za-z0-9]{2,7})\s*(\.\.\.)?$/.exec(String(name || ''));
+    return match ? match[1].toUpperCase() : 'FILE';
+}
+
 function narrativeNextSource() {
     const active = document.querySelector('#narrativeNav .tab-button.active');
     const id = active ? NEXT_SOURCE[active.dataset.tab] : null;
@@ -391,7 +397,7 @@ function narrativeRefreshData() {
     const columns = narrativeColumnLine();
     body.innerHTML = `
         <div class="narrative-item narrative-item-data">
-            <span class="narrative-tile">CSV</span>
+            <span class="narrative-tile">${escapeHtml(narrativeFileType(name))}</span>
             <div>
                 <strong>${escapeHtml(name)}</strong>
                 <button type="button" class="narrative-replace" id="narrativeReplaceFile">Replace</button>

@@ -82,6 +82,10 @@ def label_panels(disp, x_scaler=None, y_scaler=None) -> bool:
         if target_formatter is not None:
             ax.yaxis.set_major_formatter(target_formatter)
             ax.tick_params(axis="y", labelleft=True)
+    if type(y_scaler).__name__ == "LogTarget" and _target_units_formatter(y_scaler) is not None:
+        # The curve is the mean of the log predictions, shown in data units. That value
+        # is the geometric mean of the predictions, which is below their arithmetic mean.
+        disp.figure_.supylabel("Geometric mean of the predictions (units of the data)", fontsize=10)
     return converted
 
 

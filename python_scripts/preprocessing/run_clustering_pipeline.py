@@ -13,7 +13,6 @@ from sklearn.metrics import (
     silhouette_score,
 )
 from sklearn.mixture import GaussianMixture
-from sklearn.model_selection import train_test_split
 
 import python_scripts.plotting.plot_style  # noqa: F401
 from python_scripts.config import VIS_DIR
@@ -232,7 +231,15 @@ def run_clustering(
     # Optional split to assess generalization/stability
     DO_SPLIT = True
     if DO_SPLIT:
-        X_train_raw, X_test_raw = train_test_split(ddf, test_size=test_size, random_state=seed)
+        # The split plan of the run applies here too. A grouped plan keeps every row of
+        # a group in one half, and a time-ordered plan puts the latest rows in the test
+        # half. The default plan is the former train_test_split call.
+        from python_scripts.preprocessing.splitting import get_split_plan, split_indices
+
+        _train_idx, _test_idx = split_indices(
+            ddf, test_size, seed, plan=get_split_plan(), source=train_data, feature_columns=ddf.columns
+        )
+        X_train_raw, X_test_raw = ddf.loc[_train_idx], ddf.loc[_test_idx]
         # Statistical fills are fitted on the training rows only and applied to both halves.
         ddf, _plan = apply_fill_plan_to_split(ddf, X_train_raw.index)
         if _plan is not None:

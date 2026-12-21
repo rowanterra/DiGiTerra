@@ -9,11 +9,33 @@ The audit of 2026-12-19 identified the changes below. Regression tests are in `t
 
 ### Added
 
+- The rule for values below a detection limit is selected on Model Preprocessing. The upload counts the values and replaces none. No rule is preset, and a file with such values does not continue without a rule. The one-at-a-time test is `scripts/oat/oat_e5_limit_rule_place.py` with the plan `scripts/oat/E5_PLAN.txt`.
+- `predictions.csv` of a run with outlier capping has the column `capped_columns`, which names the feature columns that the capping limited in each row.
+- `/system-check` returns the DiGiTerra version.
+- The file tile of the side rail shows the type of the uploaded file.
 - Tab-separated (`.tsv`) and delimited text (`.txt`) upload for training files and new-rows files. A `.tsv` file is read with tabs. The separator of a `.txt` file is detected as a comma, tab, semicolon, or vertical bar. The one-at-a-time test is `scripts/oat/oat_e3_text_formats.py` with the plan `scripts/oat/E3_PLAN.txt`.
 - `CODE_OF_CONDUCT.md`, the Contributor Covenant, version 2.1.
 - Continuous integration runs on Windows in addition to Linux and macOS.
 
 ### Fixed
+
+Found by a second audit of the pipeline on 2026-12-21. Regression tests are in `tests/unit/test_audit_fixes_2026_12_21_b.py`, and the one-at-a-time test is `scripts/oat/oat_e4_second_audit.py` with the plan `scripts/oat/E4_PLAN.txt`.
+
+- A session stored on disk keeps the prediction interval record and the novelty record, so a reloaded session predicts with both.
+- Time-ordered cross-validation orders the rows with the keys of the holdout. Number text and date text are ordered as numbers and dates.
+- LassoCV, RidgeCV, ElasticNetCV, LarsCV, and LassoLarsCV choose the penalty on grouped or time-ordered folds in a grouped or time-ordered run. The split note states the folds.
+- A clustering run follows a grouped or time-ordered split.
+- The AutoML comparison fits each candidate with the target scaling of the run. With several targets the note states that the first target was scored.
+- A detection limit written as `<5.` is read. A value above an upper limit, such as `>100`, becomes the limit, and the note states the count.
+- A selected feature column that contains text is named in a data check, because the model does not read the column.
+- A measured value that is not a number, such as `<0.5`, is left out of the check against measured values and counted.
+- Predicted class labels that are numbers are summarized as counts per class.
+- The Inference page states the count of predictions that the log conversion limited, the count of radius-neighbor rows predicted from the nearest training row, and the units of the interval. A radius-neighbor run reports the count for the test rows as a data check.
+- CategoricalNB with feature columns that contain decimals reports a data check.
+- The cross-validation data check names replacement of zeros among the steps that the folds do not repeat.
+- The SHAP axis states the scale of the model output. A partial dependence figure of a log model states that the curve is the geometric mean of the predictions.
+- Units are escaped before the results tables are built.
+- `DIGITERRA_PROFILE` with a value other than `desktop` or `server` stops the start with an error.
 
 Found by an audit of the pipeline on 2026-12-21. Regression tests are in `tests/unit/test_audit_fixes_2026_12_21.py`, and the one-at-a-time test is `scripts/oat/oat_e2_audit_fixes.py` with the plan `scripts/oat/E2_PLAN.txt`.
 

@@ -928,7 +928,12 @@ def run_cross_validation(
     if not nan_strategy:
         frame = frame.dropna(subset=list(indicator_names))
     if plan_column and getattr(split_plan, "method", "") == "time":
-        frame = frame.sort_values(plan_column, kind="stable")
+        # The same keys as the holdout: dates as dates and numbers as numbers, so
+        # the text "10" follows "2" and the folds match the chronology of the split.
+        from python_scripts.preprocessing.splitting import _order_keys
+
+        frame = frame.dropna(subset=[plan_column])
+        frame = frame.iloc[np.argsort(_order_keys(frame[plan_column], plan_column), kind="stable")]
     X_raw = frame[indicator_names].copy()
     y_raw = frame[predictor_names].copy()
 
@@ -1132,12 +1137,17 @@ def prediction(
     X_scaled_uncapped = X_scaled_full
     cap_bounds = getattr(model_for_attrs, "_digiterra_cap_bounds", None)
     capped_cells = 0
+    capped_names = None
     if cap_bounds and isinstance(X_scaled_full, pd.DataFrame):
         from python_scripts.preprocessing.outlier_handling import apply_cap_bounds
 
         X_scaled_full, capped_cells = apply_cap_bounds(X_scaled_full, cap_bounds)
         if capped_cells:
             logger.info("Outlier capping changed %d feature values in the new rows.", capped_cells)
+        # The names of the feature columns whose value the capping limited, per row.
+        before, after = X_scaled_uncapped, X_scaled_full
+        differs = (after != before) & before.notna()
+        capped_names = [", ".join(str(c) for c in differs.columns[row]) for row in differs.to_numpy()]
     set_last_capped_cells(capped_cells)
 
     if model_feature_order:
@@ -1280,6 +1290,10 @@ def prediction(
             df_clean["out_of_range_columns"] = scored["out_of_range_columns"]
         except Exception as e:
             logger.warning("Novelty not scored: %s", e)
+
+    # A run with outlier capping names the limited feature columns of each row.
+    if capped_names is not None and len(capped_names) == len(df_clean):
+        df_clean["capped_columns"] = capped_names
 
     # --- 10. Save ---
     text_cells_as_text(df_clean).to_csv(VIS_DIR / "predictions.csv", index=False)

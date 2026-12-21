@@ -444,6 +444,11 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # Data preprocessing
         tracker.update_stage("data_preprocessing", "running", 10, "Loading data...")
         df = store["data"]
+        if store.get("detection_limits_pending") and (store.get("detection_limits") or {}).get("rule") is None:
+            raise ValueError(
+                "The file has values below a detection limit, and no rule is selected for them. "
+                "Select the rule on Model Preprocessing, then train again."
+            )
 
         # Select columns by position to avoid issues with duplicate column names
         # Convert indices to list if single value, ensure they're integers
@@ -478,6 +483,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             # The detection-limit rule of the training file. Inference and
             # scripts/score_bundle.py apply the rule to the feature columns of new rows.
             "detection_limit_rule": (store.get("detection_limits") or {}).get("rule"),
+            # The Inference page states the interval width in the units of the run.
+            "units": str(units or ""),
         }
 
         tracker.update_stage("data_preprocessing", "running", 30, "Preparing features and targets...")
@@ -751,7 +758,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     nan_strategy=fill_plan.nan_strategy if fill_plan.nan_columns else None,
                     out_dir=VIS_DIR,
                     progress=lambda pct, msg: tracker.update_stage("model_training", "running", pct // 4, msg),
-                    target_transformer=_get_scaler("log:none") if target_transform == "log" else None,
+                    # The target scaling of the run, so a candidate is ranked on the
+                    # procedure that the chosen model is then fitted with.
+                    target_transformer=_get_scaler(y_scaler_kind) if problem_type == "regression" else None,
                     groups=df[split_plan.column] if split_plan.method == "group" else None,
                     time_order=time_order,
                     categorical_cols=transformer_names if useTransformer == "Yes" else None,
@@ -768,6 +777,12 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     if k in ("chosen", "chosen_label", "summary", "note", "seeds", "folds")
                 }
                 model_comparison["rows"] = int(len(comparison_rows))
+                if problem_type == "regression" and len(predictor_names) > 1:
+                    model_comparison["note"] = (
+                        (model_comparison.get("note") or "")
+                        + f" The comparison scored the first target, {predictor_names[0]}. "
+                        "The chosen model is fitted to every target."
+                    ).strip()
                 model_comparison["note"] = (
                     f"{model_comparison.get('note') or ''} The comparison used the {len(comparison_rows)} training "
                     f"rows. The {n_test_rows} test rows were not used."
@@ -1342,11 +1357,13 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             left_out.append("feature selection")
         if outlier_method != "none":
             left_out.append("outlier handling")
+        if _zero_setting in ("mean", "median", "mode") and drop_zero != "none":
+            left_out.append("replacement of zeros")
         if locals().get("cv_file") and left_out:
             cv_scope = Finding(
                 "cross_validation_scope",
                 "warn",
-                f"The cross-validation folds do not repeat {' and '.join(left_out)}. The cross-validation scores "
+                f"The cross-validation folds do not repeat {', '.join(left_out)}. The cross-validation scores "
                 "are for the model on every feature column and on unchanged rows. The test scores are for the "
                 "complete procedure, so the two sets of scores can differ.",
             )
@@ -1360,7 +1377,57 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "values. The scope Feature columns only leaves the target as measured.",
                 columns=list(predictor_names),
             )
-        for finding in (gap, back, no_interval, limited, cv_scope, zeros_note):
+        fallback_note = None
+        fallback_rows = getattr(store.get("model"), "_digiterra_test_fallback", 0)
+        if fallback_rows:
+            fallback_note = Finding(
+                "radius_fallback",
+                "warn",
+                f"{fallback_rows} test rows had no training row inside the radius. The prediction for such a row "
+                "is the value of the nearest training row, which is a different rule from the radius average. "
+                "A larger radius leaves fewer such rows.",
+            )
+        category_note = None
+        if modelName == "CategoricalNB":
+            feature_frame = df[[c for c in indicator_names if c in df.columns]].select_dtypes(include="number")
+            fractional = [c for c in feature_frame.columns if (feature_frame[c].dropna() % 1 != 0).any()]
+            if fractional:
+                category_note = Finding(
+                    "categorical_nb_continuous",
+                    "warn",
+                    "CategoricalNB reads each feature value as a category code. These feature columns contain "
+                    "measurements with decimals, and scaling puts the values of a column into at most two "
+                    "categories. GaussianNB is the model for measurements.",
+                    columns=[str(c) for c in fractional[:20]],
+                )
+        left_out_note = None
+        if problem_type != "cluster":
+            encoded = set(transformer_names or []) if useTransformer == "Yes" else set()
+            text_features = [
+                str(c)
+                for c in indicator_names
+                if c in df.columns and not pd.api.types.is_numeric_dtype(df[c]) and c not in encoded
+            ]
+            if text_features:
+                left_out_note = Finding(
+                    "text_feature_left_out",
+                    "warn",
+                    "These selected feature columns contain text, so the model does not read them. A cell such "
+                    "as a detection limit in a spelling that DiGiTerra does not recognize makes a column text. "
+                    "Correct the cells, or encode the column as categories.",
+                    columns=text_features[:20],
+                )
+        for finding in (
+            gap,
+            back,
+            no_interval,
+            limited,
+            cv_scope,
+            zeros_note,
+            fallback_note,
+            category_note,
+            left_out_note,
+        ):
             if finding is not None:
                 guardrail_report.findings.append(finding)
                 logger.warning("data check %s (%s): %s", finding.code, finding.severity, finding.message)

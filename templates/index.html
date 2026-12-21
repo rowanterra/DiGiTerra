@@ -455,15 +455,6 @@
             <div id="redobutton" class="hidden"></div>
             <form id="uploadForm" enctype="multipart/form-data">
                 <input type="file" name="file" id="file" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.parquet" required>
-                <div class="scaling-container detection-limit-rule">
-                    <label for="detectionLimitRule" data-help="A laboratory reports a value below its detection limit as text, such as &lt;0.5. DiGiTerra replaces each such value with a number, so the column stays numeric. The rule and the counts are in the run record.">Values below a detection limit</label>
-                    <select name="detectionLimitRule" id="detectionLimitRule">
-                        <option value="half">Replace with half the limit</option>
-                        <option value="limit">Replace with the limit</option>
-                        <option value="zero">Replace with 0</option>
-                        <option value="text">Do not replace</option>
-                    </select>
-                </div>
 
                 <div><br></div>
                 <div id="uploadButton">

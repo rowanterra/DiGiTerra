@@ -97,18 +97,20 @@ def test_a_time_ordered_comparison_scores_later_rows_only(monkeypatch):
     real = model_comparison.cross_val_score
 
     def record(pipe, X, y, cv=None, **kwargs):
-        folds.extend((list(tr), list(te)) for tr, te in cv.split(X, y))
+        # The time value of each row, not its position, so a wrong sort fails the test.
+        folds.extend((list(order.loc[X.index[tr]]), list(order.loc[X.index[te]])) for tr, te in cv.split(X, y))
         return real(pipe, X, y, cv=cv, **kwargs)
 
     monkeypatch.setattr(model_comparison, "cross_val_score", record)
     df = _linear(120)
-    order = pd.Series(np.random.default_rng(3).permutation(120), index=df.index, name="t")
+    # Number text: "10" sorts before "2" as text, and after it as a number.
+    order = pd.Series(np.random.default_rng(3).permutation(120), index=df.index, name="t").astype(str)
     model_comparison.compare_candidates(
         df[list("abc")], df["y"], "regression", None, candidates=["Linear"], time_order=order
     )
     assert folds
     for train, test in folds:
-        assert max(train) < min(test)
+        assert max(int(v) for v in train) < min(int(v) for v in test)
 
 
 # --- outlier capping ---------------------------------------------------------
@@ -129,8 +131,8 @@ def test_capping_bounds_are_stored_and_applied_to_new_rows(client):
     assert table[column].iloc[0] < 3 * 4 + abs(new.iloc[0, 1]) + 1
     assert table[column].iloc[0] != pytest.approx(table[column].iloc[2])
     assert "2 feature values" in payload["outlier_capping_note"]
+    assert table["capped_columns"].fillna("").tolist() == [first := df.columns[0], first, ""]
     # The applicability columns describe the uploaded values, not the capped ones.
-    first = df.columns[0]
     flagged = table["out_of_range_columns"].fillna("").astype(str)
     assert first in flagged.iloc[1].split(", ")
     assert flagged.iloc[2] == ""
@@ -178,7 +180,7 @@ def test_a_time_ordered_run_tunes_on_earlier_rows(monkeypatch):
     folds = _search_folds(monkeypatch, plan, df[list("abc")], df["y"].to_numpy())
     assert len(folds) == 4
     for train, test in folds:
-        assert max(train) < min(test)
+        assert max(int(v) for v in train) < min(int(v) for v in test)
     assert "time-ordered folds" in plan.note
 
 

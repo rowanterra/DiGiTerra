@@ -80,9 +80,17 @@ def _request(indicators, predictors, model, **kw):
 
 def _run(client, frame, indicators, predictors, model, upload_form=None, expect_error=False, **kw):
     assert _upload(client, frame, **(upload_form or {})).status_code == 200
+    # The rule for values below a detection limit goes with the preprocessing request.
+    # A test that sends the rule with the upload gets the replacement there.
     r = client.post(
         "/preprocess",
-        json={"indicators": indicators, "predictors": predictors, "stratify": 0, "outputType": "Regressor"},
+        json={
+            "indicators": indicators,
+            "predictors": predictors,
+            "stratify": 0,
+            "outputType": "Regressor",
+            "detectionLimitRule": kw.pop("preprocessRule", "half"),
+        },
     )
     assert r.status_code == 200, r.get_json()
     r = client.post("/process", json=_request(indicators, predictors, model, **kw))
@@ -234,7 +242,7 @@ def test_description_states_counts_and_the_rule():
 
 
 def test_upload_reports_detection_limits_and_the_column_becomes_numeric(client):
-    r = _upload(client, _censored())
+    r = _upload(client, _censored(), detectionLimitRule="half")
     assert r.status_code == 200, r.get_json()
     body = r.get_json()
     assert body["detection_limits"]["columns"]["Fe"]["below_limit"] == 2

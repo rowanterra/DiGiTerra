@@ -62,36 +62,64 @@ def edit_x110(text: str):
     return "\n".join(lines), old, cells[1]
 
 
-def run_case(app, get_result, case_dir: Path, ext: str, sep: str, text: str, new_rows: str):
-    """Drive one case through the routes. Every response is saved as it arrives."""
+def run_case(
+    app,
+    get_result,
+    case_dir: Path,
+    ext: str,
+    sep: str,
+    text: str,
+    new_rows: str,
+    upload_rule: str | None = "half",
+    preprocess_rules=(),
+):
+    """Drive one case through the routes. Every response is saved as it arrives.
+
+    upload_rule is sent with the upload, or not sent when None. Each rule in
+    preprocess_rules is sent with one /preprocess request, in order (None sends no rule).
+    E5 uses the two arguments. E3 uses the defaults.
+    """
     train_name, new_name = f"E3_sites.{ext}", f"E3_new_rows.{ext}"
     train_bytes = text.replace(",", sep).encode("utf-8")
     new_bytes = new_rows.replace(",", sep).encode("utf-8")
     e1.save(case_dir, train_name, train_bytes)
     e1.save(case_dir, new_name, new_bytes)
     request = dict(BASE_REQUEST, filename=train_name)
-    e1.dump(case_dir, "request.json", {"detectionLimitRule": "half", "outputType": "Regressor", "process": request})
+    e1.dump(
+        case_dir,
+        "request.json",
+        {
+            "detectionLimitRule at upload": upload_rule,
+            "detectionLimitRule at preprocess": list(preprocess_rules),
+            "outputType": "Regressor",
+            "process": request,
+        },
+    )
     with app.test_client() as client:
         client.set_cookie("digiterra_session", uuid.uuid4().hex)
         r = client.post(
             "/upload",
-            data={"file": (io.BytesIO(train_bytes), train_name), "detectionLimitRule": "half"},
+            data={"file": (io.BytesIO(train_bytes), train_name)}
+            | ({"detectionLimitRule": upload_rule} if upload_rule else {}),
             content_type="multipart/form-data",
         )
         upload = r.get_json(silent=True) or {}
         e1.dump(case_dir, "upload_response.json", {"status": r.status_code, "body": upload})
         if r.status_code != 200:
             return {"failed_step": "upload", "error": str(upload)}
-        r = client.post(
-            "/preprocess",
-            json={
-                "indicators": request["indicators"],
-                "predictors": request["predictors"],
-                "stratify": 0,
-                "outputType": "Regressor",
-            },
-        )
-        e1.dump(case_dir, "preprocess_response.json", {"status": r.status_code, "body": r.get_json(silent=True)})
+        for step, rule in enumerate(preprocess_rules or (None,)):
+            r = client.post(
+                "/preprocess",
+                json={
+                    "indicators": request["indicators"],
+                    "predictors": request["predictors"],
+                    "stratify": 0,
+                    "outputType": "Regressor",
+                }
+                | ({"detectionLimitRule": rule} if rule else {}),
+            )
+            name = "preprocess_response.json" if step == 0 else f"preprocess_response_{step + 1}.json"
+            e1.dump(case_dir, name, {"status": r.status_code, "body": r.get_json(silent=True)})
         if r.status_code != 200:
             return {"failed_step": "preprocess", "error": str(r.get_json(silent=True))}
         r = client.post("/process", json=request)

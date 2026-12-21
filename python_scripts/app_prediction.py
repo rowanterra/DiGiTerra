@@ -178,6 +178,9 @@ def run_predict(
         target_names = store.get("predictor_names", None)
         if target_names is not None and hasattr(target_names, "tolist"):
             target_names = target_names.tolist()
+        from python_scripts.preprocessing.target_transform import reset_limited_count
+
+        reset_limited_count()
         prediction(
             df,
             best_model=store["model"],
@@ -191,6 +194,21 @@ def run_predict(
             model_type=store.get("model_type"),
         )
         from python_scripts.helpers import get_last_capped_cells
+        from python_scripts.models.regression_models.train_radius_neighbors_regressor import fallback_count
+        from python_scripts.preprocessing.target_transform import limited_count
+
+        # Notes on how the predictions of this request were made. Each is one sentence.
+        prediction_notes = []
+        if limited_count():
+            prediction_notes.append(
+                f"The conversion from the logarithm limited {limited_count()} predicted values to 1e300 or 1e-300. "
+                "Such a prediction is outside any measured range."
+            )
+        if fallback_count(store.get("model")):
+            prediction_notes.append(
+                f"{fallback_count(store.get('model'))} rows had no training row inside the radius. The prediction "
+                "for such a row is the value of the nearest training row."
+            )
 
         capped_cells = get_last_capped_cells()
         outlier_capping_note = (
@@ -248,7 +266,8 @@ def run_predict(
                     s = pred_df[col]
                     # A cluster label is a category, so a clustering run is counted per
                     # cluster rather than summarized as a number.
-                    is_cluster = store.get("model_type") == "cluster"
+                    # A class label is a category too, also when the labels are numbers.
+                    is_cluster = store.get("model_type") in ("cluster", "classification")
                     if pd.api.types.is_numeric_dtype(s) and not is_cluster:
                         q = s.quantile([0.25, 0.5, 0.75]).tolist()
                         summary.append(
@@ -381,6 +400,7 @@ def run_predict(
                 "uncertainty_summary": uncertainty_summary,
                 "detection_limits_note": detection_limits_note,
                 "outlier_capping_note": outlier_capping_note,
+                "prediction_notes": prediction_notes,
                 "predictions_preview": predictions_preview,
                 "model_type": model_type,
                 "training_visualization": training_visualization,
@@ -492,7 +512,17 @@ def _score_against_measured(pred_df, target_names, model_type):
     if model_type == "regression" and pd.api.types.is_numeric_dtype(y_pred):
         yt = pd.to_numeric(y_true, errors="coerce")
         ok = yt.notna()
+        # A measured cell that is not a number, such as "<0.5", has no value to score.
+        # The row is left out, counted with the blank rows, and counted on its own.
+        not_numeric = int((~ok).sum())
+        if not_numeric:
+            out["dropped"] = n_dropped + not_numeric
+            out["not_numeric"] = not_numeric
         yt, yp = yt[ok].astype(float), y_pred[ok].astype(float)
+        if len(yt) < 2:
+            out["n"] = int(len(yt))
+            out["error"] = "Fewer than two rows carry both a prediction and a measured number."
+            return out
         resid = yt - yp
         ss_tot = float(((yt - yt.mean()) ** 2).sum())
         out.update(
