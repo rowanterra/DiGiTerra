@@ -232,6 +232,7 @@ def preprocess_data(
 
 # A text value such as units "=1+1" is written as text, not as a formula.
 _WORKBOOK_OPTIONS = {"nan_inf_to_errors": True, "strings_to_formulas": False}
+XLSX_ERROR_LITERALS = {"#NUM!", "=#NUM!", "#DIV/0!", "=#DIV/0!"}
 
 
 def write_to_excelRegression(
@@ -716,6 +717,11 @@ def fit_xlsx_column_widths(file_path, preprocessing_rows=None) -> None:
                 for cell in row:
                     if cell.value is None:
                         continue
+                    if cell.data_type == "e" or cell.value in XLSX_ERROR_LITERALS:
+                        # A metric with no value, such as R² on one test row, is written by
+                        # xlsxwriter as an Excel error. The cell states the reason in words.
+                        cell.value = "not available"
+                        cell.data_type = "s"
                     if cell.column == 1 and isinstance(cell.value, str) and cell.value.endswith(":"):
                         # A label is a name, not the start of a sentence.
                         cell.value = cell.value.rstrip(": ")

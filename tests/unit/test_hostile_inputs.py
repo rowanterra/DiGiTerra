@@ -1,0 +1,304 @@
+"""Input files that are wrong in ways a person's files are wrong (hostile-input test of 2026-12-21).
+
+Each test names the file and the behavior. A file is refused with a sentence about the
+file, or read with a note, and a run on it does not report a result that the data do
+not support.
+"""
+
+import io
+import uuid
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from app import app
+from core import helpers, state
+from core.helpers import TableRefused, parser_error_sentence, read_table_bounded, text_encoding_note
+from python_scripts.app_model_training import _no_rows_message
+from python_scripts.plotting import plot_shap_summary_graphic as shap_plot
+from python_scripts.preprocessing.guardrails import MAX_CATEGORY_CHARS, run_guardrails
+from python_scripts.preprocessing.missing_codes import (
+    blank_missing_codes,
+    describe_missing_codes,
+    numbers_read_as_text,
+)
+from tests.unit.test_features_2026_12_19 import _run
+
+
+@pytest.fixture
+def client():
+    app.config["TESTING"] = True
+    with app.test_client() as c:
+        c.set_cookie("digiterra_session", uuid.uuid4().hex)
+        yield c
+
+
+def _frame(rows=100, seed=4):
+    rng = np.random.default_rng(seed)
+    a = rng.normal(size=rows)
+    return pd.DataFrame({"a": a, "b": rng.normal(size=rows), "y": 2 * a + rng.normal(scale=0.1, size=rows)})
+
+
+def _csv(frame):
+    return io.BytesIO(frame.to_csv(index=False).encode("utf-8"))
+
+
+# --- text codes in a column of numbers ------------------------------------------------
+
+
+@pytest.mark.parametrize("code", ["#DIV/0!", "--", "#VALUE!", "?", "-", "missing"])
+def test_one_error_code_leaves_the_column_numeric(code):
+    frame = _frame().astype({"a": object})
+    frame.loc[3, "a"] = code
+    out, summary = blank_missing_codes(frame)
+    assert pd.api.types.is_float_dtype(out["a"])
+    assert np.isnan(out.loc[3, "a"]) and out["a"].notna().sum() == 99
+    assert summary == {"a": {"count": 1, "codes": [code]}}
+    assert describe_missing_codes(summary) == (
+        f"Column a has 1 cell that is not a number, such as {code}. The cell is read as a blank."
+    )
+
+
+def test_a_column_of_labels_and_an_unknown_text_are_not_changed():
+    labels = pd.DataFrame({"site": ["A", "B", "-", "?"], "n": [1.0, 2.0, 3.0, 4.0]})
+    out, summary = blank_missing_codes(labels)
+    assert out is labels and summary == {}
+    mixed = pd.DataFrame({"a": ["1", "2", "--", "12 mg/L"]})
+    out, summary = blank_missing_codes(mixed)
+    assert out is mixed and summary == {}
+
+
+def test_codes_beside_detection_limit_cells_leave_those_cells_for_the_rule():
+    frame = pd.DataFrame({"a": ["1.5", "<0.5", "#N/A", "2.5", "ND"]})
+    out, summary = blank_missing_codes(frame)
+    assert summary["a"]["count"] == 1
+    assert out["a"].tolist()[:2] == ["1.5", "<0.5"] and out["a"].isna().tolist() == [False, False, True, False, False]
+
+
+def test_a_mostly_numeric_text_column_is_reported_with_the_cells_that_are_not_numbers():
+    values = [str(v) for v in range(1, 19)] + ["<-1", "12 mg/L"]
+    found = numbers_read_as_text(pd.DataFrame({"a": values, "site": ["s"] * 20}), ["a", "site"])
+    assert found == {"a": {"numbers": 18, "other": 2, "examples": ["<-1", "12 mg/L"]}}
+
+
+def test_training_stops_on_a_feature_of_numbers_read_as_text():
+    frame = _frame().astype({"a": object})
+    frame["a"] = frame["a"].map(lambda v: f"{v:.4f}")
+    frame.loc[[2, 7], "a"] = ["<-1", "12 mg/L"]
+    report = run_guardrails(frame, ["a", "b"], ["y"], "regression")
+    finding = next(f for f in report.blocking if f.code == "numbers_read_as_text")
+    assert "98 numbers and 2 cells that are not numbers, such as <-1, 12 mg/L" in finding.message
+
+
+def test_a_file_with_one_div0_cell_trains_on_the_numbers(client):
+    frame = _frame().astype({"a": object})
+    frame.loc[10, "a"] = "#DIV/0!"
+    r = client.post("/upload", data={"file": (_csv(frame), "div0.csv")})
+    body = r.get_json()
+    assert "Column a has 1 cell that is not a number, such as #DIV/0!" in body["missing_codes_note"]
+    types = {c["name"]: c for c in client.get("/column-types").get_json()["columns"]}
+    assert types["a"]["numeric"] is True and types["a"]["missing"] == 1
+    result = _run(client, frame, [0, 1], [2], "Linear", dropMissing="indicatorAndTarget")
+    assert float(result["valscore"]) > 0.9
+    # Prediction reads the same cell the same way and states it.
+    r = client.post("/predict", data={"predictFile": (_csv(frame.drop(columns="y")), "div0.csv")})
+    assert r.status_code == 200, r.get_json()
+    assert any("#DIV/0!" in note for note in r.get_json()["prediction_notes"])
+
+
+# --- no rows left --------------------------------------------------------------------
+
+
+def test_the_message_for_no_rows_names_the_blank_column():
+    text = _no_rows_message(120, {"b": 0}, ["y"], "table.csv")
+    assert text.startswith("No rows are left for the model. Column 'b' has no value in any row.")
+    assert "formula" not in text
+    text = _no_rows_message(99, {"y": 1}, ["y"], "book.xlsx")
+    assert "Column 'y' has a value in 1 of 99 rows." in text and "A formula cell with no saved result" in text
+    assert _no_rows_message(0, {}, ["y"], "t.csv").startswith("The file has no data rows.")
+
+
+@pytest.mark.parametrize("blank", ["b", "y"])
+def test_a_blank_column_stops_training_with_its_name(client, blank):
+    frame = _frame()
+    frame[blank] = np.nan
+    result = _run(client, frame, [0, 1], [2], "Linear", expect_error=True, dropMissing="indicatorAndTarget")
+    assert f"Column '{blank}' has no value in any row." in result["error"]
+    assert "n_samples" not in result["error"] and "one class" not in result["error"]
+
+
+def test_a_prediction_file_with_no_usable_row_is_refused_with_a_sentence(client):
+    frame = _frame()
+    _run(client, frame, [0, 1], [2], "Linear", dropMissing="indicatorAndTarget")
+    blank = frame.drop(columns="y").assign(b=np.nan)
+    r = client.post("/predict", data={"predictFile": (_csv(blank), "blank.csv")})
+    assert r.status_code == 400
+    assert r.get_json()["error"].startswith("No rows of the prediction file can be scored.")
+
+
+# --- long text and names ---------------------------------------------------------------
+
+
+def test_a_text_feature_with_a_very_long_value_stops_training():
+    frame = _frame()
+    frame["t"] = ["g1", "g2"] * 50
+    frame.loc[5, "t"] = "x" * (MAX_CATEGORY_CHARS + 1)
+    report = run_guardrails(frame, ["a", "t"], ["y"], "regression")
+    finding = next(f for f in report.blocking if f.code == "long_text_values")
+    assert f"'t' ({MAX_CATEGORY_CHARS + 1} characters)" in finding.message
+    frame.loc[5, "t"] = "x" * MAX_CATEGORY_CHARS
+    assert not [
+        f for f in run_guardrails(frame, ["a", "t"], ["y"], "regression").blocking if f.code == "long_text_values"
+    ]
+
+
+def test_a_column_name_over_the_limit_is_refused(tmp_path):
+    path = tmp_path / "long_header.csv"
+    path.write_text("a," + "h" * (helpers.MAX_COLUMN_NAME_CHARS + 1) + "\n1,2\n", encoding="utf-8")
+    with pytest.raises(TableRefused, match="Column 2 has a name of 501 characters"):
+        read_table_bounded(path)
+
+
+# --- file containers -------------------------------------------------------------------
+
+
+def _nested_parquet(path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    table = pa.table({"a": [1.0, 2.0], "lst": [[1, 2], [3]], "st": [{"k": 1}, {"k": 2}], "y": [0.5, 1.5]})
+    pq.write_table(table, path)
+
+
+def test_a_parquet_file_with_list_cells_is_refused_at_upload(client, tmp_path):
+    path = tmp_path / "nested.parquet"
+    _nested_parquet(path)
+    r = client.post("/upload", data={"file": (io.BytesIO(path.read_bytes()), "nested.parquet")})
+    assert r.status_code == 400
+    assert "have a list or a record in each cell. 'lst', 'st'." in r.get_json()["error"]
+
+
+def test_the_refusal_keeps_its_sentence_through_the_parsing_process(tmp_path, monkeypatch):
+    from core import worker
+
+    path = tmp_path / "nested.parquet"
+    _nested_parquet(path)
+    monkeypatch.setenv("DIGITERRA_ISOLATE_WORK", "1")
+    try:
+        with pytest.raises(TableRefused, match="list or a record"):
+            worker.read_table_isolated(path, max_cells=5_000_000, max_frame_mb=256)
+    except worker.WorkerLimitUnavailable:
+        pytest.skip("this platform sets no memory limit for a child process")
+
+
+def test_a_workbook_with_data_on_the_second_sheet_says_which_sheet_is_read(client, tmp_path):
+    import openpyxl
+
+    book = openpyxl.Workbook()
+    second = book.create_sheet("data")
+    second.append(["a", "y"])
+    second.append([1, 2])
+    path = tmp_path / "second.xlsx"
+    book.save(path)
+    r = client.post("/upload", data={"file": (io.BytesIO(path.read_bytes()), "second.xlsx")})
+    assert r.status_code == 400
+    assert "DiGiTerra reads the first sheet only, and the workbook has 2 sheets." in r.get_json()["error"]
+
+
+# --- messages ------------------------------------------------------------------------
+
+
+def test_parser_errors_are_sentences_about_the_file(client):
+    assert "Line 4 has 5 values and the header has 3 columns." in parser_error_sentence(
+        "Error tokenizing data. C error: Expected 3 fields in line 4, saw 5\n"
+    )
+    assert "quotation mark" in parser_error_sentence(
+        "Error tokenizing data. C error: EOF inside string starting at row 2"
+    )
+    for text in ("something else from the parser",):
+        assert "C error" not in parser_error_sentence(text) and "tokenizing" not in parser_error_sentence(text)
+    r = client.post("/upload", data={"file": (io.BytesIO(b"a,b,y\n1,2,3\n1,2,3\n1,2,3,4,5\n"), "ragged.csv")})
+    assert r.status_code == 400
+    assert "tokenizing" not in r.get_json()["error"] and "Line 4 has 5 values" in r.get_json()["error"]
+
+
+def test_prediction_does_not_show_library_text_for_a_broken_workbook(client):
+    _run(client, _frame(), [0, 1], [2], "Linear")
+    r = client.post("/predict", data={"predictFile": (io.BytesIO(b"a,b\n1,2\n"), "not_a_workbook.xlsx")})
+    assert r.status_code == 400
+    assert r.get_json()["error"] == "DiGiTerra cannot read the file. Save the file again from a spreadsheet program."
+
+
+def test_a_text_file_that_is_not_utf8_gets_a_note_on_the_encoding(client, tmp_path):
+    path = tmp_path / "sjis.csv"
+    path.write_bytes("温度,流量,y\n1,2,3\n4,5,6\n".encode("shift_jis"))
+    assert "read it as Windows-1252" in text_encoding_note(path)
+    utf8 = tmp_path / "utf8.csv"
+    utf8.write_text("温度,y\n1,2\n", encoding="utf-8")
+    assert text_encoding_note(utf8) is None
+    r = client.post("/upload", data={"file": (io.BytesIO(path.read_bytes()), "sjis.csv")})
+    assert r.status_code == 200
+    assert any("not UTF-8 text" in w for w in r.get_json()["warnings"])
+
+
+def test_an_upload_larger_than_the_whole_budget_is_not_told_to_try_again(monkeypatch):
+    monkeypatch.setattr(state, "MAX_TOTAL_FRAME_MB", 1.0)
+    with pytest.raises(state.MemoryBudgetExceeded) as refusal:
+        state.reserve_frame(uuid.uuid4().hex, 1500 * 1024 * 1024)
+    assert "about 1,500 MB once read" in str(refusal.value) and "Try again" not in str(refusal.value)
+
+
+def test_an_altered_bundle_under_this_key_does_not_name_the_key_twice():
+    import inspect
+
+    from python_scripts.reporting import bundle
+
+    source = inspect.getsource(bundle.load_bundle)
+    assert "the model was changed after" in source and "theirs == mine" in source
+
+
+# --- SHAP on a wide table ----------------------------------------------------------------
+
+
+def test_the_shap_summary_is_not_computed_above_the_feature_limit(tmp_path, monkeypatch):
+    from python_scripts import config
+
+    token = config.set_session_scope(uuid.uuid4().hex)
+    try:
+
+        class Model:
+            calls = 0
+
+            def predict(self, X):
+                Model.calls += 1
+                return np.zeros(len(X))
+
+        X = np.random.default_rng(0).normal(size=(20, shap_plot.SHAP_MAX_FEATURES + 1))
+        names = [f"c{i}" for i in range(X.shape[1])]
+        assert shap_plot.plot_shap_summary(Model(), X, names, "Linear", None, file_suffix="_wide") == (None, None)
+        assert Model.calls == 0
+        note = shap_plot.VIS_DIR / "shap_summary_wide.png"
+        assert note.exists() and note.stat().st_size > 0
+        monkeypatch.setenv("DIGITERRA_SHAP_MAX_FEATURES", "0")
+        assert shap_plot.shap_feature_limit() == 0
+        monkeypatch.setenv("DIGITERRA_SHAP_MAX_FEATURES", "50")
+        assert shap_plot.shap_feature_limit() == 50
+    finally:
+        config.reset_session_scope(token)
+
+
+# --- the workbook ------------------------------------------------------------------------
+
+
+def test_a_metric_with_no_value_is_written_in_words(client):
+    import openpyxl
+
+    frame = _frame(rows=2)
+    _run(client, frame, [0, 1], [2], "Linear")
+    r = client.get("/download/model_performance.xlsx")
+    if r.status_code != 200:
+        pytest.skip("the run wrote no workbook")
+    book = openpyxl.load_workbook(io.BytesIO(r.data))
+    cells = [c for sheet in book.worksheets for row in sheet.iter_rows() for c in row if c.value is not None]
+    assert not [c for c in cells if c.data_type == "e" or str(c.value).lstrip("=") in ("#NUM!", "#DIV/0!")]

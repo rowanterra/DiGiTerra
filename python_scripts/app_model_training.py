@@ -283,6 +283,37 @@ def _json_safe_params(obj):
     return f"<{type(obj).__module__}.{type(obj).__name__}>"
 
 
+# A modeling column with a value in at most this share of the rows is named when no rows are left.
+MOSTLY_BLANK_SHARE = 0.1
+
+
+def _no_rows_message(rows_before: int, blank_columns: dict, targets: list, filename: str) -> str:
+    """Why the cleaning left no rows. blank_columns maps a mostly blank column to its count of filled rows."""
+    if rows_before == 0:
+        return "The file has no data rows. Upload a file that contains data."
+    if not blank_columns:
+        return (
+            f"No rows are left for the model. Each of the {rows_before:,} rows has a blank or a removed value in a "
+            "modeling column. The settings on Model Preprocessing remove such a row. "
+            "Select a fill for missing values, or leave out the columns with the most blanks, then train again."
+        )
+    parts = []
+    for name, filled in list(blank_columns.items())[:5]:
+        where = "no value in any row" if not filled else f"a value in {filled:,} of {rows_before:,} rows"
+        parts.append(f"Column '{name[:60]}' has {where}.")
+    message = "No rows are left for the model. " + " ".join(parts)
+    if any(c in targets for c in blank_columns):
+        message += " A target needs a value in each row that the model uses. Select a target that has values."
+    else:
+        message += " Leave such a column out of the features, or select a fill for missing values, then train again."
+    if filename.lower().endswith((".xlsx", ".xlsm")):
+        message += (
+            " A formula cell with no saved result reads as a blank. If the column has formulas, "
+            "open the workbook in a spreadsheet program, save it, and upload it again."
+        )
+    return message
+
+
 class StagedStore:
     """What a run writes, kept apart from the session until the run commits.
 
@@ -653,6 +684,12 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             for _name in predictor_names:
                 if _name in df.columns and pd.api.types.is_numeric_dtype(df[_name]):
                     target_zeros_replaced += int((df[_name] == 0).sum())
+        rows_before_cleaning = int(len(df))
+        blank_columns = {
+            str(c): int(df[c].notna().sum())
+            for c in [*indicator_names, *predictor_names]
+            if c in df.columns and rows_before_cleaning and df[c].notna().mean() <= MOSTLY_BLANK_SHARE
+        }
         df = preprocess_data(
             df=df,
             target_cols=predictor_names,
@@ -664,6 +701,15 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             fill_values_out=impute_fills,
             fill_plan_out=fill_plan,
         )
+        if len(df) == 0:
+            raise ValueError(
+                _no_rows_message(
+                    rows_before_cleaning,
+                    blank_columns,
+                    [str(c) for c in predictor_names],
+                    str((store.get("data_fingerprint") or {}).get("filename") or ""),
+                )
+            )
         fill_plan_token = set_fill_plan(fill_plan)
         split_plan_token = set_split_plan(split_plan)
         reset_limited_count()

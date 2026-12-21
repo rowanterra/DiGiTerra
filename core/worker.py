@@ -64,6 +64,24 @@ def workers_enabled() -> bool:
     return is_server_profile()
 
 
+# Refusals of an uploaded file that the routes answer with their own sentence.
+_REFUSALS = {"FrameTooLarge", "TableRefused", "ParserError", "EmptyDataError"}
+
+
+def _refusal_error(name: str, message: str) -> Exception:
+    import pandas as pd
+
+    from core.helpers import FrameTooLarge, TableRefused
+
+    classes = {
+        "FrameTooLarge": FrameTooLarge,
+        "TableRefused": TableRefused,
+        "ParserError": pd.errors.ParserError,
+        "EmptyDataError": pd.errors.EmptyDataError,
+    }
+    return classes.get(name, FrameTooLarge)(message)
+
+
 class WorkerError(RuntimeError):
     """The child did not return a result."""
 
@@ -162,7 +180,9 @@ def _child(func, args, kwargs, out_path: str, memory_mb: float) -> None:
     except BaseException as e:  # noqa: BLE001 - the outcome is reported, not swallowed
         payload = {
             "ok": False,
-            "kind": "error",
+            "kind": "refused" if type(e).__name__ in _REFUSALS else "error",
+            "refusal": type(e).__name__,
+            "message": str(e),
             "detail": f"{type(e).__name__}: {e}",
             "traceback": traceback.format_exc()[-2000:],
         }
@@ -226,6 +246,10 @@ def run_isolated(func, *args, memory_mb: float | None = None, timeout_s: float |
             raise WorkerMemoryExceeded(payload.get("detail", "The step ran out of memory."))
         if payload.get("kind") == "no_limit":
             raise WorkerLimitUnavailable(_refusal(payload.get("detail", "the ceiling was not applied")))
+        if payload.get("kind") == "refused":
+            # A refusal of the file is raised again as its own class, so the caller
+            # shows the same sentence with and without a child process.
+            raise _refusal_error(payload.get("refusal"), payload.get("message", ""))
         logger.warning("Isolated step failed: %s", payload.get("traceback") or payload.get("detail"))
         raise WorkerError(payload.get("detail", "The step failed."))
     finally:

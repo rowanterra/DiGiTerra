@@ -97,7 +97,9 @@ def test_upload_over_the_total_budget_returns_429(client, monkeypatch):
     csv = io.BytesIO(_frame(0.01).to_csv(index=False).encode())
     r = client.post("/upload", data={"file": (csv, "big.csv")})
     assert r.status_code == 429
-    assert "maximum" in r.get_json()["error"]
+    # One file over the whole budget: waiting cannot help, so the message asks for a smaller file.
+    assert "Upload a smaller file." in r.get_json()["error"]
+    assert "Try again" not in r.get_json()["error"]
 
 
 def test_session_cap_never_evicts_a_running_job(monkeypatch):

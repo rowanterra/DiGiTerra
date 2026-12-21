@@ -53,6 +53,9 @@ SKEW_WARN = 2.0
 SKEW_MAX_OVER_MEDIAN = 10.0
 # Training R² above test R² by more than this margin is reported.
 OVERFIT_GAP = 0.3
+# A text value longer than this is not a category label. The value would become the name
+# of an encoded column and a label on every figure.
+MAX_CATEGORY_CHARS = 200
 
 
 @dataclass
@@ -309,6 +312,35 @@ def run_guardrails(
             f"These text columns have many distinct values. One-hot encoding makes one column for each value. "
             f"{', '.join(high_card)}.",
             high_card,
+        )
+    from python_scripts.preprocessing.missing_codes import numbers_read_as_text
+
+    as_text = numbers_read_as_text(df, features + (targets if problem_type == "regression" else []))
+    for c, info in as_text.items():
+        other = _count_phrase(info["other"], "cell that is not a number", "cells that are not numbers")
+        report.add(
+            "numbers_read_as_text",
+            "block",
+            f"Column '{c}' has {info['numbers']:,} numbers and {other}, such as {', '.join(info['examples'])}. "
+            "DiGiTerra reads the column as text, so each number would become a category. "
+            "Correct or remove those cells in the file, then upload the file again.",
+            [c],
+        )
+    long_text = {}
+    for c in features:
+        s = df[c]
+        if not pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_datetime64_any_dtype(s):
+            longest = int(s.dropna().astype(str).str.len().max() or 0) if s.notna().any() else 0
+            if longest > MAX_CATEGORY_CHARS:
+                long_text[c] = longest
+    if long_text:
+        desc = ", ".join(f"'{str(c)[:60]}' ({k:,} characters)" for c, k in long_text.items())
+        report.add(
+            "long_text_values",
+            "block",
+            f"These text columns have a value longer than {MAX_CATEGORY_CHARS} characters. {desc}. "
+            "A value that long is free text, not a category. Leave the column out of the features, then train again.",
+            list(long_text),
         )
     missing = {c: float(df[c].isna().mean()) for c in features + targets if df[c].isna().mean() > MISSING_WARN_FRAC}
     if missing:

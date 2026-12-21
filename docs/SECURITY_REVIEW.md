@@ -32,7 +32,7 @@ Three limits apply in order.
 
 `tests/unit/test_limits.py` compares the peak memory of a refused read with a full parse of the same file.
 
-`desktop_app.py` sets limits for one computer before the application module is imported: `DIGITERRA_MAX_UPLOAD_MB=1024`, `DIGITERRA_MAX_CELLS=200000000`, `DIGITERRA_MAX_FRAME_MB=4096`, and `DIGITERRA_MAX_TOTAL_FRAME_MB=0` (no total across sessions, because there is one session). The desktop launcher no longer disables the limits as early versions did. The launcher also turns on bundle import and the data-check override, described below.
+`desktop_app.py` sets limits for one computer before the application module is imported: `DIGITERRA_MAX_UPLOAD_MB=1024`, `DIGITERRA_MAX_CELLS=50000000`, `DIGITERRA_MAX_FRAME_MB=4096`, and `DIGITERRA_MAX_TOTAL_FRAME_MB=0` (no total across sessions, because there is one session). The desktop launcher no longer disables the limits as early versions did. The launcher also turns on bundle import and the data-check override, described below.
 
 `routes/upload.py` and `python_scripts/app_prediction.py` delete the uploaded file after reading the file, including when the read fails.
 

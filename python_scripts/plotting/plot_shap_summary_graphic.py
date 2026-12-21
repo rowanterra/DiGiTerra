@@ -15,6 +15,32 @@ from python_scripts.config import VIS_DIR
 logger = logging.getLogger(__name__)
 
 
+# Most features for which the SHAP summary is computed. DIGITERRA_SHAP_MAX_FEATURES changes it; 0 removes the limit.
+SHAP_MAX_FEATURES = 200
+
+
+def shap_feature_limit() -> int:
+    import os
+
+    raw = os.environ.get("DIGITERRA_SHAP_MAX_FEATURES", "").strip()
+    try:
+        return max(0, int(raw)) if raw else SHAP_MAX_FEATURES
+    except ValueError:
+        return SHAP_MAX_FEATURES
+
+
+def _save_note_figure(text: str, title: str, file_suffix: str, pdf_pages) -> None:
+    """Save a figure that holds a sentence in place of the plot."""
+    fig, ax = plt.subplots(figsize=(8, 3))
+    ax.axis("off")
+    ax.set_title(title, fontsize=12)
+    ax.text(0.5, 0.5, text, ha="center", va="center", fontsize=11, wrap=True)
+    fig.savefig(VIS_DIR / f"shap_summary{file_suffix}.png", dpi=150, bbox_inches="tight", facecolor="white")
+    if pdf_pages is not None:
+        pdf_pages.savefig(fig, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+
+
 def plot_shap_summary(
     model, X_train, feature_names, model_name, pdf_pages, file_suffix="", label_suffix="", seed=42, output_scale=""
 ):
@@ -37,6 +63,22 @@ def plot_shap_summary(
         X_train_array = X_train.values
     else:
         X_train_array = X_train
+
+    # The kernel method evaluates the model 2 x features + 2,048 times for each explained
+    # row and each background row. Above the limit the step would take the run from
+    # seconds to many minutes, so the plot states the limit and the run goes on.
+    n_features = int(X_train_array.shape[1]) if getattr(X_train_array, "ndim", 1) == 2 else len(feature_names)
+    limit = shap_feature_limit()
+    if limit and n_features > limit:
+        logger.warning("SHAP summary not computed: %d features, limit %d", n_features, limit)
+        _save_note_figure(
+            f"SHAP values were not computed.\nThe model has {n_features:,} features after encoding, "
+            f"and the limit for this plot is {limit:,}.",
+            f"{model_name} | SHAP Summary Plot {label_suffix}".strip(),
+            file_suffix,
+            pdf_pages,
+        )
+        return None, None
 
     # Sample background data for faster computation (max 100 samples)
     # This reduces computation time significantly

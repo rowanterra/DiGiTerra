@@ -8,11 +8,12 @@ if __name__ == "__main__":
     multiprocessing.freeze_support()
 
 # One user on one machine, so the limits are those of the machine rather than of a
-# shared server: a 1 GB body, 200 million cells, a 4 GB frame, and no total across
+# shared server: a 1 GB body, 50 million cells, a 4 GB frame, and no total across
 # sessions (there is one session). A file past these is refused before parsing.
 # core.flask_app reads these when it is imported, so they are set before the import.
 os.environ.setdefault("DIGITERRA_MAX_UPLOAD_MB", "1024")
-os.environ.setdefault("DIGITERRA_MAX_CELLS", "200000000")
+# 50 million cells is 1 million rows of 50 columns, about 400 MB of numbers in memory.
+os.environ.setdefault("DIGITERRA_MAX_CELLS", "50000000")
 os.environ.setdefault("DIGITERRA_MAX_FRAME_MB", "4096")
 os.environ.setdefault("DIGITERRA_MAX_TOTAL_FRAME_MB", "0")
 # Bundle import unpickles fitted objects, which runs code from the file. It is on

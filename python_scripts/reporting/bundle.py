@@ -820,6 +820,13 @@ def load_bundle(bundle_path: str | Path, *, force: bool = False, trust_unsigned:
             # code-execution warning belongs to the legacy pickle alone: the current
             # format is skops, which builds only the types the allowlist names.
             risk = " Its artifact is a pickle, which runs code when it is read." if member == LEGACY_MODEL_NAME else ""
+            if theirs == mine and theirs != "none":
+                # The key is this installation's, so the contents changed after the export.
+                raise BundleError(
+                    f"The model in the bundle does not match its signature, so the model was changed after "
+                    f"this installation exported the bundle. DiGiTerra refused the bundle before it read "
+                    f"the artifact.{risk} Export the bundle again from the trained model."
+                )
             raise BundleError(
                 "The bundle's signature does not verify under this installation's key "
                 f"(bundle key {theirs}, this key {mine}). DiGiTerra refused the bundle before it read "

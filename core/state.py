@@ -192,6 +192,12 @@ def _make_room(session_id: str, own_after_bytes: int) -> None:
     budget = _budget_bytes()
     if not budget:
         return
+    if own_after_bytes > budget:
+        # No eviction can make room for one item that is larger than the whole budget.
+        raise MemoryBudgetExceeded(
+            f"The data would use about {own_after_bytes / (1024 * 1024):,.0f} MB once read. "
+            f"The limit for this server is {MAX_TOTAL_FRAME_MB:.0f} MB. Upload a smaller file."
+        )
     protect = _active() | {session_id}
     while total_data_bytes(exclude=session_id) + own_after_bytes > budget:
         if not _evict_one(protect):

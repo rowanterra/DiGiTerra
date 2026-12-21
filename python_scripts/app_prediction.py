@@ -12,7 +12,13 @@ from pathlib import Path
 import pandas as pd
 
 from core.constants import MAX_CELLS, MAX_FRAME_MB
-from core.helpers import FrameTooLarge, clean_upload_name, estimate_decoded_bytes, upload_disk_name
+from core.helpers import (
+    FrameTooLarge,
+    clean_upload_name,
+    estimate_decoded_bytes,
+    parser_error_sentence,
+    upload_disk_name,
+)
 from core.state import MemoryBudgetExceeded, get_session_id, reserve_transient
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
 from python_scripts.helpers import prediction, preprocess_data
@@ -77,10 +83,10 @@ def run_predict(
         return ({"error": "The file is empty. Upload a file that contains data."}, 400)
     except pd.errors.ParserError as e:
         logger.error("Parsing error: %s", e)
-        return ({"error": f"DiGiTerra cannot parse the file. {str(e)}"}, 400)
+        return ({"error": parser_error_sentence(e)}, 400)
     except Exception as e:
         logger.error("Error reading file: %s", e, exc_info=True)
-        return ({"error": f"DiGiTerra cannot read the file. {str(e)}"}, 400)
+        return ({"error": "DiGiTerra cannot read the file. Save the file again from a spreadsheet program."}, 400)
     finally:
         # Read once into memory; the copy on disk has no further use.
         try:
@@ -93,6 +99,11 @@ def run_predict(
     # column, so "<0.5" means the same number in both files. A feature column that had
     # no such cell in the training file follows the same rule. The rule comes from the
     # inference settings, which a bundle also stores.
+    # Cells such as "#DIV/0!" or "--" in a column of numbers are read as blanks, as at upload.
+    from python_scripts.preprocessing.missing_codes import blank_missing_codes, describe_missing_codes
+
+    data, missing_codes = blank_missing_codes(data)
+    missing_codes_note = describe_missing_codes(missing_codes)
     training_limits = store.get("detection_limits") or {}
     limit_rule = (store.get("inference_config") or {}).get("detection_limit_rule") or training_limits.get("rule")
     detection_limits_note = None
@@ -164,6 +175,15 @@ def run_predict(
         fill_values=store.get("impute_fill_values") or None,
         zero_fill_values=store.get("zero_fill_values") or None,
     )
+    if len(df) == 0:
+        return (
+            {
+                "error": "No rows of the prediction file can be scored. Each row has a blank in a feature of the "
+                "model, and the settings of the training run remove such a row. "
+                "Fill the blanks, then upload the file again."
+            },
+            400,
+        )
     try:
         required_features = list(store["feature_order"])
         missing = sorted(set(required_features) - set(df.columns))
@@ -203,6 +223,8 @@ def run_predict(
 
         # Notes on how the predictions of this request were made. Each is one sentence.
         prediction_notes = []
+        if missing_codes_note:
+            prediction_notes.append(missing_codes_note)
         if limited_count():
             prediction_notes.append(
                 f"The conversion from the logarithm limited {limited_count()} predicted values to 1e300 or 1e-300. "

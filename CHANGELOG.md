@@ -37,6 +37,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - In the desktop profile the cookie names end with the port, so two copies of the app on one computer have separate sessions and output folders.
 - A bundle refused in the desktop app is described without an environment variable or a command-line option.
 - The page asks whether a bundle can be loaded with a GET request, so the console shows no 400 response at start.
+- A cell such as `#DIV/0!`, `--` or `?` in a column of numbers is read as a blank, at upload and at prediction, and a note states the column and the count. The column stays numeric. Before, one such cell made the column text, and each number became a category.
+- A text feature that is mostly numbers, with cells such as `12 mg/L` or `<-1`, stops the run at the data checks with the cells named.
+- The SHAP summary is computed for at most 200 features after encoding (`DIGITERRA_SHAP_MAX_FEATURES`). Above the limit the plot states the limit and the run goes on. Before, a table of 3,000 columns kept the run in this step for 22 minutes.
+- When the cleaning leaves no rows, the message names the columns that are blank. A workbook gets a sentence on formula cells with no saved result. Prediction on such a file answers 400 with a sentence, where it answered 500.
+- A text feature with a value longer than 200 characters stops the run at the data checks. A column name longer than 500 characters is refused at upload.
+- A Parquet file with list or record columns is refused at upload with the column names.
+- The desktop limit for one file is 50 million cells, where it was 200 million.
+- Refusals of a file state the line or the cause in the app's words, at upload and at prediction, without the text of the parsing library.
+- A file larger than the whole memory budget of the server is refused with its size, without "Try again shortly".
+- A text file that is not UTF-8 gets a note that it was read as Windows-1252.
+- A workbook whose first sheet is empty gets a message that only the first sheet is read.
+- A bundle whose model was changed under this installation's key is described as changed after export.
+- A metric with no value is written in the performance workbook as "not available", where the cell had an Excel error.
 
 ## [0.2.2] - 2026-12-21
 
