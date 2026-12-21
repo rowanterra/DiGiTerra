@@ -1,6 +1,6 @@
 # Desktop build instructions
 
-How to build the DiGiTerra desktop application on macOS, Windows, and Linux, and how that relates to the web deployment (Docker, gunicorn).
+This page covers the desktop build on macOS, Windows, and Linux, and the web deployment with Docker or gunicorn.
 
 Every build command runs with the project root as the working directory (the directory with `app.py`, `requirements.txt`, and `build/`). The PyInstaller spec files resolve paths relative to the project root.
 

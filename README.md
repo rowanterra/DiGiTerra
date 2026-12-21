@@ -9,7 +9,7 @@ DiGiTerra is a Flask application for data exploration, preprocessing, model trai
 
 ## Install and run
 
-From the project root, which is the directory with `app.py` and `requirements.txt`:
+From the project root (the directory with `app.py` and `requirements.txt`):
 
 ```bash
 pip install -r requirements.txt

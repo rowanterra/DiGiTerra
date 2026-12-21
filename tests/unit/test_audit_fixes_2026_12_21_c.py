@@ -88,3 +88,113 @@ def test_disk_record_logs_a_value_it_does_not_keep(tmp_path, caplog):
         backend.save("abc", {"kept": {"a": 1}, "selected": {1, 2}})
     assert backend.load("abc") == {"kept": {"a": 1}}
     assert "selected" in caplog.text and "not kept" in caplog.text
+
+
+# --- one save is one generation --------------------------------------------------
+
+
+def test_a_reader_during_a_save_gets_the_old_save_whole_and_then_the_new_one(tmp_path):
+    backend = session_store.DiskBackend(tmp_path)
+    backend.save("abc", {"version": "old", "data": pd.DataFrame({"a": [1]})})
+    seen = []
+    write = backend._write_atomic
+
+    def watched(path, writer):
+        if path.name == session_store.META_NAME:
+            # The new frame is on disk and the new record is not. A reader gets the old save.
+            seen.append(backend.load("abc"))
+        write(path, writer)
+
+    backend._write_atomic = watched
+    backend.save("abc", {"version": "new", "data": pd.DataFrame({"a": [1, 2]})})
+    assert seen[0]["version"] == "old" and seen[0]["data"]["a"].tolist() == [1]
+    after = backend.load("abc")
+    assert after["version"] == "new" and after["data"]["a"].tolist() == [1, 2]
+    names = sorted(p.name for p in (tmp_path / "abc").iterdir())
+    assert len([n for n in names if n.startswith("data.")]) == 1, names
+
+
+def test_a_failed_write_leaves_the_file_of_the_last_save(tmp_path):
+    backend = session_store.DiskBackend(tmp_path)
+    target = tmp_path / "record.json"
+    target.write_text("complete", encoding="utf-8")
+
+    def half_then_fail(path):
+        path.write_text("ha", encoding="utf-8")
+        raise OSError("disk full")
+
+    with pytest.raises(OSError):
+        backend._write_atomic(target, half_then_fail)
+    assert target.read_text(encoding="utf-8") == "complete"
+    assert [p.name for p in tmp_path.iterdir() if ".tmp" in p.name] == []
+
+
+def test_a_record_written_before_generations_is_still_read(tmp_path):
+    folder = tmp_path / "abc"
+    folder.mkdir()
+    (folder / session_store.META_NAME).write_text('{"marker": "kept"}', encoding="utf-8")
+    pd.DataFrame({"a": [1, 2, 3]}).to_parquet(folder / session_store.FRAME_NAME, index=False)
+    loaded = session_store.DiskBackend(tmp_path).load("abc")
+    assert loaded["marker"] == "kept" and loaded["data"]["a"].tolist() == [1, 2, 3]
+
+
+# --- upload limits and exports ----------------------------------------------------
+
+
+def test_an_excel_column_with_an_empty_header_counts_toward_the_cell_limit(tmp_path):
+    import openpyxl
+
+    from core.helpers import FrameTooLarge, read_table_bounded
+
+    book = openpyxl.Workbook()
+    sheet = book.active
+    for row in (["a", None, "c"], [1, 2, 3], [4, 5, 6]):
+        sheet.append(row)
+    path = tmp_path / "x.xlsx"
+    book.save(path)
+    with pytest.raises(FrameTooLarge):
+        read_table_bounded(path, max_cells=4, max_frame_mb=1)
+    assert read_table_bounded(path, max_cells=6, max_frame_mb=1).shape == (2, 3)
+
+
+def test_a_nul_byte_after_the_first_sample_is_refused(tmp_path):
+    from core.helpers import read_table_bounded
+
+    path = tmp_path / "n.csv"
+    path.write_bytes(b"a\n" + b"x" * 65536 + b"\nabc\x00def\n")
+    with pytest.raises(ValueError, match="binary data"):
+        read_table_bounded(path)
+
+
+def test_exploration_workbook_writes_a_formula_like_column_name_as_text(tmp_path):
+    import openpyxl
+
+    from core.helpers import with_prefix
+    from python_scripts.app_exploration import handle_corr
+
+    store = {"data": pd.DataFrame({"=1+1": [1, 2, 3, 4], "b": [2, 4, 3, 5]})}
+    body, status = handle_corr(store, {"colsIgnore": "all"}, tmp_path, with_prefix)
+    assert status == 200, body
+    book = openpyxl.load_workbook(tmp_path / "correlation_matrices.xlsx")
+    cells = [c for sheet in book for row in sheet.iter_rows() for c in row]
+    assert not [c.coordinate for c in cells if c.data_type == "f"]
+    assert [c.value for c in cells if isinstance(c.value, str) and "1+1" in c.value]
+
+
+# --- help text ---------------------------------------------------------------------
+
+
+def test_every_help_entry_of_the_main_page_names_a_control():
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    source = (root / "static/js/app.js").read_text(encoding="utf-8")
+    start = source.index("const HELP = {")
+    keys = re.findall(r"^\s+([A-Za-z_]\w*):\s*'", source[start : source.index("};", start)], re.M)
+    pages = "".join(
+        (root / name).read_text(encoding="utf-8")
+        for name in ("templates/index.html", "static/js/preprocess.js", "static/js/modeling.js")
+    )
+    assert len(keys) > 10
+    assert [k for k in keys if f'id="{k}"' not in pages and f"'{k}'" not in pages] == []

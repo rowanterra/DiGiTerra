@@ -6,8 +6,7 @@ Problems, questions and feature requests go to the issue tracker at
 https://github.com/rowanterra/DiGiTerra/issues. The bug report form asks for the DiGiTerra version
 (the first line of `README.md`, or `environment.digiterra` in a run's `manifest.json`), the operating
 system, the Python version, the page and mode used, the smallest file that shows the problem, and the
-message the page displayed. A question about how to use a page or a model is welcome as an issue with
-the Question form. A suspected security vulnerability is reported by email as `SECURITY.md` describes,
+message the page displayed. A question about a page or a model goes in an issue with the Question form. A suspected security vulnerability is reported by email as `SECURITY.md` describes,
 not in a public issue.
 
 ## Branches and pull requests

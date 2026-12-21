@@ -41,7 +41,7 @@ Columns are selected with spreadsheet-style letters (A, B, C, ...). A range is w
 
 ## Values below a detection limit
 
-A laboratory reports a value below its detection limit as text, such as `<0.5`. On upload, DiGiTerra reads each text column in which every other cell is a number or a blank. The upload counts such values and leaves the cells as read. Model Preprocessing then shows four rules for a value below a limit: half the limit, the limit, 0, or no replacement. No rule is preset, and the page does not continue until a rule is selected. The guided page and `scripts/score_bundle.py` send the rule with the file. A value above an upper limit, such as `>100`, becomes the limit under each of the three replacement rules. A cell such as `ND` or `BDL`, which states no limit, becomes a blank, and the blank follows the cleaning settings of Model Preprocessing. The upload summary, the run notes and `manifest.json` (`preprocessing.detection_limits`) state the rule, the columns and the counts. A file of new rows on the Inference page gets the rule of the training file in the same columns. Substitution is a simple approximation. A high share of values below the limit in one column biases the statistics of that column.
+A laboratory reports a value below its detection limit as text, such as `<0.5`. On upload, DiGiTerra reads each text column in which every other cell is a number or a blank. The upload counts such values and leaves the cells as read. Model Preprocessing then shows four rules for a value below a limit: half the limit, the limit, 0, or no replacement. No rule is preset, and the page does not continue until a rule is selected. The guided page sends the rule with the file. `scripts/score_bundle.py` applies the rule that the bundle recorded at training. A value above an upper limit, such as `>100`, becomes the limit under each of the three replacement rules. A cell such as `ND` or `BDL`, which states no limit, becomes a blank, and the blank follows the cleaning settings of Model Preprocessing. The upload summary, the run notes and `manifest.json` (`preprocessing.detection_limits`) state the rule, the columns and the counts. A file of new rows on the Inference page gets the rule of the training file in the same columns. Substitution is a simple approximation. A high share of values below the limit in one column biases the statistics of that column.
 
 ## Target transform
 
@@ -49,7 +49,7 @@ For regression, Target Transform under Scaling on the Model Preprocessing page h
 
 ## Group column
 
-Group Column under Train/Test Split takes the column letter of a site, well or sample id. All rows of one group go to the same side of the split in the Simple, Advanced and AutoML modes, and the model comparison of AutoML and the hyperparameter search use grouped folds. Repeated measurements of one site then do not raise the test score.
+Group Column under Train/Test Split takes the column letter of a site, well or sample id. All rows of one group go to the same side of the split in the Simple, Advanced and AutoML modes, and the model comparison of AutoML and the hyperparameter search use grouped folds. The rows of one site are then all in the training set or all in the test set.
 
 ## Process map
 

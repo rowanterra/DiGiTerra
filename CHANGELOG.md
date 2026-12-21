@@ -11,6 +11,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The session record on disk keeps the row labels of the data frame, as the record in memory does.
 - The session record on disk writes a log line for a value that it does not keep.
 - The message that asks for a detection-limit rule is shown beside the rule on Model Preprocessing. It was in the split panel, which can be collapsed.
+- The exploration workbook writes a column name that starts with `=`, `+`, `-` or `@` as text.
+- An Excel column with an empty header cell counts toward the cell limit, and the parsed table is counted again.
+- A text file with a NUL byte after the first 64 KiB is refused. The parser cut the cell at that byte.
+- A reader of a disk session during a save gets the earlier save or the new save, with the record, the data and the fitted objects from one save.
+- Help text: the regression model entry is attached to its control, the file entry lists TSV and TXT, and the entries for `nu`, `alpha`, `learning_rate`, `init` and the seed state what the code does.
+- `docs/SECURITY_REVIEW.md` states the disk session record, the run queue and the worker of the server profile.
+
+### Changed
+
+- Lint tool dependencies in `package-lock.json` are updated within their major versions for five advisories. The application does not load these packages.
 
 ## [0.2.0] - 2026-12-21
 

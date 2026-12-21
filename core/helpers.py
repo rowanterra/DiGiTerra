@@ -29,6 +29,10 @@ MAX_ZIP_RATIO = 200
 MAX_ZIP_MEMBERS = 10_000
 
 
+class _BinaryContent(Exception):
+    """A NUL byte in a file that was uploaded as text."""
+
+
 def _table_extension(filepath) -> str:
     ext = Path(str(filepath)).suffix.lower().lstrip(".")
     if ext not in TABLE_EXTENSIONS:
@@ -186,26 +190,32 @@ def _csv_options(filepath) -> dict:
         with open(filepath, "rb") as fh:
             try:
                 while block := fh.read(1024 * 1024):
+                    if b"\x00" in block:
+                        raise _BinaryContent
                     decoder.decode(block)
                 decoder.decode(b"", final=True)
             except UnicodeDecodeError:
                 return False
         return True
 
+    binary_message = "The file contains binary data, not text. Save it as CSV (comma delimited) and upload it again."
     with open(filepath, "rb") as fh:
         head = fh.read(CSV_SAMPLE_BYTES)
     if b"\x00" in head:
-        raise ValueError(
-            "The file contains binary data, not text. Save it as CSV (comma delimited) and upload it again."
-        )
-    if _decodes("utf-8"):
-        encoding = "utf-8-sig"
-    elif _decodes("cp1252"):
-        encoding = "cp1252"
-    else:
-        raise ValueError(
-            "DiGiTerra cannot tell how the file's text is encoded. Save it as CSV UTF-8 and upload it again."
-        )
+        raise ValueError(binary_message)
+    # The scan for the encoding reads the whole file, so a NUL byte after the
+    # first sample is found there. The parser would cut the cell at that byte.
+    try:
+        if _decodes("utf-8"):
+            encoding = "utf-8-sig"
+        elif _decodes("cp1252"):
+            encoding = "cp1252"
+        else:
+            raise ValueError(
+                "DiGiTerra cannot tell how the file's text is encoded. Save it as CSV UTF-8 and upload it again."
+            )
+    except _BinaryContent:
+        raise ValueError(binary_message) from None
     sample = head.decode(encoding, errors="replace")
     first_line = sample.lstrip("\ufeff").splitlines()[0] if sample.strip() else ""
     options = {"encoding": encoding}
@@ -260,7 +270,10 @@ def _read_excel(filepath, max_cells: int, max_decoded_bytes: int = 0):
     try:
         sheet = book.worksheets[0]
         first = next(sheet.iter_rows(min_row=1, max_row=1, values_only=True), ())
-        n_cols = len([v for v in first if v is not None]) if first else 0
+        # Every column of the sheet counts, also one with an empty header cell.
+        # pandas reads such a column and names it "Unnamed".
+        filled = [i for i, v in enumerate(first or ()) if v is not None]
+        n_cols = filled[-1] + 1 if filled else 0
     finally:
         book.close()
     _check_width(n_cols, max_cells)
@@ -325,6 +338,13 @@ def read_table_bounded(filepath, max_cells: int = 0, max_frame_mb: float = 0):
         data = _read_excel(filepath, max_cells, max_decoded)
     else:
         data = _read_parquet(filepath, max_cells, max_decoded)
+
+    # The readers cap the rows from the width of the header. The parsed frame is
+    # counted again, so a width that the header did not show cannot pass the budget.
+    if max_cells and int(data.shape[0]) * int(data.shape[1]) > max_cells:
+        cols = int(data.shape[1])
+        del data
+        raise _too_many_rows(max(1, max_cells // max(cols, 1)), cols, max_cells)
 
     # An Excel or Parquet header can be a number, such as a year. Every later step
     # addresses a column by its name as text, and the session record stores names as text.

@@ -1041,6 +1041,9 @@ def text_cells_as_text(frame: pd.DataFrame) -> pd.DataFrame:
         if out[name].dtype == object or pd.api.types.is_string_dtype(out[name]):
             out[name] = out[name].map(_as_text_cell)
     out.columns = [_as_text_cell(c) for c in out.columns]
+    # A table of statistics has column names as its row labels, so those are checked too.
+    if out.index.dtype == object or pd.api.types.is_string_dtype(out.index):
+        out.index = [_as_text_cell(label) for label in out.index]
     return out
 
 

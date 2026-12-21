@@ -15,7 +15,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 from werkzeug.utils import secure_filename
 
 import python_scripts.plotting.plot_style  # noqa: F401 - apply soft seaborn-like style
-from python_scripts.helpers import preprocess_data
+from python_scripts.helpers import preprocess_data, text_cells_as_text
 
 DESCRIPTIVE_DECIMALS = 6
 
@@ -252,9 +252,10 @@ def handle_corr(
             pairplot_image = with_prefix_fn(f"/user-visualizations/pairplot_{safe_x}_{safe_y}.png")
     xlsx_path = user_vis_dir / "correlation_matrices.xlsx"
     with pd.ExcelWriter(xlsx_path, engine="openpyxl") as writer:
-        df_corr.describe().T.to_excel(writer, sheet_name="Descriptive Statistics")
+        # A column name such as "=1+1" is written as text, not as a formula.
+        text_cells_as_text(df_corr.describe().T).to_excel(writer, sheet_name="Descriptive Statistics")
         for title, method in corr_methods:
-            df_corr.corr(method=method).to_excel(writer, sheet_name=title)
+            text_cells_as_text(df_corr.corr(method=method)).to_excel(writer, sheet_name=title)
     selected_columns = list(df_corr.columns)
     descriptive_stats = []
     if selected_columns:
