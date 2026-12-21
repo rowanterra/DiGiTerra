@@ -16,9 +16,9 @@ uploadForm.addEventListener('submit', async (e) => {
     
     // Validate file extension
     const fileName = fileInput.files[0].name.toLowerCase();
-    const accepted = ['.csv', '.xlsx', '.xlsm', '.parquet'];
+    const accepted = ['.csv', '.tsv', '.txt', '.xlsx', '.xlsm', '.parquet'];
     if (!accepted.some(ext => fileName.endsWith(ext))) {
-        alert('Accepted file types are .csv, .xlsx, .xlsm, and .parquet.');
+        alert('Accepted file types are .csv, .tsv, .txt, .xlsx, .xlsm, and .parquet.');
         return;
     }
     
@@ -54,6 +54,8 @@ uploadForm.addEventListener('submit', async (e) => {
         window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
         // Model Preprocessing repeats this note, because the page leaves Upload after the file is read.
         window.uploadDetectionLimitNote = data.detection_limits_note || '';
+        // Cells such as <0.5 wait for a rule chosen on Model Preprocessing.
+        window.uploadDetectionLimitCount = Number(data.detection_limit_count) || 0;
 
         // show the divs for preprocessing and selecting targets, indicators, output type, etc
         let columnDiv = document.getElementById('columnsection');

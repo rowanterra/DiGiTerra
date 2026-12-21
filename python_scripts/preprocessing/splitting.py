@@ -25,6 +25,11 @@ from sklearn.model_selection import GroupShuffleSplit, train_test_split
 _ACTIVE: ContextVar = ContextVar("digiterra_split_plan", default=None)
 
 SPLIT_METHODS = ("random", "time", "group")
+# Count of grouped draws that split_indices compares by the share of rows in the test set.
+GROUP_DRAWS = 25
+# Draws at each other count of test groups, and how far the count goes from the requested share.
+GROUP_DRAWS_PER_COUNT = 5
+GROUP_COUNT_WINDOW = 10
 
 
 @dataclass
@@ -41,6 +46,9 @@ class SplitPlan:
     # Group label of each training row, in training order. Filled by a grouped split
     # and read by the hyperparameter search, which builds grouped folds from it.
     train_groups: np.ndarray | None = field(default=None, repr=False, compare=False)
+    # True for a call that only reads the split. split_indices then raises SplitProbe
+    # with the two indices, and the pipeline does not continue.
+    probe: bool = field(default=False, repr=False, compare=False)
 
     def __post_init__(self):
         self.method = (self.method or "random").strip().lower()
@@ -102,6 +110,33 @@ def _order_keys(values: pd.Series, column: str) -> np.ndarray:
     )
 
 
+def keep_train_groups(mask) -> None:
+    """Keep the group label of each training row that mask keeps.
+
+    A pipeline calls this after a step removes training rows, such as outlier
+    removal, so the hyperparameter search still has one label per training row.
+    """
+    plan = get_split_plan()
+    if plan is None or plan.train_groups is None:
+        return
+    keep = np.asarray(mask, dtype=bool)
+    if len(keep) == len(plan.train_groups):
+        plan.train_groups = np.asarray(plan.train_groups)[keep]
+
+
+class SplitProbe(BaseException):
+    """The train and test index of a run whose plan has probe set.
+
+    The class derives from BaseException, so an "except Exception" clause between
+    the pipeline and the caller does not catch it.
+    """
+
+    def __init__(self, train_index, test_index):
+        super().__init__("split probe")
+        self.train_index = train_index
+        self.test_index = test_index
+
+
 def split_indices(
     ddf: pd.DataFrame,
     test_size,
@@ -111,6 +146,18 @@ def split_indices(
     source: pd.DataFrame | None = None,
     feature_columns=None,
 ):
+    """Return (train_index, test_index) over ddf.index for the plan's method.
+
+    A plan with probe set raises SplitProbe with the two indices instead. The model
+    comparison reads the training rows of a run this way before the run starts.
+    """
+    train_index, test_index = _split_indices(ddf, test_size, seed, strat, plan, source, feature_columns)
+    if plan is not None and plan.probe:
+        raise SplitProbe(train_index, test_index)
+    return train_index, test_index
+
+
+def _split_indices(ddf, test_size, seed, strat=None, plan=None, source=None, feature_columns=None):
     """Return (train_index, test_index) over ddf.index for the plan's method.
 
     ddf is the frame the pipeline models (rows already filtered). source is the
@@ -159,9 +206,24 @@ def split_indices(
         )
         return index[train_pos], index[test_pos]
 
-    splitter = GroupShuffleSplit(n_splits=1, test_size=float(test_size), random_state=seed)
+    # test_size is a share of rows, and GroupShuffleSplit reads it as a share of groups.
+    # With groups of unequal size one draw can be far from the requested share of rows.
+    # The split is the draw nearest the requested share of rows, from GROUP_DRAWS draws
+    # at the requested share of groups and GROUP_DRAWS_PER_COUNT draws at each nearby
+    # count of test groups. The first draw is kept on a tie, so groups of equal size
+    # give the first draw at the requested share.
     groups = values.astype(str).to_numpy()
-    train_pos, test_pos = next(splitter.split(np.zeros(n), groups=groups))
+    n_distinct = len(np.unique(groups))
+    splitters = [GroupShuffleSplit(n_splits=GROUP_DRAWS, test_size=float(test_size), random_state=seed)]
+    nominal = int(np.ceil(float(test_size) * n_distinct))
+    for count in range(max(1, nominal - GROUP_COUNT_WINDOW), min(n_distinct - 1, nominal + GROUP_COUNT_WINDOW) + 1):
+        splitters.append(GroupShuffleSplit(n_splits=GROUP_DRAWS_PER_COUNT, test_size=count, random_state=seed))
+    train_pos, test_pos, best_gap = None, None, None
+    for splitter in splitters:
+        for candidate_train, candidate_test in splitter.split(np.zeros(n), groups=groups):
+            gap = abs(len(candidate_test) / n - float(test_size))
+            if best_gap is None or gap < best_gap - 1e-12:
+                train_pos, test_pos, best_gap = candidate_train, candidate_test, gap
     n_groups = len(np.unique(groups))
     n_test_groups = len(np.unique(groups[test_pos]))
     plan.note = (
@@ -175,7 +237,9 @@ def split_indices(
 __all__ = [
     "SPLIT_METHODS",
     "SplitPlan",
+    "SplitProbe",
     "get_split_plan",
+    "keep_train_groups",
     "reset_split_plan",
     "set_split_plan",
     "split_indices",

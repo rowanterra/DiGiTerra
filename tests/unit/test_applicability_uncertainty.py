@@ -146,18 +146,28 @@ def test_a_row_outside_the_training_range_is_reported(client):
 # --- Regression -----------------------------------------------------------
 
 
-def test_diabetes_intervals_cover_the_validation_targets(client):
+def test_diabetes_intervals_cover_rows_the_run_did_not_see(client, tmp_path):
+    """The 90 percent interval is scored on rows that were in no part of the run.
+
+    The run reads 60 percent of the file. The other rows are not uploaded, so they
+    are neither training rows nor the test rows that set the width of the interval.
+    """
     frame = pd.read_csv("examples/diabetes.csv")
-    _train(client, "examples/diabetes.csv", list(range(10)), [10], "Linear", "Numeric", 0, units="mg/dL")
-    predictions, payload = _predict(client, frame)
+    seen = frame.sample(frac=0.6, random_state=7)
+    unseen = frame.drop(seen.index)
+    csv = tmp_path / "diabetes_part.csv"
+    seen.to_csv(csv, index=False)
+    _train(client, str(csv), list(range(10)), [10], "Linear", "Numeric", 0, units="mg/dL")
+    predictions, payload = _predict(client, unseen.iloc[:, :10])
 
     for column in ("lower_90", "upper_90", "novelty_score"):
         assert column in predictions.columns, sorted(predictions.columns)
         assert pd.api.types.is_float_dtype(predictions[column]) or column == "novel_row"
 
-    truth = frame.iloc[:, 10].to_numpy()
+    truth = unseen.iloc[:, 10].to_numpy()
     inside = ((truth >= predictions["lower_90"]) & (truth <= predictions["upper_90"])).mean()
-    assert inside >= 0.85, f"the 90 percent interval covered {inside:.1%}"
+    # 177 unseen rows and 53 rows behind the width: coverage near 0.90, not 1.
+    assert 0.80 <= inside <= 0.98, f"the 90 percent interval covered {inside:.1%} of the unseen rows"
 
     assert payload["uncertainty_summary"]["kind"] == "interval"
     assert payload["uncertainty_summary"]["half_width"] > 0

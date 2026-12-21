@@ -4,6 +4,7 @@ is the directory for predictions.csv and similar output. Paths are set in python
 """
 
 import logging
+from contextvars import ContextVar
 from pathlib import Path
 
 import numpy as np
@@ -170,7 +171,10 @@ def preprocess_data(
         pass
     elif zero_handle_norm == "drop":
         if drop_zero == "all":
-            df_clean = df_clean[(df_clean != 0).any(axis=1)]
+            # "All columns" removes a row when any numeric column is zero, the same rule
+            # as the other scopes. The former test kept every row with one nonzero cell.
+            numeric_all = df_clean.select_dtypes(include=[np.number])
+            df_clean = df_clean[~numeric_all.eq(0).any(axis=1)]
         # A row goes when any scoped column is zero, which is what the option says
         # ("Remove rows with zeros in selected columns"); all(axis=1) removed only
         # rows that were zero in every column (review of 2026-09-24).
@@ -924,7 +928,12 @@ def run_cross_validation(
     if not nan_strategy:
         frame = frame.dropna(subset=list(indicator_names))
     if plan_column and getattr(split_plan, "method", "") == "time":
-        frame = frame.sort_values(plan_column, kind="stable")
+        # The same keys as the holdout: dates as dates and numbers as numbers, so
+        # the text "10" follows "2" and the folds match the chronology of the split.
+        from python_scripts.preprocessing.splitting import _order_keys
+
+        frame = frame.dropna(subset=[plan_column])
+        frame = frame.iloc[np.argsort(_order_keys(frame[plan_column], plan_column), kind="stable")]
     X_raw = frame[indicator_names].copy()
     y_raw = frame[predictor_names].copy()
 
@@ -948,7 +957,8 @@ def run_cross_validation(
         steps.append(("scaler", scaler_obj))
 
     estimator = clone(model)
-    if problem_type == "regression" and y_raw.shape[1] == 1 and y_scaler_type and y_scaler_type.lower() != "none":
+    # Every regression run gets the target transform of the run, with one target or several.
+    if problem_type == "regression" and y_scaler_type and y_scaler_type.lower() != "none":
         y_scaler = _get_scaler(y_scaler_type)
         if y_scaler is not None:
             estimator = TransformedTargetRegressor(regressor=estimator, transformer=y_scaler)
@@ -1003,6 +1013,47 @@ def run_cross_validation(
     file_path = write_cross_validation_results(summary_df, fold_df, cv_type, folds)
     # Return both file path and summary data for frontend display
     return file_path, summary_df
+
+
+_FORMULA_START = ("=", "+", "-", "@")
+
+
+def _as_text_cell(value):
+    """A leading apostrophe for a text cell that a spreadsheet program reads as a formula."""
+    if not isinstance(value, str) or value[:1] not in _FORMULA_START:
+        return value
+    try:
+        float(value)
+    except ValueError:
+        return "'" + value
+    return value  # A signed number such as "-5" stays a number.
+
+
+def text_cells_as_text(frame: pd.DataFrame) -> pd.DataFrame:
+    """A copy of frame for export, in which no text cell or column name starts a formula.
+
+    A spreadsheet program reads a cell that starts with = + - or @ as a formula. A
+    file of new rows can contain such text, and the prediction export repeats the
+    cells of that file. The apostrophe keeps the cell as text.
+    """
+    out = frame.copy()
+    for name in out.columns:
+        if out[name].dtype == object or pd.api.types.is_string_dtype(out[name]):
+            out[name] = out[name].map(_as_text_cell)
+    out.columns = [_as_text_cell(c) for c in out.columns]
+    return out
+
+
+# Count of feature values that outlier capping changed in the last prediction call.
+_LAST_CAPPED_CELLS: ContextVar = ContextVar("digiterra_last_capped_cells", default=0)
+
+
+def set_last_capped_cells(count: int) -> None:
+    _LAST_CAPPED_CELLS.set(int(count))
+
+
+def get_last_capped_cells() -> int:
+    return _LAST_CAPPED_CELLS.get()
 
 
 def _model_for_inference_attrs(model):
@@ -1079,6 +1130,26 @@ def prediction(
     else:
         X_scaled_full = X_new
 
+    # Outlier capping of the training run: the new rows are clipped to the same bounds,
+    # so the model reads values in the range the test scores describe.
+    # The novelty record was fitted before capping, so the applicability columns
+    # are scored on the frame as uploaded, not on the capped frame.
+    X_scaled_uncapped = X_scaled_full
+    cap_bounds = getattr(model_for_attrs, "_digiterra_cap_bounds", None)
+    capped_cells = 0
+    capped_names = None
+    if cap_bounds and isinstance(X_scaled_full, pd.DataFrame):
+        from python_scripts.preprocessing.outlier_handling import apply_cap_bounds
+
+        X_scaled_full, capped_cells = apply_cap_bounds(X_scaled_full, cap_bounds)
+        if capped_cells:
+            logger.info("Outlier capping changed %d feature values in the new rows.", capped_cells)
+        # The names of the feature columns whose value the capping limited, per row.
+        before, after = X_scaled_uncapped, X_scaled_full
+        differs = (after != before) & before.notna()
+        capped_names = [", ".join(str(c) for c in differs.columns[row]) for row in differs.to_numpy()]
+    set_last_capped_cells(capped_cells)
+
     if model_feature_order:
         missing_model_features = sorted(set(model_feature_order) - set(X_scaled_full.columns))
         if missing_model_features:
@@ -1142,9 +1213,17 @@ def prediction(
             pred_col = f"Predicted_{target_name}"
             df_clean[pred_col] = y_pred[:, i]
     else:
-        # Single target: maintain backward compatibility
+        # One target: the column has the name of the target, as the columns of a
+        # run with several targets do. A cluster model has no target, so its column
+        # is Predicted_Cluster. Predicted_Target is the name when no name is known.
         y_pred_flat = y_pred.ravel()
-        df_clean["Predicted_Target"] = y_pred_flat
+        if problem_type == "cluster":
+            pred_col = "Predicted_Cluster"
+        elif target_names is not None and len(target_names) == 1 and str(target_names[0]).strip():
+            pred_col = f"Predicted_{target_names[0]}"
+        else:
+            pred_col = "Predicted_Target"
+        df_clean[pred_col] = y_pred_flat
 
     # --- 8. How much to trust each prediction ---
     #
@@ -1200,9 +1279,9 @@ def prediction(
             # narrower matrix the model reads (review of 2026-09-24: with feature
             # selection on, the shapes disagreed and novelty was never written).
             app_frame = (
-                X_scaled_full.reindex(columns=applicability.feature_order)
-                if isinstance(X_scaled_full, pd.DataFrame)
-                and set(applicability.feature_order).issubset(X_scaled_full.columns)
+                X_scaled_uncapped.reindex(columns=applicability.feature_order)
+                if isinstance(X_scaled_uncapped, pd.DataFrame)
+                and set(applicability.feature_order).issubset(X_scaled_uncapped.columns)
                 else pd.DataFrame(np.asarray(X_new_scaled), columns=applicability.feature_order)
             )
             scored = score_rows(applicability, app_frame)
@@ -1212,7 +1291,11 @@ def prediction(
         except Exception as e:
             logger.warning("Novelty not scored: %s", e)
 
+    # A run with outlier capping names the limited feature columns of each row.
+    if capped_names is not None and len(capped_names) == len(df_clean):
+        df_clean["capped_columns"] = capped_names
+
     # --- 10. Save ---
-    df_clean.to_csv(VIS_DIR / "predictions.csv", index=False)
+    text_cells_as_text(df_clean).to_csv(VIS_DIR / "predictions.csv", index=False)
 
     logger.info("Predictions complete. Saved to predictions.csv")

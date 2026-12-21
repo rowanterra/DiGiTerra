@@ -23,12 +23,16 @@ from python_scripts.preprocessing.applicability import record_applicability, set
 from python_scripts.preprocessing.baseline import regression_baseline
 from python_scripts.preprocessing.evaluate_by_quantile import evaluate_by_quantile
 from python_scripts.preprocessing.feature_selection import apply_feature_selection
-from python_scripts.preprocessing.hyperparameter_search import _estimate_param_combinations, apply_hyperparameter_search
-from python_scripts.preprocessing.outlier_handling import apply_outlier_handling
+from python_scripts.preprocessing.hyperparameter_search import (
+    _estimate_param_combinations,
+    apply_hyperparameter_search,
+    fit_with_plan_folds,
+)
+from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, get_cap_bounds
 from python_scripts.preprocessing.repairs import note_repair
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
-from python_scripts.preprocessing.splitting import get_split_plan, split_indices
-from python_scripts.preprocessing.target_transform import LogTarget
+from python_scripts.preprocessing.splitting import get_split_plan, keep_train_groups, split_indices
+from python_scripts.preprocessing.target_transform import LogTarget, shap_output_scale
 from python_scripts.preprocessing.uncertainty import record_conformal, set_conformal
 from python_scripts.preprocessing.utilities import (
     _scale_pairs,
@@ -373,6 +377,7 @@ def run_regression(
                     file_suffix="",
                     label_suffix=f"({mode_label})",
                     seed=seed,
+                    output_scale=shap_output_scale(y_scaler_type),
                 )
             except Exception as error:
                 logger.warning(f"Baseline SHAP summary failed: {error}", exc_info=True)
@@ -420,6 +425,7 @@ def run_regression(
                 )
             # Filter y_train_fit using outlier_mask (works for both 1D and 2D arrays)
             y_train_fit = y_train_fit[outlier_mask]
+            keep_train_groups(outlier_mask)
             train_indices_kept = X_train_s.index  # Update indices to match remaining samples
         n_outliers = (~outlier_mask).sum() if hasattr(outlier_mask, "sum") else len(outlier_mask) - outlier_mask.sum()
         original_sample_count = len(outlier_mask)
@@ -673,7 +679,7 @@ def run_regression(
         # Fit
         if progress_tracker:
             progress_tracker.update_stage("model_training", "running", 30, f"Training {model_name} model...")
-        model.fit(X_train_array, y_train_fit)
+        fit_with_plan_folds(model, X_train_array, y_train_fit, seed=seed)
         if progress_tracker:
             progress_tracker.update_stage("model_training", "running", 70, "Generating predictions...")
 
@@ -686,6 +692,10 @@ def run_regression(
 
     y_tr_pred_s = model.predict(X_train_array)
     y_te_pred_s = model.predict(X_test_array)
+    # Radius neighbors: the count of test rows predicted by the nearest-row rule.
+    from python_scripts.models.regression_models.train_radius_neighbors_regressor import fallback_count
+
+    _test_fallback = fallback_count(model)
 
     # Get the actual y_train and y_test values that match the predictions
     # (accounting for outlier removal)
@@ -929,6 +939,7 @@ def run_regression(
                 file_suffix=graphics_suffix,
                 label_suffix=f"({mode_label})",
                 seed=seed,
+                output_scale=shap_output_scale(y_scaler_type),
             )
         except Exception as error:
             logger.error(f"SHAP summary failed: {error}", exc_info=True)
@@ -980,6 +991,9 @@ def run_regression(
         model._digiterra_raw_features = X_train.columns.tolist()
         model._digiterra_feature_names = X_train_t.columns.tolist()
         model._digiterra_model_features = X_train_s.columns.tolist()
+        # Capping bounds of the run. Inference clips new rows to the same bounds.
+        model._digiterra_test_fallback = _test_fallback
+        model._digiterra_cap_bounds = get_cap_bounds() if outlier_method != "none" and outlier_action == "cap" else None
     except Exception:
         logger.debug("Could not attach inference artifacts to regression model", exc_info=True)
 

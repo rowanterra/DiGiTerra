@@ -1,0 +1,70 @@
+E2 PLAN. One-at-a-time test of the fixes of the pipeline audit of 2026-12-21.
+Written 2026-12-21 (UTC), before the first run. Changes after the first run go to NOTEBOOK.txt.
+
+Question
+  Does each fix change the output that the review finding names, and no other fix-related output,
+  when one setting is changed from a base case?
+
+Data
+  Program: DiGiTerra working tree on main 8042d48 with the local fix commits (env.json records
+  the commit and the md5 of the changed files). Engine: scikit-learn 1.9.0, Python 3.12.
+  Base file E2_sites.csv, made by the script with numpy seed 20261221: 300 rows, 19 sites of
+  unequal size (one site of 120 rows, 18 sites of 10 rows), columns site, a, b, c, kind, t, y.
+  y = 3a + b + 20 + noise, all y above 0. Column c has 12 values of 0. md5 in env.json.
+  New rows file E2_new_rows.csv: 4 rows (a, b, c). md5 in env.json.
+
+Method
+  The program runs through its routes with the Flask test client (/upload, /preprocess,
+  /process, /predict, /download), one session per case. Base case: Simple mode, Linear,
+  features a b c, target y, random split, test size 0.20, seed 33, detection-limit rule half.
+  Each case changes one item (a setting, or one edit of a data file) from the base case.
+  Two cases change two items, because the fix acts only on the pair. They are marked "pair".
+
+  c010_automl            modelingMode automl, no model named
+  c020_cap               Advanced mode, outlier method IQR, action cap; new rows with a = 10 and a = 1000
+  c021_cap_x110          c020 with the new-row value 10 changed to 11 (x 1.10)
+  c030_zero_all          zero rule: remove rows, scope All columns
+  c040_group             split method group on column site
+  c050_time_search       pair: split method time on column t, grid search (Ridge)
+  c051_group_cut_search  pair: group split, IQR outlier removal, grid search (Ridge)
+  c060_limit_new_column  new rows with "<0.5" in column a (no such cell in the training file) and a twin row 0.25
+  c061_limit_x110        c060 with "<0.55" and a twin row 0.275
+  c070_small_test        training file cut to its first 30 rows (6 test rows)
+  c080_zero_target_log   pair: 5 target values set to 0; zero rule constant 0.01 on the target; log transform
+  c081_zero_target_mean  5 target values set to 0; zero rule mean on the target
+  c090_formula_text      new rows with a text column whose cells start with = and @
+
+Controls
+  c000_base_a, c001_base_b at the start and c999_base_c at the end. Pass rule: every compared
+  value equal in the three. Expected to differ: none (the session id is not compared).
+  Negative control c900_seed_34: seed 34. The comparison must report a difference in the test
+  metrics. If it reports none, the run is void.
+  A void run is kept as results_void_runN with VOID_README.txt.
+
+Measure (expected response of each case)
+  c010  model_comparison.rows equals the count of training rows (240). The note states that the 60 test
+        rows were not used.
+  c020  The predictions for a = 10 and a = 1000 are equal. The response states 2 limited feature values.
+  c021  Every prediction equal to c020 (the changed value is above the bound in both).
+  c030  Training rows + test rows equal the count of rows with no 0 in a numeric column, counted by the
+        script from the file (288).
+  c040  No site in both halves (stated by the split note). The share of test rows is within 0.05 of 0.20.
+  c050  The split note states time-ordered folds for the search.
+  c051  The split note states grouped folds and does not state random folds.
+  c060  Prediction for "<0.5" equals prediction for 0.25. The response names column a.
+  c061  Prediction for "<0.55" equals prediction for 0.275.
+  c070  Data check interval_not_measured is present. predictions.csv has no lower_90 column.
+  c080  The run stops with a message that states 5 values of 0.
+  c081  Data check target_zeros_replaced is present. The base case does not have the check.
+  c090  predictions.csv contains '=1+1 and '@x (leading apostrophe). The numbers are unchanged from base.
+  Every case that finishes: the count of values that differ from the base case is recorded.
+
+Checkpoint
+  Each case is written to <out>/cases/<case>/ when it finishes, done.txt last. A restart skips a case
+  that has done.txt.
+
+Saved outputs
+  Per case: input.csv, new rows file, request.json, upload, preprocess, result and predict responses,
+  predictions.csv, model_performance.xlsx, bundle.zip, model card. Size limit 50 MB per file;
+  a larger file is listed in not_saved.txt. Run level: design.csv, values.csv, comparison.csv, env.json,
+  NOTEBOOK.txt, RESULT_<date>.txt, E2_response.pdf/.png with E2_response_data.csv.

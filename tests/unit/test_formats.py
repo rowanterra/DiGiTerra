@@ -43,11 +43,11 @@ def _parquet_bytes(rows=20, cols=4):
     return buf
 
 
-def test_allowed_file_accepts_the_four_formats():
+def test_allowed_file_accepts_the_six_formats():
     from core.helpers import allowed_file
 
-    assert all(allowed_file(f"d.{ext}") for ext in ("csv", "xlsx", "xlsm", "parquet", "XLSX"))
-    assert not allowed_file("d.txt") and not allowed_file("d")
+    assert all(allowed_file(f"d.{ext}") for ext in ("csv", "tsv", "txt", "xlsx", "xlsm", "parquet", "XLSX", "TSV"))
+    assert not allowed_file("d.json") and not allowed_file("d")
 
 
 def test_upload_xlsx(client):
@@ -65,7 +65,7 @@ def test_upload_parquet(client):
 
 
 def test_upload_rejects_an_unknown_extension(client):
-    r = client.post("/upload", data={"file": (io.BytesIO(b"a,b\n1,2\n"), "d.txt")})
+    r = client.post("/upload", data={"file": (io.BytesIO(b"a,b\n1,2\n"), "d.json")})
     assert r.status_code == 400
     assert ".parquet" in r.get_json()["error"]
 
@@ -81,7 +81,7 @@ def test_read_csv_bounded_alias_still_works(tmp_path):
 def test_bounded_reader_rejects_an_unsupported_extension(tmp_path):
     from core.helpers import read_table_bounded
 
-    path = tmp_path / "d.txt"
+    path = tmp_path / "d.json"
     path.write_text("a,b\n1,2\n")
     with pytest.raises(ValueError, match="Unsupported file type"):
         read_table_bounded(str(path))
@@ -246,3 +246,39 @@ def test_estimate_decoded_bytes_by_format(tmp_path):
     xlsx = tmp_path / "x.xlsx"
     _frame(100, 3).to_excel(xlsx, index=False, engine="openpyxl")
     assert estimate_decoded_bytes(xlsx) > xlsx.stat().st_size
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "columns"),
+    [
+        ("d.tsv", "site\tFe, total\tpH\nA\t1.5\t7\nB\t2.5\t6\n", ["site", "Fe, total", "pH"]),
+        ("d.txt", "site\tFe\tpH\nA\t1.5\t7\nB\t2.5\t6\n", ["site", "Fe", "pH"]),
+        ("d.txt", "site,Fe,pH\nA,1.5,7\nB,2.5,6\n", ["site", "Fe", "pH"]),
+        ("d.txt", "site|Fe|pH\nA|1.5|7\nB|2.5|6\n", ["site", "Fe", "pH"]),
+        ("d.txt", "site;Fe;pH\nA;1,5;7\nB;2,5;6\n", ["site", "Fe", "pH"]),
+    ],
+)
+def test_delimited_text_files_are_read(tmp_path, name, text, columns):
+    """A .tsv file is read with tabs. The separator of a .txt file is detected."""
+    from core.helpers import read_table_bounded
+
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    data = read_table_bounded(path, max_cells=1000)
+    assert list(data.columns) == columns
+    assert data.iloc[:, 1].tolist() == [1.5, 2.5]
+    assert data["pH"].tolist() == [7, 6]
+
+
+def test_upload_tsv_and_txt(client):
+    text = _frame(25, 5).to_csv(index=False, sep="\t").encode()
+    for name in ("d.tsv", "d.txt"):
+        r = client.post("/upload", data={"file": (io.BytesIO(text), name)})
+        assert r.status_code == 200, r.get_json()
+        body = r.get_json()
+        assert body["numcols"] == 5 and body["rows"] == 25
+
+
+def test_binary_file_named_txt_is_refused(client):
+    r = client.post("/upload", data={"file": (io.BytesIO(b"\x00\x01\x02PK\x00\x00"), "d.txt")})
+    assert r.status_code == 400

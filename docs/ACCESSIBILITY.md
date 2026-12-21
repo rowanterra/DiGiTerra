@@ -10,7 +10,7 @@ The guided page (`/guided`) is built to WCAG 2.2 level AA. This note says what t
 - Focus moves to a step's heading when the user opens it (after an upload, after a result, or with a step button). Defaults that fill steps 2 and 3 do not move focus.
 - Every control has an explanation. The words of its label have a dotted underline and open a tooltip on hover; keyboard focus of the control opens the same tooltip, and Escape closes it. The tooltip stays open while the pointer is over it, is outside the label so the control's accessible name is the label alone, and is tied to the control by `aria-describedby`, so it is read with the control (WCAG 1.4.13: hoverable, dismissible, persistent). Hyperparameter rows and result metrics get the same treatment; a result metric's header takes a Tab stop of its own. Until 2026-09-25 a separate help button beside each label opened the tooltip.
 - Steps that are not yet opened have their step buttons disabled, and only the current step is in the document flow, so tab order stays on it.
-- Colour never stands alone: data-check findings include the word "blocking" or "warning"; the done state of a step is a border and the step's content.
+- Color is not the only cue. Data-check findings include the word "blocking" or "warning", and the done state of a step is shown by a border and the step's content.
 - Tables have captions and `scope` on header cells. The visible focus ring is a 3 px outline on every focusable element. No time limit, no motion beyond the progress bar, and `prefers-reduced-motion` turns transitions off.
 - Text is served at 17 px on a warm off-white ground with ink-dark text; the smallest text is 0.8 rem in the raw result block, which is a collapsed `details` element.
 

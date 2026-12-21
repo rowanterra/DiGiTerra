@@ -80,9 +80,17 @@ def _request(indicators, predictors, model, **kw):
 
 def _run(client, frame, indicators, predictors, model, upload_form=None, expect_error=False, **kw):
     assert _upload(client, frame, **(upload_form or {})).status_code == 200
+    # The rule for values below a detection limit goes with the preprocessing request.
+    # A test that sends the rule with the upload gets the replacement there.
     r = client.post(
         "/preprocess",
-        json={"indicators": indicators, "predictors": predictors, "stratify": 0, "outputType": "Regressor"},
+        json={
+            "indicators": indicators,
+            "predictors": predictors,
+            "stratify": 0,
+            "outputType": "Regressor",
+            "detectionLimitRule": kw.pop("preprocessRule", "half"),
+        },
     )
     assert r.status_code == 200, r.get_json()
     r = client.post("/process", json=_request(indicators, predictors, model, **kw))
@@ -175,7 +183,7 @@ def test_log_run_reports_metrics_in_target_units_and_fits_better(client):
         content_type="multipart/form-data",
     )
     assert r.status_code == 200, r.get_json()
-    predicted = np.array(r.get_json()["predictions_preview"]["Predicted_Target"])
+    predicted = np.array(r.get_json()["predictions_preview"]["Predicted_y"])
     assert (predicted > 0).all()
     ratio = predicted / new["y"].to_numpy()[: len(predicted)]
     assert np.median(ratio) == pytest.approx(1.0, abs=0.5)
@@ -229,12 +237,12 @@ def test_text_rule_changes_nothing_and_unknown_rule_is_refused():
 def test_description_states_counts_and_the_rule():
     _, summary = apply_detection_limits(_censored(), "half")
     message = describe(summary)
-    assert "Fe (2 below a limit, 1 with no limit stated)" in message
+    assert "Column Fe has 2 values below a detection limit and 1 with no limit stated." in message
     assert "half the limit" in message
 
 
 def test_upload_reports_detection_limits_and_the_column_becomes_numeric(client):
-    r = _upload(client, _censored())
+    r = _upload(client, _censored(), detectionLimitRule="half")
     assert r.status_code == 200, r.get_json()
     body = r.get_json()
     assert body["detection_limits"]["columns"]["Fe"]["below_limit"] == 2
@@ -261,7 +269,7 @@ def test_training_and_new_rows_use_the_same_detection_limit_rule(client):
         content_type="multipart/form-data",
     )
     assert r.status_code == 200, r.get_json()
-    below, at_limit = r.get_json()["predictions_preview"]["Predicted_Target"]
+    below, at_limit = r.get_json()["predictions_preview"]["Predicted_y"]
     assert below == pytest.approx(at_limit)
 
 
@@ -415,7 +423,7 @@ def test_prediction_response_states_the_replaced_cells_of_the_new_rows(client):
         ).get_json()
 
     body = predict(pd.DataFrame({"Fe": ["<0.5", "0.5"], "b": [0.0, 0.0]}))
-    assert "Fe (1 below a limit)" in body["detection_limits_note"]
+    assert "Column Fe has 1 value below a detection limit." in body["detection_limits_note"]
     assert predict(pd.DataFrame({"Fe": [0.7, 0.5], "b": [0.0, 0.0]}))["detection_limits_note"] is None
 
 
@@ -462,8 +470,8 @@ def test_log_run_writes_positive_interval_bounds_for_new_rows(client):
     assert body["uncertainty_summary"]["factor"] > 1
     out = pd.read_csv(io.BytesIO(client.get("/download/predictions.csv").data))
     assert (out["lower_90"] > 0).all()
-    ratio_low = out["Predicted_Target"] / out["lower_90"]
-    ratio_high = out["upper_90"] / out["Predicted_Target"]
+    ratio_low = out["Predicted_y"] / out["lower_90"]
+    ratio_high = out["upper_90"] / out["Predicted_y"]
     np.testing.assert_allclose(ratio_low, ratio_high, rtol=1e-6)
     np.testing.assert_allclose(ratio_low, body["uncertainty_summary"]["factor"], rtol=1e-6)
 
@@ -499,3 +507,19 @@ def test_log_model_with_a_negative_score_in_data_units_gets_a_warning(client):
     codes = [f["code"] for f in res["data_checks"]["warnings"]]
     assert float(res["trainscore"]) < 0
     assert "log_back_transform" in codes
+
+
+def test_prediction_column_has_the_name_of_the_target(client):
+    df = _skewed().rename(columns={"y": "REE_ug_L"})
+    _run(client, df, [0, 1, 2, 3], [4], "Linear")
+    r = client.post(
+        "/predict",
+        data={"predictFile": (io.BytesIO(df[list("abcd")].iloc[:5].to_csv(index=False).encode()), "new.csv")},
+        content_type="multipart/form-data",
+    )
+    body = r.get_json()
+    assert list(body["predictions_preview"]) == ["Predicted_REE_ug_L"]
+    assert body["summary"][0]["column"] == "Predicted_REE_ug_L"
+    out = pd.read_csv(io.BytesIO(client.get("/download/predictions.csv").data))
+    assert {"Predicted_REE_ug_L", "lower_90", "upper_90"} <= set(out.columns)
+    assert "Predicted_Target" not in out.columns

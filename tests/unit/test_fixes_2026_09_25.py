@@ -126,6 +126,9 @@ def test_score_bundle_finds_the_installation_key_and_writes_the_web_columns(clie
     env = {k: v for k, v in os.environ.items() if not k.startswith("DIGITERRA_")}
     home = tmp_path / "home"
     env.update(HOME=str(home), XDG_DATA_HOME=str(home / "share"), APPDATA=str(home / "appdata"))
+    # A fresh home hides packages that are installed in the user site of the real home.
+    # The child gets the import path of this interpreter, so it finds the same packages.
+    env["PYTHONPATH"] = os.pathsep.join([p for p in sys.path if p] + [env.get("PYTHONPATH", "")]).strip(os.pathsep)
     default_dir = subprocess.run(
         [sys.executable, "-c", "from python_scripts import config; print(config.APP_SUPPORT_DIR)"],
         capture_output=True,

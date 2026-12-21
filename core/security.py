@@ -98,8 +98,12 @@ def _flag(name: str, default: bool) -> bool:
 
 
 def profile() -> str:
-    value = os.environ.get("DIGITERRA_PROFILE", "desktop").strip().lower()
-    return value if value in {"desktop", "server"} else "desktop"
+    value = os.environ.get("DIGITERRA_PROFILE", "").strip().lower() or "desktop"
+    if value not in {"desktop", "server"}:
+        # A misspelled profile is refused. A silent fall back to desktop would
+        # start a server without authentication, CSRF checks, or rate limits.
+        raise ValueError(f"DIGITERRA_PROFILE is '{value}'. The accepted values are 'desktop' and 'server'.")
+    return value
 
 
 def is_server_profile() -> bool:

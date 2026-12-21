@@ -132,6 +132,8 @@ def compare_candidates(
     progress=None,
     target_transformer=None,
     groups=None,
+    time_order=None,
+    categorical_cols=None,
 ) -> dict:
     """Score every candidate on the same folds; return the pick and the record.
 
@@ -141,7 +143,13 @@ def compare_candidates(
     "summary": [{model, mean, std, n}], "png": path, "csv": path, "note": str}.
     """
     names = list(candidates or CANDIDATES.get(task, []))
+    # Columns that the run encodes as categories are encoded here as well, so the
+    # candidates are ranked on the features of the run. Other text columns are left out.
+    encoded = [c for c in (categorical_cols or []) if c in X.columns]
     numeric = X.select_dtypes(include=np.number)
+    numeric_names = [c for c in numeric.columns if c not in encoded]
+    if encoded:
+        numeric = X[numeric_names + encoded]
     if numeric.shape[1] == 0 or len(names) == 0:
         return {"chosen": None, "scores": {}, "summary": [], "note": "No numeric features to compare on."}
     if len(numeric) > LARGE_FRAME_ROWS:
@@ -150,8 +158,21 @@ def compare_candidates(
     keep = y_values.notna()
     numeric, y_values = numeric[keep], y_values[keep]
     if not nan_strategy:
-        keep = numeric.notna().all(axis=1)
+        keep = numeric[numeric_names].notna().all(axis=1) if encoded else numeric.notna().all(axis=1)
         numeric, y_values = numeric[keep], y_values[keep]
+
+    # A time-ordered run ranks the candidates on folds whose training rows are
+    # earlier than the scored rows. The folds have no random part, so one round is run.
+    ordered = False
+    if time_order is not None:
+        order = pd.Series(time_order).reindex(numeric.index)
+        if order.notna().all():
+            from python_scripts.preprocessing.splitting import _order_keys
+
+            positions = np.argsort(_order_keys(order, str(order.name)), kind="mergesort")
+            numeric, y_values = numeric.iloc[positions], y_values.iloc[positions]
+            ordered = True
+            seeds = 1
 
     fold_groups, n_groups = None, 0
     if groups is not None:
@@ -170,6 +191,21 @@ def compare_candidates(
             logger.info("Candidate %s skipped: %s", name, e)
             continue
         steps = []
+        if encoded:
+            from sklearn.compose import ColumnTransformer
+            from sklearn.preprocessing import OneHotEncoder
+
+            steps.append(
+                (
+                    "encode",
+                    ColumnTransformer(
+                        [
+                            ("numeric", "passthrough", numeric_names),
+                            ("category", OneHotEncoder(handle_unknown="ignore", sparse_output=False), encoded),
+                        ]
+                    ),
+                )
+            )
         if nan_strategy:
             steps.append(
                 ("impute", SimpleImputer(strategy="most_frequent" if nan_strategy == "mode" else nan_strategy))
@@ -186,7 +222,11 @@ def compare_candidates(
         per_fold: list[float] = []
         for s in range(seeds):
             rs = int(seed) + s
-            if fold_groups is not None:
+            if ordered:
+                from sklearn.model_selection import TimeSeriesSplit
+
+                cv = TimeSeriesSplit(n_splits=folds)
+            elif fold_groups is not None:
                 # A grouped run ranks the candidates on grouped folds, so no group is on both sides.
                 from sklearn.model_selection import GroupKFold
 

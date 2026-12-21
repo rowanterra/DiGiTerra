@@ -120,6 +120,16 @@ async function handlePreprocessFormSubmit(e) {
             stratify: stratifyColumnNumber,
             outputType: outputType || ''
         };
+        if (window.uploadDetectionLimitCount > 0) {
+            const rule = document.getElementById('preprocessDetectionLimitRule')?.value || '';
+            if (!rule) {
+                const target = stratErrorDiv || errorDiv;
+                if (target) showError(target, 'Select a rule for values below a detection limit.', false);
+                document.getElementById('preprocessDetectionLimitRule')?.focus();
+                return;
+            }
+            requestData.detectionLimitRule = rule;
+        }
 
         try {
             const response = await fetch('/preprocess', {
@@ -895,27 +905,27 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             if (selectedModel === "TerraFORMER") {
                 //terraformerFields.classList.remove("hidden");
             } else if (selectedModel === "Ridge") {
-                toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', true);
+                toggleFieldVisibility('ridgeFields', null, true);
             } else if (selectedModel === "Lasso") {
-                toggleFieldVisibility('lassoFields', 'advancedLassoFields', true);
+                toggleFieldVisibility('lassoFields', null, true);
             } else if (selectedModel === "Logistic"){
-                toggleFieldVisibility('logisticFields', 'advancedLogisticFields', true);
+                toggleFieldVisibility('logisticFields', null, true);
             } else if (selectedModel === "Polynomial") {
                 toggleFieldVisibility('polynomialFields', null, true);
             } else if (selectedModel === "ElasticNet") {
                 toggleFieldVisibility('elasticNetFields', null, true);
             } else if (selectedModel === "SVM") {
-                toggleFieldVisibility('SVMFields', 'advancedSVMFields', true);
+                toggleFieldVisibility('SVMFields', null, true);
             } else if (selectedModel === "RF") {
-                toggleFieldVisibility('RFFields', 'advancedRFFields', true);
+                toggleFieldVisibility('RFFields', null, true);
             } else if (selectedModel === "Perceptron") {
-                toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', true);
+                toggleFieldVisibility('PerceptronFields', null, true);
             } else if (selectedModel === "MLP") {
-                toggleFieldVisibility('MLPFields', 'advancedMLPFields', true);
+                toggleFieldVisibility('MLPFields', null, true);
             } else if (selectedModel === "K-Nearest") {
-                toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', true);
+                toggleFieldVisibility('K-NearestFields', null, true);
             } else if (selectedModel === "gradient_boosting") {
-                toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', true);
+                toggleFieldVisibility('GradientBoostingFields', null, true);
             }
         });
     }
@@ -955,13 +965,13 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
 
         // Show fields based on selection (both regular and advanced)
         if (selectedModel === 'agglo'){
-            toggleFieldVisibility('AgglomerativeFields', 'advancedAgglomerativeFields', true);
+            toggleFieldVisibility('AgglomerativeFields', null, true);
         }
         else if (selectedModel === 'gmm'){
-            toggleFieldVisibility('GaussianFields', 'advancedGaussianFields', true);
+            toggleFieldVisibility('GaussianFields', null, true);
         }
         else if (selectedModel === 'kmeans'){
-            toggleFieldVisibility('KmeansFields', 'advancedKmeansFields', true);
+            toggleFieldVisibility('KmeansFields', null, true);
         }
         else if (selectedModel === 'dbscan'){
             // DBSCAN fields already handled elsewhere
@@ -973,22 +983,22 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             // Spectral fields already handled elsewhere
         }
         else if (selectedModel === 'affinity_propagation'){
-            toggleFieldVisibility(null, 'advancedAffinityPropagationFields', true);
+            toggleFieldVisibility(null, null, true);
         }
         else if (selectedModel === 'bisecting_kmeans'){
-            toggleFieldVisibility(null, 'advancedBisectingKmeansFields', true);
+            toggleFieldVisibility(null, null, true);
         }
         else if (selectedModel === 'hdbscan'){
-            toggleFieldVisibility(null, 'advancedHDBSCANFields', true);
+            toggleFieldVisibility(null, null, true);
         }
         else if (selectedModel === 'meanshift'){
-            toggleFieldVisibility(null, 'advancedMeanshiftFields', true);
+            toggleFieldVisibility(null, null, true);
         }
         else if (selectedModel === 'minibatch_kmeans'){
-            toggleFieldVisibility(null, 'advancedMinibatchKmeansFields', true);
+            toggleFieldVisibility(null, null, true);
         }
         else if (selectedModel === 'optics'){
-            toggleFieldVisibility(null, 'advancedOPTICSFields', true);
+            toggleFieldVisibility(null, null, true);
         }
         });
     }
@@ -1021,16 +1031,16 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
 
             // Show fields based on selection (both regular and advanced)
             if (selectedModel === 'Logistic_classifier'){
-                toggleFieldVisibility('Logistic_classifierFields', 'advancedLogistic_classifierFields', true);
+                toggleFieldVisibility('Logistic_classifierFields', null, true);
             }
             else if (selectedModel === 'MLP_classifier'){
-                toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', true);
+                toggleFieldVisibility('MLP_classifierFields', null, true);
             }
             else if (selectedModel === 'RF_classifier'){
-                toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', true);
+                toggleFieldVisibility('RF_classifierFields', null, true);
             }
             else if (selectedModel === 'SVC_classifier'){
-                toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', true);
+                toggleFieldVisibility('SVC_classifierFields', null, true);
             }
         });
     }
@@ -1436,27 +1446,27 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
 
             // Show fields based on selection (both regular and advanced)
             if (selectedModel === "Ridge") {
-                toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', true);
+                toggleFieldVisibility(null, 'advancedRidgeFields', true);
             } else if (selectedModel === "Lasso") {
-                toggleFieldVisibility('lassoFields', 'advancedLassoFields', true);
+                toggleFieldVisibility(null, 'advancedLassoFields', true);
             } else if (selectedModel === "Logistic"){
-                toggleFieldVisibility('logisticFields', 'advancedLogisticFields', true);
+                toggleFieldVisibility(null, 'advancedLogisticFields', true);
             } else if (selectedModel === "Polynomial") {
-                toggleFieldVisibility('polynomialFields', null, true);
+                toggleFieldVisibility(null, null, true);
             } else if (selectedModel === "ElasticNet") {
-                toggleFieldVisibility('elasticNetFields', null, true);
+                toggleFieldVisibility(null, null, true);
             } else if (selectedModel === "SVM") {
-                toggleFieldVisibility('SVMFields', 'advancedSVMFields', true);
+                toggleFieldVisibility(null, 'advancedSVMFields', true);
             } else if (selectedModel === "RF") {
-                toggleFieldVisibility('RFFields', 'advancedRFFields', true);
+                toggleFieldVisibility(null, 'advancedRFFields', true);
             } else if (selectedModel === "Perceptron") {
-                toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', true);
+                toggleFieldVisibility(null, 'advancedPerceptronFields', true);
             } else if (selectedModel === "MLP") {
-                toggleFieldVisibility('MLPFields', 'advancedMLPFields', true);
+                toggleFieldVisibility(null, 'advancedMLPFields', true);
             } else if (selectedModel === "K-Nearest") {
-                toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', true);
+                toggleFieldVisibility(null, 'advancedK-NearestFields', true);
             } else if (selectedModel === "gradient_boosting") {
-                toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', true);
+                toggleFieldVisibility(null, 'advancedGradientBoostingFields', true);
             } else if (selectedModel === "AdaBoost") {
                 toggleFieldVisibility(null, 'advancedAdaBoostFields', true);
             } else if (selectedModel === "Bagging") {
@@ -1533,13 +1543,13 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
 
             // Show fields based on selection (both regular and advanced)
             if (selectedModel === 'agglo'){
-                toggleFieldVisibility('AgglomerativeFields', 'advancedAgglomerativeFields', true);
+                toggleFieldVisibility(null, 'advancedAgglomerativeFields', true);
             }
             else if (selectedModel === 'gmm'){
-                toggleFieldVisibility('GaussianFields', 'advancedGaussianFields', true);
+                toggleFieldVisibility(null, 'advancedGaussianFields', true);
             }
             else if (selectedModel === 'kmeans'){
-                toggleFieldVisibility('KmeansFields', 'advancedKmeansFields', true);
+                toggleFieldVisibility(null, 'advancedKmeansFields', true);
             }
             else if (selectedModel === 'dbscan'){
                 // DBSCAN fields already handled elsewhere
@@ -1598,16 +1608,16 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
 
             // Show fields based on selection (both regular and advanced)
             if (selectedModel === 'Logistic_classifier'){
-                toggleFieldVisibility('Logistic_classifierFields', 'advancedLogistic_classifierFields', true);
+                toggleFieldVisibility(null, 'advancedLogistic_classifierFields', true);
             }
             else if (selectedModel === 'MLP_classifier'){
-                toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', true);
+                toggleFieldVisibility(null, 'advancedMLP_classifierFields', true);
             }
             else if (selectedModel === 'RF_classifier'){
-                toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', true);
+                toggleFieldVisibility(null, 'advancedRF_classifierFields', true);
             }
             else if (selectedModel === 'SVC_classifier'){
-                toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', true);
+                toggleFieldVisibility(null, 'advancedSVC_classifierFields', true);
             }
         });
     }
@@ -1807,16 +1817,37 @@ function revealPreprocessBlocks(ids) {
 function syncPreprocessLinks() {
     document.querySelectorAll('#preprocessform .preprocess-change[data-panel]').forEach((link) => {
         const panel = document.getElementById(link.dataset.panel);
-        if (panel) link.textContent = panel.classList.contains('hidden') ? 'change' : 'done';
+        if (panel) link.textContent = panel.classList.contains('hidden') ? 'expand ▸' : 'collapse ▾';
     });
     document.querySelectorAll('#preprocessSettingLines .preprocess-setting-line').forEach((wrap) => {
         const panel = wrap.querySelector('.preprocess-panel');
         const link = wrap.querySelector('.preprocess-change');
-        if (panel && link) link.textContent = panel.classList.contains('hidden') ? 'change' : 'done';
+        if (panel && link) link.textContent = panel.classList.contains('hidden') ? 'expand ▸' : 'collapse ▾';
     });
 }
 
 /** A finding sentence; `panelKey` names the panel its change link toggles. */
+/* Values such as <0.5 need a replacement rule before the run. The choice starts
+   empty, so no rule is applied without a person picking one. */
+function detectionLimitLine() {
+    const previous = document.getElementById('preprocessDetectionLimitRule');
+    const keep = previous ? previous.value : '';
+    const line = document.createElement('div');
+    line.className = 'preprocess-finding detection-limit-line';
+    line.innerHTML = `<label for="preprocessDetectionLimitRule">Values below a detection limit</label>
+        <select id="preprocessDetectionLimitRule" name="detectionLimitRule">
+            <option value="" disabled>-- Select an option --</option>
+            <option value="half">Replace with half the limit</option>
+            <option value="limit">Replace with the limit</option>
+            <option value="zero">Replace with 0</option>
+            <option value="text">Do not replace</option>
+        </select>`;
+    const select = line.querySelector('select');
+    select.value = keep;
+    if (!select.value) select.selectedIndex = 0;
+    return line;
+}
+
 function preprocessSentence(text, panelKey) {
     const line = document.createElement('p');
     line.className = 'preprocess-finding';
@@ -1827,7 +1858,7 @@ function preprocessSentence(text, panelKey) {
         link.type = 'button';
         link.className = 'preprocess-change';
         link.dataset.panel = panel.id;
-        link.textContent = panel.classList.contains('hidden') ? 'change' : 'done';
+        link.textContent = panel.classList.contains('hidden') ? 'expand ▸' : 'collapse ▾';
         link.addEventListener('click', () => {
             panel.classList.toggle('hidden');
             syncPreprocessLinks();
@@ -1895,7 +1926,13 @@ async function runPreprocessDetection() {
 
     let found = false;
     if (window.uploadDetectionLimitNote) {
-        host.appendChild(preprocessSentence(window.uploadDetectionLimitNote, null));
+        // On this page the pointer to this page is dropped; the rule menu sits under the note.
+        const note = String(window.uploadDetectionLimitNote).replace(/\s*Select the rule for these values on Model Preprocessing\.?\s*$/, '');
+        host.appendChild(preprocessSentence(note, null));
+    }
+    if (window.uploadDetectionLimitCount > 0) {
+        found = true;
+        host.appendChild(detectionLimitLine());
     }
     if (clean && clean.blank_rows) {
         found = true;

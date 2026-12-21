@@ -42,7 +42,10 @@ def run_predict(
     if file.filename == "":
         return ({"error": "No file is selected. Select a file and click Upload."}, 400)
     if not allowed_file_fn(file.filename):
-        return ({"error": "DiGiTerra cannot read this file type. Use a .csv, .xlsx, .xlsm, or .parquet file."}, 400)
+        return (
+            {"error": "DiGiTerra cannot read this file type. Use a .csv, .tsv, .txt, .xlsx, .xlsm, or .parquet file."},
+            400,
+        )
     safe_filename_str = secure_filename(file.filename)
     if not safe_filename_str:
         return ({"error": "The file name is not valid. Rename the file and upload it again."}, 400)
@@ -82,16 +85,19 @@ def run_predict(
             logger.debug("Temporary prediction upload already removed or unavailable: %s", filepath)
     if data.empty:
         return ({"error": "The file has no data rows. Upload a file that contains data."}, 400)
-    # The new rows get the detection-limit rule of the training file, in the columns
-    # the rule changed there, so "<0.5" means the same number in both files.
+    # The new rows get the detection-limit rule of the training file in every feature
+    # column, so "<0.5" means the same number in both files. A feature column that had
+    # no such cell in the training file follows the same rule. The rule comes from the
+    # inference settings, which a bundle also stores.
     training_limits = store.get("detection_limits") or {}
+    limit_rule = (store.get("inference_config") or {}).get("detection_limit_rule") or training_limits.get("rule")
     detection_limits_note = None
-    if training_limits.get("columns"):
+    if limit_rule and limit_rule != "text":
         from python_scripts.preprocessing.detection_limits import apply_detection_limits, describe
 
-        data, new_limits = apply_detection_limits(
-            data, training_limits.get("rule"), columns=set(training_limits["columns"])
-        )
+        limit_columns = set(training_limits.get("columns") or {})
+        limit_columns |= {str(c) for c in (store.get("inference_config") or {}).get("indicator_names") or []}
+        data, new_limits = apply_detection_limits(data, limit_rule, columns=limit_columns)
         detection_limits_note = describe(new_limits)
     if data.columns.duplicated().any():
         logger.warning("Duplicate column names detected in prediction file. Renaming duplicates.")
@@ -172,6 +178,9 @@ def run_predict(
         target_names = store.get("predictor_names", None)
         if target_names is not None and hasattr(target_names, "tolist"):
             target_names = target_names.tolist()
+        from python_scripts.preprocessing.target_transform import reset_limited_count
+
+        reset_limited_count()
         prediction(
             df,
             best_model=store["model"],
@@ -183,6 +192,30 @@ def run_predict(
             applicability=store.get("applicability"),
             conformal=store.get("conformal"),
             model_type=store.get("model_type"),
+        )
+        from python_scripts.helpers import get_last_capped_cells
+        from python_scripts.models.regression_models.train_radius_neighbors_regressor import fallback_count
+        from python_scripts.preprocessing.target_transform import limited_count
+
+        # Notes on how the predictions of this request were made. Each is one sentence.
+        prediction_notes = []
+        if limited_count():
+            prediction_notes.append(
+                f"The conversion from the logarithm limited {limited_count()} predicted values to 1e300 or 1e-300. "
+                "Such a prediction is outside any measured range."
+            )
+        if fallback_count(store.get("model")):
+            prediction_notes.append(
+                f"{fallback_count(store.get('model'))} rows had no training row inside the radius. The prediction "
+                "for such a row is the value of the nearest training row."
+            )
+
+        capped_cells = get_last_capped_cells()
+        outlier_capping_note = (
+            f"Outlier capping of the training run limited {capped_cells} feature "
+            f"{'value' if capped_cells == 1 else 'values'} in the new rows to the bounds of the training rows."
+            if capped_cells
+            else None
         )
         pred_path = user_vis_dir / "predictions.csv"
         applicability_summary = None
@@ -233,7 +266,8 @@ def run_predict(
                     s = pred_df[col]
                     # A cluster label is a category, so a clustering run is counted per
                     # cluster rather than summarized as a number.
-                    is_cluster = store.get("model_type") == "cluster"
+                    # A class label is a category too, also when the labels are numbers.
+                    is_cluster = store.get("model_type") in ("cluster", "classification")
                     if pd.api.types.is_numeric_dtype(s) and not is_cluster:
                         q = s.quantile([0.25, 0.5, 0.75]).tolist()
                         summary.append(
@@ -365,6 +399,8 @@ def run_predict(
                 "applicability_summary": applicability_summary,
                 "uncertainty_summary": uncertainty_summary,
                 "detection_limits_note": detection_limits_note,
+                "outlier_capping_note": outlier_capping_note,
+                "prediction_notes": prediction_notes,
                 "predictions_preview": predictions_preview,
                 "model_type": model_type,
                 "training_visualization": training_visualization,
@@ -476,7 +512,17 @@ def _score_against_measured(pred_df, target_names, model_type):
     if model_type == "regression" and pd.api.types.is_numeric_dtype(y_pred):
         yt = pd.to_numeric(y_true, errors="coerce")
         ok = yt.notna()
+        # A measured cell that is not a number, such as "<0.5", has no value to score.
+        # The row is left out, counted with the blank rows, and counted on its own.
+        not_numeric = int((~ok).sum())
+        if not_numeric:
+            out["dropped"] = n_dropped + not_numeric
+            out["not_numeric"] = not_numeric
         yt, yp = yt[ok].astype(float), y_pred[ok].astype(float)
+        if len(yt) < 2:
+            out["n"] = int(len(yt))
+            out["error"] = "Fewer than two rows carry both a prediction and a measured number."
+            return out
         resid = yt - yp
         ss_tot = float(((yt - yt.mean()) ** 2).sum())
         out.update(

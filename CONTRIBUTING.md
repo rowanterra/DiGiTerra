@@ -63,10 +63,14 @@ MPLBACKEND=Agg pytest tests/ -q
 
 `ruff check .` and `ruff format --check .` use the configuration in `pyproject.toml` (line length 120, rule sets E, F, I, B, and UP), and CI fails on a finding from either.
 
-CI (`.github/workflows/tests.yml`) runs on push and pull request to `main` or `master`, on Ubuntu and macOS with Python 3.11 and 3.12. Each job installs the requirements, runs `scripts/check_requirements.py`, `npm run lint`, `npm run check-bundle`, `ruff check .`, `ruff format --check .`, `scripts/check_language.py`, the notices check, and `npm audit`, installs a Chromium for Playwright, and runs `pytest tests/` with `DIGITERRA_REQUIRE_BROWSER=1`, so a browser test that skips is counted as a failure.
+CI (`.github/workflows/tests.yml`) runs on push and pull request to `main` or `master`, on Ubuntu, macOS, and Windows with Python 3.11 and 3.12. Each job installs the requirements, runs `scripts/check_requirements.py`, `npm run lint`, `npm run check-bundle`, `ruff check .`, `ruff format --check .`, `scripts/check_language.py`, the notices check, and `npm audit`, installs a Chromium for Playwright, and runs `pytest tests/` with `DIGITERRA_REQUIRE_BROWSER=1`, so a browser test that skips is counted as a failure.
 
 The JSON response shape is described in `docs/API_RESPONSES.md`.
 
 ## The guided page and accessibility
 
 `/guided` is a second front end on the same routes (`templates/guided.html`, `static/js/guided.js`, `routes/guided.py`). It is plain HTML and one script with no bundle step. `docs/ACCESSIBILITY.md` states what it does for WCAG 2.2 AA. Before a release, one person walks the page with the keyboard alone and once with VoiceOver on macOS (upload, target, model, run, result, predict), and `tests/integration/test_browser_guided.py` and `tests/integration/test_browser_advanced.py` run in Chromium through Playwright (`requirements-dev.txt`) with axe-core (`npm ci`). On a local machine the Chromium is the one `python -m playwright install chromium` downloads, or the browser named in `DIGITERRA_CHROMIUM`, for example `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` on macOS.
+
+## Code of conduct
+
+Contributors follow the Contributor Covenant, version 2.1, in `CODE_OF_CONDUCT.md`.

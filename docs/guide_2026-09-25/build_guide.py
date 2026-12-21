@@ -184,7 +184,7 @@ all recorded metrics reproduced</code></pre>
 
 <h2 id="inference">Inference on new rows</h2>
 <p>A model returns a prediction for any row whose columns parse, including a row unlike the training data. Step 4 of the guided page and the Inference page of the classic page write <code>predictions.csv</code> with the input columns, the prediction, and columns that say how far each row is from the training rows. <code>examples/penguins_new.csv</code> is a seeded synthetic file of 22 rows drawn from normal distributions fitted to each species (8 Adelie, 6 Chinstrap, 8 Gentoo), and <code>examples/penguins_new_key.csv</code> records the species each row was drawn from.</p>
-<div class="lang">OUTPUT, predictions.csv, FIRST TWO ROWS</div><pre><code>row_id,island,bill_length_mm,bill_depth_mm,flipper_length_mm,body_mass_g,sex,Predicted_Target,
+<div class="lang">OUTPUT, predictions.csv, FIRST TWO ROWS</div><pre><code>row_id,island,bill_length_mm,bill_depth_mm,flipper_length_mm,body_mass_g,sex,Predicted_species,
   probability_Adelie,probability_Chinstrap,probability_Gentoo,max_probability,novelty_score,novel_row,out_of_range_columns
 1,Biscoe,40.7,13.6,204,4600,Female,Adelie,0.51,0.03,0.46,0.51,-0.5296644852901558,False,
 2,Dream,46.7,18.7,197,3975,Female,Chinstrap,0.01,0.99,0.0,0.99,-0.5020359318822573,False,</code></pre>
@@ -207,7 +207,7 @@ all recorded metrics reproduced</code></pre>
   --input /path/to/data.xlsx --sheet Literature --target TREE \\
   --features pH,Fe,Mn,Al,SO4 --keep-feature pH --stratify-col pH \\
   --seed-start 0 --seed-count 30 --output-dir output --output-stem tree_robustness</code></pre>
-<p>The run writes <code>output/tree_robustness_per_seed.csv</code>, with one row per seed, model, and feature set, and <code>output/tree_robustness_summary.csv</code>. Thirty seeds are enough for a screen, and the finalist is then confirmed on an external validation dataset.</p>
+<p>The run writes <code>output/tree_robustness_per_seed.csv</code>, with one row per seed, model, and feature set, and <code>output/tree_robustness_summary.csv</code>. This example uses 30 seeds, and the summary file reports the spread across seeds. A model selected this way is evaluated on an independent dataset before conclusions about generalization are drawn.</p>
 
 <h2 id="code">Code map</h2>
 <details class="more"><summary>Where each part of the application is in the repository</summary>

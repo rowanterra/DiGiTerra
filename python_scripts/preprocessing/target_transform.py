@@ -7,14 +7,18 @@ same weight.
 
 LogTarget has the interface of a scaler (fit, transform, inverse_transform), so
 the pipelines use it wherever they use the target scaler. The model is fitted in
-log units, and each prediction is converted back, so every metric, figure,
-interval and prediction file is in the units of the data.
+log units, and each prediction is converted back. Predictions, intervals, and
+reported error metrics are in the units of the data. Explanation plots (partial
+dependence, SHAP) state their output scale.
 
 The request names the transform in the scaler kind: "log:standard" is log10
 followed by the standard scaler, and "log:none" is log10 alone.
 """
 
 from __future__ import annotations
+
+import logging
+from contextvars import ContextVar
 
 import numpy as np
 from sklearn.base import BaseEstimator, TransformerMixin, clone
@@ -23,12 +27,33 @@ LOG_PREFIX = "log:"
 TARGET_TRANSFORMS = ("none", "log")
 # 10 to a power beyond this is not a finite float.
 _MAX_EXPONENT = 300.0
+logger = logging.getLogger(__name__)
+# Count of values that the back-transform limited since the last reset.
+_LIMITED: ContextVar = ContextVar("digiterra_log_limited", default=0)
+
+
+def reset_limited_count() -> None:
+    _LIMITED.set(0)
+
+
+def limited_count() -> int:
+    """Count of back-transformed values limited to 10 to the power of plus or minus 300."""
+    return _LIMITED.get()
 
 
 def target_scaler_kind(scaler_kind: str | None, target_transform: str | None) -> str:
     """The scaler kind the pipelines receive for the target."""
     kind = (scaler_kind or "none").lower()
     return f"{LOG_PREFIX}{kind}" if (target_transform or "none").lower() == "log" else kind
+
+
+def shap_output_scale(y_scaler_kind: str | None) -> str:
+    """Words for the axis of a SHAP plot: the scale of the model output for this target kind."""
+    kind = (y_scaler_kind or "none").lower()
+    if kind.startswith(LOG_PREFIX):
+        inner = kind[len(LOG_PREFIX) :]
+        return "log10 of the target" if inner == "none" else f"log10 of the target, {inner} scaled"
+    return "units of the target" if kind == "none" else f"{kind} scaled target"
 
 
 def parse_target_transform(raw) -> str:
@@ -82,6 +107,13 @@ class LogTarget(BaseEstimator, TransformerMixin):
     def inverse_transform(self, y):
         values = self._as_2d(y)
         logged = self.scaler_.inverse_transform(values) if self.scaler_ is not None else values
+        beyond = int((np.abs(logged) > _MAX_EXPONENT).sum())
+        if beyond:
+            # The limit prevents an overflow. The count is recorded, so a limited value is not silent.
+            _LIMITED.set(_LIMITED.get() + beyond)
+            logger.warning(
+                "The back-transform limited %d value(s) to 10 to the power of plus or minus %d.", beyond, _MAX_EXPONENT
+            )
         return np.power(10.0, np.clip(logged, -_MAX_EXPONENT, _MAX_EXPONENT))
 
 
@@ -90,6 +122,9 @@ __all__ = [
     "TARGET_TRANSFORMS",
     "LogTarget",
     "check_positive_target",
+    "limited_count",
     "parse_target_transform",
+    "reset_limited_count",
+    "shap_output_scale",
     "target_scaler_kind",
 ]

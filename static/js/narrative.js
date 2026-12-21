@@ -11,18 +11,16 @@
  * The five-step strip is not navigation. It stays inside the Modeling view and
  * reports where a run has got to.
  *
- * Everything is built from the page that is already there. The mode sections keep
- * their markup, their element ids and their listeners; nodes are moved, never
- * rebuilt, so nothing that reads a control by id is affected. The chosen model is read
+ * The rail reuses existing navigation and control nodes. The mode sections keep
+ * their markup, element ids, and listeners, and nodes are moved rather than
+ * rebuilt, so code that reads a control by id is not affected. The chosen model is read
  * from the model <select> elements rather than from a second list, so it cannot
  * drift from the registry. Depends on core.js.
  */
 
 /* eslint-disable no-unused-vars */
 
-// The five steps of a run, in order. The names match what the rest of the page
-// calls them, so a person reading the strip and a person reading the tabs see
-// the same words.
+// The five steps of a run, in order. Step labels match the page navigation.
 const RUN_STEPS = [
     { key: 'upload', label: 'Data' },
     { key: 'preprocess', label: 'Preprocessing' },
@@ -70,10 +68,8 @@ function narrativeTaskKey() {
 /**
  * The model select the choices list reads.
  *
- * The task comes from the recorded choice rather than from which select happens to
- * be on screen. Picking by visibility made the count follow the page: on Modeling a
- * classification select was visible and the chip read 23, and on Documentation
- * nothing was visible so the first entry won and the same session read 31.
+ * The task is read from outputType1. Visibility does not reliably identify the
+ * task, because the visible select depends on the page that is open.
  */
 function narrativeActiveSelect() {
     const byTask = MODEL_SELECTS[narrativeCurrentMode()] || {};
@@ -140,6 +136,7 @@ function narrativeBuildShell() {
     rail.innerHTML = `
         <nav class="narrative-nav" id="narrativeNav" aria-label="Main navigation"></nav>
         <section class="narrative-panel" id="narrativeDataPanel">
+            <h2 class="narrative-rail-title">Selections</h2>
             <div class="narrative-panel-head">
                 <h3>Data</h3>
                 <span class="narrative-count" id="narrativeDataCount">0</span>
@@ -148,7 +145,15 @@ function narrativeBuildShell() {
                 <p class="narrative-empty">No data loaded.</p>
             </div>
         </section>
+        <div class="narrative-rail-foot">
+            <button type="button" class="rail-foot-button" id="railRestartButton">Restart</button>
+            <a class="rail-foot-button" id="railReportBug" href="${BUG_REPORT_URL}" target="_blank" rel="noopener">Report a bug</a>
+        </div>
     `;
+    rail.querySelector('#railRestartButton').addEventListener('click', () => {
+        if (typeof openResetPopup === 'function') openResetPopup();
+    });
+    prefillBugReport(rail.querySelector('#railReportBug'));
 
     const views = document.createElement('div');
     views.id = 'narrativeViews';
@@ -186,6 +191,26 @@ function narrativeBuildShell() {
  * and bound a click handler to each, and setActiveTab still writes to those same
  * nodes. Documentation goes last, in its own group.
  */
+/* Report a bug opens the repository's bug form with the version and system
+   filled in. Nothing from the uploaded data goes into the link. */
+const BUG_REPORT_URL = 'https://github.com/rowanterra/DiGiTerra/issues/new?template=bug_report.yml';
+function prefillBugReport(link) {
+    if (!link || typeof fetch !== 'function') return;
+    fetch(withApiRoot('/system-check'))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((info) => {
+            if (!info) return;
+            const params = new URLSearchParams();
+            if (info.version) params.set('version', info.version);
+            const platform = [info.system, info.machine, info.python ? `Python ${info.python}` : '']
+                .filter(Boolean).join(', ');
+            if (platform) params.set('platform', platform);
+            const extra = params.toString();
+            if (extra) link.href = `${BUG_REPORT_URL}&${extra}`;
+        })
+        .catch(() => {});
+}
+
 function narrativeMoveNav() {
     const nav = document.getElementById('narrativeNav');
     if (!nav || nav.childElementCount) return;
@@ -228,6 +253,12 @@ const NEXT_SOURCE = {
     'model-preprocessing': 'continueToModelingButton',
     modeling: 'continueToInferenceButton',
 };
+
+// The type shown on the file tile: the extension of the uploaded file, in capitals.
+function narrativeFileType(name) {
+    const match = /\.([A-Za-z0-9]{2,7})\s*(\.\.\.)?$/.exec(String(name || ''));
+    return match ? match[1].toUpperCase() : 'FILE';
+}
 
 function narrativeNextSource() {
     const active = document.querySelector('#narrativeNav .tab-button.active');
@@ -395,7 +426,7 @@ function narrativeRefreshData() {
     const columns = narrativeColumnLine();
     body.innerHTML = `
         <div class="narrative-item narrative-item-data">
-            <span class="narrative-tile">CSV</span>
+            <span class="narrative-tile">${escapeHtml(narrativeFileType(name))}</span>
             <div>
                 <strong>${escapeHtml(name)}</strong>
                 <button type="button" class="narrative-replace" id="narrativeReplaceFile">Replace</button>
@@ -493,7 +524,7 @@ function narrativeChoicesHtml() {
         if (!rows.length) return;
         html += `<li class="narrative-choice-page">${escapeHtml(page.label)}</li>`;
         rows.forEach(({ it, value }) => {
-            html += `<li><strong>${escapeHtml(it.name)}</strong> ${escapeHtml(value)}<button type="button" class="narrative-choice-change" data-tab="${page.tab}" data-ids="${(typeof it.ids === 'function' ? it.ids() : it.ids).join(',')}">change</button></li>`;
+            html += `<li><strong>${escapeHtml(it.name)}</strong> ${escapeHtml(value)}<button type="button" class="narrative-choice-change" data-tab="${page.tab}" data-ids="${(typeof it.ids === 'function' ? it.ids() : it.ids).join(',')}">edit</button></li>`;
         });
     });
     return html ? `<ul class="narrative-choices" aria-label="Choices for this run">${html}</ul>` : '';

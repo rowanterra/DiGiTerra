@@ -15,7 +15,7 @@ Usage:
     .venv/bin/python scripts/score_bundle.py BUNDLE.zip NEW_ROWS.csv [--out predictions.csv] [--trust-unsigned]
     .venv/bin/python scripts/score_bundle.py BUNDLE.zip --show    # print the manifest only
 
-Input: a csv, xlsx, xlsm, or parquet file with the feature columns the manifest
+Input: a csv, tsv, txt, xlsx, xlsm, or parquet file with the feature columns the manifest
 lists under model.features. Extra columns are ignored; missing ones stop the run.
 """
 
@@ -51,6 +51,13 @@ def score(bundle_path: str, rows_path: str, trust_unsigned: bool = False) -> pd.
         print(f"note: installed versions differ from the bundle for {', '.join(drift)}", file=sys.stderr)
     data = read_table_bounded(rows_path, max_cells=0, max_frame_mb=0)
     cfg = objects.get("inference_config") or {}
+    # Cells such as "<0.5" in the feature columns follow the rule of the training file.
+    limit_rule = cfg.get("detection_limit_rule")
+    if limit_rule and limit_rule != "text":
+        from python_scripts.preprocessing.detection_limits import apply_detection_limits
+
+        features = {str(c) for c in (cfg.get("indicator_names") or objects["feature_order"])}
+        data, _limits = apply_detection_limits(data, limit_rule, columns=features)
     indicator_names = cfg.get("indicator_names") or list(objects["feature_order"])
     drop_zero = normalize_predict_preprocess_mode(cfg.get("drop_zero", "none"))
     zero_handle = cfg.get("zero_handle")

@@ -8,6 +8,7 @@ from flask import Blueprint, jsonify, request
 
 from core.constants import COLUMN_NAME_DISPLAY_LENGTH, HTTP_BAD_REQUEST
 from core.state import get_session_storage
+from python_scripts.preprocessing.detection_limits import PENDING_KEY, apply_pending_rule, describe
 
 bp = Blueprint("preprocess", __name__)
 logger = logging.getLogger(__name__)
@@ -55,6 +56,32 @@ def preprocess():
     missing_fields = [f for f in required_fields if f not in data]
     if missing_fields:
         return jsonify({"error": f"Missing required fields: {', '.join(missing_fields)}"}), HTTP_BAD_REQUEST
+
+    # The rule for cells such as "<0.5" is chosen on this page. The upload counted the
+    # cells. The replacement is made here, from the cells of the file, so a second
+    # request with another rule gives the result of that rule alone.
+    detection_note = None
+    pending = store.get(PENDING_KEY)
+    if pending and pending.get("columns"):
+        sent_rule = str(data.get("detectionLimitRule") or "").strip()
+        if not sent_rule:
+            names = ", ".join(str(c) for c in list(pending["columns"])[:10])
+            return jsonify(
+                {
+                    "error": (
+                        f"The file has values below a detection limit in these columns: {names}. "
+                        "Select a rule for these values, then continue."
+                    ),
+                    "detection_limit_count": pending.get("count"),
+                }
+            ), HTTP_BAD_REQUEST
+        try:
+            replaced, summary = apply_pending_rule(store, sent_rule)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), HTTP_BAD_REQUEST
+        store["data"] = replaced
+        store["detection_limits"] = summary
+        detection_note = describe(summary)
 
     df = store["data"]
     n_cols = len(df.columns)
@@ -139,5 +166,6 @@ def preprocess():
             "predictors": [str(p)[:COLUMN_NAME_DISPLAY_LENGTH] for p in predictor_names],
             "indicators": [str(i)[:COLUMN_NAME_DISPLAY_LENGTH] for i in indicator_names],
             "stratify": stratify_name[:COLUMN_NAME_DISPLAY_LENGTH] if stratify_name else "",
+            "detection_limits_note": detection_note,
         }
     )

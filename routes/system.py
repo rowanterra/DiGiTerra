@@ -26,7 +26,10 @@ def _computer():
 
 @bp.route("/system-check")
 def system_check():
-    return jsonify(_computer())
+    # The version goes with the summary, so a bug report from the page can state it.
+    from python_scripts.reporting.bundle import package_versions
+
+    return jsonify(dict(_computer(), version=package_versions().get("digiterra")))
 
 
 def _int(value):

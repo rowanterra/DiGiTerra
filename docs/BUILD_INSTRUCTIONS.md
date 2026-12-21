@@ -25,7 +25,7 @@ Every platform needs Python 3.11 or 3.12, pip, and the packages in `requirements
 
 macOS: macOS 10.13 or later and the Xcode Command Line Tools.
 
-Windows: Windows 10 or later. Some packages need the Visual C++ Redistributable.
+Windows: Windows 10 or later. Some packages need the Visual C++ Redistributable. The desktop window needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes and which Microsoft provides as a separate installer for Windows 10.
 
 Linux: a current distribution (Ubuntu 20.04 or later, Fedora 32 or later), `build-essential` or the equivalent, and the GTK 3 development libraries for pywebview (`sudo apt-get install python3-dev libgtk-3-dev` on Debian and Ubuntu, `sudo dnf install python3-devel gtk3-devel` on Fedora). On Ubuntu, the build also needs the cairo, GObject introspection, and WebKit2GTK packages, and PyGObject from pip:
 

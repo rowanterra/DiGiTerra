@@ -5,10 +5,59 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Found by an audit of 2026-12-19 that trained probe files through the training function and laid the figures of three runs side by side. Regression tests are in `tests/unit/test_fixes_2026_12_19.py`.
+The audit of 2026-12-19 identified the changes below. Regression tests are in `tests/unit/test_fixes_2026_12_19.py`.
+
+### Added
+
+- The rule for values below a detection limit is selected on Model Preprocessing. The upload counts the values and replaces none. No rule is preset, and a file with such values does not continue without a rule. The one-at-a-time test is `scripts/oat/oat_e5_limit_rule_place.py` with the plan `scripts/oat/E5_PLAN.txt`.
+- `predictions.csv` of a run with outlier capping has the column `capped_columns`, which names the feature columns that the capping limited in each row.
+- `/system-check` returns the DiGiTerra version.
+- The file tile of the side rail shows the type of the uploaded file.
+- Tab-separated (`.tsv`) and delimited text (`.txt`) upload for training files and new-rows files. A `.tsv` file is read with tabs. The separator of a `.txt` file is detected as a comma, tab, semicolon, or vertical bar. The one-at-a-time test is `scripts/oat/oat_e3_text_formats.py` with the plan `scripts/oat/E3_PLAN.txt`.
+- `CODE_OF_CONDUCT.md`, the Contributor Covenant, version 2.1.
+- Continuous integration runs on Windows in addition to Linux and macOS.
+
+### Fixed
+
+Found by a second audit of the pipeline on 2026-12-21. Regression tests are in `tests/unit/test_audit_fixes_2026_12_21_b.py`, and the one-at-a-time test is `scripts/oat/oat_e4_second_audit.py` with the plan `scripts/oat/E4_PLAN.txt`.
+
+- A session stored on disk keeps the prediction interval record and the novelty record, so a reloaded session predicts with both.
+- Time-ordered cross-validation orders the rows with the keys of the holdout. Number text and date text are ordered as numbers and dates.
+- LassoCV, RidgeCV, ElasticNetCV, LarsCV, and LassoLarsCV choose the penalty on grouped or time-ordered folds in a grouped or time-ordered run. The split note states the folds.
+- A clustering run follows a grouped or time-ordered split.
+- The AutoML comparison fits each candidate with the target scaling of the run. With several targets the note states that the first target was scored.
+- A detection limit written as `<5.` is read. A value above an upper limit, such as `>100`, becomes the limit, and the note states the count.
+- A selected feature column that contains text is named in a data check, because the model does not read the column.
+- A measured value that is not a number, such as `<0.5`, is left out of the check against measured values and counted.
+- Predicted class labels that are numbers are summarized as counts per class.
+- The Inference page states the count of predictions that the log conversion limited, the count of radius-neighbor rows predicted from the nearest training row, and the units of the interval. A radius-neighbor run reports the count for the test rows as a data check.
+- CategoricalNB with feature columns that contain decimals reports a data check.
+- The cross-validation data check names replacement of zeros among the steps that the folds do not repeat.
+- The SHAP axis states the scale of the model output. A partial dependence figure of a log model states that the curve is the geometric mean of the predictions.
+- Units are escaped before the results tables are built.
+- `DIGITERRA_PROFILE` with a value other than `desktop` or `server` stops the start with an error.
+
+Found by an audit of the pipeline on 2026-12-21. Regression tests are in `tests/unit/test_audit_fixes_2026_12_21.py`, and the one-at-a-time test is `scripts/oat/oat_e2_audit_fixes.py` with the plan `scripts/oat/E2_PLAN.txt`.
+
+- AutoML compares the candidate models on the training rows of the run. The comparison used every row, so the test rows had a part in the choice of the model. The comparison record states the row counts.
+- The AutoML comparison encodes the category columns that the run encodes, and a time-ordered run compares on time-ordered folds.
+- Outlier capping is stored with the model, and Inference and `scripts/score_bundle.py` limit the feature values of new rows to the same bounds. The response states the count of limited values. The novelty score and the out-of-range columns describe the values as uploaded.
+- A time-ordered run tunes hyperparameters on time-ordered folds. The group labels of a grouped run follow outlier removal, so the search keeps grouped folds.
+- A grouped split selects the draw whose share of test rows is nearest the requested test size. With groups of unequal size the share of rows was far from the request.
+- The zero rule "All columns" with row removal removes a row that has a 0 in a numeric column. The rule kept every row that had one nonzero cell.
+- A log transform stops when the zero rule would replace target values of 0. A run without the log transform reports the count of replaced target values as a warning.
+- New rows follow the detection-limit rule of the training file in every feature column. The rule is in the bundle, so an imported bundle and `scripts/score_bundle.py` apply the rule. The guided page has the rule selector.
+- A test set with fewer than 9 rows gives no prediction interval, and a warning states the reason. The interval was the largest residual and was labeled 90%.
+- Cross-validation applies the target transform to a run with several targets. A warning states when the folds leave out feature selection or outlier handling, and the workbook states that the folds use every row.
+- `predictions.csv` and `predictions.xlsx` write a text cell that starts with `=`, `+`, `-`, or `@` with a leading apostrophe, so a spreadsheet program does not read the cell as a formula. A signed number is unchanged.
+- A warning reports a predicted value that the conversion from the logarithm limited to 1e300 or 1e-300.
+- The progress line of cross-validation names grouped or time-ordered folds when the run used them.
+- `README.md` and `docs/BUILD_INSTRUCTIONS.md` state the system requirements of the desktop window (WebView2 on Windows, GTK 3 and WebKit2GTK on Linux). `docs/SECURITY_REVIEW.md` and the Werkzeug version in the paper match the code.
 
 ### Changed
 
+- The prediction column of a run with one target has the name of the target, `Predicted_<target>`, in `predictions.csv` and in the `/predict` response. The name was `Predicted_Target`. A cluster model writes `Predicted_Cluster`. A script that reads `Predicted_Target` needs the new name.
+- `README.md` is shorter. The verification and run-record sections are in `docs/VERIFICATION.md`, the repository layout and the seed-stability command are in `docs/documentation.md`, and the acknowledgements with references are in `docs/ACKNOWLEDGEMENTS.md`. The build steps were already in `docs/BUILD_INSTRUCTIONS.md`.
 - A regression run whose target has a missing or non-finite value after preprocessing and scaling now stops with a message. Such a value was replaced with 0.0 before, and the log file alone recorded the change.
 - Each value the regression pipeline fills or removes without a request (a missing feature value filled with the column mean, a column removed) is now listed with the result under "Values changed by DiGiTerra", in `manifest.json` (`data_checks.repairs`) and in the model card.
 - The heuristic that exchanged the feature scaler and the target scaler after training is removed. The scalers are stored as the pipeline fitted them.

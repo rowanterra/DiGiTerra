@@ -14,7 +14,7 @@ The rate limit is a token bucket per identity, or per address when there is none
 
 ## Uploads
 
-`.csv`, `.xlsx`, `.xlsm`, and `.parquet` files are accepted. `allowed_file` in `core/helpers.py` checks the extension, and `routes/upload.py` rejects anything else with a 400.
+`.csv`, `.tsv`, `.txt`, `.xlsx`, `.xlsm`, and `.parquet` files are accepted. `allowed_file` in `core/helpers.py` checks the extension, and `routes/upload.py` rejects anything else with a 400.
 
 Uploaded filenames pass through `werkzeug.utils.secure_filename` before the file is written under `UPLOAD_DIR`.
 
@@ -108,9 +108,9 @@ The desktop profile does not isolate work at all, so nothing about it changes on
 
 ## Run records and model bundles
 
-Each run writes `manifest.json`, `model_card.json`, and `model_card.html` into the session directory (`python_scripts/reporting/bundle.py`). The card is generated with every value HTML-escaped and no script. `GET /export-bundle` zips those with the fitted objects serialized by joblib and records the SHA-256 of that artifact in the manifest.
+Each run writes `manifest.json`, `model_card.json`, and `model_card.html` into the session directory (`python_scripts/reporting/bundle.py`). The card is generated with every value HTML-escaped and no script. `GET /export-bundle` zips those with the fitted objects serialized by skops (`model.skops`) and records the SHA-256 of that artifact in the manifest.
 
-A bundle is a zip, and the signature can only be checked after `model.joblib` has been read, so the zip is measured first: `core.helpers.preflight_zip` refuses more than 32 members, any name outside the six a bundle may contain, a member over `DIGITERRA_MAX_BUNDLE_MEMBER_MB` (512), a total over `DIGITERRA_MAX_BUNDLE_TOTAL_MB` (1024), or an inflation ratio over 200, all from the central directory. The directory is data from the file and can lie, so `read_zip_member_bounded` streams each member and stops at the same cap. The manifest is read that way as well, capped at 4 MB. The workbook reader uses the same preflight.
+A bundle is a zip, and the signature can only be checked after the model file has been read, so the zip is measured first: `core.helpers.preflight_zip` refuses more than 32 members, any name outside the six a bundle may contain, a member over `DIGITERRA_MAX_BUNDLE_MEMBER_MB` (512), a total over `DIGITERRA_MAX_BUNDLE_TOTAL_MB` (1024), or an inflation ratio over 200, all from the central directory. The directory is data from the file and can lie, so `read_zip_member_bounded` streams each member and stops at the same cap. The manifest is read that way as well, capped at 4 MB. The workbook reader uses the same preflight.
 
 The artifact is written by `python_scripts/reporting/artifact.py` with `skops`, which writes the fitted objects as data with their types named and builds only the types the caller allows. The allowlist is the scikit-learn, numpy, scipy and pandas trees plus two names of this project's own: `apply_group_map`, which a fitted preprocessor refers to, and the RadiusNeighbors fallback estimator. A file naming anything else is refused before a single object is built, and the message names what it asked for. `scripts/check_artifact_roundtrip.py` trains every registered estimator, writes and reads its objects, and compares predictions, or labels for the clustering models that have no `predict`; `docs/artifact_roundtrip_2026-09-04.json` records the run: 67 estimators trained, 66 round-tripped with identical predictions, and one, `Birch`, cannot be written at all. Each row records the dataset and its SHA-256, the seed, the estimator class, the SHA-256 of the artifact, and the first eight predictions before and after the round trip at full precision, compared exactly rather than within a tolerance, so a reader can rerun one model and check the numbers rather than take the word "ok" for it. It found two things worth stating. The allowlist named the RadiusNeighbors fallback class wrongly, so that model's artifact would have been refused on load; the name is corrected, and the sweep is what would catch it again. And `Birch` cannot be written by skops at all, so a run of that model reports plainly that it cannot be exported as a bundle rather than falling back to a pickle; its results, model card and manifest are unaffected. Since 2026-09-25 a Birch run is written as `BirchCentroids` (`python_scripts/reporting/birch_centroids.py`), which contains the arrays `Birch.predict` reads and predicts the same labels; `docs/artifact_roundtrip_2026-09-25c.json` records 69 of 69 estimators round-tripped.
 
@@ -120,7 +120,7 @@ Bundles in the older format contain a joblib pickle instead. Reading one runs co
 
 A signature stops a stranger's bundle from being loaded; the allowlist stops a file, signed or not, from building a type this application does not fit. The two answer different questions and both are in place.
 
-There is no rate limiting, so a client can still send requests that are rejected cheaply, and no queue, so a refused run is not deferred. Those need an external limiter and a job queue.
+The rate limit is kept in one process, so a deployment across several processes needs an external limiter. No queue exists, so a refused run is not deferred. A deferred run needs a job queue.
 
 ## Error responses
 

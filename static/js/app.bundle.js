@@ -16,8 +16,11 @@
         var btn = document.getElementById('themeToggle');
         if (btn) {
             btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
-            btn.textContent = dark ? 'Light mode' : 'Dark mode';
+            // A sun in the dark theme and a moon in the light one: each shows the
+            // theme a click switches to. The label carries the words.
+            btn.textContent = dark ? '\u2600\uFE0E' : '\u263E\uFE0E';
             btn.title = dark ? 'Switch to the light theme' : 'Switch to the dark theme';
+            btn.setAttribute('aria-label', btn.title);
         }
     }
     apply(stored() === 'dark');
@@ -1426,19 +1429,39 @@ function updateAutomlSettingsDisplay() {
     const hyperparameterDisplay = document.getElementById('automlDisplayHyperparameter');
     const cvDisplay = document.getElementById('automlDisplayCrossValidation');
     
-    if (modelDisplay) modelDisplay.textContent = modelName;
-    if (scalerDisplay) scalerDisplay.textContent = scalerName;
-    if (featureDisplay) featureDisplay.textContent = featureSelection;
-    if (outlierDisplay) outlierDisplay.textContent = outlierHandling;
-    if (hyperparameterDisplay) hyperparameterDisplay.textContent = hyperparameterSearch;
+    setSettingDetail(modelDisplay, modelName);
+    setSettingDetail(scalerDisplay, scalerName);
+    setSettingDetail(featureDisplay, featureSelection);
+    setSettingDetail(outlierDisplay, outlierHandling);
+    setSettingDetail(hyperparameterDisplay, hyperparameterSearch);
     // A run with a group column uses grouped folds in the search and in the cross-validation.
     const groupColumn = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
     if (groupColumn) {
         hyperparameterSearch += `, grouped by column ${groupColumn}`;
         crossValidation = crossValidation.replace('KFold', `Grouped by column ${groupColumn}`);
     }
-    if (hyperparameterDisplay) hyperparameterDisplay.textContent = hyperparameterSearch;
-    if (cvDisplay) cvDisplay.textContent = crossValidation;
+    setSettingDetail(hyperparameterDisplay, hyperparameterSearch);
+    setSettingDetail(cvDisplay, crossValidation);
+}
+
+// Writes a setting value with any part in parentheses as indented sub-points:
+// "Randomized (20 iterations, 3 CV folds)" shows "Randomized" over two bullets.
+function setSettingDetail(el, text) {
+    if (!el) return;
+    const m = String(text).match(/^(.*?)\s*\(([^)]*)\)(.*)$/);
+    el.textContent = m ? m[1] : String(text);
+    if (!m) return;
+    const items = m[2].split(/,\s*/);
+    const rest = m[3].replace(/^,\s*/, '').trim();
+    if (rest) items.push(rest);
+    const ul = document.createElement('ul');
+    ul.className = 'settings-list__details';
+    items.filter(Boolean).forEach((t) => {
+        const li = document.createElement('li');
+        li.textContent = t;
+        ul.appendChild(li);
+    });
+    el.appendChild(ul);
 }
 
 function refreshModelSelections() {
@@ -2059,6 +2082,110 @@ function initPlotViewer() {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initPlotViewer);
 else initPlotViewer();
 
+// Scrollable tables: mark a table wrapper that has rows below the visible area, so
+// the stylesheet can fade the last visible row. Updated on scroll, on resize and
+// whenever results are drawn into the page.
+const SCROLL_HINT_SELECTOR = '.stats-table-wrapper, .model-stats-table-wrapper';
+function updateScrollHint(el) {
+    const more = el.scrollHeight - el.clientHeight - el.scrollTop > 2;
+    el.classList.toggle('has-more-below', more);
+}
+function updateAllScrollHints() {
+    document.querySelectorAll(SCROLL_HINT_SELECTOR).forEach(updateScrollHint);
+}
+let scrollHintFrame = 0;
+function queueScrollHints() {
+    if (scrollHintFrame) return;
+    scrollHintFrame = window.requestAnimationFrame(() => {
+        scrollHintFrame = 0;
+        updateAllScrollHints();
+    });
+}
+document.addEventListener('scroll', (e) => {
+    const t = e.target;
+    if (t && t.matches && t.matches(SCROLL_HINT_SELECTOR)) updateScrollHint(t);
+}, true);
+window.addEventListener('resize', queueScrollHints);
+document.addEventListener('DOMContentLoaded', () => {
+    new MutationObserver(queueScrollHints).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    queueScrollHints();
+});
+
+// Graphics open large inside the app window. Each result, exploration and inference
+// graphic gets a corner button; the viewer shows the graphic's current image at up
+// to 90 percent of the window and closes on Esc, the close button or a click outside.
+const EXPANDABLE_GRAPHIC_SELECTOR = 'img.result-graphic, #correlationMatrixImage, #pairplotImage, #inferenceGraphic';
+function graphicViewer() {
+    let viewer = document.getElementById('graphicViewer');
+    if (viewer) return viewer;
+    viewer = document.createElement('div');
+    viewer.id = 'graphicViewer';
+    viewer.className = 'graphic-viewer hidden';
+    viewer.setAttribute('role', 'dialog');
+    viewer.setAttribute('aria-modal', 'true');
+    viewer.setAttribute('aria-label', 'Enlarged graphic');
+    viewer.innerHTML = '<div class="graphic-viewer__frame"><button type="button" class="graphic-viewer__close" aria-label="Close the enlarged graphic">&times;</button><img alt=""></div>';
+    document.body.appendChild(viewer);
+    const close = () => {
+        viewer.classList.add('hidden');
+        if (viewer.returnFocus) viewer.returnFocus.focus();
+    };
+    viewer.querySelector('.graphic-viewer__close').addEventListener('click', close);
+    viewer.addEventListener('click', (e) => { if (e.target === viewer) close(); });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !viewer.classList.contains('hidden')) close();
+    });
+    return viewer;
+}
+function openGraphicViewer(img, opener) {
+    const viewer = graphicViewer();
+    const big = viewer.querySelector('img');
+    big.src = img.currentSrc || img.src;
+    big.alt = img.alt || 'Graphic';
+    viewer.returnFocus = opener;
+    viewer.classList.remove('hidden');
+    viewer.querySelector('.graphic-viewer__close').focus();
+}
+function addGraphicExpandButtons() {
+    document.querySelectorAll(EXPANDABLE_GRAPHIC_SELECTOR).forEach((img) => {
+        const parent = img.parentElement;
+        if (!parent || parent.classList.contains('graphic-expandable')) return;
+        // A frame the size of the image, so the button sits on the graphic's own
+        // corner rather than on the corner of the card around it.
+        const holder = document.createElement('span');
+        holder.className = 'graphic-expandable';
+        parent.insertBefore(holder, img);
+        holder.appendChild(img);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'graphic-expand';
+        btn.setAttribute('aria-label', 'Enlarge this graphic');
+        btn.title = 'Enlarge';
+        btn.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1 6V1h5M10 1h5v5M15 10v5h-5M6 15H1v-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
+        btn.addEventListener('click', () => openGraphicViewer(img, btn));
+        holder.appendChild(btn);
+    });
+}
+document.addEventListener('DOMContentLoaded', () => {
+    new MutationObserver(() => window.requestAnimationFrame(addGraphicExpandButtons))
+        .observe(document.body, { childList: true, subtree: true });
+    addGraphicExpandButtons();
+});
+
+/* The AutoML settings list is titled with the intensity it describes. */
+function updateAutomlSettingsTitle() {
+    const select = document.getElementById('automlIntensity');
+    const title = document.getElementById('automlSettingsTitle');
+    if (!select || !title) return;
+    const label = select.options[select.selectedIndex]?.text || '';
+    title.textContent = `Parameters for AutoML ${label}`;
+}
+document.addEventListener('DOMContentLoaded', () => {
+    const select = document.getElementById('automlIntensity');
+    if (select) select.addEventListener('change', updateAutomlSettingsTitle);
+    updateAutomlSettingsTitle();
+});
+
 
 // === upload.js ===
 /**
@@ -2079,9 +2206,9 @@ uploadForm.addEventListener('submit', async (e) => {
     
     // Validate file extension
     const fileName = fileInput.files[0].name.toLowerCase();
-    const accepted = ['.csv', '.xlsx', '.xlsm', '.parquet'];
+    const accepted = ['.csv', '.tsv', '.txt', '.xlsx', '.xlsm', '.parquet'];
     if (!accepted.some(ext => fileName.endsWith(ext))) {
-        alert('Accepted file types are .csv, .xlsx, .xlsm, and .parquet.');
+        alert('Accepted file types are .csv, .tsv, .txt, .xlsx, .xlsm, and .parquet.');
         return;
     }
     
@@ -2117,6 +2244,8 @@ uploadForm.addEventListener('submit', async (e) => {
         window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
         // Model Preprocessing repeats this note, because the page leaves Upload after the file is read.
         window.uploadDetectionLimitNote = data.detection_limits_note || '';
+        // Cells such as <0.5 wait for a rule chosen on Model Preprocessing.
+        window.uploadDetectionLimitCount = Number(data.detection_limit_count) || 0;
 
         // show the divs for preprocessing and selecting targets, indicators, output type, etc
         let columnDiv = document.getElementById('columnsection');
@@ -2650,6 +2779,16 @@ async function handlePreprocessFormSubmit(e) {
             stratify: stratifyColumnNumber,
             outputType: outputType || ''
         };
+        if (window.uploadDetectionLimitCount > 0) {
+            const rule = document.getElementById('preprocessDetectionLimitRule')?.value || '';
+            if (!rule) {
+                const target = stratErrorDiv || errorDiv;
+                if (target) showError(target, 'Select a rule for values below a detection limit.', false);
+                document.getElementById('preprocessDetectionLimitRule')?.focus();
+                return;
+            }
+            requestData.detectionLimitRule = rule;
+        }
 
         try {
             const response = await fetch('/preprocess', {
@@ -3425,27 +3564,27 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             if (selectedModel === "TerraFORMER") {
                 //terraformerFields.classList.remove("hidden");
             } else if (selectedModel === "Ridge") {
-                toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', true);
+                toggleFieldVisibility('ridgeFields', null, true);
             } else if (selectedModel === "Lasso") {
-                toggleFieldVisibility('lassoFields', 'advancedLassoFields', true);
+                toggleFieldVisibility('lassoFields', null, true);
             } else if (selectedModel === "Logistic"){
-                toggleFieldVisibility('logisticFields', 'advancedLogisticFields', true);
+                toggleFieldVisibility('logisticFields', null, true);
             } else if (selectedModel === "Polynomial") {
                 toggleFieldVisibility('polynomialFields', null, true);
             } else if (selectedModel === "ElasticNet") {
                 toggleFieldVisibility('elasticNetFields', null, true);
             } else if (selectedModel === "SVM") {
-                toggleFieldVisibility('SVMFields', 'advancedSVMFields', true);
+                toggleFieldVisibility('SVMFields', null, true);
             } else if (selectedModel === "RF") {
-                toggleFieldVisibility('RFFields', 'advancedRFFields', true);
+                toggleFieldVisibility('RFFields', null, true);
             } else if (selectedModel === "Perceptron") {
-                toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', true);
+                toggleFieldVisibility('PerceptronFields', null, true);
             } else if (selectedModel === "MLP") {
-                toggleFieldVisibility('MLPFields', 'advancedMLPFields', true);
+                toggleFieldVisibility('MLPFields', null, true);
             } else if (selectedModel === "K-Nearest") {
-                toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', true);
+                toggleFieldVisibility('K-NearestFields', null, true);
             } else if (selectedModel === "gradient_boosting") {
-                toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', true);
+                toggleFieldVisibility('GradientBoostingFields', null, true);
             }
         });
     }
@@ -3485,13 +3624,13 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
 
         // Show fields based on selection (both regular and advanced)
         if (selectedModel === 'agglo'){
-            toggleFieldVisibility('AgglomerativeFields', 'advancedAgglomerativeFields', true);
+            toggleFieldVisibility('AgglomerativeFields', null, true);
         }
         else if (selectedModel === 'gmm'){
-            toggleFieldVisibility('GaussianFields', 'advancedGaussianFields', true);
+            toggleFieldVisibility('GaussianFields', null, true);
         }
         else if (selectedModel === 'kmeans'){
-            toggleFieldVisibility('KmeansFields', 'advancedKmeansFields', true);
+            toggleFieldVisibility('KmeansFields', null, true);
         }
         else if (selectedModel === 'dbscan'){
             // DBSCAN fields already handled elsewhere
@@ -3503,22 +3642,22 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             // Spectral fields already handled elsewhere
         }
         else if (selectedModel === 'affinity_propagation'){
-            toggleFieldVisibility(null, 'advancedAffinityPropagationFields', true);
+            toggleFieldVisibility(null, null, true);
         }
         else if (selectedModel === 'bisecting_kmeans'){
-            toggleFieldVisibility(null, 'advancedBisectingKmeansFields', true);
+            toggleFieldVisibility(null, null, true);
         }
         else if (selectedModel === 'hdbscan'){
-            toggleFieldVisibility(null, 'advancedHDBSCANFields', true);
+            toggleFieldVisibility(null, null, true);
         }
         else if (selectedModel === 'meanshift'){
-            toggleFieldVisibility(null, 'advancedMeanshiftFields', true);
+            toggleFieldVisibility(null, null, true);
         }
         else if (selectedModel === 'minibatch_kmeans'){
-            toggleFieldVisibility(null, 'advancedMinibatchKmeansFields', true);
+            toggleFieldVisibility(null, null, true);
         }
         else if (selectedModel === 'optics'){
-            toggleFieldVisibility(null, 'advancedOPTICSFields', true);
+            toggleFieldVisibility(null, null, true);
         }
         });
     }
@@ -3551,16 +3690,16 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
 
             // Show fields based on selection (both regular and advanced)
             if (selectedModel === 'Logistic_classifier'){
-                toggleFieldVisibility('Logistic_classifierFields', 'advancedLogistic_classifierFields', true);
+                toggleFieldVisibility('Logistic_classifierFields', null, true);
             }
             else if (selectedModel === 'MLP_classifier'){
-                toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', true);
+                toggleFieldVisibility('MLP_classifierFields', null, true);
             }
             else if (selectedModel === 'RF_classifier'){
-                toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', true);
+                toggleFieldVisibility('RF_classifierFields', null, true);
             }
             else if (selectedModel === 'SVC_classifier'){
-                toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', true);
+                toggleFieldVisibility('SVC_classifierFields', null, true);
             }
         });
     }
@@ -3966,27 +4105,27 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
 
             // Show fields based on selection (both regular and advanced)
             if (selectedModel === "Ridge") {
-                toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', true);
+                toggleFieldVisibility(null, 'advancedRidgeFields', true);
             } else if (selectedModel === "Lasso") {
-                toggleFieldVisibility('lassoFields', 'advancedLassoFields', true);
+                toggleFieldVisibility(null, 'advancedLassoFields', true);
             } else if (selectedModel === "Logistic"){
-                toggleFieldVisibility('logisticFields', 'advancedLogisticFields', true);
+                toggleFieldVisibility(null, 'advancedLogisticFields', true);
             } else if (selectedModel === "Polynomial") {
-                toggleFieldVisibility('polynomialFields', null, true);
+                toggleFieldVisibility(null, null, true);
             } else if (selectedModel === "ElasticNet") {
-                toggleFieldVisibility('elasticNetFields', null, true);
+                toggleFieldVisibility(null, null, true);
             } else if (selectedModel === "SVM") {
-                toggleFieldVisibility('SVMFields', 'advancedSVMFields', true);
+                toggleFieldVisibility(null, 'advancedSVMFields', true);
             } else if (selectedModel === "RF") {
-                toggleFieldVisibility('RFFields', 'advancedRFFields', true);
+                toggleFieldVisibility(null, 'advancedRFFields', true);
             } else if (selectedModel === "Perceptron") {
-                toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', true);
+                toggleFieldVisibility(null, 'advancedPerceptronFields', true);
             } else if (selectedModel === "MLP") {
-                toggleFieldVisibility('MLPFields', 'advancedMLPFields', true);
+                toggleFieldVisibility(null, 'advancedMLPFields', true);
             } else if (selectedModel === "K-Nearest") {
-                toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', true);
+                toggleFieldVisibility(null, 'advancedK-NearestFields', true);
             } else if (selectedModel === "gradient_boosting") {
-                toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', true);
+                toggleFieldVisibility(null, 'advancedGradientBoostingFields', true);
             } else if (selectedModel === "AdaBoost") {
                 toggleFieldVisibility(null, 'advancedAdaBoostFields', true);
             } else if (selectedModel === "Bagging") {
@@ -4063,13 +4202,13 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
 
             // Show fields based on selection (both regular and advanced)
             if (selectedModel === 'agglo'){
-                toggleFieldVisibility('AgglomerativeFields', 'advancedAgglomerativeFields', true);
+                toggleFieldVisibility(null, 'advancedAgglomerativeFields', true);
             }
             else if (selectedModel === 'gmm'){
-                toggleFieldVisibility('GaussianFields', 'advancedGaussianFields', true);
+                toggleFieldVisibility(null, 'advancedGaussianFields', true);
             }
             else if (selectedModel === 'kmeans'){
-                toggleFieldVisibility('KmeansFields', 'advancedKmeansFields', true);
+                toggleFieldVisibility(null, 'advancedKmeansFields', true);
             }
             else if (selectedModel === 'dbscan'){
                 // DBSCAN fields already handled elsewhere
@@ -4128,16 +4267,16 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
 
             // Show fields based on selection (both regular and advanced)
             if (selectedModel === 'Logistic_classifier'){
-                toggleFieldVisibility('Logistic_classifierFields', 'advancedLogistic_classifierFields', true);
+                toggleFieldVisibility(null, 'advancedLogistic_classifierFields', true);
             }
             else if (selectedModel === 'MLP_classifier'){
-                toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', true);
+                toggleFieldVisibility(null, 'advancedMLP_classifierFields', true);
             }
             else if (selectedModel === 'RF_classifier'){
-                toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', true);
+                toggleFieldVisibility(null, 'advancedRF_classifierFields', true);
             }
             else if (selectedModel === 'SVC_classifier'){
-                toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', true);
+                toggleFieldVisibility(null, 'advancedSVC_classifierFields', true);
             }
         });
     }
@@ -4337,16 +4476,37 @@ function revealPreprocessBlocks(ids) {
 function syncPreprocessLinks() {
     document.querySelectorAll('#preprocessform .preprocess-change[data-panel]').forEach((link) => {
         const panel = document.getElementById(link.dataset.panel);
-        if (panel) link.textContent = panel.classList.contains('hidden') ? 'change' : 'done';
+        if (panel) link.textContent = panel.classList.contains('hidden') ? 'expand ▸' : 'collapse ▾';
     });
     document.querySelectorAll('#preprocessSettingLines .preprocess-setting-line').forEach((wrap) => {
         const panel = wrap.querySelector('.preprocess-panel');
         const link = wrap.querySelector('.preprocess-change');
-        if (panel && link) link.textContent = panel.classList.contains('hidden') ? 'change' : 'done';
+        if (panel && link) link.textContent = panel.classList.contains('hidden') ? 'expand ▸' : 'collapse ▾';
     });
 }
 
 /** A finding sentence; `panelKey` names the panel its change link toggles. */
+/* Values such as <0.5 need a replacement rule before the run. The choice starts
+   empty, so no rule is applied without a person picking one. */
+function detectionLimitLine() {
+    const previous = document.getElementById('preprocessDetectionLimitRule');
+    const keep = previous ? previous.value : '';
+    const line = document.createElement('div');
+    line.className = 'preprocess-finding detection-limit-line';
+    line.innerHTML = `<label for="preprocessDetectionLimitRule">Values below a detection limit</label>
+        <select id="preprocessDetectionLimitRule" name="detectionLimitRule">
+            <option value="" disabled>-- Select an option --</option>
+            <option value="half">Replace with half the limit</option>
+            <option value="limit">Replace with the limit</option>
+            <option value="zero">Replace with 0</option>
+            <option value="text">Do not replace</option>
+        </select>`;
+    const select = line.querySelector('select');
+    select.value = keep;
+    if (!select.value) select.selectedIndex = 0;
+    return line;
+}
+
 function preprocessSentence(text, panelKey) {
     const line = document.createElement('p');
     line.className = 'preprocess-finding';
@@ -4357,7 +4517,7 @@ function preprocessSentence(text, panelKey) {
         link.type = 'button';
         link.className = 'preprocess-change';
         link.dataset.panel = panel.id;
-        link.textContent = panel.classList.contains('hidden') ? 'change' : 'done';
+        link.textContent = panel.classList.contains('hidden') ? 'expand ▸' : 'collapse ▾';
         link.addEventListener('click', () => {
             panel.classList.toggle('hidden');
             syncPreprocessLinks();
@@ -4425,7 +4585,13 @@ async function runPreprocessDetection() {
 
     let found = false;
     if (window.uploadDetectionLimitNote) {
-        host.appendChild(preprocessSentence(window.uploadDetectionLimitNote, null));
+        // On this page the pointer to this page is dropped; the rule menu sits under the note.
+        const note = String(window.uploadDetectionLimitNote).replace(/\s*Select the rule for these values on Model Preprocessing\.?\s*$/, '');
+        host.appendChild(preprocessSentence(note, null));
+    }
+    if (window.uploadDetectionLimitCount > 0) {
+        found = true;
+        host.appendChild(detectionLimitLine());
     }
     if (clean && clean.blank_rows) {
         found = true;
@@ -6781,12 +6947,12 @@ processForm.addEventListener('submit', async (e) => {
     
     if (currentMode === 'automl') {
         // AutoML mode: set automatic defaults based on intensity level
-        // Rationale: Quick focuses on speed (minimal preprocessing), Long is comprehensive
+        // Quick and Long use the settings listed below.
         const intensitySelect = document.getElementById('automlIntensity');
         const intensity = intensitySelect ? intensitySelect.value : 'medium';
         
         if (intensity === 'quick') {
-            // Quick: Skip preprocessing that may not help, focus on fast hyperparameter optimization
+            // Quick: no feature selection or outlier removal; randomized search, 3 folds, 20 candidates
             featureSelectionMethod = 'none';
             featureSelectionK = '';
             outlierMethod = 'none';
@@ -6795,7 +6961,7 @@ processForm.addEventListener('submit', async (e) => {
             searchCVFolds = 3;
             searchNIter = 20;
         } else if (intensity === 'long') {
-            // Long: Comprehensive preprocessing + exhaustive search
+            // Long: RFE to 10 features, Isolation Forest outlier removal; grid search, 10 folds
             featureSelectionMethod = 'RFE';
             featureSelectionK = '10';
             outlierMethod = 'IsolationForest';
@@ -6804,7 +6970,7 @@ processForm.addEventListener('submit', async (e) => {
             searchCVFolds = 10;
             searchNIter = 100;
         } else {
-            // Medium: Balanced preprocessing with moderate search
+            // Medium: RFE to 10 features, Isolation Forest outlier removal; randomized search, 5 folds, 50 candidates
             featureSelectionMethod = 'RFE';
             featureSelectionK = '10';
             outlierMethod = 'IsolationForest';
@@ -7180,22 +7346,10 @@ processForm.addEventListener('submit', async (e) => {
         
         // Enhanced display for AutoML - only show "Running" if not complete
         const isComplete = overallProgress >= 100;
-        const autoMLWrapper = isAutoML && !isComplete ? `
-            <div style="padding: 24px; background-color: #fff3cd; border: 2px solid #ffc107; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin-bottom: 20px;">
-                <p style="font-size: 1.2em; font-weight: 700; margin-bottom: 0; color: #856404; display: flex; align-items: center; gap: 10px;">
-                    <span style="display: inline-block; animation: spin 1s linear infinite;">...</span>
-                    <span>AutoML is running...</span>
-                </p>
-            </div>
-        ` : (isAutoML && isComplete ? `
-            <div style="padding: 24px; background-color: #d4edda; border: 2px solid #28a745; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin-bottom: 20px;">
-                <p style="font-size: 1.2em; font-weight: 700; margin-bottom: 0; color: #155724; display: flex; align-items: center; gap: 10px;">
-                    <span>Done</span>
-                    <span>AutoML complete</span>
-                </p>
-            </div>
-        ` : '');
-        
+        const autoMLWrapper = isAutoML
+            ? `<p class="progress-headline">${isComplete ? 'AutoML is complete.' : 'AutoML is running.'}</p>`
+            : '';
+
         container.innerHTML = autoMLWrapper + `
             <div class="progress-container">
                 <div class="progress-overall">
@@ -7422,62 +7576,90 @@ function readGroupSplitColumn() {
     return /^[A-Z]{1,3}$/.test(letter) ? columnToIndex(letter) : '';
 }
 
-// Extract result processing into a separate function
-// Run notes shown above every result: data checks from the server, the split
-// method, and the comparison against a baseline that predicts the training mean
-// or the most common class on the same split.
+// Run notes shown above every result. Problems (blocked or warned data checks, a
+// model not kept, a model no better than the baseline) keep their shaded boxes.
+// Everything else is one short line per item in a two-column list: data checks,
+// the model AutoML chose, the split, the baseline, and the files for this run.
 function renderRunNotes(data) {
-    const parts = [];
+    const boxes = [];
+    const rows = [];
+    const row = (term, html) => rows.push(`<dt>${escapeHtml(term)}</dt><dd>${html}</dd>`);
+    const fmt3 = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v).toFixed(3) : String(v));
     const checks = data && data.data_checks;
     if (checks) {
         const blocking = Array.isArray(checks.blocking) ? checks.blocking : [];
         const warnings = Array.isArray(checks.warnings) ? checks.warnings : [];
         if (blocking.length > 0) {
             const reason = checks.override_reason ? ` Reason given: ${escapeHtml(checks.override_reason)}` : '';
-            parts.push(`<p class="run-note run-note-block"><strong>Not valid for decision use. Data checks blocked this run and the override trained it anyway.</strong> ${escapeHtml(blocking.map(f => f.message).join(' '))}${reason}</p>`);
+            boxes.push(`<p class="run-note run-note-block"><strong>Not valid for decision use. Data checks blocked this run and the override trained it anyway.</strong> ${escapeHtml(blocking.map(f => f.message).join(' '))}${reason}</p>`);
         }
         if (warnings.length > 0) {
-            parts.push(`<p class="run-note run-note-warn"><strong>Data checks.</strong> ${escapeHtml(warnings.map(f => f.message).join(' '))}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Data checks.</strong> ${escapeHtml(warnings.map(f => f.message).join(' '))}</p>`);
         }
         const repairs = Array.isArray(checks.repairs) ? checks.repairs : [];
         if (repairs.length > 0) {
-            parts.push(`<p class="run-note run-note-warn"><strong>Values changed by DiGiTerra.</strong> ${escapeHtml(repairs.join(' '))}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Values changed by DiGiTerra.</strong> ${escapeHtml(repairs.join(' '))}</p>`);
         }
         if (blocking.length === 0 && warnings.length === 0) {
-            parts.push(`<p class="run-note field-note">Data checks passed on ${escapeHtml(String(checks.n_rows))} rows and ${escapeHtml(String(checks.n_features))} features.</p>`);
+            row('Data checks', `Passed: ${escapeHtml(String(checks.n_rows))} rows, ${escapeHtml(String(checks.n_features))} feature columns`);
         }
     }
+    const base = data && data.baseline;
+    const metric = base && base.metric ? String(base.metric) : 'score';
     const cmp = data && data.model_comparison;
     if (cmp && cmp.chosen) {
-        const rows = Array.isArray(cmp.summary) ? cmp.summary.map(r => `${escapeHtml(String(r.label || r.model).replace('_classifier', ''))} ${Number(r.mean).toFixed(3)} ± ${Number(r.std).toFixed(3)}`).join('; ') : '';
-        parts.push(`<p class="run-note field-note"><strong>AutoML selected ${escapeHtml(String(cmp.chosen_label || cmp.chosen).replace('_classifier', ''))}.</strong> ${escapeHtml(String(cmp.note || ''))} Mean ± SD over ${escapeHtml(String(cmp.folds))} folds and ${escapeHtml(String(cmp.seeds))} seed${cmp.seeds === 1 ? '' : 's'}: ${rows}. The comparison is drawn under Graphics.</p>`);
+        const name = (r) => String(r.label || r.model).replace('_classifier', '');
+        const summary = Array.isArray(cmp.summary) ? cmp.summary : [];
+        const best = summary[0];
+        const next = summary[1];
+        let text = escapeHtml(String(cmp.chosen_label || cmp.chosen).replace('_classifier', ''));
+        if (best) text += `, mean ${escapeHtml(metric)} ${fmt3(best.mean)} ± ${fmt3(best.std)}`;
+        if (next) {
+            const tied = (Number(best.mean) - Number(next.mean)) < Number(best.std);
+            text += tied
+                ? `. ${escapeHtml(name(next))} (${fmt3(next.mean)}) is within that spread.`
+                : `. Next: ${escapeHtml(name(next))} (${fmt3(next.mean)}).`;
+        }
+        row('Model chosen', `${text} <span class="run-summary__aside">${escapeHtml(String(summary.length))} candidates, ${escapeHtml(String(cmp.folds))} folds × ${escapeHtml(String(cmp.seeds))} seed${cmp.seeds === 1 ? '' : 's'}, shown under Graphics.</span>`);
     }
     if (data && data.capacity_note) {
-        parts.push(`<p class="run-note run-note-warn"><strong>Model not kept.</strong> ${escapeHtml(String(data.capacity_note))}</p>`);
-    }
-    if (data && data.detection_limits_note) {
-        parts.push(`<p class="run-note field-note">${escapeHtml(String(data.detection_limits_note))}</p>`);
+        boxes.push(`<p class="run-note run-note-warn"><strong>Model not kept.</strong> ${escapeHtml(String(data.capacity_note))}</p>`);
     }
     if (data && data.target_transform === 'log10') {
-        parts.push('<p class="run-note field-note">The model was fitted to the base 10 logarithm of the target. The metrics, figures and predictions are in the units of the data.</p>');
+        row('Target', 'Fitted on the base 10 logarithm. Metrics, figures and predictions are in data units.');
+    }
+    if (data && data.detection_limits_note) {
+        row('Detection limits', escapeHtml(String(data.detection_limits_note)));
     }
     if (data && data.split_note) {
-        parts.push(`<p class="run-note field-note">${escapeHtml(String(data.split_note))}</p>`);
+        row('Split', escapeHtml(String(data.split_note)));
     }
-    const base = data && data.baseline;
     if (base && base.metric) {
         const better = base.model_beats_baseline;
-        const verdict = better === true ? 'The model scores better than the baseline.' : (better === false ? 'The model scores no better than the baseline, so the score contains no information beyond the target distribution.' : '');
-        const fmt3 = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v).toFixed(3) : String(v));
-        parts.push(`<p class="run-note ${better === false ? 'run-note-warn' : 'field-note'}"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(base.baseline_value))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(base.model_value))} for the model. ${verdict}</p>`);
+        if (better === false) {
+            boxes.push(`<p class="run-note run-note-warn"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(base.baseline_value))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(base.model_value))} for the model. The model scores no better than the baseline, so the score contains no information beyond the target distribution.</p>`);
+        } else {
+            const what = base.kind === 'classification' && base.majority_class !== undefined
+                ? `most common class (${escapeHtml(String(base.majority_class))})`
+                : 'training mean';
+            row('Baseline', `Predicting the ${what} scores ${escapeHtml(metric)} ${escapeHtml(fmt3(base.baseline_value))} on the test set. The model scores ${escapeHtml(fmt3(base.model_value))}.`);
+        }
     }
-    if (data && data.model_card_url) {
-        parts.push(`<p class="run-note field-note"><a href="${escapeHtml(data.model_card_url)}" target="_blank" rel="noopener">Model card</a> and <a href="${escapeHtml(data.bundle_url)}">model bundle (.zip)</a> for this run.</p>`);
-    }
-    return parts.length ? `<div class="run-notes">${parts.join('')}</div>` : '';
+    const list = rows.length ? `<dl class="run-summary">${rows.join('')}</dl>` : '';
+    return (boxes.length || list) ? `<div class="run-notes">${boxes.join('')}${list}</div>` : '';
+}
+
+// The model card and model bundle sit with the other downloads, as matching buttons.
+function runFileButtons(data) {
+    if (!data || !data.model_card_url) return '';
+    return `<a href="${escapeHtml(data.model_card_url)}" target="_blank" rel="noopener"><button type="button" class="export-button">Model Card</button></a>`
+        + (data.bundle_url ? `<a href="${escapeHtml(data.bundle_url)}"><button type="button" class="export-button">Model ZIP</button></a>` : '');
 }
 
 function processModelResult(data, unitStr = '', predictorCols = [], hyperparameters = {}) {
+    // The units are text that a person typed. They go into table HTML below, so the
+    // markup characters are escaped here, once, for every use in this function.
+    unitStr = escapeHtml(unitStr);
     if (typeof narrativeSetStep === 'function') narrativeSetStep('results');
     // The way on shows once there is a model to apply, inside the results panel.
     // Queued rather than called: the panel this appends to is revealed by the render
@@ -7612,10 +7794,10 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                 const isSimpleModelingPage = !isLegacyAdvancedPageVisible;
                 const crossValidationButton = isSimpleModelingPage ? '' : (data.cross_validation_file ? `
                             <a href="/download/${data.cross_validation_file}?download_name=${encodeURIComponent(crossValidationDownloadName)}" onclick="return downloadFile('${data.cross_validation_file}', '${crossValidationDownloadName}')">
-                                <button type="button" class='downloadperformanceButton export-button'>Cross-Validation XLSX</button>
+                                <button type="button" class='downloadperformanceButton export-button'>CV XLSX</button>
                             </a>
                         ` : `
-                            <button type="button" class='downloadperformanceButton export-button export-button--muted' onclick="showCrossValidationUnavailable()">Cross-Validation XLSX</button>
+                            <button type="button" class='downloadperformanceButton export-button export-button--muted' onclick="showCrossValidationUnavailable()">CV XLSX</button>
                         `);
                 if (actualPredictorCols.length > 1){
                     const allRegressionVisuals = data.regression_visuals || [
@@ -7692,6 +7874,16 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                         <div style="display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start;">
                             <div style="flex: 1; min-width: 300px;">
                                 <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
+                                <div class="download-buttons download-row">
+                                    <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
+                                        <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
+                                    </a>
+                                    <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
+                                        <button class="export-button">Graphics PDF</button>
+                                    </a>
+                                    ${runFileButtons(data)}
+                                    ${crossValidationButton}
+                                </div>
                                 <div class="model-stats-table-wrapper">
                                     <table class="stats-table model-stats-table performance-table">
                                         <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
@@ -7702,15 +7894,6 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                         <tr> <td>MAE</td> <td>${data.trainmae}  ${unitStr}</td> <td>${data.valmae} ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainmae, data.valmae, unitStr)}</td> </tr>
                                         ${data.trainmaestd && data.trainmaestd !== 'N/A' && data.valmaestd && data.valmaestd !== 'N/A' ? `<tr> <td>MAE σ</td> <td>${data.trainmaestd}  ${unitStr}</td> <td>${data.valmaestd} ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainmaestd, data.valmaestd, unitStr)}</td> </tr>` : ''}
                                     </table>
-                                </div>
-                                <div class="download-buttons" style="margin-top: 12px; display: flex; gap: 12px; align-items: center;">
-                                    <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
-                                        <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
-                                    </a>
-                                    <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
-                                        <button class="export-button" style="font-size: 0.95rem;">Graphics PDF</button>
-                                    </a>
-                                    ${crossValidationButton}
                                 </div>
                             </div>
                             <div style="flex: 1; min-width: 300px;">
@@ -7745,7 +7928,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                     <div class="result-graphic-row-train-test" style="display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start;">
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 1</h4>
-                            <label for="${currentMode === 'simple' ? 'regressionVisualSelector' : currentMode === 'advanced' ? 'advancedRegressionVisualSelector' : 'automlRegressionVisualSelector'}">Select visualization</label>
+                            <label class="sr-only" for="${currentMode === 'simple' ? 'regressionVisualSelector' : currentMode === 'advanced' ? 'advancedRegressionVisualSelector' : 'automlRegressionVisualSelector'}">Select visualization</label>
                             <select id="${currentMode === 'simple' ? 'regressionVisualSelector' : currentMode === 'advanced' ? 'advancedRegressionVisualSelector' : 'automlRegressionVisualSelector'}" style="max-width: 360px;">
                                 ${regressionVisualsClean
                                     .map((visual) => `<option value="${visual.file}">${visual.label}</option>`)
@@ -7758,7 +7941,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                         </div>
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
-                            <label for="${currentMode === 'simple' ? 'regressionVisualSelector2' : currentMode === 'advanced' ? 'advancedRegressionVisualSelector2' : 'automlRegressionVisualSelector2'}">Select visualization</label>
+                            <label class="sr-only" for="${currentMode === 'simple' ? 'regressionVisualSelector2' : currentMode === 'advanced' ? 'advancedRegressionVisualSelector2' : 'automlRegressionVisualSelector2'}">Select visualization</label>
                             <select id="${currentMode === 'simple' ? 'regressionVisualSelector2' : currentMode === 'advanced' ? 'advancedRegressionVisualSelector2' : 'automlRegressionVisualSelector2'}" style="max-width: 360px;">
                                 ${regressionVisualsClean
                                     .map((visual) => `<option value="${visual.file}">${visual.label}</option>`)
@@ -7950,6 +8133,16 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                     <div style="display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start;">
                         <div style="flex: 1; min-width: 300px;">
                             <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
+                            <div class="download-buttons download-row">
+                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
+                                    <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
+                                </a>
+                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
+                                    <button class="export-button">Graphics PDF</button>
+                                </a>
+                                ${runFileButtons(data)}
+                                ${crossValidationButton}
+                            </div>
                             <div class="model-stats-table-wrapper">
                                 <table class="stats-table model-stats-table performance-table">
                                     <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
@@ -7960,15 +8153,6 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                     <tr> <td>MAE</td> <td>${data.trainmae} ${unitStr}</td> <td>${data.valmae} ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainmae, data.valmae, unitStr)}</td> </tr>
                                     ${data.trainmaestd && data.trainmaestd !== 'N/A' && data.valmaestd && data.valmaestd !== 'N/A' ? `<tr> <td>MAE σ</td> <td>${data.trainmaestd} ${unitStr}</td> <td>${data.valmaestd} ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainmaestd, data.valmaestd, unitStr)}</td> </tr>` : ''}
                                 </table>
-                            </div>
-                            <div class="download-buttons" style="margin-top: 12px; display: flex; gap: 12px; align-items: center;">
-                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
-                                    <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
-                                </a>
-                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
-                                    <button class="export-button" style="font-size: 0.95rem;">Graphics PDF</button>
-                                </a>
-                                ${crossValidationButton}
                             </div>
                         </div>
                         <div style="flex: 1; min-width: 300px;">
@@ -8003,7 +8187,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                     <div class="result-graphic-row-train-test" style="display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start;">
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 1</h4>
-                            <label for="regressionVisualSelector">Select visualization</label>
+                            <label class="sr-only" for="regressionVisualSelector">Select visualization</label>
                             <select id="regressionVisualSelector" style="max-width: 360px;">
                                 ${regressionVisualsClean
                                     .map((visual) => `<option value="${visual.file}">${visual.label}</option>`)
@@ -8014,7 +8198,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                         </div>
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
-                            <label for="regressionVisualSelector2">Select visualization</label>
+                            <label class="sr-only" for="regressionVisualSelector2">Select visualization</label>
                             <select id="regressionVisualSelector2" style="max-width: 360px;">
                                 ${regressionVisualsClean
                                     .map((visual) => `<option value="${visual.file}">${visual.label}</option>`)
@@ -8159,6 +8343,15 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                     <div style="display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start;">
                         <div style="flex: 1; min-width: 300px;">
                             <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
+                            <div class="download-buttons download-row">
+                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
+                                    <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
+                                </a>
+                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
+                                    <button class="export-button">Graphics PDF</button>
+                                </a>
+                                ${runFileButtons(data)}
+                            </div>
                             <div class="model-stats-table-wrapper">
                                 <table class="stats-table model-stats-table performance-table">
                                     <tr><th>Value</th><th>Average</th></tr>
@@ -8173,14 +8366,6 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                     <tr> <td>Support (macro)</td> <td>${data.macro_support}</td> </tr>
                                     <tr> <td>Accuracy</td> <td>${data.accuracy}</td> </tr>
                                 </table>
-                            </div>
-                            <div class="download-buttons" style="margin-top: 12px; display: flex; gap: 12px; align-items: center;">
-                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
-                                    <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
-                                </a>
-                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
-                                    <button class="export-button" style="font-size: 0.95rem;">Graphics PDF</button>
-                                </a>
                             </div>
                         </div>
                         <div style="flex: 1; min-width: 300px;">
@@ -8218,7 +8403,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                 <div class="result-graphic-row-train-test" style="display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start;">
                     <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                         <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 1</h4>
-                        <label for="classifierImageSelector">Select visualization</label>
+                        <label class="sr-only" for="classifierImageSelector">Select visualization</label>
                         <select id="classifierImageSelector">
                             <option value="confusion_matrix">Confusion Matrix (Test)</option>
                             <option value="roc_curve">ROC Curve (micro)</option>
@@ -8232,7 +8417,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                     </div>
                     <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                         <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
-                        <label for="classifierImageSelector2">Select visualization</label>
+                        <label class="sr-only" for="classifierImageSelector2">Select visualization</label>
                         <select id="classifierImageSelector2">
                             <option value="roc_curve">ROC Curve (micro)</option>
                             <option value="roc_curve_per_class">ROC Curve (per class)</option>
@@ -8324,6 +8509,15 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                         <div style="display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start;">
                             <div style="flex: 1; min-width: 300px;">
                                 <h3 style="margin: 0; margin-bottom: 10px;">Cluster Performance</h3> 
+                                <div class="download-buttons download-row">
+                                    <a href="${withApiRoot('/download/model_performance.xlsx')}?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
+                                        <button class='downloadperformanceButton export-button'>Performance XLSX</button>
+                                    </a>
+                                    <a href="${withApiRoot('/download/visualizations.pdf')}?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
+                                        <button class="export-button">Graphics PDF</button>
+                                    </a>
+                                    ${runFileButtons(data)}
+                                </div>
                                 <div class="model-stats-table-wrapper">
                                     <table class="stats-table model-stats-table performance-table">
                                         <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
@@ -8333,14 +8527,6 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                     </table>
                                 </div>
                                 <p style="margin-top: 12px;"><strong>Best K:</strong> ${data.best_k}</p>
-                                <div class="download-buttons" style="margin-top: 12px; display: flex; gap: 12px; align-items: center;">
-                                    <a href="${withApiRoot('/download/model_performance.xlsx')}?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
-                                        <button class='downloadperformanceButton export-button'>Performance XLSX</button>
-                                    </a>
-                                    <a href="${withApiRoot('/download/visualizations.pdf')}?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
-                                        <button class="export-button" style="font-size: 0.95rem;">Graphics PDF</button>
-                                    </a>
-                                </div>
                             </div>
                             <div style="flex: 1; min-width: 300px;">
                                 <h3 style="margin: 0; margin-bottom: 10px;">Hyperparameters</h3>
@@ -8357,7 +8543,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                     <div class="result-graphic-row-train-test" style="display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start;">
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 1</h4>
-                            <label for="clusterImageSelector">Select visualization</label>
+                            <label class="sr-only" for="clusterImageSelector">Select visualization</label>
                             <select id="clusterImageSelector">
                                 <option value="cluster_pca_train">PCA (Train)</option>
                                 <option value="cluster_pca_test">PCA (Test)</option>
@@ -8369,7 +8555,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                         </div>
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
-                            <label for="clusterImageSelector2">Select visualization</label>
+                            <label class="sr-only" for="clusterImageSelector2">Select visualization</label>
                             <select id="clusterImageSelector2">
                                 <option value="cluster_pca_train">PCA (Train)</option>
                                 <option value="cluster_pca_test">PCA (Test)</option>
@@ -8418,11 +8604,15 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
    It appears only after a run has finished, because before that there is no model to
    apply and the button would lead to a page that refuses. */
 function showInferenceForward() {
-    const panels = ['NumericResultDiv', 'ClusterResultDiv', 'ClassifierResultDiv']
+    // The Simple, Advanced and AutoML modes each have their own result panels.
+    const panels = ['', 'Advanced', 'AutoML'].flatMap(
+        (mode) => ['NumericResultDiv', 'ClusterResultDiv', 'ClassifierResultDiv'].map((name) => mode + name))
     for (const id of panels) {
         const panel = document.getElementById(id)
-        if (!panel || panel.classList.contains('hidden')) continue
+        if (!panel || panel.classList.contains('hidden') || panel.closest('.hidden')) continue
         if (panel.querySelector('.results-forward')) return
+        // One button on the page: a button of an earlier run in another panel is removed.
+        document.querySelectorAll('.results-forward').forEach((old) => old.remove())
         const wrap = document.createElement('div')
         wrap.className = 'results-forward'
         const button = document.createElement('button')
@@ -8454,18 +8644,16 @@ function showInferenceForward() {
  * The five-step strip is not navigation. It stays inside the Modeling view and
  * reports where a run has got to.
  *
- * Everything is built from the page that is already there. The mode sections keep
- * their markup, their element ids and their listeners; nodes are moved, never
- * rebuilt, so nothing that reads a control by id is affected. The chosen model is read
+ * The rail reuses existing navigation and control nodes. The mode sections keep
+ * their markup, element ids, and listeners, and nodes are moved rather than
+ * rebuilt, so code that reads a control by id is not affected. The chosen model is read
  * from the model <select> elements rather than from a second list, so it cannot
  * drift from the registry. Depends on core.js.
  */
 
 /* eslint-disable no-unused-vars */
 
-// The five steps of a run, in order. The names match what the rest of the page
-// calls them, so a person reading the strip and a person reading the tabs see
-// the same words.
+// The five steps of a run, in order. Step labels match the page navigation.
 const RUN_STEPS = [
     { key: 'upload', label: 'Data' },
     { key: 'preprocess', label: 'Preprocessing' },
@@ -8513,10 +8701,8 @@ function narrativeTaskKey() {
 /**
  * The model select the choices list reads.
  *
- * The task comes from the recorded choice rather than from which select happens to
- * be on screen. Picking by visibility made the count follow the page: on Modeling a
- * classification select was visible and the chip read 23, and on Documentation
- * nothing was visible so the first entry won and the same session read 31.
+ * The task is read from outputType1. Visibility does not reliably identify the
+ * task, because the visible select depends on the page that is open.
  */
 function narrativeActiveSelect() {
     const byTask = MODEL_SELECTS[narrativeCurrentMode()] || {};
@@ -8583,6 +8769,7 @@ function narrativeBuildShell() {
     rail.innerHTML = `
         <nav class="narrative-nav" id="narrativeNav" aria-label="Main navigation"></nav>
         <section class="narrative-panel" id="narrativeDataPanel">
+            <h2 class="narrative-rail-title">Selections</h2>
             <div class="narrative-panel-head">
                 <h3>Data</h3>
                 <span class="narrative-count" id="narrativeDataCount">0</span>
@@ -8591,7 +8778,15 @@ function narrativeBuildShell() {
                 <p class="narrative-empty">No data loaded.</p>
             </div>
         </section>
+        <div class="narrative-rail-foot">
+            <button type="button" class="rail-foot-button" id="railRestartButton">Restart</button>
+            <a class="rail-foot-button" id="railReportBug" href="${BUG_REPORT_URL}" target="_blank" rel="noopener">Report a bug</a>
+        </div>
     `;
+    rail.querySelector('#railRestartButton').addEventListener('click', () => {
+        if (typeof openResetPopup === 'function') openResetPopup();
+    });
+    prefillBugReport(rail.querySelector('#railReportBug'));
 
     const views = document.createElement('div');
     views.id = 'narrativeViews';
@@ -8629,6 +8824,26 @@ function narrativeBuildShell() {
  * and bound a click handler to each, and setActiveTab still writes to those same
  * nodes. Documentation goes last, in its own group.
  */
+/* Report a bug opens the repository's bug form with the version and system
+   filled in. Nothing from the uploaded data goes into the link. */
+const BUG_REPORT_URL = 'https://github.com/rowanterra/DiGiTerra/issues/new?template=bug_report.yml';
+function prefillBugReport(link) {
+    if (!link || typeof fetch !== 'function') return;
+    fetch(withApiRoot('/system-check'))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((info) => {
+            if (!info) return;
+            const params = new URLSearchParams();
+            if (info.version) params.set('version', info.version);
+            const platform = [info.system, info.machine, info.python ? `Python ${info.python}` : '']
+                .filter(Boolean).join(', ');
+            if (platform) params.set('platform', platform);
+            const extra = params.toString();
+            if (extra) link.href = `${BUG_REPORT_URL}&${extra}`;
+        })
+        .catch(() => {});
+}
+
 function narrativeMoveNav() {
     const nav = document.getElementById('narrativeNav');
     if (!nav || nav.childElementCount) return;
@@ -8671,6 +8886,12 @@ const NEXT_SOURCE = {
     'model-preprocessing': 'continueToModelingButton',
     modeling: 'continueToInferenceButton',
 };
+
+// The type shown on the file tile: the extension of the uploaded file, in capitals.
+function narrativeFileType(name) {
+    const match = /\.([A-Za-z0-9]{2,7})\s*(\.\.\.)?$/.exec(String(name || ''));
+    return match ? match[1].toUpperCase() : 'FILE';
+}
 
 function narrativeNextSource() {
     const active = document.querySelector('#narrativeNav .tab-button.active');
@@ -8838,7 +9059,7 @@ function narrativeRefreshData() {
     const columns = narrativeColumnLine();
     body.innerHTML = `
         <div class="narrative-item narrative-item-data">
-            <span class="narrative-tile">CSV</span>
+            <span class="narrative-tile">${escapeHtml(narrativeFileType(name))}</span>
             <div>
                 <strong>${escapeHtml(name)}</strong>
                 <button type="button" class="narrative-replace" id="narrativeReplaceFile">Replace</button>
@@ -8936,7 +9157,7 @@ function narrativeChoicesHtml() {
         if (!rows.length) return;
         html += `<li class="narrative-choice-page">${escapeHtml(page.label)}</li>`;
         rows.forEach(({ it, value }) => {
-            html += `<li><strong>${escapeHtml(it.name)}</strong> ${escapeHtml(value)}<button type="button" class="narrative-choice-change" data-tab="${page.tab}" data-ids="${(typeof it.ids === 'function' ? it.ids() : it.ids).join(',')}">change</button></li>`;
+            html += `<li><strong>${escapeHtml(it.name)}</strong> ${escapeHtml(value)}<button type="button" class="narrative-choice-change" data-tab="${page.tab}" data-ids="${(typeof it.ids === 'function' ? it.ids() : it.ids).join(',')}">edit</button></li>`;
         });
     });
     return html ? `<ul class="narrative-choices" aria-label="Choices for this run">${html}</ul>` : '';
@@ -9126,14 +9347,12 @@ predictionForm.addEventListener('submit', async (e) => {
         if (response.ok === true) {
             predictionErrorDiv.classList.add('hidden')
             predictionResults.classList.remove('hidden')
-            // The prediction column is named Predicted_Target in the CSV. On the page
-            // it reads "Predicted <target column>".
-            const targetName = (data.training_target_summary && data.training_target_summary.summary
-                && data.training_target_summary.summary[0] && data.training_target_summary.summary[0].column) || 'target';
+            // The prediction column is named Predicted_<target column> in the CSV. On the
+            // page it reads "Predicted <target column>", and "Cluster" for a cluster model.
             const isCluster = data.model_type === 'cluster';
             const summary = (data.summary || []).map(row => (
-                row && row.column === 'Predicted_Target'
-                    ? { ...row, column: isCluster ? 'Cluster' : `Predicted ${targetName}` } : row));
+                row && typeof row.column === 'string' && row.column.startsWith('Predicted_')
+                    ? { ...row, column: isCluster ? 'Cluster' : `Predicted ${row.column.slice('Predicted_'.length)}` } : row));
             const preview = data.predictions_preview || {};
             const trainingViz = data.training_visualization;
             const trainingVizVersion = data.training_visualization_version || Date.now();
@@ -9269,6 +9488,8 @@ predictionForm.addEventListener('submit', async (e) => {
             showApplicabilityLine(data.applicability_summary)
             showUncertaintyLine(data.uncertainty_summary)
             showDetectionLimitLine(data.detection_limits_note)
+            showCappingLine(data.outlier_capping_note)
+            showPredictionNotes(data.prediction_notes)
             if (data.model_type !== 'cluster') showCheckBlock(data.check)
             // The example rows were drawn from a known species each, so the page can
             // say how many came back the way they were drawn. Only for those rows:
@@ -9508,15 +9729,26 @@ function showApplicabilityLine(summary) {
     const line = document.createElement('span')
     line.id = 'applicabilitySummary'
     const outOfRange = summary.out_of_range === 1
-        ? '1 row has a value outside the training range.'
-        : `${summary.out_of_range} rows have a value outside the training range.`
+        ? '1 row of the inference file has a value outside the range of the model development data.'
+        : `${summary.out_of_range} rows of the inference file have a value outside the range of the model development data.`
+    const unlike = summary.novel === 1
+        ? '1 row of the inference file is unlike the model development data.'
+        : `${summary.novel} of ${summary.rows} rows of the inference file are unlike the model development data.`
     if (summary.novel === 0 && summary.out_of_range === 0) {
-        line.textContent = 'All rows are inside the range of the training data.'
+        line.textContent = 'All values in the inference file are within the range of the model development data.'
     } else if (summary.novel === 0) {
-        line.textContent = `No row is far from the training data in feature space. ${outOfRange}`
+        line.textContent = outOfRange
+    } else if (summary.out_of_range === 0) {
+        line.textContent = unlike
     } else {
-        const far = summary.novel === 1 ? '1 row is' : `${summary.novel} of ${summary.rows} rows are`
-        line.textContent = `${far} far from the training data in feature space. ${outOfRange}`
+        line.textContent = `${unlike} ${outOfRange}`
+    }
+    // Rows the model has not seen the like of are a true warning: the note says so first.
+    if (summary.novel > 0 || summary.out_of_range > 0) {
+        line.textContent = `Warning: ${line.textContent}`
+        host.classList.add('run-note-warn')
+        host.insertBefore(line, host.firstChild)
+        return
     }
     host.appendChild(line)
 }
@@ -9533,6 +9765,29 @@ function showDetectionLimitLine(note) {
     line.id = 'detectionLimitSummary'
     line.textContent = String(note)
     host.appendChild(line)
+}
+
+/** One line when outlier capping of the training run limited values in the new rows. */
+function showCappingLine(note) {
+    if (!note) return
+    const host = inferenceNoteHost()
+    if (!host) return
+    const line = document.createElement('span')
+    line.id = 'outlierCappingSummary'
+    line.textContent = String(note)
+    host.appendChild(line)
+}
+
+/** One line for each note on how the predictions of this request were made. */
+function showPredictionNotes(notes) {
+    const host = inferenceNoteHost()
+    if (!host || !Array.isArray(notes)) return
+    notes.forEach((note) => {
+        const line = document.createElement('span')
+        line.className = 'prediction-note'
+        line.textContent = String(note)
+        host.appendChild(line)
+    })
 }
 
 function showUncertaintyLine(summary) {
@@ -9574,7 +9829,7 @@ function showCheckBlock(check) {
         if (!notes) return
         const span = document.createElement('span')
         span.id = 'inferenceCheck'
-        span.innerHTML = `No measured values in the file. A column named ${names} adds a check.`
+        span.innerHTML = `No measured values in the file. To score predictions against measured values, the file needs a column named ${names}.`
         notes.appendChild(span)
         return
     }
@@ -9623,7 +9878,8 @@ function showCheckBlock(check) {
             return;
         }
         (STATUS_CLASS[data.status] || 'check-pass').split(' ').forEach((c) => el.classList.add(c));
-        el.textContent = data.line;
+        const warn = data.status === 'warn' || data.status === 'fail';
+        el.textContent = warn && !/^warning/i.test(data.line) ? `Warning: ${data.line}` : data.line;
     }
 
     function loadComputerLine() {

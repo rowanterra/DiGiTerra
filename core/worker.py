@@ -8,15 +8,15 @@ fit is a record, not a control.
 This module is the control. The work runs in a child process with RLIMIT_AS set,
 so an allocation past the budget raises MemoryError inside the child rather than
 taking the machine, and with a wall clock, so a fit that never converges is killed
-rather than held. The parent gets an answer, a refusal, or a timeout, and its own
-memory is untouched either way.
+rather than held. The parent gets an answer, a refusal, or a timeout. The child
+performs the bounded work, and the parent still allocates memory when it reads
+the result.
 
 Not every kernel applies RLIMIT_AS. On Darwin it is a second name for RLIMIT_RSS,
 which the kernel does not implement, so setrlimit refuses every value and no
 ceiling can be set at any size. Where the ceiling cannot be set, a step that asks
-for one is refused before a child is started rather than run without it. An
-unbounded child is what this module exists to prevent, and running one while
-reporting success would be worse than not running it at all. The server profile
+for one is refused before a child is started rather than run without it. Bounded
+work is refused on platforms that cannot set the ceiling. The server profile
 therefore needs a platform whose kernel applies RLIMIT_AS, which is currently
 Linux and the BSDs.
 

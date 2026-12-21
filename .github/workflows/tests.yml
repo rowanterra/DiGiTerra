@@ -9,15 +9,20 @@ on:
 
 jobs:
   test:
-    # Both platforms, because they do not make the same promises. RLIMIT_AS is
+    # Linux and macOS both, because they do not make the same promises. RLIMIT_AS is
     # enforced on Linux and not on macOS, so the isolated worker takes a memory
     # ceiling on one and refuses to start a step on the other. An ubuntu-only
     # matrix ran green while the macOS behavior was untested.
+    # Windows is a release platform for the desktop application, so the same
+    # steps run there. Every step uses bash so that one script serves all three.
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
         python-version: ["3.11", "3.12"]
     name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
     steps:

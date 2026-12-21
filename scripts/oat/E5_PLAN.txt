@@ -1,0 +1,54 @@
+E5 PLAN. One-at-a-time test of the detection-limit rule sent with Model Preprocessing.
+Written 2026-12-21 (UTC), before the first run. Changes after the first run go to NOTEBOOK.txt.
+
+Question
+  Does the rule for values below a detection limit give the same results when the request
+  sends the rule with Model Preprocessing (/preprocess) as when the request sends the rule
+  with the upload? Does a run without a rule stop?
+
+Data
+  Program: DiGiTerra working tree (env.json records the commit). Engine: scikit-learn 1.9.0,
+  Python 3.12.
+  Base file E5_sites.csv: the E3 file (E2 table, numpy seed 20261221, cell b of data row 1
+  replaced by "<0.5"), 300 rows, columns site, a, b, c, kind, t, y. md5 in env.json.
+  New rows file: the E3 new rows, 4 rows (a, b, c), one cell of b is "<0.5". md5 in env.json.
+
+Method
+  The program runs through its routes with the Flask test client, one session per case.
+  Base case: the rule half sent with the upload (the route of the guided page and of scripts),
+  Simple mode, Linear, features a b c, target y, random split, test size 0.20, seed 33.
+  Each case changes one item, the place or the value of the rule.
+
+  c010_half_at_preprocess    no rule with the upload; rule half with /preprocess
+  c020_limit_at_upload       rule limit with the upload
+  c021_limit_at_preprocess   no rule with the upload; rule limit with /preprocess
+  c022_half_then_limit       no rule with the upload; /preprocess with half, then again with limit
+  c030_no_rule               no rule with the upload and none with /preprocess
+  c040_text_at_preprocess    no rule with the upload; rule text (do not replace) with /preprocess
+
+Controls
+  c000_base_a, c001_base_b at the start and c999_base_c at the end. Pass rule: every compared
+  value equal in the three.
+  Negative control: c020_limit_at_upload must differ from the base case in the prediction for
+  the new row with "<0.5". If the comparison reports no difference, the run is void.
+  A void run is kept as results_void_runN with VOID_README.txt.
+
+Measure
+  Compared values of a case: test and training metrics, row counts, notes, data-check codes,
+  predictions for the new rows, and every cell of model_performance.xlsx.
+  c010  Every compared value equals the base value. The upload response has
+        detection_limit_count 1 and no replacement.
+  c021  Every compared value equals c020.
+  c022  Every compared value equals c020 (the second rule is applied to the cells of the file).
+  c030  /preprocess answers 400 with a message that names column b. No run starts.
+  c040  The run finishes, and the data check text_feature_left_out names column b.
+
+Checkpoint
+  Each case is written to <out>/cases/<case>/ when it finishes, with done.txt last. A restart
+  skips a case that has done.txt.
+
+Saved outputs
+  Per case: input file, new rows file, request.json, every route response, result.json,
+  predictions.csv, model_performance.xlsx, bundle.zip, model_card.md. Size limit 50 MB per
+  file; a larger file is listed in not_saved.txt.
+  Per run: design.csv, values.csv, comparison.csv, env.json, NOTEBOOK.txt, RESULT_<date>.txt.

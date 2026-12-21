@@ -22,14 +22,12 @@ predictionForm.addEventListener('submit', async (e) => {
         if (response.ok === true) {
             predictionErrorDiv.classList.add('hidden')
             predictionResults.classList.remove('hidden')
-            // The prediction column is named Predicted_Target in the CSV. On the page
-            // it reads "Predicted <target column>".
-            const targetName = (data.training_target_summary && data.training_target_summary.summary
-                && data.training_target_summary.summary[0] && data.training_target_summary.summary[0].column) || 'target';
+            // The prediction column is named Predicted_<target column> in the CSV. On the
+            // page it reads "Predicted <target column>", and "Cluster" for a cluster model.
             const isCluster = data.model_type === 'cluster';
             const summary = (data.summary || []).map(row => (
-                row && row.column === 'Predicted_Target'
-                    ? { ...row, column: isCluster ? 'Cluster' : `Predicted ${targetName}` } : row));
+                row && typeof row.column === 'string' && row.column.startsWith('Predicted_')
+                    ? { ...row, column: isCluster ? 'Cluster' : `Predicted ${row.column.slice('Predicted_'.length)}` } : row));
             const preview = data.predictions_preview || {};
             const trainingViz = data.training_visualization;
             const trainingVizVersion = data.training_visualization_version || Date.now();
@@ -165,6 +163,8 @@ predictionForm.addEventListener('submit', async (e) => {
             showApplicabilityLine(data.applicability_summary)
             showUncertaintyLine(data.uncertainty_summary)
             showDetectionLimitLine(data.detection_limits_note)
+            showCappingLine(data.outlier_capping_note)
+            showPredictionNotes(data.prediction_notes)
             if (data.model_type !== 'cluster') showCheckBlock(data.check)
             // The example rows were drawn from a known species each, so the page can
             // say how many came back the way they were drawn. Only for those rows:
@@ -404,15 +404,26 @@ function showApplicabilityLine(summary) {
     const line = document.createElement('span')
     line.id = 'applicabilitySummary'
     const outOfRange = summary.out_of_range === 1
-        ? '1 row has a value outside the training range.'
-        : `${summary.out_of_range} rows have a value outside the training range.`
+        ? '1 row of the inference file has a value outside the range of the model development data.'
+        : `${summary.out_of_range} rows of the inference file have a value outside the range of the model development data.`
+    const unlike = summary.novel === 1
+        ? '1 row of the inference file is unlike the model development data.'
+        : `${summary.novel} of ${summary.rows} rows of the inference file are unlike the model development data.`
     if (summary.novel === 0 && summary.out_of_range === 0) {
-        line.textContent = 'All rows are inside the range of the training data.'
+        line.textContent = 'All values in the inference file are within the range of the model development data.'
     } else if (summary.novel === 0) {
-        line.textContent = `No row is far from the training data in feature space. ${outOfRange}`
+        line.textContent = outOfRange
+    } else if (summary.out_of_range === 0) {
+        line.textContent = unlike
     } else {
-        const far = summary.novel === 1 ? '1 row is' : `${summary.novel} of ${summary.rows} rows are`
-        line.textContent = `${far} far from the training data in feature space. ${outOfRange}`
+        line.textContent = `${unlike} ${outOfRange}`
+    }
+    // Rows the model has not seen the like of are a true warning: the note says so first.
+    if (summary.novel > 0 || summary.out_of_range > 0) {
+        line.textContent = `Warning: ${line.textContent}`
+        host.classList.add('run-note-warn')
+        host.insertBefore(line, host.firstChild)
+        return
     }
     host.appendChild(line)
 }
@@ -429,6 +440,29 @@ function showDetectionLimitLine(note) {
     line.id = 'detectionLimitSummary'
     line.textContent = String(note)
     host.appendChild(line)
+}
+
+/** One line when outlier capping of the training run limited values in the new rows. */
+function showCappingLine(note) {
+    if (!note) return
+    const host = inferenceNoteHost()
+    if (!host) return
+    const line = document.createElement('span')
+    line.id = 'outlierCappingSummary'
+    line.textContent = String(note)
+    host.appendChild(line)
+}
+
+/** One line for each note on how the predictions of this request were made. */
+function showPredictionNotes(notes) {
+    const host = inferenceNoteHost()
+    if (!host || !Array.isArray(notes)) return
+    notes.forEach((note) => {
+        const line = document.createElement('span')
+        line.className = 'prediction-note'
+        line.textContent = String(note)
+        host.appendChild(line)
+    })
 }
 
 function showUncertaintyLine(summary) {
@@ -470,7 +504,7 @@ function showCheckBlock(check) {
         if (!notes) return
         const span = document.createElement('span')
         span.id = 'inferenceCheck'
-        span.innerHTML = `No measured values in the file. A column named ${names} adds a check.`
+        span.innerHTML = `No measured values in the file. To score predictions against measured values, the file needs a column named ${names}.`
         notes.appendChild(span)
         return
     }

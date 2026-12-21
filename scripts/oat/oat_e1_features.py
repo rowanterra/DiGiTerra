@@ -2,7 +2,7 @@
 
 Purpose  Change one new setting at a time from a base case and record every output,
          with base-run controls, a negative control and stated expected responses.
-         The plan is PLAN.txt, written before the first run.
+         The plan is scripts/oat/E1_PLAN.txt, written before the first run.
 Input    A checkout of rowanterra/DiGiTerra (branch updates-2026-12-18) and its Python
          environment. The data files are made by this script with a fixed seed.
 Test     The program runs through its routes (/upload, /preprocess, /process, /predict,
@@ -512,7 +512,11 @@ def main():
     def check(label, ok, detail=""):
         checks.append((label, bool(ok), detail))
 
-    pred = lambda case, i: number(values[case], f"pred|Predicted_Target[{i}]")  # noqa: E731
+    def pred(case, i):
+        """Prediction i of a case. The column is Predicted_<target>, and Predicted_Target before 2026-12-21."""
+        keys = [k for k in values[case] if k.startswith("pred|Predicted_") and k.endswith(f"[{i}]")]
+        return number(values[case], keys[0]) if keys else None
+
     close = lambda a, b, rel=1e-6: a is not None and b is not None and abs(a - b) <= rel * max(abs(a), abs(b), 1e-12)  # noqa: E731
 
     check("case files differ from the base in the intended column only", all(file_checks.values()), str(file_checks))
@@ -630,7 +634,10 @@ def main():
         ("metric|valmae", "test MAE"),
         ("metric|trainscore", "training R2"),
     ]
-    outputs += [(f"pred|Predicted_Target[{i}]", f"prediction row {i + 1}") for i in range(4)]
+    pred_column = next(
+        (k.split("|")[1].split("[")[0] for k in values[base] if k.startswith("pred|Predicted_")), "Predicted_Target"
+    )
+    outputs += [(f"pred|{pred_column}[{i}]", f"prediction row {i + 1}") for i in range(4)]
     rows = []
     for name, item, base_value, case_value, *_rest, kind in DESIGN:
         if kind in ("class",) or name in failures:
@@ -689,7 +696,7 @@ def main():
     lines = [
         f"E1 RESULT. OAT test of the DiGiTerra features of 2026-12-19. Written {utc()}.",
         f"Program: commit {commit}{' (working tree changed)' if dirty else ''}. Python {env['python']}, scikit-learn {env['scikit_learn']}, {env['platform']}.",
-        f"Data: E1_sites.csv md5 {env['E1_sites_md5']}, E1_new_rows.csv md5 {env['E1_new_rows_md5']}. Plan: PLAN.txt.",
+        f"Data: E1_sites.csv md5 {env['E1_sites_md5']}, E1_new_rows.csv md5 {env['E1_new_rows_md5']}. Plan: scripts/oat/E1_PLAN.txt.",
         f"Cases: {len(DESIGN)} in design.csv. Values: values.csv. Changes per case: comparison.csv. Responses: E1_response_data.csv.",
         "",
         "RUN VOID. A control failed, so no response below is a result." if not controls_ok else "Controls passed.",

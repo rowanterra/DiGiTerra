@@ -290,6 +290,17 @@ def apply_hyperparameter_search(
             )
         if search_note not in plan.note:
             plan.note += search_note
+    elif plan is not None and plan.method == "time":
+        # The training rows arrive in time order (split_indices), and row removal keeps
+        # the order. Each fold trains on earlier rows and scores later rows. The same
+        # splitter serves a clone inside cross-validation, whose rows are also in time order.
+        from sklearn.model_selection import TimeSeriesSplit
+
+        cv = TimeSeriesSplit(n_splits=cv_folds)
+        random_cv = cv
+        search_note = " The hyperparameter search used time-ordered folds on the same column."
+        if search_note not in plan.note:
+            plan.note += search_note
 
     if search_type == "grid":
         search_model = GridSearchCV(model, param_grid, cv=cv, scoring=scoring, n_jobs=job_n_jobs(), verbose=1)
@@ -409,3 +420,43 @@ def _estimate_param_combinations(model_name: str, n_iter: int, search_type: str)
     elif search_type in ["randomized", "bayesian"]:
         return n_iter
     return 50
+
+
+def fit_with_plan_folds(model, X_train, y_train, seed=None, cv_folds: int = 5):
+    """Fit a model. An estimator with built-in cross-validation gets the folds of the split plan.
+
+    LassoCV, RidgeCV, ElasticNetCV, LarsCV and LassoLarsCV choose their penalty on
+    folds of their own. With a grouped or time-ordered run and no cv setting from the
+    request, the folds here are grouped or time-ordered, so the choice of the penalty
+    follows the same boundaries as the holdout. The cv setting is put back after the
+    fit, because cross-validation fits a clone of the model on rows with other positions.
+    """
+    plan = get_split_plan()
+    builtin = "cv" in getattr(model, "get_params", dict)() and not hasattr(model, "best_estimator_")
+    if not builtin or model.cv is not None or plan is None or plan.is_random():
+        return model.fit(X_train, y_train)
+    n = len(y_train)
+    folds, note = None, ""
+    if plan.method == "group" and plan.train_groups is not None:
+        labels = np.asarray(plan.train_groups)
+        n_groups = len(np.unique(labels))
+        if len(labels) == n and n_groups >= 2:
+            splitter = GroupKFold(n_splits=min(cv_folds, n_groups), shuffle=True, random_state=seed)
+            folds = list(splitter.split(np.zeros(n), groups=labels))
+            note = " The built-in penalty search of the model used grouped folds on the same column."
+    elif plan.method == "time":
+        from sklearn.model_selection import TimeSeriesSplit
+
+        if n > cv_folds:
+            folds = list(TimeSeriesSplit(n_splits=cv_folds).split(np.zeros(n)))
+            note = " The built-in penalty search of the model used time-ordered folds on the same column."
+    if folds is None:
+        return model.fit(X_train, y_train)
+    model.cv = folds
+    try:
+        model.fit(X_train, y_train)
+    finally:
+        model.cv = None
+    if note not in plan.note:
+        plan.note += note
+    return model

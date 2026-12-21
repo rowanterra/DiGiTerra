@@ -1369,19 +1369,39 @@ function updateAutomlSettingsDisplay() {
     const hyperparameterDisplay = document.getElementById('automlDisplayHyperparameter');
     const cvDisplay = document.getElementById('automlDisplayCrossValidation');
     
-    if (modelDisplay) modelDisplay.textContent = modelName;
-    if (scalerDisplay) scalerDisplay.textContent = scalerName;
-    if (featureDisplay) featureDisplay.textContent = featureSelection;
-    if (outlierDisplay) outlierDisplay.textContent = outlierHandling;
-    if (hyperparameterDisplay) hyperparameterDisplay.textContent = hyperparameterSearch;
+    setSettingDetail(modelDisplay, modelName);
+    setSettingDetail(scalerDisplay, scalerName);
+    setSettingDetail(featureDisplay, featureSelection);
+    setSettingDetail(outlierDisplay, outlierHandling);
+    setSettingDetail(hyperparameterDisplay, hyperparameterSearch);
     // A run with a group column uses grouped folds in the search and in the cross-validation.
     const groupColumn = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
     if (groupColumn) {
         hyperparameterSearch += `, grouped by column ${groupColumn}`;
         crossValidation = crossValidation.replace('KFold', `Grouped by column ${groupColumn}`);
     }
-    if (hyperparameterDisplay) hyperparameterDisplay.textContent = hyperparameterSearch;
-    if (cvDisplay) cvDisplay.textContent = crossValidation;
+    setSettingDetail(hyperparameterDisplay, hyperparameterSearch);
+    setSettingDetail(cvDisplay, crossValidation);
+}
+
+// Writes a setting value with any part in parentheses as indented sub-points:
+// "Randomized (20 iterations, 3 CV folds)" shows "Randomized" over two bullets.
+function setSettingDetail(el, text) {
+    if (!el) return;
+    const m = String(text).match(/^(.*?)\s*\(([^)]*)\)(.*)$/);
+    el.textContent = m ? m[1] : String(text);
+    if (!m) return;
+    const items = m[2].split(/,\s*/);
+    const rest = m[3].replace(/^,\s*/, '').trim();
+    if (rest) items.push(rest);
+    const ul = document.createElement('ul');
+    ul.className = 'settings-list__details';
+    items.filter(Boolean).forEach((t) => {
+        const li = document.createElement('li');
+        li.textContent = t;
+        ul.appendChild(li);
+    });
+    el.appendChild(ul);
 }
 
 function refreshModelSelections() {
@@ -2001,3 +2021,107 @@ function initPlotViewer() {
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initPlotViewer);
 else initPlotViewer();
+
+// Scrollable tables: mark a table wrapper that has rows below the visible area, so
+// the stylesheet can fade the last visible row. Updated on scroll, on resize and
+// whenever results are drawn into the page.
+const SCROLL_HINT_SELECTOR = '.stats-table-wrapper, .model-stats-table-wrapper';
+function updateScrollHint(el) {
+    const more = el.scrollHeight - el.clientHeight - el.scrollTop > 2;
+    el.classList.toggle('has-more-below', more);
+}
+function updateAllScrollHints() {
+    document.querySelectorAll(SCROLL_HINT_SELECTOR).forEach(updateScrollHint);
+}
+let scrollHintFrame = 0;
+function queueScrollHints() {
+    if (scrollHintFrame) return;
+    scrollHintFrame = window.requestAnimationFrame(() => {
+        scrollHintFrame = 0;
+        updateAllScrollHints();
+    });
+}
+document.addEventListener('scroll', (e) => {
+    const t = e.target;
+    if (t && t.matches && t.matches(SCROLL_HINT_SELECTOR)) updateScrollHint(t);
+}, true);
+window.addEventListener('resize', queueScrollHints);
+document.addEventListener('DOMContentLoaded', () => {
+    new MutationObserver(queueScrollHints).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    queueScrollHints();
+});
+
+// Graphics open large inside the app window. Each result, exploration and inference
+// graphic gets a corner button; the viewer shows the graphic's current image at up
+// to 90 percent of the window and closes on Esc, the close button or a click outside.
+const EXPANDABLE_GRAPHIC_SELECTOR = 'img.result-graphic, #correlationMatrixImage, #pairplotImage, #inferenceGraphic';
+function graphicViewer() {
+    let viewer = document.getElementById('graphicViewer');
+    if (viewer) return viewer;
+    viewer = document.createElement('div');
+    viewer.id = 'graphicViewer';
+    viewer.className = 'graphic-viewer hidden';
+    viewer.setAttribute('role', 'dialog');
+    viewer.setAttribute('aria-modal', 'true');
+    viewer.setAttribute('aria-label', 'Enlarged graphic');
+    viewer.innerHTML = '<div class="graphic-viewer__frame"><button type="button" class="graphic-viewer__close" aria-label="Close the enlarged graphic">&times;</button><img alt=""></div>';
+    document.body.appendChild(viewer);
+    const close = () => {
+        viewer.classList.add('hidden');
+        if (viewer.returnFocus) viewer.returnFocus.focus();
+    };
+    viewer.querySelector('.graphic-viewer__close').addEventListener('click', close);
+    viewer.addEventListener('click', (e) => { if (e.target === viewer) close(); });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !viewer.classList.contains('hidden')) close();
+    });
+    return viewer;
+}
+function openGraphicViewer(img, opener) {
+    const viewer = graphicViewer();
+    const big = viewer.querySelector('img');
+    big.src = img.currentSrc || img.src;
+    big.alt = img.alt || 'Graphic';
+    viewer.returnFocus = opener;
+    viewer.classList.remove('hidden');
+    viewer.querySelector('.graphic-viewer__close').focus();
+}
+function addGraphicExpandButtons() {
+    document.querySelectorAll(EXPANDABLE_GRAPHIC_SELECTOR).forEach((img) => {
+        const parent = img.parentElement;
+        if (!parent || parent.classList.contains('graphic-expandable')) return;
+        // A frame the size of the image, so the button sits on the graphic's own
+        // corner rather than on the corner of the card around it.
+        const holder = document.createElement('span');
+        holder.className = 'graphic-expandable';
+        parent.insertBefore(holder, img);
+        holder.appendChild(img);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'graphic-expand';
+        btn.setAttribute('aria-label', 'Enlarge this graphic');
+        btn.title = 'Enlarge';
+        btn.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1 6V1h5M10 1h5v5M15 10v5h-5M6 15H1v-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
+        btn.addEventListener('click', () => openGraphicViewer(img, btn));
+        holder.appendChild(btn);
+    });
+}
+document.addEventListener('DOMContentLoaded', () => {
+    new MutationObserver(() => window.requestAnimationFrame(addGraphicExpandButtons))
+        .observe(document.body, { childList: true, subtree: true });
+    addGraphicExpandButtons();
+});
+
+/* The AutoML settings list is titled with the intensity it describes. */
+function updateAutomlSettingsTitle() {
+    const select = document.getElementById('automlIntensity');
+    const title = document.getElementById('automlSettingsTitle');
+    if (!select || !title) return;
+    const label = select.options[select.selectedIndex]?.text || '';
+    title.textContent = `Parameters for AutoML ${label}`;
+}
+document.addEventListener('DOMContentLoaded', () => {
+    const select = document.getElementById('automlIntensity');
+    if (select) select.addEventListener('change', updateAutomlSettingsTitle);
+    updateAutomlSettingsTitle();
+});

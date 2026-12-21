@@ -4,10 +4,10 @@
     <!-- DiGiTerra UI: single-page app. Tabs = Upload, Data Exploration, Model Preprocessing, Modeling, Inference. Logic in static/js/*.js (or app.bundle.js when DIGITERRA_USE_JS_BUNDLE=1). See CONTRIBUTING.md. -->
     <!--
     Accessibility Features:
-    This application includes comprehensive accessibility support including ARIA attributes (roles, labels, live regions),
+    The interface includes ARIA attributes (roles, labels, live regions),
     keyboard navigation with skip links and focus management, screen reader announcements for dynamic content,
-    accessible form labels and help text, and high contrast focus indicators. All interactive elements support
-    keyboard navigation and provide appropriate feedback to assistive technologies. See docs/documentation.md
+    accessible form labels and help text, and high contrast focus indicators. Keyboard and assistive-technology
+    coverage is documented in docs/ACCESSIBILITY.md. See docs/documentation.md
     for detailed accessibility documentation.
     -->
     <meta charset="UTF-8">
@@ -37,7 +37,7 @@
         </nav>
         <div class="header-links">
             <button type="button" class="tab-button documentation-button" data-tab="documentation" id="documentationButton">Documentation</button>
-            <button type="button" class="theme-toggle" id="themeToggle" aria-pressed="false" title="Switch to the dark theme">Dark mode</button>
+            <button type="button" class="theme-toggle" id="themeToggle" aria-pressed="false" title="Switch to the dark theme" aria-label="Switch to the dark theme">&#9790;&#xFE0E;</button>
         </div>
         <div class="right"></div>
     </header>
@@ -119,14 +119,14 @@
                 </summary>
                 <div class="doc-section-body">
             <p>DiGiTerra is a browser tool for exploring a tabular dataset, training a model on the dataset, and reviewing the results.</p>
-                    <p>The interface uses the word <em>model</em>, and the documentation and the code also use <em>estimator</em>. An estimator is the entry a person selects from the model list, and a model is that estimator after DiGiTerra fits the estimator to data.</p>
+                    <p>An <em>estimator</em> is a method picked from the model list, such as Random Forest. A <em>model</em> is an estimator after training on the uploaded data.</p>
                 <figure class="dg-flow-figure">
                   <img class="dg-flow" src="{{ static_root }}/docs/digiterra_run_flow.svg" alt="Flow chart of one DiGiTerra run in 19 steps, in two lanes, User and DiGiTerra, across colored bands for the pages Upload, Data Exploration, Model Preprocessing, Modeling, and Inference on New Data. A run with no free training slot is queued, a blocking data check stops the run, and a prediction file whose columns do not match is refused.">
-                  <figcaption>One DiGiTerra run in 19 steps. The left lane shows the user actions, and the right lane shows the application steps. A colored band marks each page. A blocking data check stops the run before a model is fitted.</figcaption>
+                  <figcaption>DiGiTerra front end (left) and back end (right). Each colored band is one page of the application.</figcaption>
                 </figure>
-            <p>A run passes through the five pages in the figure, which are Upload, Data Exploration, Model Preprocessing, Modeling, and Inference on New Data. After upload, the rail on the left of the window lists these pages in that order.</p>
+            <p>DiGiTerra has five pages: Upload, Data Exploration, Model Preprocessing, Modeling, and Inference on New Data. After upload, the left sidebar lists the pages in that order.</p>
             <div class="doc-warning-content welcome-disclaimer-box">
-                <p class="caution-note"><strong>Disclaimer.</strong> DiGiTerra is an exploration tool and is not intended for production use. Results from the application are not claimed to be reliable for decision making, and findings should be checked with a statistician for model assumptions, performance in context, and interpretation. DiGiTerra is intended to support expert analysis.</p>
+                <p class="caution-note"><strong>Disclaimer:</strong> DiGiTerra is an exploration tool and is not intended for production use. Results from the application are not claimed to be reliable for decision making. A statistician should check the model assumptions, performance in context, and interpretation of the findings. DiGiTerra is intended to support expert analysis.</p>
             </div>
         </div>
             </details>
@@ -165,13 +165,13 @@
 
                     <h4>5. Predict on new rows</h4>
                     <p class="doc-step">Click <strong>Continue to Inference on New Data</strong>, then <strong>Use the Example Rows</strong>.</p>
-                    <p class="doc-note">DiGiTerra predicts a species for 22 synthetic rows and reports how many rows differ from the training data.</p>
+                    <p class="doc-note">DiGiTerra predicts a species for 22 synthetic rows and reports how many rows the novelty detector marks as unusual.</p>
 
                     <h4>Columns in the prediction file</h4>
                     <ul class="doc-list">
                         <li><code>novelty_score</code> and <code>novel_row</code>: an IsolationForest score from the training rows. A row is novel below the first percentile of the training scores.</li>
                         <li><code>out_of_range_columns</code>: numeric columns with a value outside the training range.</li>
-                        <li><code>lower_90</code> and <code>upper_90</code> (regression): a 90 percent split conformal interval. The interval is not reliable for a novel row.</li>
+                        <li><code>lower_90</code> and <code>upper_90</code> (regression): a 90 percent split conformal interval. The 90 percent coverage assumes that new rows are exchangeable with the calibration rows. A novelty score cannot verify that assumption.</li>
                         <li>One probability column per class and <code>max_probability</code> (classification), when the estimator computes probabilities.</li>
                     </ul>
 
@@ -193,7 +193,7 @@
                 <div class="doc-tip-item">
                     <div>
                         <strong>Accepted files</strong>
-                        <p>DiGiTerra reads <code>.csv</code>, <code>.xlsx</code>, <code>.xlsm</code>, and <code>.parquet</code>. DiGiTerra reads only the first sheet of an Excel workbook.</p>
+                        <p>DiGiTerra reads <code>.csv</code>, <code>.tsv</code>, <code>.txt</code>, <code>.xlsx</code>, <code>.xlsm</code>, and <code>.parquet</code>. A <code>.txt</code> file is delimited text with commas, tabs, semicolons, or vertical bars. DiGiTerra reads only the first sheet of an Excel workbook.</p>
                     </div>
                 </div>
                 <div class="doc-tip-item">
@@ -205,7 +205,13 @@
                 <div class="doc-tip-item">
                     <div>
                         <strong>Features and targets</strong>
-                        <p>Features are the input columns, such as geochemical or environmental measurements. The target is the column to predict, such as species or concentration.</p>
+                        <p>Features are the input columns, such as geochemical or environmental measurements. The target is the column to predict, such as species or concentration. Regression accepts more than one target column, as in <code>C-D</code>. Each target gets its own predictions and scores.</p>
+                    </div>
+                </div>
+                <div class="doc-tip-item">
+                    <div>
+                        <strong>Values below a detection limit</strong>
+                        <p>Laboratory values such as <code>&lt;0.5</code> are read as below a detection limit and replaced with a number, so the column stays numeric. When the file has such values, Model Preprocessing asks for the rule: half the limit, the limit, 0, or no replacement. The rule and the count of replaced cells are in the run record.</p>
                     </div>
                 </div>
             </div>
@@ -234,29 +240,30 @@
                 <tbody>
                     <tr>
                         <td>Target</td>
-                        <td>A continuous numeric column, such as concentration or yield.</td>
-                        <td>A categorical column, such as species or sample type. Two classes or more.</td>
-                        <td>None. Rows are grouped by similarity of the feature values.</td>
+                        <td>Numeric column, such as concentration or yield</td>
+                        <td>Category column with two or more classes, such as species or sample type</td>
+                        <td>None. Rows are grouped by similar feature values</td>
                     </tr>
                     <tr>
                         <td>Fits</td>
-                        <td>The relation between the features and the target, which is then used to predict the target for new rows.</td>
-                        <td>A rule that assigns each row to one of the classes in the target column.</td>
-                        <td>Groups of rows that resemble one another.</td>
+                        <td>Relation between features and target, used to predict new rows</td>
+                        <td>Rule that assigns each row to a class</td>
+                        <td>Groups of similar rows</td>
                     </tr>
                     <tr>
                         <td>Reports</td>
-                        <td>R&sup2;, MSE, RMSE, and MAE, with plots of predicted and actual values and of residuals.</td>
-                        <td>Accuracy, precision, recall, and F1, with ROC curves and a confusion matrix.</td>
-                        <td>Silhouette, Calinski-Harabasz, and Davies-Bouldin scores, with cluster labels plotted on PCA axes and written to CSV.</td>
+                        <td>R&sup2;, MSE, RMSE, MAE, plus predicted-vs-actual and residual plots</td>
+                        <td>Accuracy, precision, recall, F1, plus ROC curves and confusion matrix</td>
+                        <td>Silhouette, Calinski-Harabasz, Davies-Bouldin, plus clusters on PCA axes and in CSV</td>
                     </tr>
                 </tbody>
             </table>
             
             <!-- Types Not Supported -->
             <div class="doc-not-supported">
-                <h4 class="doc-not-supported-header">Not included</h4>
-                <p>DiGiTerra fits models to tabular data only. For time series forecasting, DiGiTerra has no ARIMA or sequence model, and a regression on lagged columns can be used in place of one. The only neural network is the multilayer perceptron, so DiGiTerra has no CNN, RNN, or transformer network. The preprocessing transformers that encode text columns are a different method and are included. Reinforcement learning and recommendation systems are not included. The outlier step removes or caps training rows with Isolation Forest or LOF, and new rows are checked separately by the novelty score described in the Tutorial.</p>
+                <h4 class="doc-not-supported-header">Not yet included</h4>
+                <p>DiGiTerra fits models to tabular data only. These methods are being considered for future versions:</p>
+                <ul><li>Time series models such as ARIMA. A regression on lagged columns works in the meantime.</li><li>Neural networks other than the multilayer perceptron, such as CNN, RNN, and transformer networks.</li><li>Reinforcement learning and recommendation systems.</li></ul>
             </div>
         </div>
             </details>
@@ -272,7 +279,7 @@
                 <div class="doc-section-body">
                     <p>DiGiTerra includes 69 trainable estimators, with 33 for regression, 24 for classification, and 12 for clustering. All modes offer all estimators for the selected task, so the model list has 33, 24, or 12 entries.</p>
             <p>For regression and classification, the Modeling page offers three modes. Clustering has one interface and no mode selection.</p>
-            <p><strong>AutoML</strong> selects and tunes the model with no manual settings. AutoML chooses an estimator or uses the estimator that was selected, selects features by recursive feature elimination, removes outliers with Isolation Forest, tunes hyperparameters by randomized search, and scores the model by cross-validation.</p>
+            <p><strong>AutoML</strong> selects and tunes the model with no manual settings. AutoML chooses an estimator or uses the selected one, selects features by recursive feature elimination, and removes outliers with Isolation Forest. AutoML then tunes hyperparameters by randomized search and scores the model by cross-validation.</p>
             <p><strong>Simple Modeling</strong> fits one selected estimator with its main hyperparameters and compares the score with a baseline.</p>
             <p><strong>Advanced Modeling</strong> includes the Simple settings and adds manual settings for feature selection, outlier handling, hyperparameter search, and cross-validation.</p>
         </div>
@@ -454,16 +461,7 @@
             <h2 id="uploadHeader" class="hidden">Upload Data</h2>
             <div id="redobutton" class="hidden"></div>
             <form id="uploadForm" enctype="multipart/form-data">
-                <input type="file" name="file" id="file" accept=".csv,.xlsx,.xlsm,.parquet" required>
-                <div class="scaling-container detection-limit-rule">
-                    <label for="detectionLimitRule" data-help="A laboratory reports a value below its detection limit as text, such as &lt;0.5. DiGiTerra replaces each such value with a number, so the column stays numeric. The rule and the counts are in the run record.">Values below a detection limit</label>
-                    <select name="detectionLimitRule" id="detectionLimitRule">
-                        <option value="half">Replace with half the limit</option>
-                        <option value="limit">Replace with the limit</option>
-                        <option value="zero">Replace with 0</option>
-                        <option value="text">Do not replace</option>
-                    </select>
-                </div>
+                <input type="file" name="file" id="file" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.parquet" required>
 
                 <div><br></div>
                 <div id="uploadButton">
@@ -497,7 +495,7 @@
                                 <summary>Blanks and zeros</summary>
                                 <p class="field-note">Cleaned before the correlation or pairplot.</p>
                                 <div class="scaling-container">
-                                    <label for="exploreDropMissing">Handle missing values (blanks) in:</label>
+                                    <label for="exploreDropMissing">Handle missing values in:</label>
                                     <select name="exploreDropMissing" id="exploreDropMissing">
                                         <option value="none">Don't apply</option>
                                         <option value="indicator">Selected columns only</option>
@@ -791,15 +789,15 @@
             <div class="mode-select-options" role="radiogroup" aria-label="Modeling mode">
                 <label class="modeling-mode-option">
                     <input type="radio" name="modelingMode" id="automlMode" value="automl">
-                    <span><strong>AutoML</strong> <small>chooses and tunes the model</small></span>
+                    <span><strong>AutoML</strong> <small>application chooses most things</small></span>
                 </label>
                 <label class="modeling-mode-option">
                     <input type="radio" name="modelingMode" id="simpleMode" value="simple" checked>
-                    <span><strong>Simple</strong> <small>one model, main settings</small></span>
+                    <span><strong>Simple</strong> <small>basic settings</small></span>
                 </label>
                 <label class="modeling-mode-option">
                     <input type="radio" name="modelingMode" id="advancedMode" value="advanced">
-                    <span><strong>Advanced</strong> <small>selection, outliers, search, cross-validation</small></span>
+                    <span><strong>Advanced</strong> <small>additional selections for experienced users</small></span>
                 </label>
             </div>
         </div>
@@ -811,7 +809,7 @@
             
             <!-- Simple Mode Model Selection -->
             <div id="headerNumericModels" class="hidden">
-                <label for="headerNModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Regression Model:</label>
+                <label for="headerNModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Regression Model</label>
                 <select name="headerNModels" id="headerNModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
                     <option value="" disabled selected>-- Select an option --</option>
                     <optgroup label="Most Common">
@@ -854,7 +852,7 @@
             </div>
             
             <div id="headerClusterModels" class="hidden">
-                <label for="headerClModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Clustering Model:</label>
+                <label for="headerClModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Clustering Model</label>
                 <select name="headerClModels" id="headerClModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
                     <option value="" disabled selected>-- Select an option --</option>
                     <optgroup label="Most Common">
@@ -877,7 +875,7 @@
             </div>
             
             <div id="headerClassifierModels" class="hidden">
-                <label for="headerClassModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Classification Model:</label>
+                <label for="headerClassModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Classification Model</label>
                 <select name="headerClassModels" id="headerClassModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
                     <option value="" disabled selected>-- Select an option --</option>
                     <optgroup label="Most Common">
@@ -914,7 +912,7 @@
             
             <!-- Advanced Mode Model Selection -->
             <div id="headerAdvancedNumericModels" class="hidden">
-                <label for="headerAdvancedNModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Regression Model:</label>
+                <label for="headerAdvancedNModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Regression Model</label>
                 <select name="headerAdvancedNModels" id="headerAdvancedNModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
                     <option value="" disabled selected>-- Select an option --</option>
                     <optgroup label="Most Common">
@@ -957,7 +955,7 @@
             </div>
             
             <div id="headerAdvancedClusterModels" class="hidden">
-                <label for="headerAdvancedClModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Clustering Model:</label>
+                <label for="headerAdvancedClModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Clustering Model</label>
                 <select name="headerAdvancedClModels" id="headerAdvancedClModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
                     <option value="" disabled selected>-- Select an option --</option>
                     <optgroup label="Most Common">
@@ -980,7 +978,7 @@
             </div>
             
             <div id="headerAdvancedClassifierModels" class="hidden">
-                <label for="headerAdvancedClassModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Classification Model:</label>
+                <label for="headerAdvancedClassModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Classification Model</label>
                 <select name="headerAdvancedClassModels" id="headerAdvancedClassModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
                     <option value="" disabled selected>-- Select an option --</option>
                     <optgroup label="Most Common">
@@ -1137,7 +1135,7 @@
                 
                 <!-- Simple Mode Model Selection -->
                 <div id="simpleNumericModels" class="hidden">
-                    <label for="simpleNModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Regression Model:</label>
+                    <label for="simpleNModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Regression Model</label>
                     <select name="simpleNModels" id="simpleNModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
                         <option value="" disabled selected>-- Select an option --</option>
                         <optgroup label="Most Common">
@@ -1181,7 +1179,7 @@
                 </div>
                 
                 <div id="simpleClusterModels" class="hidden">
-                    <label for="simpleClModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Clustering Model:</label>
+                    <label for="simpleClModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Clustering Model</label>
                     <select name="simpleClModels" id="simpleClModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
                         <option value="" disabled selected>-- Select an option --</option>
                         <optgroup label="Most Common">
@@ -1204,7 +1202,7 @@
                 </div>
                 
                 <div id="simpleClassifierModels" class="hidden">
-                    <label for="simpleClassModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Classification Model:</label>
+                    <label for="simpleClassModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Classification Model</label>
                     <select name="simpleClassModels" id="simpleClassModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
                         <option value="" disabled selected>-- Select an option --</option>
                         <optgroup label="Most Common">
@@ -2493,7 +2491,7 @@
                 <div id="ClusterResultDiv" role="region" aria-label="Clustering model results" class="hidden"></div>
                 <div id="ClassifierResultDiv" role="region" aria-label="Classification model results" class="hidden"></div>
                 <div id="resultsPlaceholder" style="padding: 40px; text-align: center; color: #666; font-style: italic;">
-                    <p>Results appear here after a model runs.</p>
+                    <p>Results appear here after a model run finishes.</p>
                 </div>
             </div>
         </div>
@@ -2515,7 +2513,7 @@
                             <h3>Select Model</h3>
                             
                             <div id="advancedNumericModels" class="hidden">
-                                <label for="advancedNModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Regression Model:</label>
+                                <label for="advancedNModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Regression Model</label>
                                 <select name="advancedNModels" id="advancedNModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
                                     <option value="" disabled selected>-- Select an option --</option>
                                     <optgroup label="Most Common">
@@ -2559,7 +2557,7 @@
                             </div>
                             
                             <div id="advancedClusterModels" class="hidden">
-                                <label for="advancedClModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Clustering Model:</label>
+                                <label for="advancedClModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Clustering Model</label>
                                 <select name="advancedClModels" id="advancedClModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
                                     <option value="" disabled selected>-- Select an option --</option>
                                     <optgroup label="Most Common">
@@ -2582,7 +2580,7 @@
                             </div>
                             
                             <div id="advancedClassifierModels" class="hidden">
-                                <label for="advancedClassModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Classification Model:</label>
+                                <label for="advancedClassModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Classification Model</label>
                                 <select name="advancedClassModels" id="advancedClassModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
                                     <option value="" disabled selected>-- Select an option --</option>
                                     <optgroup label="Most Common">
@@ -2621,6 +2619,7 @@
                         
                         <div class="model-card">
                             <h2 style="margin-top: 0; margin-bottom: 16px;">Hyperparameters</h2>
+                            <p class="field-note advanced-hyper-empty">The settings for the selected model appear here.</p>
                             
                             <div style="margin-bottom: 30px;">
                                 
@@ -5748,7 +5747,7 @@
                                     <label for="advancedAllowUnsafe">Run Despite Blocking Findings</label>
                                     <select name="advancedAllowUnsafe" id="advancedAllowUnsafe">
                                         <option value="no">No (stop the run)</option>
-                                        <option value="yes">Yes (train anyway; the result is labeled not valid for decision use)</option>
+                                        <option value="yes">Yes (train anyway and label the result not valid for decision use)</option>
                                     </select>
                                 </div>
                                 <div class="scaling-container">
@@ -5756,7 +5755,7 @@
                                     <input type="text" id="advancedAllowUnsafeReason" name="advancedAllowUnsafeReason" placeholder="Ex: the marked column is a known proxy kept for a sensitivity check" maxlength="500">
                                 </div>
                                 {% else %}
-                                <p class="field-note">This deployment has no override; a blocking finding stops the run.</p>
+                                <p class="field-note">This deployment has no override. A blocking finding stops the run.</p>
                                 {% endif %}
 
                                 <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: #000000;">Hyperparameter Search</h4>
@@ -5842,7 +5841,7 @@
                         <div id="AdvancedClusterResultDiv" role="region" aria-label="Advanced clustering model results" class="hidden"></div>
                         <div id="AdvancedClassifierResultDiv" role="region" aria-label="Advanced classification model results" class="hidden"></div>
                         <div id="advancedResultsPlaceholder" style="padding: 40px; text-align: center; color: #666; font-style: italic;">
-                            <p>Results appear here after a model runs.</p>
+                            <p>Results appear here after a model run finishes.</p>
                         </div>
                     </div>
                 </div>
@@ -5983,50 +5982,41 @@
                                 </select>
                             </div>
                             
-                            <div class="preprocess-card" style="margin-top: 20px;">
-                                <h2>Settings</h2>
-                                <div id="automlSettingsDisplay" class="app-panel app-panel--accent">
-                                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 0.95rem;">
-                                        <div><strong>Model:</strong> <span id="automlDisplayModel" style="color: #2c3e50;">-</span></div>
-                                        <div><strong>Scaler:</strong> <span id="automlDisplayScaler" style="color: #2c3e50;">-</span></div>
-                                        <div><strong>Feature Selection:</strong> <span id="automlDisplayFeatureSelection" style="color: #2c3e50;">RFE (10 features at most)</span></div>
-                                        <div><strong>Outlier Handling:</strong> <span id="automlDisplayOutlier" style="color: #2c3e50;">Isolation Forest (remove)</span></div>
-                                        <div><strong>Hyperparameter Search:</strong> <span id="automlDisplayHyperparameter" style="color: #2c3e50;">Randomized (50 iterations, 5 CV folds)</span></div>
-                                        <div><strong>Cross-Validation:</strong> <span id="automlDisplayCrossValidation" style="color: #2c3e50;">KFold (5 folds)</span></div>
+                            <!-- What the chosen intensity runs: a plain list under a thin rule, not a nested card. -->
+                            <div id="automlSettingsDisplay" class="card-section">
+                                <h3 class="card-section__title" id="automlSettingsTitle">Parameters for AutoML Medium</h3>
+                                <dl class="settings-list">
+                                    <dt>Model</dt><dd id="automlDisplayModel">-</dd>
+                                    <dt>Scaler</dt><dd id="automlDisplayScaler">-</dd>
+                                    <dt>Feature selection</dt><dd id="automlDisplayFeatureSelection">RFE (10 features at most)</dd>
+                                    <dt>Outlier handling</dt><dd id="automlDisplayOutlier">Isolation Forest (remove)</dd>
+                                    <dt>Hyperparameter search</dt><dd id="automlDisplayHyperparameter">Randomized (50 iterations, 5 CV folds)</dd>
+                                    <dt>Cross-validation</dt><dd id="automlDisplayCrossValidation">KFold (5 folds)</dd>
+                                </dl>
+                            </div>
+
+                            <!-- Units and decimal places, laid out as in Simple mode. The toggle
+                                 stays for the handler that reads it and is not drawn. -->
+                            <div class="card-section">
+                                <input type="checkbox" id="automlUnitToggle" class="hidden" checked>
+                                <div id="automlUnits" class="model-run-row">
+                                    <div class="scaling-container">
+                                        <label for="automlUnitName">Units (optional, u* for &micro;)</label>
+                                        <input type="text" id="automlUnitName" name="automlUnitName" placeholder="Ex: mm">
+                                    </div>
+                                    <div class="scaling-container">
+                                        <label for="automlSigfig">Decimal places</label>
+                                        <input type="number" id="automlSigfig" name="automlSigfig" value="3" placeholder="3" min="1" max="10">
                                     </div>
                                 </div>
                             </div>
-                            
-                            <!-- Units and Decimal Places Section -->
-                            <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e5e5e5;">
-                                <h3 style="margin-top: 0; margin-bottom: 16px; font-size: 1.2em; font-weight: 600;">Output Formatting</h3>
-                                
-                                <div class="toggle-container" style="margin-bottom: 16px;">
-                                    <h4 style="margin: 0; font-size: 1.1em; font-weight: 600;">Does Output Have Units?</h4>
-                                    <label class="switch">
-                                        <input type="checkbox" id="automlUnitToggle">
-                                        <span class="slider"></span>
-                                    </label>
-                                    <div id="automlUnits" class="hidden" style="margin-top: 12px;">
-                                        <label for="automlUnitName">Enter Unit (u* for µ):</label>
-                                        <input type="text" id="automlUnitName" name="automlUnitName" style="max-width: 200px;">
-                                    </div>
-                                </div>
-                                
-                                <div class="scaling-container">
-                                    <label for="automlSigfig">Decimal places</label>
-                                    <input type="number" id="automlSigfig" name="automlSigfig" value="3" placeholder="3" min="1" max="10" style="max-width: 100px;">
-                                </div>
-                            </div>
-                            
-                            <div class="app-panel app-panel--run">
-                                <div style="display: flex; gap: 12px; align-items: center; margin-bottom: 12px;">
-                                    <button type="submit" class='processButton processButton--compact success-button' id="automlSubmitButton">Run AutoML</button>
+
+                            <div class="card-section">
+                                <div style="display: flex; gap: 12px; align-items: center; margin-bottom: 8px;">
+                                    <button type="submit" class='processButton processButton--compact' id="automlSubmitButton">Run AutoML</button>
                                     <button type="button" class='secondary-button' id="stopAutomlButton" style="display: none; padding: 12px 24px;">Stop AutoML</button>
                                 </div>
-                                <p class="field-note caution-note" style="margin-top: 12px; margin-bottom: 0;">
-                                    <strong>Warning:</strong> AutoML can run for hours on a large table.
-                                </p>
+                                <p class="field-note caution-note" style="margin: 0;">AutoML can run for hours on a large table.</p>
                                 <p id="automlRunEstimate" class="run-note field-note run-estimate hidden" aria-live="polite"></p>
                                 <div id="automlErrorDiv" class="mode-error"></div>
                             </div>
@@ -6059,9 +6049,7 @@
     <div id="popup" class="popup-container">
         <div class="popup-box">
             <h2>Glossary</h2>
-            <p>RMSE is Root Mean Square Error. It measures the differences between true or predicted values</p>
-            <p>MAE is Mean Absolute Error. Absolute error is the magnitude of the difference between the prediction and the observation's value. MAE is the average absolute error values for a set of predictions and observations. It measures the magnitude of errors for the group.</p>
-            <p>A MAE or RMSE of 0 is a perfect prediction so lower scores are better but vary depending on the values in the dataset </p>
+            <p>MAE (mean absolute error) is the average absolute prediction error. RMSE (root mean squared error) gives larger errors more weight. Both are in the units of the target. Lower is better, and zero means no prediction error.</p>
             <button class="close-btn" onclick="closePopup()">×</button>
         </div>
     </div>
@@ -6083,7 +6071,7 @@
         <!-- Navigation is the rail. -->
         <form id="uploadPredictDf" enctype="multipart/form-data">
             <h3>Upload New Data File to Predict With</h3>
-            <input type="file" name="predictFile" id="predictFile" accept=".csv,.xlsx,.xlsm,.parquet" required>
+            <input type="file" name="predictFile" id="predictFile" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.parquet" required>
             <div id="uploadPredictDFButton" class="predict-actions">
                 <button type="submit">Upload</button>
                 <div class="predict-example">
