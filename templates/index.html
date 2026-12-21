@@ -467,7 +467,7 @@
                     </div>
                 </div>
                 <div class="doc-warning-box">
-                    <strong>Warning:</strong> Search time grows with the model, row count, grid size, and fold count. Grid search is the slowest.
+                    <strong>Warning:</strong> Search time increases with the model, row count, grid size, and fold count. Grid search is the slowest.
                 </div>
             </div>
         </div>
@@ -2921,7 +2921,7 @@
                             
                             <!-- Random Forest Hyperparameters -->
                             <div id="advancedRFFields" class="hidden">
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Random Forest averages decision trees fit on bootstrap samples. Run time grows with the tree count.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Random Forest averages decision trees fit on bootstrap samples. Run time increases with the tree count.</p>
                                 <label for="advancedRFn_estmators">N Estimators - # of trees (integer >=1):</label>
                                 <input type="number" step=1 value=100 placeholder="100" min=1 id="advancedRFn_estmators" name="advancedRFn_estmators">
                                 <div class="nonreqHyperparams">
@@ -3403,7 +3403,7 @@
                             </div>
                             
                             <div id="advancedRF_classifierFields" class="hidden">
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Random Forest votes across decision trees fit on bootstrap samples. Run time grows with the tree count.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Random Forest votes across decision trees fit on bootstrap samples. Run time increases with the tree count.</p>
                                 <label for="advancedClass_RFn_estmators">N Estimators - # of trees (integer >=1):</label>
                                 <input type="number" step=1 value=100 placeholder="100" min=1 id="advancedClass_RFn_estmators" name="advancedClass_RFn_estmators">
                                 <div class="nonreqHyperparams">
@@ -5783,7 +5783,7 @@
 
                                 <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: #000000;">Hyperparameter Search</h4>
                                                                 <div class="scaling-container">
-                                    <label for="hyperparameterSearch" data-help="Searches hyperparameter values in place of the manual settings. The grid is generated for the selected model; run time grows with its size.">Enable Hyperparameter Search</label>
+                                    <label for="hyperparameterSearch" data-help="Searches hyperparameter values in place of the manual settings. The grid is generated for the selected model; run time increases with its size.">Enable Hyperparameter Search</label>
                                     <select name="hyperparameterSearch" id="hyperparameterSearch">
                                         <option value="none">None (use manual settings)</option>
                                         <option value="grid">Grid Search</option>

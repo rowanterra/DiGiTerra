@@ -6650,3 +6650,25 @@ body.dark-mode #computerCheckLine.check-pass { background: none; }
 .documentation-card[id^="doc-"] {
     scroll-margin-top: calc(var(--header-offset, 88px) + 8px);
 }
+
+/* Advanced Options lists its features as left-aligned text, like the method lists below it. */
+.documentation .doc-advanced-features {
+    display: block;
+    margin: 0 0 18px;
+}
+.documentation .doc-advanced-features .doc-feature-card h4 {
+    display: block;
+    margin: 0 0 2px -1.25rem;
+    padding: 0;
+    font-size: 1rem;
+    font-weight: 700;
+    color: var(--doc-heading);
+}
+.documentation .doc-advanced-features .doc-feature-card p {
+    margin: 0;
+    font-size: 1em;
+    color: inherit;
+}
+.documentation .doc-advanced-features .doc-feature-card:hover {
+    background: none;
+}
