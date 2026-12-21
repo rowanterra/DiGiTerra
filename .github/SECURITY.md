@@ -1,46 +1,26 @@
 # Security
 
-## Reporting
+## Reporting a vulnerability
 
-Report a suspected vulnerability by email to the maintainer listed in `CITATION.cff`.
-Include the version or commit, the configuration, and the smallest input that shows
-the problem. Please do not open a public issue for an unreported vulnerability.
-
-There is no service to attack: DiGiTerra runs on a desktop or on a host an operator
-controls. A report about the desktop application, about a served installation, or
-about a dependency is all in scope.
+Please report a suspected vulnerability by email to the maintainer listed in `CITATION.cff`, not in a public issue. A useful report names the version or commit, the configuration, and the smallest input that shows the problem. Reports about the desktop application, a hosted installation, or a dependency are all in scope.
 
 ## Supported versions
 
-The `main` branch is the supported version. Fixes are made there and released from
-there. Earlier tags receive no updates.
+Fixes are made on `main` and released from `main`. Earlier releases do not receive fixes.
 
-## What the application defends against, and what it does not
+## Security model
 
-`docs/SECURITY_REVIEW.md` is the full statement, written against the code rather than
-against intent, and `tests/unit/test_docs.py` fails when a `DIGITERRA_*` limit exists
-in the code and appears in neither that file nor `docs/CONFIGURATION.md`.
+DiGiTerra runs on a desktop computer or on a server that an operator controls. `DIGITERRA_PROFILE` selects one of two sets of controls.
 
-The short form. `DIGITERRA_PROFILE` selects a set of controls rather than leaving an
-operator to set each one. The `desktop` default asks for no identity, no CSRF token
-and no rate limit, because the only user is the person at the keyboard. The `server`
-profile requires all three, delegates identity to a proxy through a trusted header,
-bounds every upload before it is parsed, runs data checks before any estimator is
-fit, and refuses a model bundle that is unsigned, altered or signed elsewhere.
+- `desktop` (the default) has no sign-in, CSRF token, or rate limit, because the only user is the person at the computer.
+- `server` requires all three. The user name comes from a trusted proxy header. Uploads are size-checked before parsing, data checks run before a model is fit, and a model bundle that is unsigned, altered, or signed by another installation is refused.
 
-The server profile needs a platform whose kernel applies `RLIMIT_AS`, which is Linux
-and the BSDs. On a platform that does not, an isolated step is refused rather than
-run without its memory limit.
+The `server` profile runs upload parsing in a child process with a memory limit set through `RLIMIT_AS`. Linux and the BSDs enforce that limit, and macOS and Windows do not, so the `server` profile refuses uploads on macOS and Windows.
 
-What it does not do is stated in the Open items section of `docs/SECURITY_REVIEW.md`
-and is not repeated here, so that the two cannot disagree. The most important of them
-is that there is no account system: the session cookie identifies a browser, not a
-person, so two people behind one proxy identity share a session's data. A network
-deployment for untrusted users needs that gap closed first.
+DiGiTerra has no account system. The session cookie identifies a browser, so two people who reach the app through one proxy identity share a session's data. A deployment for untrusted users needs per-person accounts first.
+
+`docs/SECURITY_REVIEW.md` describes each control and lists the open items. `docs/CONFIGURATION.md` lists the environment variables, and `tests/unit/test_docs.py` fails when the code reads a `DIGITERRA_*` variable that neither file names.
 
 ## Dependencies
 
-`requirements.txt` pins every runtime version and `docs/THIRD_PARTY_NOTICES.md` lists each
-one with its licence. `python scripts/check_requirements.py` reports any that fail to
-import. The frontend has no runtime JavaScript dependency; ESLint is a development
-dependency only, so `npm audit --omit=dev` is the check that matters for a release.
+`requirements.txt` pins the runtime versions, and `docs/THIRD_PARTY_NOTICES.md` lists each package with its license. CI runs `pip-audit` on `requirements.txt` and `npm audit --omit=dev`. The page has no runtime JavaScript dependency. `python scripts/check_requirements.py` lists any pinned package that fails to import.
