@@ -404,15 +404,26 @@ function showApplicabilityLine(summary) {
     const line = document.createElement('span')
     line.id = 'applicabilitySummary'
     const outOfRange = summary.out_of_range === 1
-        ? '1 row has a value outside the training range.'
-        : `${summary.out_of_range} rows have a value outside the training range.`
+        ? '1 row of the inference file has a value outside the range of the model development data.'
+        : `${summary.out_of_range} rows of the inference file have a value outside the range of the model development data.`
+    const unlike = summary.novel === 1
+        ? '1 row of the inference file is unlike the model development data.'
+        : `${summary.novel} of ${summary.rows} rows of the inference file are unlike the model development data.`
     if (summary.novel === 0 && summary.out_of_range === 0) {
-        line.textContent = 'The novelty detector marked no unusual rows, and no value is outside the training range.'
+        line.textContent = 'All values in the inference file are within the range of the model development data.'
     } else if (summary.novel === 0) {
-        line.textContent = `The novelty detector marked no unusual rows. ${outOfRange}`
+        line.textContent = outOfRange
+    } else if (summary.out_of_range === 0) {
+        line.textContent = unlike
     } else {
-        const marked = summary.novel === 1 ? '1 row is' : `${summary.novel} of ${summary.rows} rows are`
-        line.textContent = `${marked} marked as unusual by the novelty detector. ${outOfRange}`
+        line.textContent = `${unlike} ${outOfRange}`
+    }
+    // Rows the model has not seen the like of are a true warning: the note says so first.
+    if (summary.novel > 0 || summary.out_of_range > 0) {
+        line.textContent = `Warning: ${line.textContent}`
+        host.classList.add('run-note-warn')
+        host.insertBefore(line, host.firstChild)
+        return
     }
     host.appendChild(line)
 }
@@ -493,7 +504,7 @@ function showCheckBlock(check) {
         if (!notes) return
         const span = document.createElement('span')
         span.id = 'inferenceCheck'
-        span.innerHTML = `No measured values in the file. A column named ${names} adds a check.`
+        span.innerHTML = `No measured values in the file. To score predictions against measured values, the file needs a column named ${names}.`
         notes.appendChild(span)
         return
     }

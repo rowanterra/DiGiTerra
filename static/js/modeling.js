@@ -2502,22 +2502,10 @@ processForm.addEventListener('submit', async (e) => {
         
         // Enhanced display for AutoML - only show "Running" if not complete
         const isComplete = overallProgress >= 100;
-        const autoMLWrapper = isAutoML && !isComplete ? `
-            <div style="padding: 24px; background-color: #fff3cd; border: 2px solid #ffc107; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin-bottom: 20px;">
-                <p style="font-size: 1.2em; font-weight: 700; margin-bottom: 0; color: #856404; display: flex; align-items: center; gap: 10px;">
-                    <span style="display: inline-block; animation: spin 1s linear infinite;">...</span>
-                    <span>AutoML is running...</span>
-                </p>
-            </div>
-        ` : (isAutoML && isComplete ? `
-            <div style="padding: 24px; background-color: #d4edda; border: 2px solid #28a745; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin-bottom: 20px;">
-                <p style="font-size: 1.2em; font-weight: 700; margin-bottom: 0; color: #155724; display: flex; align-items: center; gap: 10px;">
-                    <span>Done</span>
-                    <span>AutoML complete</span>
-                </p>
-            </div>
-        ` : '');
-        
+        const autoMLWrapper = isAutoML
+            ? `<p class="progress-headline">${isComplete ? 'AutoML is complete.' : 'AutoML is running.'}</p>`
+            : '';
+
         container.innerHTML = autoMLWrapper + `
             <div class="progress-container">
                 <div class="progress-overall">
@@ -2744,59 +2732,84 @@ function readGroupSplitColumn() {
     return /^[A-Z]{1,3}$/.test(letter) ? columnToIndex(letter) : '';
 }
 
-// Extract result processing into a separate function
-// Run notes shown above every result: data checks from the server, the split
-// method, and the comparison against a baseline that predicts the training mean
-// or the most common class on the same split.
+// Run notes shown above every result. Problems (blocked or warned data checks, a
+// model not kept, a model no better than the baseline) keep their shaded boxes.
+// Everything else is one short line per item in a two-column list: data checks,
+// the model AutoML chose, the split, the baseline, and the files for this run.
 function renderRunNotes(data) {
-    const parts = [];
+    const boxes = [];
+    const rows = [];
+    const row = (term, html) => rows.push(`<dt>${escapeHtml(term)}</dt><dd>${html}</dd>`);
+    const fmt3 = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v).toFixed(3) : String(v));
     const checks = data && data.data_checks;
     if (checks) {
         const blocking = Array.isArray(checks.blocking) ? checks.blocking : [];
         const warnings = Array.isArray(checks.warnings) ? checks.warnings : [];
         if (blocking.length > 0) {
             const reason = checks.override_reason ? ` Reason given: ${escapeHtml(checks.override_reason)}` : '';
-            parts.push(`<p class="run-note run-note-block"><strong>Not valid for decision use. Data checks blocked this run and the override trained it anyway.</strong> ${escapeHtml(blocking.map(f => f.message).join(' '))}${reason}</p>`);
+            boxes.push(`<p class="run-note run-note-block"><strong>Not valid for decision use. Data checks blocked this run and the override trained it anyway.</strong> ${escapeHtml(blocking.map(f => f.message).join(' '))}${reason}</p>`);
         }
         if (warnings.length > 0) {
-            parts.push(`<p class="run-note run-note-warn"><strong>Data checks.</strong> ${escapeHtml(warnings.map(f => f.message).join(' '))}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Data checks.</strong> ${escapeHtml(warnings.map(f => f.message).join(' '))}</p>`);
         }
         const repairs = Array.isArray(checks.repairs) ? checks.repairs : [];
         if (repairs.length > 0) {
-            parts.push(`<p class="run-note run-note-warn"><strong>Values changed by DiGiTerra.</strong> ${escapeHtml(repairs.join(' '))}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Values changed by DiGiTerra.</strong> ${escapeHtml(repairs.join(' '))}</p>`);
         }
         if (blocking.length === 0 && warnings.length === 0) {
-            parts.push(`<p class="run-note field-note">Data checks passed on ${escapeHtml(String(checks.n_rows))} rows and ${escapeHtml(String(checks.n_features))} features.</p>`);
+            row('Data checks', `Passed: ${escapeHtml(String(checks.n_rows))} rows, ${escapeHtml(String(checks.n_features))} feature columns`);
         }
     }
+    const base = data && data.baseline;
+    const metric = base && base.metric ? String(base.metric) : 'score';
     const cmp = data && data.model_comparison;
     if (cmp && cmp.chosen) {
-        const rows = Array.isArray(cmp.summary) ? cmp.summary.map(r => `${escapeHtml(String(r.label || r.model).replace('_classifier', ''))} ${Number(r.mean).toFixed(3)} ± ${Number(r.std).toFixed(3)}`).join('; ') : '';
-        parts.push(`<p class="run-note field-note"><strong>AutoML selected ${escapeHtml(String(cmp.chosen_label || cmp.chosen).replace('_classifier', ''))}.</strong> ${escapeHtml(String(cmp.note || ''))} Mean ± SD over ${escapeHtml(String(cmp.folds))} folds and ${escapeHtml(String(cmp.seeds))} seed${cmp.seeds === 1 ? '' : 's'}: ${rows}. The comparison is drawn under Graphics.</p>`);
+        const name = (r) => String(r.label || r.model).replace('_classifier', '');
+        const summary = Array.isArray(cmp.summary) ? cmp.summary : [];
+        const best = summary[0];
+        const next = summary[1];
+        let text = escapeHtml(String(cmp.chosen_label || cmp.chosen).replace('_classifier', ''));
+        if (best) text += `, mean ${escapeHtml(metric)} ${fmt3(best.mean)} ± ${fmt3(best.std)}`;
+        if (next) {
+            const tied = (Number(best.mean) - Number(next.mean)) < Number(best.std);
+            text += tied
+                ? `. ${escapeHtml(name(next))} (${fmt3(next.mean)}) is within that spread.`
+                : `. Next: ${escapeHtml(name(next))} (${fmt3(next.mean)}).`;
+        }
+        row('Model chosen', `${text} <span class="run-summary__aside">${escapeHtml(String(summary.length))} candidates, ${escapeHtml(String(cmp.folds))} folds × ${escapeHtml(String(cmp.seeds))} seed${cmp.seeds === 1 ? '' : 's'}, shown under Graphics.</span>`);
     }
     if (data && data.capacity_note) {
-        parts.push(`<p class="run-note run-note-warn"><strong>Model not kept.</strong> ${escapeHtml(String(data.capacity_note))}</p>`);
-    }
-    if (data && data.detection_limits_note) {
-        parts.push(`<p class="run-note field-note">${escapeHtml(String(data.detection_limits_note))}</p>`);
+        boxes.push(`<p class="run-note run-note-warn"><strong>Model not kept.</strong> ${escapeHtml(String(data.capacity_note))}</p>`);
     }
     if (data && data.target_transform === 'log10') {
-        parts.push('<p class="run-note field-note">The model was fitted to the base 10 logarithm of the target. The metrics, figures and predictions are in the units of the data.</p>');
+        row('Target', 'Fitted on the base 10 logarithm. Metrics, figures and predictions are in data units.');
+    }
+    if (data && data.detection_limits_note) {
+        row('Detection limits', escapeHtml(String(data.detection_limits_note)));
     }
     if (data && data.split_note) {
-        parts.push(`<p class="run-note field-note">${escapeHtml(String(data.split_note))}</p>`);
+        row('Split', escapeHtml(String(data.split_note)));
     }
-    const base = data && data.baseline;
     if (base && base.metric) {
         const better = base.model_beats_baseline;
-        const verdict = better === true ? 'The model scores better than the baseline.' : (better === false ? 'The model scores no better than the baseline, so the score contains no information beyond the target distribution.' : '');
-        const fmt3 = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v).toFixed(3) : String(v));
-        parts.push(`<p class="run-note ${better === false ? 'run-note-warn' : 'field-note'}"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(base.baseline_value))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(base.model_value))} for the model. ${verdict}</p>`);
+        if (better === false) {
+            boxes.push(`<p class="run-note run-note-warn"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(base.baseline_value))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(base.model_value))} for the model. The model scores no better than the baseline, so the score contains no information beyond the target distribution.</p>`);
+        } else {
+            const what = base.kind === 'classification' && base.majority_class !== undefined
+                ? `most common class (${escapeHtml(String(base.majority_class))})`
+                : 'training mean';
+            row('Baseline', `Predicting the ${what} scores ${escapeHtml(metric)} ${escapeHtml(fmt3(base.baseline_value))} on the test set. The model scores ${escapeHtml(fmt3(base.model_value))}.`);
+        }
     }
-    if (data && data.model_card_url) {
-        parts.push(`<p class="run-note field-note"><a href="${escapeHtml(data.model_card_url)}" target="_blank" rel="noopener">Model card</a> and <a href="${escapeHtml(data.bundle_url)}">model bundle (.zip)</a> for this run.</p>`);
-    }
-    return parts.length ? `<div class="run-notes">${parts.join('')}</div>` : '';
+    const list = rows.length ? `<dl class="run-summary">${rows.join('')}</dl>` : '';
+    return (boxes.length || list) ? `<div class="run-notes">${boxes.join('')}${list}</div>` : '';
+}
+
+// The model card and model bundle sit with the other downloads, as matching buttons.
+function runFileButtons(data) {
+    if (!data || !data.model_card_url) return '';
+    return `<a href="${escapeHtml(data.model_card_url)}" target="_blank" rel="noopener"><button type="button" class="export-button">Model Card</button></a>`
+        + (data.bundle_url ? `<a href="${escapeHtml(data.bundle_url)}"><button type="button" class="export-button">Model ZIP</button></a>` : '');
 }
 
 function processModelResult(data, unitStr = '', predictorCols = [], hyperparameters = {}) {
@@ -2937,10 +2950,10 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                 const isSimpleModelingPage = !isLegacyAdvancedPageVisible;
                 const crossValidationButton = isSimpleModelingPage ? '' : (data.cross_validation_file ? `
                             <a href="/download/${data.cross_validation_file}?download_name=${encodeURIComponent(crossValidationDownloadName)}" onclick="return downloadFile('${data.cross_validation_file}', '${crossValidationDownloadName}')">
-                                <button type="button" class='downloadperformanceButton export-button'>Cross-Validation XLSX</button>
+                                <button type="button" class='downloadperformanceButton export-button'>CV XLSX</button>
                             </a>
                         ` : `
-                            <button type="button" class='downloadperformanceButton export-button export-button--muted' onclick="showCrossValidationUnavailable()">Cross-Validation XLSX</button>
+                            <button type="button" class='downloadperformanceButton export-button export-button--muted' onclick="showCrossValidationUnavailable()">CV XLSX</button>
                         `);
                 if (actualPredictorCols.length > 1){
                     const allRegressionVisuals = data.regression_visuals || [
@@ -3017,6 +3030,16 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                         <div style="display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start;">
                             <div style="flex: 1; min-width: 300px;">
                                 <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
+                                <div class="download-buttons download-row">
+                                    <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
+                                        <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
+                                    </a>
+                                    <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
+                                        <button class="export-button">Graphics PDF</button>
+                                    </a>
+                                    ${runFileButtons(data)}
+                                    ${crossValidationButton}
+                                </div>
                                 <div class="model-stats-table-wrapper">
                                     <table class="stats-table model-stats-table performance-table">
                                         <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
@@ -3027,15 +3050,6 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                         <tr> <td>MAE</td> <td>${data.trainmae}  ${unitStr}</td> <td>${data.valmae} ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainmae, data.valmae, unitStr)}</td> </tr>
                                         ${data.trainmaestd && data.trainmaestd !== 'N/A' && data.valmaestd && data.valmaestd !== 'N/A' ? `<tr> <td>MAE σ</td> <td>${data.trainmaestd}  ${unitStr}</td> <td>${data.valmaestd} ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainmaestd, data.valmaestd, unitStr)}</td> </tr>` : ''}
                                     </table>
-                                </div>
-                                <div class="download-buttons" style="margin-top: 12px; display: flex; gap: 12px; align-items: center;">
-                                    <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
-                                        <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
-                                    </a>
-                                    <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
-                                        <button class="export-button" style="font-size: 0.95rem;">Graphics PDF</button>
-                                    </a>
-                                    ${crossValidationButton}
                                 </div>
                             </div>
                             <div style="flex: 1; min-width: 300px;">
@@ -3070,7 +3084,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                     <div class="result-graphic-row-train-test" style="display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start;">
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 1</h4>
-                            <label for="${currentMode === 'simple' ? 'regressionVisualSelector' : currentMode === 'advanced' ? 'advancedRegressionVisualSelector' : 'automlRegressionVisualSelector'}">Select visualization</label>
+                            <label class="sr-only" for="${currentMode === 'simple' ? 'regressionVisualSelector' : currentMode === 'advanced' ? 'advancedRegressionVisualSelector' : 'automlRegressionVisualSelector'}">Select visualization</label>
                             <select id="${currentMode === 'simple' ? 'regressionVisualSelector' : currentMode === 'advanced' ? 'advancedRegressionVisualSelector' : 'automlRegressionVisualSelector'}" style="max-width: 360px;">
                                 ${regressionVisualsClean
                                     .map((visual) => `<option value="${visual.file}">${visual.label}</option>`)
@@ -3083,7 +3097,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                         </div>
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
-                            <label for="${currentMode === 'simple' ? 'regressionVisualSelector2' : currentMode === 'advanced' ? 'advancedRegressionVisualSelector2' : 'automlRegressionVisualSelector2'}">Select visualization</label>
+                            <label class="sr-only" for="${currentMode === 'simple' ? 'regressionVisualSelector2' : currentMode === 'advanced' ? 'advancedRegressionVisualSelector2' : 'automlRegressionVisualSelector2'}">Select visualization</label>
                             <select id="${currentMode === 'simple' ? 'regressionVisualSelector2' : currentMode === 'advanced' ? 'advancedRegressionVisualSelector2' : 'automlRegressionVisualSelector2'}" style="max-width: 360px;">
                                 ${regressionVisualsClean
                                     .map((visual) => `<option value="${visual.file}">${visual.label}</option>`)
@@ -3275,6 +3289,16 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                     <div style="display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start;">
                         <div style="flex: 1; min-width: 300px;">
                             <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
+                            <div class="download-buttons download-row">
+                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
+                                    <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
+                                </a>
+                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
+                                    <button class="export-button">Graphics PDF</button>
+                                </a>
+                                ${runFileButtons(data)}
+                                ${crossValidationButton}
+                            </div>
                             <div class="model-stats-table-wrapper">
                                 <table class="stats-table model-stats-table performance-table">
                                     <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
@@ -3285,15 +3309,6 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                     <tr> <td>MAE</td> <td>${data.trainmae} ${unitStr}</td> <td>${data.valmae} ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainmae, data.valmae, unitStr)}</td> </tr>
                                     ${data.trainmaestd && data.trainmaestd !== 'N/A' && data.valmaestd && data.valmaestd !== 'N/A' ? `<tr> <td>MAE σ</td> <td>${data.trainmaestd} ${unitStr}</td> <td>${data.valmaestd} ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainmaestd, data.valmaestd, unitStr)}</td> </tr>` : ''}
                                 </table>
-                            </div>
-                            <div class="download-buttons" style="margin-top: 12px; display: flex; gap: 12px; align-items: center;">
-                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
-                                    <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
-                                </a>
-                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
-                                    <button class="export-button" style="font-size: 0.95rem;">Graphics PDF</button>
-                                </a>
-                                ${crossValidationButton}
                             </div>
                         </div>
                         <div style="flex: 1; min-width: 300px;">
@@ -3328,7 +3343,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                     <div class="result-graphic-row-train-test" style="display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start;">
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 1</h4>
-                            <label for="regressionVisualSelector">Select visualization</label>
+                            <label class="sr-only" for="regressionVisualSelector">Select visualization</label>
                             <select id="regressionVisualSelector" style="max-width: 360px;">
                                 ${regressionVisualsClean
                                     .map((visual) => `<option value="${visual.file}">${visual.label}</option>`)
@@ -3339,7 +3354,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                         </div>
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
-                            <label for="regressionVisualSelector2">Select visualization</label>
+                            <label class="sr-only" for="regressionVisualSelector2">Select visualization</label>
                             <select id="regressionVisualSelector2" style="max-width: 360px;">
                                 ${regressionVisualsClean
                                     .map((visual) => `<option value="${visual.file}">${visual.label}</option>`)
@@ -3484,6 +3499,15 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                     <div style="display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start;">
                         <div style="flex: 1; min-width: 300px;">
                             <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
+                            <div class="download-buttons download-row">
+                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
+                                    <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
+                                </a>
+                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
+                                    <button class="export-button">Graphics PDF</button>
+                                </a>
+                                ${runFileButtons(data)}
+                            </div>
                             <div class="model-stats-table-wrapper">
                                 <table class="stats-table model-stats-table performance-table">
                                     <tr><th>Value</th><th>Average</th></tr>
@@ -3498,14 +3522,6 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                     <tr> <td>Support (macro)</td> <td>${data.macro_support}</td> </tr>
                                     <tr> <td>Accuracy</td> <td>${data.accuracy}</td> </tr>
                                 </table>
-                            </div>
-                            <div class="download-buttons" style="margin-top: 12px; display: flex; gap: 12px; align-items: center;">
-                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
-                                    <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
-                                </a>
-                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
-                                    <button class="export-button" style="font-size: 0.95rem;">Graphics PDF</button>
-                                </a>
                             </div>
                         </div>
                         <div style="flex: 1; min-width: 300px;">
@@ -3543,7 +3559,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                 <div class="result-graphic-row-train-test" style="display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start;">
                     <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                         <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 1</h4>
-                        <label for="classifierImageSelector">Select visualization</label>
+                        <label class="sr-only" for="classifierImageSelector">Select visualization</label>
                         <select id="classifierImageSelector">
                             <option value="confusion_matrix">Confusion Matrix (Test)</option>
                             <option value="roc_curve">ROC Curve (micro)</option>
@@ -3557,7 +3573,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                     </div>
                     <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                         <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
-                        <label for="classifierImageSelector2">Select visualization</label>
+                        <label class="sr-only" for="classifierImageSelector2">Select visualization</label>
                         <select id="classifierImageSelector2">
                             <option value="roc_curve">ROC Curve (micro)</option>
                             <option value="roc_curve_per_class">ROC Curve (per class)</option>
@@ -3649,6 +3665,15 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                         <div style="display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start;">
                             <div style="flex: 1; min-width: 300px;">
                                 <h3 style="margin: 0; margin-bottom: 10px;">Cluster Performance</h3> 
+                                <div class="download-buttons download-row">
+                                    <a href="${withApiRoot('/download/model_performance.xlsx')}?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
+                                        <button class='downloadperformanceButton export-button'>Performance XLSX</button>
+                                    </a>
+                                    <a href="${withApiRoot('/download/visualizations.pdf')}?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
+                                        <button class="export-button">Graphics PDF</button>
+                                    </a>
+                                    ${runFileButtons(data)}
+                                </div>
                                 <div class="model-stats-table-wrapper">
                                     <table class="stats-table model-stats-table performance-table">
                                         <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
@@ -3658,14 +3683,6 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                                     </table>
                                 </div>
                                 <p style="margin-top: 12px;"><strong>Best K:</strong> ${data.best_k}</p>
-                                <div class="download-buttons" style="margin-top: 12px; display: flex; gap: 12px; align-items: center;">
-                                    <a href="${withApiRoot('/download/model_performance.xlsx')}?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
-                                        <button class='downloadperformanceButton export-button'>Performance XLSX</button>
-                                    </a>
-                                    <a href="${withApiRoot('/download/visualizations.pdf')}?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
-                                        <button class="export-button" style="font-size: 0.95rem;">Graphics PDF</button>
-                                    </a>
-                                </div>
                             </div>
                             <div style="flex: 1; min-width: 300px;">
                                 <h3 style="margin: 0; margin-bottom: 10px;">Hyperparameters</h3>
@@ -3682,7 +3699,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                     <div class="result-graphic-row-train-test" style="display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start;">
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 1</h4>
-                            <label for="clusterImageSelector">Select visualization</label>
+                            <label class="sr-only" for="clusterImageSelector">Select visualization</label>
                             <select id="clusterImageSelector">
                                 <option value="cluster_pca_train">PCA (Train)</option>
                                 <option value="cluster_pca_test">PCA (Test)</option>
@@ -3694,7 +3711,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
                         </div>
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
-                            <label for="clusterImageSelector2">Select visualization</label>
+                            <label class="sr-only" for="clusterImageSelector2">Select visualization</label>
                             <select id="clusterImageSelector2">
                                 <option value="cluster_pca_train">PCA (Train)</option>
                                 <option value="cluster_pca_test">PCA (Test)</option>

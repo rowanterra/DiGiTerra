@@ -661,9 +661,6 @@ input[type="file"] {
   border: 1px solid #e0e0e0;
   border-radius: 4px;
   position: relative;
-  /* Visual indicators for scrollable content - enhanced scrollbar */
-  scrollbar-width: thin;
-  scrollbar-color: var(--app-accent) #f0f0f0;
   /* Subtle inset shadow to indicate scrollable area */
   box-shadow: inset 0 0 6px rgba(0, 0, 0, 0.04);
 }
@@ -6059,3 +6056,583 @@ body.dark-mode .run-note.check-fail { border-left-color: #e07a68; }
 
 /* A status panel with the hidden class stays hidden; .app-panel sets display. */
 .app-panel.hidden { display: none !important; }
+
+/* Sections inside one card are split by a thin rule, not by nested cards. */
+.card-section {
+    border-top: 1px solid var(--app-border);
+    margin-top: 12px;
+    padding-top: 12px;
+}
+.card-section__title {
+    margin: 0 0 8px 0;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--app-ink);
+}
+.settings-list,
+.run-summary {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    column-gap: 16px;
+    margin: 0;
+    font-size: 0.92rem;
+    line-height: 1.4;
+}
+.settings-list dt,
+.run-summary dt {
+    color: var(--app-muted);
+}
+.settings-list dd,
+.run-summary dd {
+    margin: 0;
+    color: var(--app-ink);
+}
+.settings-list dt,
+.settings-list dd {
+    padding: 3px 0;
+}
+.run-summary dt,
+.run-summary dd {
+    padding: 6px 0;
+    border-bottom: 1px solid var(--app-border);
+}
+.run-summary dt:last-of-type,
+.run-summary dd:last-of-type {
+    border-bottom: none;
+}
+.run-summary__aside {
+    color: var(--app-muted);
+}
+.run-summary a[href*="bundle"],
+.run-summary a[href*="model_card"],
+.run-summary a[href*="model-card"] { color: var(--app-export); }
+/* In a preprocess card the shared grid rule would set label and input side by side;
+   the units row keeps each label over its input, as in Simple mode. */
+.preprocess-card .model-run-row .scaling-container {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    margin: 0;
+}
+.preprocess-card .model-run-row .scaling-container > input {
+    width: 100%;
+    max-width: 100%;
+}
+/* Detail of a setting, written in parentheses in the source text, as indented points. */
+.settings-list__details {
+    margin: 2px 0 0 0;
+    padding-left: 18px;
+    color: var(--app-muted);
+    font-size: 0.95em;
+}
+.settings-list__details li { margin: 1px 0; }
+
+/* Scrollable tables read as scrollable. WKWebView (macOS) and WebView2 (Windows) hide
+   scrollbars until a scroll starts; a styled ::-webkit-scrollbar is always drawn in
+   both, in plum. The standard properties are left to Firefox alone, because Chromium
+   drops the ::-webkit-scrollbar styling when they are set. A fade over the last
+   visible row shows that more rows follow; core.js sets .has-more-below. */
+.stats-table-wrapper::-webkit-scrollbar-thumb,
+.model-stats-table-wrapper::-webkit-scrollbar-thumb {
+  background: var(--app-plum);
+  border: 1px solid var(--app-plum-wash);
+}
+.stats-table-wrapper::-webkit-scrollbar-thumb:hover,
+.model-stats-table-wrapper::-webkit-scrollbar-thumb:hover { background: #4f3457; }
+.stats-table-wrapper::-webkit-scrollbar-track,
+.model-stats-table-wrapper::-webkit-scrollbar-track { background: var(--app-plum-wash); }
+@supports not selector(::-webkit-scrollbar) {
+  .stats-table-wrapper,
+  .model-stats-table-wrapper { scrollbar-width: auto; scrollbar-color: var(--app-plum) var(--app-plum-wash); }
+}
+.stats-table-wrapper.has-more-below::after,
+.model-stats-table-wrapper.has-more-below::after {
+  content: "";
+  display: block;
+  position: sticky;
+  left: 0;
+  bottom: 0;
+  height: 34px;
+  margin-top: -34px;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), var(--app-panel) 90%);
+  pointer-events: none;
+  z-index: 2;
+}
+body.dark-mode .stats-table-wrapper::-webkit-scrollbar-track,
+body.dark-mode .model-stats-table-wrapper::-webkit-scrollbar-track { background: #3a3340; }
+body.dark-mode .stats-table-wrapper::-webkit-scrollbar-thumb,
+body.dark-mode .model-stats-table-wrapper::-webkit-scrollbar-thumb { background: var(--app-plum-light); border-color: #3a3340; }
+body.dark-mode .stats-table-wrapper.has-more-below::after,
+body.dark-mode .model-stats-table-wrapper.has-more-below::after {
+  background: linear-gradient(to bottom, rgba(45, 45, 45, 0), #2d2d2d 90%);
+}
+
+/* All downloads for a result in one compact row above the Performance table. */
+.download-buttons.download-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    margin: 0 0 10px 0;
+}
+.download-row a { margin: 0 !important; text-decoration: none; }
+.download-row .export-button {
+    margin: 0 !important;
+    padding: 4px 10px !important;
+    height: auto !important;
+    font-size: 0.85rem !important;
+    white-space: nowrap;
+}
+
+/* Model Preprocessing: the findings and the setting sentences read as one card under
+   "Columns and task". Sentences are split by thin rules; a setting opened with
+   "change" sits indented under its sentence with no box of its own. */
+.preprocess-findings,
+.preprocess-setting-lines {
+    background: var(--app-panel);
+    border: 1px solid var(--app-border);
+    border-left: 1px solid var(--app-border);
+    padding: 4px var(--app-pad);
+}
+.preprocess-findings {
+    margin: 12px 0 0;
+    border-bottom: 0;
+    border-radius: var(--app-radius) var(--app-radius) 0 0;
+}
+.preprocess-setting-lines {
+    margin: 0 0 12px;
+    border-radius: 0 0 var(--app-radius) var(--app-radius);
+}
+.preprocess-findings .preprocess-finding,
+.preprocess-setting-line .preprocess-finding {
+    margin: 0;
+    padding: 8px 0;
+}
+.preprocess-findings .preprocess-finding + .preprocess-finding,
+.preprocess-findings .preprocess-panel + .preprocess-finding,
+.preprocess-setting-line,
+.preprocess-setting-line + .preprocess-setting-line {
+    border-top: 1px solid var(--app-hairline);
+}
+.preprocess-setting-line { margin: 0; }
+.preprocess-findings .preprocess-panel,
+.preprocess-setting-line .preprocess-panel {
+    margin: 0 0 10px 16px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+/* The sentence above already names the setting. */
+#preprocessPanel_text > .preprocess-section-title,
+#preprocessPanel_stratify > .preprocess-section-title,
+#preprocessScaler > .preprocess-section-title { display: none; }
+.preprocess-setting-line:first-child { border-top: 0; }
+.preprocess-setting-lines { border-top: 1px solid var(--app-hairline); }
+/* Inputs in the preprocessing card are as wide as what they hold, not the card. */
+.preprocess-panel select,
+.preprocess-panel input[type="text"] {
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: 220px !important;
+    flex: 0 0 auto !important;
+}
+.preprocess-panel input[type="text"] { width: 140px !important; }
+.preprocess-panel input[type="number"] {
+    width: 90px !important;
+    min-width: 0 !important;
+    max-width: 90px !important;
+    flex: 0 0 auto !important;
+}
+.preprocess-panel .scaling-container {
+    grid-template-columns: 180px auto !important;
+    justify-content: start;
+}
+/* Blanks and zeros: each action sits on one line with its label. */
+#preprocessPanel_cleaning #imputeDiv,
+#preprocessPanel_cleaning #dataCleaningZerosWrapper {
+    display: grid !important;
+    grid-template-columns: 180px auto !important;
+    justify-content: start;
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 6px;
+}
+#preprocessPanel_cleaning #dataCleaningZerosWrapper > .field-label-block,
+#preprocessPanel_cleaning #dataCleaningZerosWrapper > .cleaning-scope-checkboxes { grid-column: 1 / -1; margin-bottom: 0 !important; }
+#preprocessPanel_cleaning #imputeDiv > label,
+#preprocessPanel_cleaning #dataCleaningZerosWrapper > label { margin: 0; }
+
+/* Sidebar headings (Data, Preprocessing, Modeling) in the same type as the rest of
+   the page: sentence case, no letter spacing. */
+.narrative-panel-head h3,
+.narrative-choices .narrative-choice-page,
+.narrative-group {
+    text-transform: none !important;
+    letter-spacing: normal !important;
+    font-size: 0.95rem !important;
+    font-weight: 600;
+    color: var(--app-heading);
+}
+
+/* Ready to go on: the forward step fills in plum once it is enabled. */
+.narrative-nav .narrative-next:not(:disabled) {
+    background: var(--app-plum) !important;
+    color: #ffffff !important;
+    border-color: var(--app-plum) !important;
+}
+.narrative-nav .narrative-next:hover:not(:disabled) { background: #4f3457 !important; }
+.narrative-nav .narrative-next:not(:disabled)::after {
+    border-left-color: #ffffff !important;
+    color: #ffffff !important;
+}
+
+/* Documentation and the theme switch sit in the right corner of the banner. The
+   theme switch is a moon (light theme) or a sun (dark theme), not a labeled badge. */
+.header-links { margin-left: auto !important; }
+.header-links .theme-toggle {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    font-size: 1.35rem;
+    line-height: 1;
+    background: transparent !important;
+    border: 1px solid rgba(255, 255, 255, 0.35) !important;
+    border-radius: 50%;
+    color: #ffffff !important;
+}
+.header-links .theme-toggle:hover { border-color: #ffffff !important; }
+
+/* Enlarge button on a graphic, and the in-app viewer it opens. */
+.graphic-expandable {
+    position: relative;
+    display: inline-block;
+    max-width: 100%;
+    line-height: 0;
+    vertical-align: top;
+}
+.graphic-expandable > img { max-width: 100%; }
+.graphic-expand {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 2;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.92) !important;
+    color: var(--app-plum) !important;
+    border: 1px solid var(--app-plum-light) !important;
+    border-radius: 4px;
+    cursor: zoom-in;
+}
+.graphic-expand:hover { background: var(--app-plum-wash) !important; border-color: var(--app-plum) !important; }
+.graphic-viewer {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(18, 30, 24, 0.72);
+}
+.graphic-viewer.hidden { display: none; }
+.graphic-viewer__frame {
+    position: relative;
+    max-width: 90vw;
+    max-height: 90vh;
+    padding: 12px;
+    background: #ffffff;
+    border-radius: var(--app-radius);
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+}
+.graphic-viewer__frame img {
+    display: block;
+    width: calc(90vw - 24px);
+    height: calc(85vh - 24px);
+    object-fit: contain;
+}
+.graphic-viewer__close {
+    position: absolute;
+    top: -14px;
+    right: -14px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    font-size: 1.3rem;
+    line-height: 1;
+    border-radius: 50%;
+    background: var(--app-plum) !important;
+    color: #ffffff !important;
+    border: 2px solid #ffffff !important;
+    cursor: pointer;
+}
+.header > .right:empty { display: none !important; }
+
+/* Run progress: a plain bar and a list of stages split by thin rules, inside the
+   settings card, with no boxes of its own. */
+#loading,
+#advancedLoading,
+#automlLoading {
+    background: transparent !important;
+    border: 0 !important;
+    border-top: 1px solid var(--app-hairline) !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 12px 0 0 !important;
+    margin-top: 14px !important;
+}
+.progress-container { background: transparent !important; box-shadow: none !important; padding: 0 !important; border: 0 !important; }
+.progress-overall {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 0 10px !important;
+    margin: 0 !important;
+}
+.progress-overall h3 { margin: 0 0 6px !important; font-size: 0.95rem !important; border: 0 !important; padding: 0 !important; }
+.progress-bar-container { height: 8px !important; border-radius: 4px !important; background: var(--app-hairline) !important; }
+.progress-bar { height: 8px !important; border-radius: 4px !important; background: var(--app-plum) !important; }
+.progress-time { font-size: 0.85rem !important; color: var(--app-muted) !important; margin-top: 4px !important; }
+.progress-stages { gap: 0 !important; margin-top: 4px !important; }
+.progress-stage {
+    background: transparent !important;
+    border: 0 !important;
+    border-top: 1px solid var(--app-hairline) !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 6px 0 !important;
+    margin: 0 !important;
+}
+.progress-stage-header { gap: 8px !important; font-size: 0.92rem !important; }
+.progress-stage-name { font-weight: 600 !important; }
+.progress-stage-icon { width: 16px !important; text-align: center; color: var(--app-muted) !important; animation: none !important; }
+.progress-stage.completed .progress-stage-icon { color: var(--app-accent) !important; }
+.progress-stage.running .progress-stage-icon { color: var(--app-plum) !important; }
+.progress-stage-percent { color: var(--app-muted) !important; font-weight: 400 !important; }
+.progress-stage.running .progress-stage-percent { color: var(--app-plum) !important; font-weight: 600 !important; }
+.progress-stage-message { margin: 2px 0 0 24px !important; font-size: 0.82rem !important; font-style: normal !important; color: var(--app-muted) !important; }
+
+/* Stop buttons: a plain outlined button beside Run, no back arrow. */
+#stopSimpleButton, #stopAutomlButton, #stopAdvancedButton {
+    padding: 6px 14px !important;
+    font-size: 0.9rem !important;
+    color: #8a2a2a !important;
+    border: 1px solid #c9a3a3 !important;
+    background: var(--app-panel) !important;
+}
+#stopSimpleButton::before, #stopAutomlButton::before, #stopAdvancedButton::before { display: none !important; }
+.progress-headline { margin: 0 0 8px; font-weight: 600; color: var(--app-plum); }
+#automlLoading .progress-container,
+#advancedLoading .progress-container,
+#loading .progress-container { margin: 0 !important; max-width: 720px; }
+
+/* Labels in the AutoML settings list carry the weight; values stay plain. */
+.settings-list dt {
+    font-weight: 600;
+    color: var(--app-heading);
+}
+.settings-list dd {
+    font-weight: 400;
+}
+
+/* Rail: a title over the summary of choices, set apart from the page list. */
+.narrative-nav .narrative-next {
+    margin-bottom: 18px;
+}
+#narrativeDataPanel {
+    margin-top: 10px;
+}
+.narrative-rail-title {
+    margin: 0 0 8px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--app-hairline);
+    font-size: 1.05rem;
+    font-weight: 700;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--app-heading);
+}
+
+/* Data Exploration: Evaluate alone on its line, both downloads together on the
+   line under it, in the compact download style used on Modeling. */
+.narrative-views .corr-actions .corr-downloads:not(:empty) {
+    flex: 1 0 100%;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+}
+.narrative-views .corr-downloads .export-button {
+    margin: 0 !important;
+    padding: 4px 10px !important;
+    height: auto !important;
+    font-size: 0.85rem !important;
+    white-space: nowrap;
+}
+
+/* Model settings: "More options" opens with an expand link like Model
+   Preprocessing, not a switch. The checkbox stays (the request reads it) and
+   keeps keyboard focus; only its drawing changes. */
+.narrative-views .nonreqHyperparams > div:first-child:has(> br:only-child) { display: none; }
+.narrative-views .nonreqHyperparams .toggle-container { margin: 8px 0 4px; gap: 8px; }
+.narrative-views .nonreqHyperparams .optional-param-label { font-weight: 400; font-size: 0.92em; }
+.narrative-views .nonreqHyperparams .switch {
+    width: auto;
+    height: auto;
+    transform: none;
+}
+.narrative-views .nonreqHyperparams .switch input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+}
+.narrative-views .nonreqHyperparams .slider {
+    position: static;
+    display: inline;
+    background: none;
+    border-radius: 0;
+    transition: none;
+    font-size: 0.85em;
+    font-weight: 600;
+    color: var(--app-accent);
+    text-decoration: underline;
+}
+.narrative-views .nonreqHyperparams .slider::before {
+    content: "expand \25B8";
+    position: static;
+    width: auto;
+    height: auto;
+    background: none;
+    border-radius: 0;
+    transform: none !important;
+    transition: none;
+}
+.narrative-views .nonreqHyperparams .switch input:checked + .slider { background: none; }
+.narrative-views .nonreqHyperparams .switch input:checked + .slider::before { content: "collapse \25BE"; }
+.narrative-views .nonreqHyperparams .switch input:focus-visible + .slider { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+
+/* Plain notes read as text, like the rest of the page. Only a warning keeps the
+   tinted box, and its text opens with "Warning:". */
+#inferenceNotes .run-note:not(.run-note-warn):not(.run-note-block),
+#computerCheckLine.check-pass {
+    padding: 0;
+    border: 0;
+    background: none;
+}
+body.dark-mode #inferenceNotes .run-note:not(.run-note-warn):not(.run-note-block),
+body.dark-mode #computerCheckLine.check-pass { background: none; }
+
+/* Inference: Predictions CSV in the compact download style. */
+.narrative-views .inference-actions .predictionresultButton {
+    min-width: 0;
+    width: auto;
+    padding: 4px 10px !important;
+    font-size: 0.85rem !important;
+    height: auto !important;
+    white-space: nowrap;
+}
+.graphic-expand svg { width: 14px !important; height: 14px !important; flex: none; }
+.narrative-views .inference-actions > button.secondary-button {
+    padding: 4px 10px;
+    font-size: 0.85rem;
+    height: auto;
+}
+.settings-list dt { color: var(--app-ink); }
+
+/* Run buttons: room between the label and the arrow. */
+.narrative-views .processButton,
+.narrative-views .processButton.processButton--compact { padding-right: 32px !important; }
+
+/* The computer check belongs to Upload. Once a file is loaded it stays only
+   when it warns. */
+.narrative-views .upload-card:has(#redobutton:not(.hidden)) #computerCheckLine.check-pass { display: none; }
+
+/* Pair plot: X and Y share one line. A long column name is cut with an
+   ellipsis in the closed box; the open list shows every name in full. */
+.pairplot-graphic .matrix-heading { flex-wrap: wrap; }
+.pairplot-graphic .matrix-control {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.pairplot-graphic .matrix-control select {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+}
+.narrative-views .mode-select-options { flex-wrap: wrap; row-gap: 4px; }
+/* The empty-state line under Hyperparameters goes once a model's fields show. */
+#advancedOptimizationForm:has([id^="advanced"][id$="Fields"]:not(.hidden)) .advanced-hyper-empty { display: none; }
+/* "More options" reads as a control. */
+.narrative-views .nonreqHyperparams .optional-param-label { font-weight: 600; font-size: 0.95em; color: var(--app-heading); }
+.narrative-views .nonreqHyperparams .slider { font-size: 0.92em; font-weight: 700; }
+.narrative-views .mode-select-options { flex-wrap: nowrap; }
+
+/* Documentation: "Contents" in the same face and case as the section titles. */
+.documentation .doc-toc .doc-toc-title {
+    font-family: inherit;
+    text-transform: none;
+    letter-spacing: normal;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--app-heading);
+}
+
+/* Documentation prose: justified, with hyphenation so lines do not open wide gaps. */
+.documentation p,
+.documentation li,
+.documentation dd,
+.documentation figcaption {
+    text-align: justify;
+    hyphens: auto;
+    -webkit-hyphens: auto;
+}
+.documentation .doc-toc li,
+.documentation table p { text-align: left; hyphens: manual; }
+
+/* Documentation disclaimer: plain text like the rest of the page, no box or rule. */
+.documentation .caution-note,
+.documentation *:has(> .caution-note) {
+    border: 0 !important;
+    background: none !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+}
+.documentation .caution-note { color: inherit; }
+.documentation .caution-note, .documentation .caution-note strong { color: var(--app-ink) !important; }
+
+/* Welcome: the axe logo has empty space on its left, so the logo and title read
+   off-centre over the tagline and buttons. Shift the pair to the optical centre. */
+.welcome-header > div { transform: translateX(-20px); }
+.detection-limit-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.detection-limit-line select { width: auto; max-width: 240px; }
+
+/* Rail foot: restart and bug report, quiet text buttons under the selections. */
+.narrative-rail-foot {
+    display: flex;
+    gap: 14px;
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid var(--app-hairline);
+}
+.narrative-rail-foot .rail-foot-button {
+    padding: 0;
+    background: none !important;
+    border: 0;
+    color: var(--app-muted) !important;
+    font-size: 0.88rem;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+}
+.narrative-rail-foot .rail-foot-button:hover { color: var(--app-plum) !important; }

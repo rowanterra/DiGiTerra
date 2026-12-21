@@ -15,7 +15,8 @@
             return;
         }
         (STATUS_CLASS[data.status] || 'check-pass').split(' ').forEach((c) => el.classList.add(c));
-        el.textContent = data.line;
+        const warn = data.status === 'warn' || data.status === 'fail';
+        el.textContent = warn && !/^warning/i.test(data.line) ? `Warning: ${data.line}` : data.line;
     }
 
     function loadComputerLine() {

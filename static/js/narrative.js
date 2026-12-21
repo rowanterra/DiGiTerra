@@ -136,6 +136,7 @@ function narrativeBuildShell() {
     rail.innerHTML = `
         <nav class="narrative-nav" id="narrativeNav" aria-label="Main navigation"></nav>
         <section class="narrative-panel" id="narrativeDataPanel">
+            <h2 class="narrative-rail-title">Selections</h2>
             <div class="narrative-panel-head">
                 <h3>Data</h3>
                 <span class="narrative-count" id="narrativeDataCount">0</span>
@@ -144,7 +145,15 @@ function narrativeBuildShell() {
                 <p class="narrative-empty">No data loaded.</p>
             </div>
         </section>
+        <div class="narrative-rail-foot">
+            <button type="button" class="rail-foot-button" id="railRestartButton">Restart</button>
+            <a class="rail-foot-button" id="railReportBug" href="${BUG_REPORT_URL}" target="_blank" rel="noopener">Report a bug</a>
+        </div>
     `;
+    rail.querySelector('#railRestartButton').addEventListener('click', () => {
+        if (typeof openResetPopup === 'function') openResetPopup();
+    });
+    prefillBugReport(rail.querySelector('#railReportBug'));
 
     const views = document.createElement('div');
     views.id = 'narrativeViews';
@@ -182,6 +191,26 @@ function narrativeBuildShell() {
  * and bound a click handler to each, and setActiveTab still writes to those same
  * nodes. Documentation goes last, in its own group.
  */
+/* Report a bug opens the repository's bug form with the version and system
+   filled in. Nothing from the uploaded data goes into the link. */
+const BUG_REPORT_URL = 'https://github.com/rowanterra/DiGiTerra/issues/new?template=bug_report.yml';
+function prefillBugReport(link) {
+    if (!link || typeof fetch !== 'function') return;
+    fetch(withApiRoot('/system-check'))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((info) => {
+            if (!info) return;
+            const params = new URLSearchParams();
+            if (info.version) params.set('version', info.version);
+            const platform = [info.system, info.machine, info.python ? `Python ${info.python}` : '']
+                .filter(Boolean).join(', ');
+            if (platform) params.set('platform', platform);
+            const extra = params.toString();
+            if (extra) link.href = `${BUG_REPORT_URL}&${extra}`;
+        })
+        .catch(() => {});
+}
+
 function narrativeMoveNav() {
     const nav = document.getElementById('narrativeNav');
     if (!nav || nav.childElementCount) return;
@@ -495,7 +524,7 @@ function narrativeChoicesHtml() {
         if (!rows.length) return;
         html += `<li class="narrative-choice-page">${escapeHtml(page.label)}</li>`;
         rows.forEach(({ it, value }) => {
-            html += `<li><strong>${escapeHtml(it.name)}</strong> ${escapeHtml(value)}<button type="button" class="narrative-choice-change" data-tab="${page.tab}" data-ids="${(typeof it.ids === 'function' ? it.ids() : it.ids).join(',')}">change</button></li>`;
+            html += `<li><strong>${escapeHtml(it.name)}</strong> ${escapeHtml(value)}<button type="button" class="narrative-choice-change" data-tab="${page.tab}" data-ids="${(typeof it.ids === 'function' ? it.ids() : it.ids).join(',')}">edit</button></li>`;
         });
     });
     return html ? `<ul class="narrative-choices" aria-label="Choices for this run">${html}</ul>` : '';

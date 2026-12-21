@@ -15,8 +15,11 @@
         var btn = document.getElementById('themeToggle');
         if (btn) {
             btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
-            btn.textContent = dark ? 'Light mode' : 'Dark mode';
+            // A sun in the dark theme and a moon in the light one: each shows the
+            // theme a click switches to. The label carries the words.
+            btn.textContent = dark ? '\u2600\uFE0E' : '\u263E\uFE0E';
             btn.title = dark ? 'Switch to the light theme' : 'Switch to the dark theme';
+            btn.setAttribute('aria-label', btn.title);
         }
     }
     apply(stored() === 'dark');
