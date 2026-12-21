@@ -6636,3 +6636,11 @@ body.dark-mode #computerCheckLine.check-pass { background: none; }
     cursor: pointer;
 }
 .narrative-rail-foot .rail-foot-button:hover { color: var(--app-plum) !important; }
+
+/* Message beside the detection-limit rule when Continue is pressed with no rule chosen. */
+.detection-limit-error {
+    display: block;
+}
+.detection-limit-error:empty {
+    display: none;
+}

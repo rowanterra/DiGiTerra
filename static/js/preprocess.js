@@ -123,9 +123,18 @@ async function handlePreprocessFormSubmit(e) {
         if (window.uploadDetectionLimitCount > 0) {
             const rule = document.getElementById('preprocessDetectionLimitRule')?.value || '';
             if (!rule) {
-                const target = stratErrorDiv || errorDiv;
-                if (target) showError(target, 'Select a rule for values below a detection limit.', false);
-                document.getElementById('preprocessDetectionLimitRule')?.focus();
+                // The message goes beside the select. The split panel, which has the
+                // other messages of this step, can be collapsed and out of view.
+                const ruleSelect = document.getElementById('preprocessDetectionLimitRule');
+                const ruleError = document.getElementById('preprocessDetectionLimitError');
+                const message = 'Select a rule for values below a detection limit.';
+                if (ruleError) ruleError.textContent = message;
+                else if (stratErrorDiv || errorDiv) showError(stratErrorDiv || errorDiv, message, false);
+                if (ruleSelect) {
+                    ruleSelect.setAttribute('aria-invalid', 'true');
+                    ruleSelect.scrollIntoView({ block: 'center' });
+                    ruleSelect.focus();
+                }
                 return;
             }
             requestData.detectionLimitRule = rule;
@@ -1841,10 +1850,16 @@ function detectionLimitLine() {
             <option value="limit">Replace with the limit</option>
             <option value="zero">Replace with 0</option>
             <option value="text">Do not replace</option>
-        </select>`;
+        </select>
+        <span id="preprocessDetectionLimitError" class="detection-limit-error error-message" role="alert"></span>`;
     const select = line.querySelector('select');
+    select.setAttribute('aria-describedby', 'preprocessDetectionLimitError');
     select.value = keep;
     if (!select.value) select.selectedIndex = 0;
+    select.addEventListener('change', () => {
+        line.querySelector('#preprocessDetectionLimitError').textContent = '';
+        select.removeAttribute('aria-invalid');
+    });
     return line;
 }
 
