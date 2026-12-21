@@ -60,6 +60,23 @@ def interval_bounds(conformal, values, width):
 
 
 _ACTIVE: ContextVar = ContextVar("digiterra_conformal", default=None)
+# The count of test rows of the last run that had too few rows for an interval, or None.
+_SHORTFALL: ContextVar = ContextVar("digiterra_conformal_shortfall", default=None)
+
+
+def min_validation_rows(alpha: float = ALPHA) -> int:
+    """The fewest residuals that support a (1 - alpha) interval: 9 for alpha 0.1.
+
+    With n residuals the widest interval the method can state is the largest
+    residual, and its coverage is n / (n + 1). That value reaches 1 - alpha at
+    n = 1 / alpha - 1.
+    """
+    return int(np.ceil(1.0 / alpha - 1.0 - 1e-9))
+
+
+def get_conformal_shortfall() -> int | None:
+    """Test-row count of the last fit that was below min_validation_rows, else None."""
+    return _SHORTFALL.get()
 
 
 def set_conformal(value: Conformal | None) -> None:
@@ -78,6 +95,7 @@ def fit_conformal(y_true, y_pred, alpha: float = ALPHA, scale: str = "linear") -
     Returns None rather than raising, since a run must not fail because an interval
     could not be measured.
     """
+    _SHORTFALL.set(None)
     try:
         truth = y_true if isinstance(y_true, pd.DataFrame) else pd.DataFrame(y_true)
         pred = y_pred if isinstance(y_pred, pd.DataFrame) else pd.DataFrame(y_pred)
@@ -94,6 +112,10 @@ def fit_conformal(y_true, y_pred, alpha: float = ALPHA, scale: str = "linear") -
             residual = np.abs(truth_i - pred_i)
             residual = residual[np.isfinite(residual)]
             if residual.size == 0:
+                continue
+            if residual.size < min_validation_rows(alpha):
+                # Too few rows for the stated coverage. No interval is reported.
+                _SHORTFALL.set(int(residual.size))
                 continue
             # The finite-sample correction: the rank that holds the guarantee for n
             # validation rows rather than the plain quantile of the sample.

@@ -1,9 +1,40 @@
 """Outlier detection and handling utilities for DiGiTerra."""
 
+from contextvars import ContextVar
+
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import IsolationForest
 from sklearn.neighbors import LocalOutlierFactor
+
+# The capping bounds of the last call, for the pipeline to store with the model.
+_CAP_BOUNDS: ContextVar = ContextVar("digiterra_cap_bounds", default=None)
+
+
+def get_cap_bounds() -> dict | None:
+    """Bounds that the last capping call applied: {"lower": {column: value}, "upper": {column: value}}."""
+    return _CAP_BOUNDS.get()
+
+
+def apply_cap_bounds(frame: pd.DataFrame, bounds: dict | None) -> tuple[pd.DataFrame, int]:
+    """Clip frame to stored capping bounds. Return the clipped frame and the count of changed cells.
+
+    Inference calls this with the bounds of the training run, so a new row gets the
+    same limits as the training and test rows.
+    """
+    if not bounds:
+        return frame, 0
+    columns = [c for c in bounds.get("lower", {}) if c in frame.columns]
+    if not columns:
+        return frame, 0
+    lower = pd.Series({c: bounds["lower"][c] for c in columns}, dtype=float)
+    upper = pd.Series({c: bounds["upper"][c] for c in columns}, dtype=float)
+    out = frame.copy()
+    values = out[columns].astype(float)
+    clipped = values.clip(lower=lower, upper=upper, axis=1)
+    changed = int(((clipped != values) & values.notna()).to_numpy().sum())
+    out[columns] = clipped
+    return out, changed
 
 
 def _is_binary(col: pd.Series) -> bool:
@@ -34,6 +65,7 @@ def apply_outlier_handling(
         Tuple of (X_train_processed, X_test_processed, outlier_mask)
         outlier_mask is True for inliers, False for outliers
     """
+    _CAP_BOUNDS.set(None)
     if method == "none" or method is None:
         return X_train, X_test, np.ones(len(X_train), dtype=bool)
 
@@ -108,6 +140,12 @@ def apply_outlier_handling(
         upper_bound = upper_bound.drop([c for c in upper_bound.index if c not in spread], errors="ignore")
         X_train_processed = X_train.copy()
         X_train_processed[spread] = X_train_processed[spread].clip(lower=lower_bound, upper=upper_bound, axis=1)
+        _CAP_BOUNDS.set(
+            {
+                "lower": {str(c): float(lower_bound[c]) for c in spread},
+                "upper": {str(c): float(upper_bound[c]) for c in spread},
+            }
+        )
 
         X_test_processed = X_test.copy()
         X_test_processed[spread] = X_test_processed[spread].clip(lower=lower_bound, upper=upper_bound, axis=1)

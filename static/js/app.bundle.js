@@ -8418,11 +8418,15 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
    It appears only after a run has finished, because before that there is no model to
    apply and the button would lead to a page that refuses. */
 function showInferenceForward() {
-    const panels = ['NumericResultDiv', 'ClusterResultDiv', 'ClassifierResultDiv']
+    // The Simple, Advanced and AutoML modes each have their own result panels.
+    const panels = ['', 'Advanced', 'AutoML'].flatMap(
+        (mode) => ['NumericResultDiv', 'ClusterResultDiv', 'ClassifierResultDiv'].map((name) => mode + name))
     for (const id of panels) {
         const panel = document.getElementById(id)
-        if (!panel || panel.classList.contains('hidden')) continue
+        if (!panel || panel.classList.contains('hidden') || panel.closest('.hidden')) continue
         if (panel.querySelector('.results-forward')) return
+        // One button on the page: a button of an earlier run in another panel is removed.
+        document.querySelectorAll('.results-forward').forEach((old) => old.remove())
         const wrap = document.createElement('div')
         wrap.className = 'results-forward'
         const button = document.createElement('button')
@@ -9267,6 +9271,7 @@ predictionForm.addEventListener('submit', async (e) => {
             showApplicabilityLine(data.applicability_summary)
             showUncertaintyLine(data.uncertainty_summary)
             showDetectionLimitLine(data.detection_limits_note)
+            showCappingLine(data.outlier_capping_note)
             if (data.model_type !== 'cluster') showCheckBlock(data.check)
             // The example rows were drawn from a known species each, so the page can
             // say how many came back the way they were drawn. Only for those rows:
@@ -9529,6 +9534,17 @@ function showDetectionLimitLine(note) {
     if (!host) return
     const line = document.createElement('span')
     line.id = 'detectionLimitSummary'
+    line.textContent = String(note)
+    host.appendChild(line)
+}
+
+/** One line when outlier capping of the training run limited values in the new rows. */
+function showCappingLine(note) {
+    if (!note) return
+    const host = inferenceNoteHost()
+    if (!host) return
+    const line = document.createElement('span')
+    line.id = 'outlierCappingSummary'
     line.textContent = String(note)
     host.appendChild(line)
 }

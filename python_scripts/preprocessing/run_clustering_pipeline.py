@@ -22,7 +22,7 @@ from python_scripts.plotting.bundles import export_plots
 from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.preprocessing.applicability import record_applicability, set_applicability
-from python_scripts.preprocessing.outlier_handling import apply_outlier_handling
+from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, get_cap_bounds
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
 from python_scripts.preprocessing.uncertainty import set_conformal
 from python_scripts.preprocessing.utilities import _scale_pairs, get_feature_names, make_preprocessor
@@ -482,6 +482,8 @@ def run_clustering(
         model._digiterra_raw_features = X_train_raw.columns.tolist()
         model._digiterra_feature_names = X_train_t.columns.tolist()
         model._digiterra_model_features = X_train_s.columns.tolist()
+        # Capping bounds of the run. Inference clips new rows to the same bounds.
+        model._digiterra_cap_bounds = get_cap_bounds() if outlier_method != "none" and outlier_action == "cap" else None
     except Exception:
         logger.debug("Could not attach inference artifacts to clustering model", exc_info=True)
 

@@ -163,6 +163,7 @@ predictionForm.addEventListener('submit', async (e) => {
             showApplicabilityLine(data.applicability_summary)
             showUncertaintyLine(data.uncertainty_summary)
             showDetectionLimitLine(data.detection_limits_note)
+            showCappingLine(data.outlier_capping_note)
             if (data.model_type !== 'cluster') showCheckBlock(data.check)
             // The example rows were drawn from a known species each, so the page can
             // say how many came back the way they were drawn. Only for those rows:
@@ -425,6 +426,17 @@ function showDetectionLimitLine(note) {
     if (!host) return
     const line = document.createElement('span')
     line.id = 'detectionLimitSummary'
+    line.textContent = String(note)
+    host.appendChild(line)
+}
+
+/** One line when outlier capping of the training run limited values in the new rows. */
+function showCappingLine(note) {
+    if (!note) return
+    const host = inferenceNoteHost()
+    if (!host) return
+    const line = document.createElement('span')
+    line.id = 'outlierCappingSummary'
     line.textContent = String(note)
     host.appendChild(line)
 }

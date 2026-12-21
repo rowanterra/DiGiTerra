@@ -7,6 +7,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Found by an audit of 2026-12-19 that trained probe files through the training function and laid the figures of three runs side by side. Regression tests are in `tests/unit/test_fixes_2026_12_19.py`.
 
+### Fixed
+
+Found by two external audits of 2026-12-21. Regression tests are in `tests/unit/test_audit_fixes_2026_12_21.py`, and the one-at-a-time test is `scripts/oat/oat_e2_audit_fixes.py` with the plan `scripts/oat/E2_PLAN.txt`.
+
+- AutoML compares the candidate models on the training rows of the run. The comparison used every row, so the test rows had a part in the choice of the model. The comparison record states the row counts.
+- The AutoML comparison encodes the category columns that the run encodes, and a time-ordered run compares on time-ordered folds.
+- Outlier capping is stored with the model, and Inference and `scripts/score_bundle.py` limit the feature values of new rows to the same bounds. The response states the count of limited values.
+- A time-ordered run tunes hyperparameters on time-ordered folds. The group labels of a grouped run follow outlier removal, so the search keeps grouped folds.
+- A grouped split selects the draw whose share of test rows is nearest the requested test size. With groups of unequal size the share of rows was far from the request.
+- The zero rule "All columns" with row removal removes a row that has a 0 in a numeric column. The rule kept every row that had one nonzero cell.
+- A log transform stops when the zero rule would replace target values of 0. A run without the log transform reports the count of replaced target values as a warning.
+- New rows follow the detection-limit rule of the training file in every feature column. The rule is in the bundle, so an imported bundle and `scripts/score_bundle.py` apply the rule. The guided page has the rule selector.
+- A test set with fewer than 9 rows gives no prediction interval, and a warning states the reason. The interval was the largest residual and was labeled 90%.
+- Cross-validation applies the target transform to a run with several targets. A warning states when the folds leave out feature selection or outlier handling, and the workbook states that the folds use every row.
+- `predictions.csv` and `predictions.xlsx` write a text cell that starts with `=`, `+`, `-`, or `@` with a leading apostrophe, so a spreadsheet program does not read the cell as a formula. A signed number is unchanged.
+- A warning reports a predicted value that the conversion from the logarithm limited to 1e300 or 1e-300.
+- The progress line of cross-validation names grouped or time-ordered folds when the run used them.
+- `README.md` and `docs/BUILD_INSTRUCTIONS.md` state the system requirements of the desktop window (WebView2 on Windows, GTK 3 and WebKit2GTK on Linux). `docs/SECURITY_REVIEW.md` and the Werkzeug version in the paper match the code.
+
 ### Changed
 
 - The prediction column of a run with one target has the name of the target, `Predicted_<target>`, in `predictions.csv` and in the `/predict` response. The name was `Predicted_Target`. A cluster model writes `Predicted_Cluster`. A script that reads `Predicted_Target` needs the new name.

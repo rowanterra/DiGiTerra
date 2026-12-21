@@ -2,7 +2,7 @@
 
 Purpose  Change one new setting at a time from a base case and record every output,
          with base-run controls, a negative control and stated expected responses.
-         The plan is PLAN.txt, written before the first run.
+         The plan is scripts/oat/E1_PLAN.txt, written before the first run.
 Input    A checkout of rowanterra/DiGiTerra (branch updates-2026-12-18) and its Python
          environment. The data files are made by this script with a fixed seed.
 Test     The program runs through its routes (/upload, /preprocess, /process, /predict,
@@ -696,7 +696,7 @@ def main():
     lines = [
         f"E1 RESULT. OAT test of the DiGiTerra features of 2026-12-19. Written {utc()}.",
         f"Program: commit {commit}{' (working tree changed)' if dirty else ''}. Python {env['python']}, scikit-learn {env['scikit_learn']}, {env['platform']}.",
-        f"Data: E1_sites.csv md5 {env['E1_sites_md5']}, E1_new_rows.csv md5 {env['E1_new_rows_md5']}. Plan: PLAN.txt.",
+        f"Data: E1_sites.csv md5 {env['E1_sites_md5']}, E1_new_rows.csv md5 {env['E1_new_rows_md5']}. Plan: scripts/oat/E1_PLAN.txt.",
         f"Cases: {len(DESIGN)} in design.csv. Values: values.csv. Changes per case: comparison.csv. Responses: E1_response_data.csv.",
         "",
         "RUN VOID. A control failed, so no response below is a result." if not controls_ok else "Controls passed.",

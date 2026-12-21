@@ -24,10 +24,10 @@ from python_scripts.preprocessing.baseline import regression_baseline
 from python_scripts.preprocessing.evaluate_by_quantile import evaluate_by_quantile
 from python_scripts.preprocessing.feature_selection import apply_feature_selection
 from python_scripts.preprocessing.hyperparameter_search import _estimate_param_combinations, apply_hyperparameter_search
-from python_scripts.preprocessing.outlier_handling import apply_outlier_handling
+from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, get_cap_bounds
 from python_scripts.preprocessing.repairs import note_repair
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
-from python_scripts.preprocessing.splitting import get_split_plan, split_indices
+from python_scripts.preprocessing.splitting import get_split_plan, keep_train_groups, split_indices
 from python_scripts.preprocessing.target_transform import LogTarget
 from python_scripts.preprocessing.uncertainty import record_conformal, set_conformal
 from python_scripts.preprocessing.utilities import (
@@ -420,6 +420,7 @@ def run_regression(
                 )
             # Filter y_train_fit using outlier_mask (works for both 1D and 2D arrays)
             y_train_fit = y_train_fit[outlier_mask]
+            keep_train_groups(outlier_mask)
             train_indices_kept = X_train_s.index  # Update indices to match remaining samples
         n_outliers = (~outlier_mask).sum() if hasattr(outlier_mask, "sum") else len(outlier_mask) - outlier_mask.sum()
         original_sample_count = len(outlier_mask)
@@ -980,6 +981,8 @@ def run_regression(
         model._digiterra_raw_features = X_train.columns.tolist()
         model._digiterra_feature_names = X_train_t.columns.tolist()
         model._digiterra_model_features = X_train_s.columns.tolist()
+        # Capping bounds of the run. Inference clips new rows to the same bounds.
+        model._digiterra_cap_bounds = get_cap_bounds() if outlier_method != "none" and outlier_action == "cap" else None
     except Exception:
         logger.debug("Could not attach inference artifacts to regression model", exc_info=True)
 

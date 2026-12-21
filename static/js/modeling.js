@@ -3740,11 +3740,15 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
    It appears only after a run has finished, because before that there is no model to
    apply and the button would lead to a page that refuses. */
 function showInferenceForward() {
-    const panels = ['NumericResultDiv', 'ClusterResultDiv', 'ClassifierResultDiv']
+    // The Simple, Advanced and AutoML modes each have their own result panels.
+    const panels = ['', 'Advanced', 'AutoML'].flatMap(
+        (mode) => ['NumericResultDiv', 'ClusterResultDiv', 'ClassifierResultDiv'].map((name) => mode + name))
     for (const id of panels) {
         const panel = document.getElementById(id)
-        if (!panel || panel.classList.contains('hidden')) continue
+        if (!panel || panel.classList.contains('hidden') || panel.closest('.hidden')) continue
         if (panel.querySelector('.results-forward')) return
+        // One button on the page: a button of an earlier run in another panel is removed.
+        document.querySelectorAll('.results-forward').forEach((old) => old.remove())
         const wrap = document.createElement('div')
         wrap.className = 'results-forward'
         const button = document.createElement('button')

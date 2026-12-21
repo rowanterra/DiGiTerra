@@ -22,9 +22,9 @@ from python_scripts.preprocessing.applicability import record_applicability, set
 from python_scripts.preprocessing.baseline import classification_baseline
 from python_scripts.preprocessing.feature_selection import apply_feature_selection
 from python_scripts.preprocessing.hyperparameter_search import apply_hyperparameter_search
-from python_scripts.preprocessing.outlier_handling import apply_outlier_handling
+from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, get_cap_bounds
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
-from python_scripts.preprocessing.splitting import get_split_plan, split_indices
+from python_scripts.preprocessing.splitting import get_split_plan, keep_train_groups, split_indices
 from python_scripts.preprocessing.uncertainty import set_conformal
 from python_scripts.preprocessing.utilities import (
     _scale_pairs,
@@ -262,6 +262,7 @@ def run_classification(
         # Update y_train if outliers were removed
         if outlier_action == "remove":
             y_train = y_train[outlier_mask]
+            keep_train_groups(outlier_mask)
             if y_train_int is not None:
                 y_train_int = y_train_int.loc[outlier_mask]
         n_outliers = int((~outlier_mask).sum())
@@ -442,6 +443,8 @@ def run_classification(
         model._digiterra_raw_features = X_train.columns.tolist()
         model._digiterra_feature_names = X_train_t.columns.tolist()
         model._digiterra_model_features = X_train_s.columns.tolist()
+        # Capping bounds of the run. Inference clips new rows to the same bounds.
+        model._digiterra_cap_bounds = get_cap_bounds() if outlier_method != "none" and outlier_action == "cap" else None
         if int_to_label is not None:
             model._digiterra_int_to_label = int_to_label
     except Exception:

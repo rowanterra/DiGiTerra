@@ -28,17 +28,29 @@ from python_scripts.helpers import (
 from python_scripts.model_registry import CLUSTER_MODELS, MODEL_REGISTRY, get_model_kwargs
 from python_scripts.preprocessing.applicability import get_applicability, set_applicability
 from python_scripts.preprocessing.detection_limits import describe as describe_detection_limits
-from python_scripts.preprocessing.guardrails import log_back_transform_finding, overfit_finding, run_guardrails
+from python_scripts.preprocessing.guardrails import (
+    Finding,
+    log_back_transform_finding,
+    overfit_finding,
+    run_guardrails,
+)
 from python_scripts.preprocessing.progress_tracker import get_tracker, set_result
 from python_scripts.preprocessing.repairs import start_repairs
 from python_scripts.preprocessing.split_fill import FillPlan, reset_fill_plan, set_fill_plan
 from python_scripts.preprocessing.splitting import SplitPlan, reset_split_plan, set_split_plan
 from python_scripts.preprocessing.target_transform import (
     check_positive_target,
+    limited_count,
     parse_target_transform,
+    reset_limited_count,
     target_scaler_kind,
 )
-from python_scripts.preprocessing.uncertainty import get_conformal, set_conformal
+from python_scripts.preprocessing.uncertainty import (
+    get_conformal,
+    get_conformal_shortfall,
+    min_validation_rows,
+    set_conformal,
+)
 from python_scripts.reporting.bundle import build_manifest, serialized_size, write_run_record
 
 DEFAULT_CV_FOLDS = 5
@@ -463,6 +475,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             "drop_zero": drop_zero,
             "zero_handle": zero_handle,
             "useTransformer": useTransformer,
+            # The detection-limit rule of the training file. Inference and
+            # scripts/score_bundle.py apply the rule to the feature columns of new rows.
+            "detection_limit_rule": (store.get("detection_limits") or {}).get("rule"),
         }
 
         tracker.update_stage("data_preprocessing", "running", 30, "Preparing features and targets...")
@@ -565,6 +580,20 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # its training split, so test rows never inform a training value. Constant fills
         # and row drops still happen here.
         fill_plan = FillPlan()
+        # Zeros in a target column that the zero setting will replace with another value.
+        # The count is taken before the replacement, for a warning and for the log check.
+        target_zeros_replaced = 0
+        _zero_setting = str(zero_handle).strip().lower()
+        if drop_zero in ("target", "indicatorAndTarget", "all") and _zero_setting not in (
+            "none",
+            "drop",
+            "",
+            "0",
+            "0.0",
+        ):
+            for _name in predictor_names:
+                if _name in df.columns and pd.api.types.is_numeric_dtype(df[_name]):
+                    target_zeros_replaced += int((df[_name] == 0).sum())
         df = preprocess_data(
             df=df,
             target_cols=predictor_names,
@@ -578,6 +607,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         )
         fill_plan_token = set_fill_plan(fill_plan)
         split_plan_token = set_split_plan(split_plan)
+        reset_limited_count()
+        interval_shortfall = None
         run_repairs = start_repairs()
         store["impute_fill_values"] = impute_fills
         store["zero_fill_values"] = {}
@@ -624,6 +655,12 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             if problem_type != "regression":
                 target_transform = "none"
             if target_transform == "log":
+                if target_zeros_replaced:
+                    raise ValueError(
+                        f"The target column has {target_zeros_replaced} values of 0, and the zero setting replaces "
+                        "them with another value. A log transform of a replaced value is not a measurement. "
+                        "Remove the rows with a target of 0, or set Target Transform to None, then train again."
+                    )
                 check_positive_target(y_data, list(y_data.columns))
             y_scaler_kind = target_scaler_kind(scaler, target_transform)
 
@@ -634,43 +671,23 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     rows.append(("Target transform", "log10" if target_transform == "log" else "none"))
                 if problem_type != "cluster":
                     rows.append(("Train/test split", split_plan.note or "Random split."))
+                try:
+                    cv_ran = bool(cv_file)
+                except NameError:
+                    cv_ran = False
+                if cv_ran:
+                    rows.append(
+                        (
+                            "Cross-validation rows",
+                            "Every row of the file, the test rows included. The cross-validation scores are a "
+                            "second estimate on the whole file and are not independent of the test scores.",
+                        )
+                    )
                 limits_note = describe_detection_limits(store.get("detection_limits"))
                 if limits_note:
                     rows.append(("Values below a detection limit", limits_note))
                 return rows
 
-            model_comparison = None
-            if compare_models and problem_type in ("regression", "classification"):
-                from python_scripts.config import VIS_DIR
-                from python_scripts.preprocessing.model_comparison import compare_candidates
-                from python_scripts.preprocessing.utilities import _get_scaler
-
-                tracker.update_stage("model_training", "running", 0, "Comparing candidate models...")
-                model_comparison = compare_candidates(
-                    X_data,
-                    y_data,
-                    problem_type,
-                    _get_scaler(scaler),
-                    seed=seed,
-                    nan_strategy=fill_plan.nan_strategy if fill_plan.nan_columns else None,
-                    out_dir=VIS_DIR,
-                    progress=lambda pct, msg: tracker.update_stage("model_training", "running", pct // 4, msg),
-                    target_transformer=_get_scaler("log:none") if target_transform == "log" else None,
-                    groups=df[split_plan.column] if split_plan.method == "group" else None,
-                )
-                if model_comparison.get("chosen"):
-                    modelName = model_comparison["chosen"]
-                    train_fn, problem_type = MODEL_REGISTRY[modelName]
-                    hyperparameters = {}
-                    nonreq = False
-                    estimator_params = {}
-                model_comparison = {
-                    k: v
-                    for k, v in model_comparison.items()
-                    if k in ("chosen", "chosen_label", "summary", "note", "seeds", "folds")
-                }
-                if (VIS_DIR / "model_comparison.png").exists():
-                    model_comparison["figure"] = "model_comparison.png"
             base = dict(
                 target_variables=predictor_names,
                 train_data=df,
@@ -698,6 +715,65 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             )
             if problem_type == "regression":
                 base["y_scaler_type"] = y_scaler_kind
+            model_comparison = None
+            if compare_models and problem_type in ("regression", "classification"):
+                from python_scripts.config import VIS_DIR
+                from python_scripts.preprocessing.model_comparison import compare_candidates
+                from python_scripts.preprocessing.splitting import SplitProbe
+                from python_scripts.preprocessing.utilities import _get_scaler
+
+                tracker.update_stage("model_training", "running", 0, "Comparing candidate models...")
+                # The candidates are compared on the training rows of the run alone. The
+                # pipeline is called once with a probe plan, which returns the split the
+                # run will use. The test rows have no part in the choice of the model.
+                split_plan.probe = True
+                try:
+                    if problem_type == "regression":
+                        train_fn(modelName, **base, **get_model_kwargs(modelName, {}, False, seed))
+                    else:
+                        train_fn(**base, **get_model_kwargs(modelName, {}, False, seed))
+                    raise RuntimeError("The split of the run was not read before the model comparison.")
+                except SplitProbe as probe:
+                    comparison_rows = X_data.index.intersection(probe.train_index)
+                    n_test_rows = len(probe.test_index)
+                finally:
+                    split_plan.probe = False
+                compare_X, compare_y = X_data.loc[comparison_rows], y_data.loc[comparison_rows]
+                time_order = None
+                if split_plan.method == "time":
+                    time_order = df.loc[comparison_rows, split_plan.column]
+                model_comparison = compare_candidates(
+                    compare_X,
+                    compare_y,
+                    problem_type,
+                    _get_scaler(scaler),
+                    seed=seed,
+                    nan_strategy=fill_plan.nan_strategy if fill_plan.nan_columns else None,
+                    out_dir=VIS_DIR,
+                    progress=lambda pct, msg: tracker.update_stage("model_training", "running", pct // 4, msg),
+                    target_transformer=_get_scaler("log:none") if target_transform == "log" else None,
+                    groups=df[split_plan.column] if split_plan.method == "group" else None,
+                    time_order=time_order,
+                    categorical_cols=transformer_names if useTransformer == "Yes" else None,
+                )
+                if model_comparison.get("chosen"):
+                    modelName = model_comparison["chosen"]
+                    train_fn, problem_type = MODEL_REGISTRY[modelName]
+                    hyperparameters = {}
+                    nonreq = False
+                    estimator_params = {}
+                model_comparison = {
+                    k: v
+                    for k, v in model_comparison.items()
+                    if k in ("chosen", "chosen_label", "summary", "note", "seeds", "folds")
+                }
+                model_comparison["rows"] = int(len(comparison_rows))
+                model_comparison["note"] = (
+                    f"{model_comparison.get('note') or ''} The comparison used the {len(comparison_rows)} training "
+                    f"rows. The {n_test_rows} test rows were not used."
+                ).strip()
+                if (VIS_DIR / "model_comparison.png").exists():
+                    model_comparison["figure"] = "model_comparison.png"
             kwargs = get_model_kwargs(modelName, hyperparameters, nonreq, seed)
             # Advanced-form values whose names are the estimator's own parameters reach
             # the estimator even where the trainer does not read them (LinearSVR dual,
@@ -805,6 +881,15 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             outlier_info = None
 
         cv_file = None
+
+        def _cv_label():
+            """The fold rule that cross-validation used: the split plan replaces the selected type."""
+            if split_plan.method == "group":
+                return f"grouped folds on '{split_plan.column}'"
+            if split_plan.method == "time":
+                return f"time-ordered folds on '{split_plan.column}'"
+            return cross_validation_type
+
         # Use normalized check for cross validation
         cv_summary_data = None
         if cv_enabled:
@@ -840,7 +925,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                         "cross_validation",
                         "completed",
                         100,
-                        f"Cross-validation complete ({cross_validation_type}, {cross_validation_folds} folds)",
+                        f"Cross-validation complete ({_cv_label()}, {cross_validation_folds} folds)",
                     )
                 elif cv_result and not isinstance(cv_result, tuple):
                     # Backward compatibility - old return format
@@ -849,7 +934,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                         "cross_validation",
                         "completed",
                         100,
-                        f"Cross-validation complete ({cross_validation_type}, {cross_validation_folds} folds)",
+                        f"Cross-validation complete ({_cv_label()}, {cross_validation_folds} folds)",
                     )
             elif modelName not in CLUSTER_MODELS:
                 cv_result = run_cross_validation(
@@ -877,7 +962,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                         "cross_validation",
                         "completed",
                         100,
-                        f"Cross-validation complete ({cross_validation_type}, {cross_validation_folds} folds)",
+                        f"Cross-validation complete ({_cv_label()}, {cross_validation_folds} folds)",
                     )
                 elif cv_result and not isinstance(cv_result, tuple):
                     # Backward compatibility - old return format
@@ -886,7 +971,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                         "cross_validation",
                         "completed",
                         100,
-                        f"Cross-validation complete ({cross_validation_type}, {cross_validation_folds} folds)",
+                        f"Cross-validation complete ({_cv_label()}, {cross_validation_folds} folds)",
                     )
 
         ## Classification results
@@ -1195,6 +1280,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         store["applicability"] = get_applicability()
         # The half-width of a 90 percent interval, for a regression run.
         store["conformal"] = get_conformal()
+        interval_shortfall = get_conformal_shortfall()
         # Read once, then cleared. The pipelines clear these on entry as well; doing
         # it on both sides means no record survives the run that made it even when a
         # run raises between the two points.
@@ -1234,7 +1320,47 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # A finding that needs the fitted model: the gap between the training and test scores.
         gap = overfit_finding(result.get("trainscore"), result.get("valscore"), problem_type)
         back = log_back_transform_finding(result.get("trainscore"), result.get("valscore"), target_transform)
-        for finding in (gap, back):
+        no_interval = None
+        if problem_type == "regression" and store.get("conformal") is None and interval_shortfall is not None:
+            no_interval = Finding(
+                "interval_not_measured",
+                "warn",
+                f"No 90% prediction interval is reported. The test set has {interval_shortfall} rows, and a "
+                f"90% interval needs {min_validation_rows()} rows or more. A larger test set gives an interval.",
+            )
+        limited = None
+        if limited_count():
+            limited = Finding(
+                "log_back_transform_limit",
+                "warn",
+                f"The conversion from the logarithm limited {limited_count()} predicted values to 1e300 or 1e-300. "
+                "Such a prediction is outside any measured range.",
+            )
+        cv_scope = None
+        left_out = []
+        if feature_selection_method != "none" and feature_selection_k:
+            left_out.append("feature selection")
+        if outlier_method != "none":
+            left_out.append("outlier handling")
+        if locals().get("cv_file") and left_out:
+            cv_scope = Finding(
+                "cross_validation_scope",
+                "warn",
+                f"The cross-validation folds do not repeat {' and '.join(left_out)}. The cross-validation scores "
+                "are for the model on every feature column and on unchanged rows. The test scores are for the "
+                "complete procedure, so the two sets of scores can differ.",
+            )
+        zeros_note = None
+        if target_zeros_replaced and problem_type != "cluster":
+            zeros_note = Finding(
+                "target_zeros_replaced",
+                "warn",
+                f"The zero setting replaced {target_zeros_replaced} target values of 0 with another value, in the "
+                "training rows and in the test rows. The scores are for the replaced values, not for the measured "
+                "values. The scope Feature columns only leaves the target as measured.",
+                columns=list(predictor_names),
+            )
+        for finding in (gap, back, no_interval, limited, cv_scope, zeros_note):
             if finding is not None:
                 guardrail_report.findings.append(finding)
                 logger.warning("data check %s (%s): %s", finding.code, finding.severity, finding.message)

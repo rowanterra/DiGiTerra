@@ -20,6 +20,8 @@ pip install -r requirements.txt
 | Guided page | `python app.py`, then open http://127.0.0.1:5000/guided |
 | Desktop window | `python desktop_app.py` |
 
+The desktop window is drawn by the web view of the operating system (pywebview). Windows needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes. Linux needs GTK 3, WebKit2GTK, and PyGObject, and `docs/BUILD_INSTRUCTIONS.md` lists the packages. macOS needs no extra package. The two browser commands need none of these.
+
 The guided page has four steps: upload a table, choose the target, train a model, and read the result. Full mode shows additional model and preprocessing options. `docs/SIMPLE_INTERFACE_DESIGN.md` describes the design.
 
 Tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`, or with `make test`. `make check` runs lint, tests, bundle check, and requirements check.
@@ -36,7 +38,7 @@ The prebuilt application contains the Python interpreter and every dependency.
 
 ## Example datasets
 
-`examples/` contains 10 CSV files: 4 for classification (Iris, Penguins, Wine, Breast cancer), 3 for regression (Diabetes, Synthetic, Linnerud), and 3 feature-only copies for clustering. Penguins has categorical columns and missing values. `examples/README.md` lists the column setup for each file.
+`examples/` contains 16 CSV files. Ten are datasets: 4 for classification (Iris, Penguins, Wine, Breast cancer), 3 for regression (Diabetes, Synthetic, Linnerud), and 3 feature-only copies for clustering. Six are the training and new-row files of the welcome screen examples. Penguins has categorical columns and missing values. `examples/README.md` lists the column setup for each file.
 
 ## Documentation
 

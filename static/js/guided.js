@@ -20,6 +20,7 @@
   const HELP = {
     modeGroup: 'Guided uses default settings. Full shows additional model and preprocessing options in the same four steps. The choice is stored in this browser.',
     file: 'A table with one header row. CSV, Excel (.xlsx, .xlsm) and Parquet are read. Nothing is sent anywhere except this server.',
+    detectionLimitRule: 'A laboratory reports a value below its detection limit as text, such as <0.5. Each such value is replaced with a number by this rule, so the column stays numeric. New rows at prediction follow the same rule.',
     target: 'The column the model predicts. A text column or a number with few distinct values is treated as a class. Other numbers are treated as a quantity to regress.',
     predictors: 'Columns used as model inputs. All columns except the target are used unless changed here. Identifier columns and anything that leaks the target should be removed.',
     task: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The page proposes a task from the target column, and a different task can be selected.',
@@ -145,7 +146,7 @@
     const tipId = attachHelp(label || ctl.parentElement, HELP[id], label ? label.textContent.trim() : id, ctl);
     if (tipId) ctl.setAttribute('aria-describedby', tipId);
   }
-  ['file', 'target', 'predictors', 'model', 'splitMethod', 'splitColumn', 'testSize', 'stratify', 'targetTransform', 'scaler', 'dropMissing', 'zeroHandle',
+  ['file', 'detectionLimitRule', 'target', 'predictors', 'model', 'splitMethod', 'splitColumn', 'testSize', 'stratify', 'targetTransform', 'scaler', 'dropMissing', 'zeroHandle',
     'seed', 'sigfig', 'featureSelection', 'featureK', 'outlierMethod', 'cvType', 'cvFolds', 'search', 'runBtn', 'predictFile'].forEach(helpForControl);
   attachHelp(document.querySelector('#modeGroup legend'), HELP.modeGroup, 'the mode', $('modeGroup'));
   attachHelp(document.querySelector('#step3 fieldset legend'), HELP.task, 'the task', document.querySelector('#step3 fieldset'));
@@ -197,6 +198,8 @@
     if (!f) { showError('Choose a file first.'); return; }
     $('uploadStatus').textContent = 'Uploading ' + f.name + '.';
     const fd = new FormData(); fd.append('file', f);
+    const limitRule = $('detectionLimitRule');
+    if (limitRule) fd.append('detectionLimitRule', limitRule.value);
     try {
       const r = await fetch(API + '/upload', { method: 'POST', headers: csrfHeaders(), body: fd });
       const j = await r.json();

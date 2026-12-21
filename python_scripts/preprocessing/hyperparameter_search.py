@@ -290,6 +290,17 @@ def apply_hyperparameter_search(
             )
         if search_note not in plan.note:
             plan.note += search_note
+    elif plan is not None and plan.method == "time":
+        # The training rows arrive in time order (split_indices), and row removal keeps
+        # the order. Each fold trains on earlier rows and scores later rows. The same
+        # splitter serves a clone inside cross-validation, whose rows are also in time order.
+        from sklearn.model_selection import TimeSeriesSplit
+
+        cv = TimeSeriesSplit(n_splits=cv_folds)
+        random_cv = cv
+        search_note = " The hyperparameter search used time-ordered folds on the same column."
+        if search_note not in plan.note:
+            plan.note += search_note
 
     if search_type == "grid":
         search_model = GridSearchCV(model, param_grid, cv=cv, scoring=scoring, n_jobs=job_n_jobs(), verbose=1)

@@ -16,6 +16,7 @@ __pycache__/
 # build/ contains build scripts and spec files and is tracked. Only PyInstaller output is ignored.
 build/DiGiTerra/
 build/DiGiTerra_Linux/
+build/DiGiTerra_Windows/
 build/*.toc
 build/*.pkg
 build/*.pyz

@@ -82,16 +82,19 @@ def run_predict(
             logger.debug("Temporary prediction upload already removed or unavailable: %s", filepath)
     if data.empty:
         return ({"error": "The file has no data rows. Upload a file that contains data."}, 400)
-    # The new rows get the detection-limit rule of the training file, in the columns
-    # the rule changed there, so "<0.5" means the same number in both files.
+    # The new rows get the detection-limit rule of the training file in every feature
+    # column, so "<0.5" means the same number in both files. A feature column that had
+    # no such cell in the training file follows the same rule. The rule comes from the
+    # inference settings, which a bundle also stores.
     training_limits = store.get("detection_limits") or {}
+    limit_rule = (store.get("inference_config") or {}).get("detection_limit_rule") or training_limits.get("rule")
     detection_limits_note = None
-    if training_limits.get("columns"):
+    if limit_rule and limit_rule != "text":
         from python_scripts.preprocessing.detection_limits import apply_detection_limits, describe
 
-        data, new_limits = apply_detection_limits(
-            data, training_limits.get("rule"), columns=set(training_limits["columns"])
-        )
+        limit_columns = set(training_limits.get("columns") or {})
+        limit_columns |= {str(c) for c in (store.get("inference_config") or {}).get("indicator_names") or []}
+        data, new_limits = apply_detection_limits(data, limit_rule, columns=limit_columns)
         detection_limits_note = describe(new_limits)
     if data.columns.duplicated().any():
         logger.warning("Duplicate column names detected in prediction file. Renaming duplicates.")
@@ -183,6 +186,15 @@ def run_predict(
             applicability=store.get("applicability"),
             conformal=store.get("conformal"),
             model_type=store.get("model_type"),
+        )
+        from python_scripts.helpers import get_last_capped_cells
+
+        capped_cells = get_last_capped_cells()
+        outlier_capping_note = (
+            f"Outlier capping of the training run limited {capped_cells} feature "
+            f"{'value' if capped_cells == 1 else 'values'} in the new rows to the bounds of the training rows."
+            if capped_cells
+            else None
         )
         pred_path = user_vis_dir / "predictions.csv"
         applicability_summary = None
@@ -365,6 +377,7 @@ def run_predict(
                 "applicability_summary": applicability_summary,
                 "uncertainty_summary": uncertainty_summary,
                 "detection_limits_note": detection_limits_note,
+                "outlier_capping_note": outlier_capping_note,
                 "predictions_preview": predictions_preview,
                 "model_type": model_type,
                 "training_visualization": training_visualization,
