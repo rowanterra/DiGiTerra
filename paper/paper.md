@@ -71,7 +71,7 @@ Three records in `docs/` describe tests of the numerical results. `scripts/train
 
 The third record is a black-box differential test. Shuffled copies of the iris and diabetes example files were split once into fixed training and test sets (120 and 30 rows, and 353 and 89 rows) and run with the same predictors and settings in DiGiTerra, Orange 3.39.0, RapidMiner AI Studio 2026.0.1, and R 4.5.1, the reference programs twice each, with a scikit-learn script as the arbiter. For ordinary least squares the ten coefficients and all 89 test predictions agree across the four programs at six significant figures, and the intercept agrees in the three programs that export it. For k-nearest neighbors all 30 predicted classes agree, and for logistic regression DiGiTerra reproduces the class probabilities of scikit-learn to within 3e-16, 71 of 90 bit for bit. The test covers these three estimators on two datasets. The plan, case files, saved output of each program, and comparison script are in `docs/differential_test_E1/`, and `CHANGELOG.md` lists the defects that these tests found and their fixes.
 
-A unit and integration suite, with browser and axe-core tests in Chromium, runs in continuous integration on Linux and macOS with Python 3.11 and 3.12. The repository includes example datasets, among them the iris measurements of @fisher1936iris and the Palmer Archipelago penguin data of @gorman2014penguins.
+A unit and integration suite, with browser and axe-core tests in Chromium, runs in continuous integration on Linux, macOS, and Windows with Python 3.11 and 3.12. The repository includes example datasets, among them the iris measurements of @fisher1936iris and the Palmer Archipelago penguin data of @gorman2014penguins.
 
 # Research impact statement
 
@@ -79,7 +79,7 @@ The Department of Energy's National Energy Technology Laboratory hosts DiGiTerra
 
 # AI usage disclosure
 
-Claude Fable 5.1, Claude Opus 5 and Claude Opus 5.5 [@anthropic2026claudefable51; @anthropic2026claudeopus5; @anthropic2026claudeopus55] and Cursor [@anysphere2026cursor] were used to audit and assist with the user interface code. Their changes were checked by the test suites and the verification records above.
+Claude (Anthropic) [@anthropic2026claudefable51; @anthropic2026claudeopus5; @anthropic2026claudeopus55] and Cursor [@anysphere2026cursor] assisted with code across the interface, pipeline, server and tests, and with audits. The author designed the software, reviewed and edited all changes, and validated them with the test suite.
 
 # Author contributions
 
