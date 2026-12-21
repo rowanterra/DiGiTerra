@@ -72,9 +72,9 @@ Upload  ->  Data Exploration  ->  Model Preprocessing  ->  Modeling  ->  Outputs
 | `docs/` | documentation and dated verification records (adversarial checks, roundtrips, sweeps, `differential_test_E1/`, `audit_2026-09-25/`, `tree_platform_difference_2026-09-25/`), named by tests and scripts; `docs/reviews/` has the review and audit notes |
 | `build/`, `deploy/`, `dist/` | PyInstaller build files and specs; Docker and Kubernetes files; build output (not tracked) |
 | `paper/` | JOSS manuscript |
-| `NOTEBOOK.md`, `RERUN_LOG.md`, `CHANGELOG.md` | project records (CMP-004) |
+| `docs/NOTEBOOK.md`, `docs/RERUN_LOG.md`, `CHANGELOG.md` | project records (CMP-004) |
 | `pyproject.toml`, `requirements.txt`, `requirements-dev.txt`, `package.json`, `package-lock.json`, `Makefile` | environment and build commands (CMP-003) |
-| `LICENSE`, `CITATION.cff`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`, `SECURITY.md` | release and policy files (CMP-006) |
+| `LICENSE`, `CITATION.cff`, `docs/THIRD_PARTY_NOTICES.md`, `.github/CONTRIBUTING.md`, `.github/SECURITY.md` | release and policy files (CMP-006) |
 
 ## Code map
 

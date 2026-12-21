@@ -57,7 +57,7 @@ PROSE = (
     "README.md",
     "paper/paper.md",
     "CHANGELOG.md",
-    "CONTRIBUTING.md",
+    ".github/CONTRIBUTING.md",
     "docs/reviews/AUDIT_RESUME.md",
     "deploy/README.md",
     "examples/README.md",

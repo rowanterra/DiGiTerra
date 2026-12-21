@@ -51,8 +51,8 @@ The prebuilt application includes Python and the Python packages that DiGiTerra 
 | Docker and Helm | `deploy/README.md` |
 | Version pins and the install check | `docs/DEPENDENCIES.md` |
 | Accessibility | `docs/ACCESSIBILITY.md` |
-| Software and datasets that DiGiTerra uses, with references | `docs/ACKNOWLEDGEMENTS.md` and `THIRD_PARTY_NOTICES.md` |
-| Contributions, conduct, and security reports | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md` |
+| Software and datasets that DiGiTerra uses, with references | `docs/ACKNOWLEDGEMENTS.md` and `docs/THIRD_PARTY_NOTICES.md` |
+| Contributions, conduct, and security reports | `.github/CONTRIBUTING.md`, `.github/CODE_OF_CONDUCT.md`, and `.github/SECURITY.md` |
 
 ## Configuration
 

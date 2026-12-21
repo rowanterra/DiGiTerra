@@ -40,7 +40,7 @@ deployment for untrusted users needs that gap closed first.
 
 ## Dependencies
 
-`requirements.txt` pins every runtime version and `THIRD_PARTY_NOTICES.md` lists each
+`requirements.txt` pins every runtime version and `docs/THIRD_PARTY_NOTICES.md` lists each
 one with its licence. `python scripts/check_requirements.py` reports any that fail to
 import. The frontend has no runtime JavaScript dependency; ESLint is a development
 dependency only, so `npm audit --omit=dev` is the check that matters for a release.
