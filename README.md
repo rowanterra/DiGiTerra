@@ -45,7 +45,9 @@ The prebuilt application includes Python and the Python packages that DiGiTerra 
 
 | Topic | File |
 |-------|------|
-| Workflow, settings, repository layout, environment variables | `docs/documentation.md` |
+| How to use the application | The Documentation tab in the application |
+| Web server, environment variables, command-line scripts | `docs/CONFIGURATION.md` |
+| Repository layout | `.github/CONTRIBUTING.md` |
 | Verification records, run records, model bundles | `docs/VERIFICATION.md` |
 | Desktop build for each platform | `docs/BUILD_INSTRUCTIONS.md` |
 | Docker and Helm | `deploy/README.md` |

@@ -10,7 +10,7 @@ Every build command runs with the project root as the working directory (the dir
 |-----|---------|-----------|
 | Desktop app (macOS, Windows, Linux) | PyInstaller build, then distribute the `.app` or the `DiGiTerra/` folder | this file |
 | Web app, development | `python app.py` at http://127.0.0.1:5000 | README.md |
-| Web app, production | gunicorn with one worker (session state is in process memory) | docs/documentation.md |
+| Web app, production | gunicorn with one worker (session state is in process memory) | docs/CONFIGURATION.md |
 | Web app, container | Docker or Helm, with gunicorn inside the image | deploy/README.md |
 
 Under a URL prefix (`URL_PREFIX=digiterra` in Docker), the app serves both `/` and `/digiterra/`, so health checks and reverse-proxy mounts work at either path.

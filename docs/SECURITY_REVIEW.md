@@ -1,6 +1,6 @@
 # Security posture
 
-Reviewed against the `audit-fixes` branch on 2026-09-04, at the commit that added the deployment profile. The statements below describe the code at that commit; `tests/unit/test_docs.py` fails when a `DIGITERRA_*` variable is added to the code without appearing here or in `docs/documentation.md`, so a new limit cannot reach a release undocumented. DiGiTerra is a single-user desktop application that also runs as a web app behind gunicorn, and the two need opposite defaults. `DIGITERRA_PROFILE` picks a set rather than leaving an operator to set each control correctly on its own.
+Reviewed against the `audit-fixes` branch on 2026-09-04, at the commit that added the deployment profile. The statements below describe the code at that commit; `tests/unit/test_docs.py` fails when a `DIGITERRA_*` variable is added to the code without appearing here or in `docs/CONFIGURATION.md`, so a new limit cannot reach a release undocumented. DiGiTerra is a single-user desktop application that also runs as a web app behind gunicorn, and the two need opposite defaults. `DIGITERRA_PROFILE` picks a set rather than leaving an operator to set each control correctly on its own.
 
 ## Deployment profile
 

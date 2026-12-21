@@ -19,7 +19,7 @@ there. Earlier tags receive no updates.
 
 `docs/SECURITY_REVIEW.md` is the full statement, written against the code rather than
 against intent, and `tests/unit/test_docs.py` fails when a `DIGITERRA_*` limit exists
-in the code and appears in neither that file nor `docs/documentation.md`.
+in the code and appears in neither that file nor `docs/CONFIGURATION.md`.
 
 The short form. `DIGITERRA_PROFILE` selects a set of controls rather than leaving an
 operator to set each one. The `desktop` default asks for no identity, no CSRF token

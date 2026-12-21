@@ -7,8 +7,7 @@
     The interface includes ARIA attributes (roles, labels, live regions),
     keyboard navigation with skip links and focus management, screen reader announcements for dynamic content,
     accessible form labels and help text, and high contrast focus indicators. Keyboard and assistive-technology
-    coverage is documented in docs/ACCESSIBILITY.md. See docs/documentation.md
-    for detailed accessibility documentation.
+    coverage is documented in docs/ACCESSIBILITY.md.
     -->
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -170,8 +169,9 @@
                     <h4>Columns in the prediction file</h4>
                     <ul class="doc-list">
                         <li><code>Predicted_</code> and the target name, for example <code>Predicted_species</code>: the prediction.</li>
-                        <li><code>novelty_score</code> and <code>novel_row</code>: an IsolationForest score from the training rows. A row is novel below the first percentile of the training scores.</li>
-                        <li><code>out_of_range_columns</code>: numeric columns with a value outside the training range.</li>
+                        <li><code>novelty_score</code> and <code>novel_row</code>: an IsolationForest score from the training rows. A higher score means a row more like the training rows. A row is novel below the first percentile of the training scores. That threshold is fixed at training.</li>
+                        <li><code>out_of_range_columns</code>: numeric columns with a value outside the training range. The cell is empty when no column is outside.</li>
+                        <li><code>capped_columns</code> (runs with outlier capping): feature columns that the capping limited in that row.</li>
                         <li><code>lower_90</code> and <code>upper_90</code> (regression): a 90 percent split conformal interval. The 90 percent coverage assumes that new rows are exchangeable with the calibration rows. A novelty score cannot verify that assumption.</li>
                         <li>One <code>probability_</code> column per class, for example <code>probability_Adelie</code>, and <code>max_probability</code> (classification), when the estimator computes probabilities.</li>
                     </ul>
@@ -316,6 +316,10 @@
                     <strong>Stratification</strong>
                     <p>Splits rows so that the training and test sets have the same class proportions</p>
                 </div>
+                <div class="doc-concept-item">
+                    <strong>Seed</strong>
+                    <p>Sets the split. Metrics change with the seed, so compare models at more than one seed.</p>
+                </div>
             </div>
         </div>
             </details>
@@ -342,6 +346,24 @@
                     <div>
                         <h4>Data Preprocessing</h4>
                         <p>Scaler choice, imputation (mean, median, drop), and zero handling.</p>
+                    </div>
+                </div>
+                <div class="doc-feature-card">
+                    <div>
+                        <h4>Detection Limits</h4>
+                        <p>The upload counts values below a detection limit, such as <code>&lt;0.5</code>. Model Preprocessing offers four rules for these values. The rules are half the limit, the limit, 0, or no replacement. No rule is preset. A value above an upper limit, such as <code>&gt;100</code>, becomes the limit. A cell such as <code>ND</code>, which states no limit, becomes a blank. New rows on the Inference page get the rule of the training file. A high share of values below the limit biases the statistics of that column.</p>
+                    </div>
+                </div>
+                <div class="doc-feature-card">
+                    <div>
+                        <h4>Log Target</h4>
+                        <p>For regression, Target Transform under Scaling offers None and Log (base 10). With Log, the model fits the logarithm of the target and converts each prediction back. Metrics, figures, and predictions stay in the units of the data. Log needs a target above 0 in every row.</p>
+                    </div>
+                </div>
+                <div class="doc-feature-card">
+                    <div>
+                        <h4>Group Column</h4>
+                        <p>Group Column under Train/Test Split takes the column letter of a site, well, or sample ID. All rows of one group go to the same side of the split. AutoML and the hyperparameter search also use grouped folds.</p>
                     </div>
                 </div>
                 <div class="doc-feature-card">

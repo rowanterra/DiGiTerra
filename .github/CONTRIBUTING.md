@@ -46,6 +46,8 @@ MPLBACKEND=Agg pytest tests/ -q
 
 `core.js` defines the API root, fetch wrapper, `showTab`, and shared helpers such as `formatDateTimeForFilename` and `downloadFile`. `upload.js` handles upload and exploration, `preprocess.js` the preprocess form, `modeling.js` training and results, `inference.js` prediction and the AutoML and advanced forms, and `app.js` the welcome screen, navigation, and popups.
 
+Training runs in `python_scripts/app_model_training.py`, which looks up the model in `python_scripts/model_registry.py`. Exploration is in `python_scripts/app_exploration.py`, inference in `python_scripts/app_prediction.py`, and paths and the URL prefix in `python_scripts/config.py`. `apply_plot_style()` in `python_scripts/plotting/plot_style.py` gives training and export figures one style. The dated records in `docs/` are named by tests and scripts. `docs/NOTEBOOK.md`, `docs/RERUN_LOG.md`, and `CHANGELOG.md` are the project records.
+
 ## Frontend bundle
 
 `npm run build` writes `static/js/app.bundle.js` from the split files. `npm run lint` builds the bundle, lints the split files, and lints the bundle with `no-undef` on. `npm run check-bundle` fails when the committed bundle differs from a fresh build, so after editing a file under `static/js/`, run `npm run build` and commit the bundle with the change.

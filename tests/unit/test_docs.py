@@ -2,7 +2,7 @@
 
 A limit that exists only in code is a limit an operator cannot find. This walks
 the source for DIGITERRA_* names and fails when one is missing from both
-docs/documentation.md and docs/SECURITY_REVIEW.md, which is how the published
+docs/CONFIGURATION.md and docs/SECURITY_REVIEW.md, which is how the published
 security posture drifted from the code once already.
 """
 
@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE_DIRS = ("core", "routes", "python_scripts", "scripts")
-DOCS = ("docs/documentation.md", "docs/SECURITY_REVIEW.md", "README.md", "CHANGELOG.md")
+DOCS = ("docs/CONFIGURATION.md", "docs/SECURITY_REVIEW.md", "README.md", "CHANGELOG.md")
 # Set by the test and deployment tooling rather than read as a limit.
 EXEMPT = {"DIGITERRA_APP_SUPPORT_DIR", "DIGITERRA_OUTPUT_DIR", "DIGITERRA_BASE_DIR", "DIGITERRA_PORT"}
 
@@ -31,7 +31,7 @@ def _names_in_docs() -> set[str]:
 
 def test_every_environment_variable_is_documented():
     undocumented = sorted(_names_in_code() - _names_in_docs())
-    assert not undocumented, f"Add these to docs/documentation.md: {', '.join(undocumented)}"
+    assert not undocumented, f"Add these to docs/CONFIGURATION.md: {', '.join(undocumented)}"
 
 
 def test_the_security_review_matches_the_desktop_limits():

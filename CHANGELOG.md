@@ -9,6 +9,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A run trained past a blocking data check is labeled "less valid for conclusion making" on the results page, in the report, and in the run record (`data_checks.status`).
 - The in-app Documentation tab names the `Predicted_` and `probability_` columns of the prediction file.
+- `docs/documentation.md` is removed. The Documentation tab in the application now covers detection limits, the log target, the group column, the seed, and every prediction-file column. Server settings and command-line scripts are in `docs/CONFIGURATION.md`, and the code map is in `.github/CONTRIBUTING.md`.
 - Superseded dated records and internal notes are removed from `docs/`. Local home paths are removed from the two test records that stay.
 - An Excel or Parquet file whose column headers are numbers, such as years, failed at upload. Headers are now read as text.
 - The session record on disk keeps the row labels of the data frame, as the record in memory does.
