@@ -6644,3 +6644,8 @@ body.dark-mode #computerCheckLine.check-pass { background: none; }
 .detection-limit-error:empty {
     display: none;
 }
+
+/* A Contents link scrolls its section to below the fixed header, not under it. */
+.documentation-card[id^="doc-"] {
+    scroll-margin-top: calc(var(--header-offset, 88px) + 8px);
+}
