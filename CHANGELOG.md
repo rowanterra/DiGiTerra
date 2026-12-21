@@ -5,6 +5,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 The audit of 2026-12-19 identified the changes below. Regression tests are in `tests/unit/test_fixes_2026_12_19.py`.
 
 ### Added
@@ -89,7 +91,7 @@ Found by an audit of the pipeline on 2026-12-21. Regression tests are in `tests/
 - The predicted-against-measured density figure drew almost no cells for a small test set (3 cells for 89 rows). The bin count now follows the row count.
 - `ruff check`, `ruff format --check` and `scripts/check_language.py` pass again, so the CI workflow can pass on this branch.
 
-## [0.1.1] - unreleased
+## [0.1.1] - not released; included in 0.2.0
 
 Found by a test of 2026-12-18 that installed the repository in a new environment, reran the verification scripts, and sent about 100 malformed or unusual inputs to the routes. Regression tests are in `tests/unit/test_fixes_2026_12_18.py`.
 

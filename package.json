@@ -1,6 +1,6 @@
 {
   "name": "digiterra",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "DiGiTerra ML app frontend",
   "private": true,
   "scripts": {
