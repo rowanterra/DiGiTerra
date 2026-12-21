@@ -302,3 +302,27 @@ def test_a_metric_with_no_value_is_written_in_words(client):
     book = openpyxl.load_workbook(io.BytesIO(r.data))
     cells = [c for sheet in book.worksheets for row in sheet.iter_rows() for c in row if c.value is not None]
     assert not [c for c in cells if c.data_type == "e" or str(c.value).lstrip("=") in ("#NUM!", "#DIV/0!")]
+
+
+# --- the desktop limit -------------------------------------------------------------------
+
+
+def test_the_desktop_launcher_and_the_documents_state_one_cell_limit():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    assert 'os.environ.setdefault("DIGITERRA_MAX_CELLS", "10000000")' in (root / "desktop_app.py").read_text()
+    assert "| `DIGITERRA_MAX_CELLS` | `5000000` | `10000000` |" in (root / "docs" / "CONFIGURATION.md").read_text()
+    assert "`DIGITERRA_MAX_CELLS=10000000`" in (root / "docs" / "SECURITY_REVIEW.md").read_text()
+
+
+def test_a_file_over_ten_million_cells_is_refused_from_its_footer(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    rows = 3_400_000
+    path = tmp_path / "large.parquet"
+    pq.write_table(pa.table({name: pa.array(np.zeros(rows, dtype="int8")) for name in "abc"}), path)
+    with pytest.raises(helpers.FrameTooLarge, match="The limit is 10,000,000 cells"):
+        read_table_bounded(path, max_cells=10_000_000)
+    assert len(read_table_bounded(path, max_cells=10_200_000)) == rows

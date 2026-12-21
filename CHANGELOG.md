@@ -43,7 +43,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - When the cleaning leaves no rows, the message names the columns that are blank. A workbook gets a sentence on formula cells with no saved result. Prediction on such a file answers 400 with a sentence, where it answered 500.
 - A text feature with a value longer than 200 characters stops the run at the data checks. A column name longer than 500 characters is refused at upload.
 - A Parquet file with list or record columns is refused at upload with the column names.
-- The desktop limit for one file is 50 million cells, where it was 200 million.
+- The desktop limit for one file is 10 million cells, where it was 200 million.
 - Refusals of a file state the line or the cause in the app's words, at upload and at prediction, without the text of the parsing library.
 - A file larger than the whole memory budget of the server is refused with its size, without "Try again shortly".
 - A text file that is not UTF-8 gets a note that it was read as Windows-1252.

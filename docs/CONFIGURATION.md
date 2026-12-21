@@ -59,7 +59,7 @@ Upload and memory limits
 | `DIGITERRA_DEFAULT_MAX_UPLOAD_MB` | `32` | not used | Request body limit when `DIGITERRA_MAX_UPLOAD_MB` is `0`. |
 | `DIGITERRA_ENFORCE_UPLOAD_LIMIT` | off | off | Refuse a file larger than `DIGITERRA_MAX_UPLOAD_MB` with a message, before parsing. |
 | `DIGITERRA_WARN_UPLOAD_MB` | `1` | same | File size in MB above which the upload page shows a size note. |
-| `DIGITERRA_MAX_CELLS` | `5000000` | `50000000` | Most cells the reader parses from one file. |
+| `DIGITERRA_MAX_CELLS` | `5000000` | `10000000` | Most cells the reader parses from one file. |
 | `DIGITERRA_MAX_FRAME_MB` | `256` | `4096` | Largest parsed table in memory, in MB. |
 | `DIGITERRA_MAX_TOTAL_FRAME_MB` | `1024` | `0` | Total memory for parsed tables across sessions, in MB. |
 | `DIGITERRA_MAX_SESSIONS` | `32` | same | Most sessions kept in memory at once. A session record on disk stays after its session leaves memory. |
