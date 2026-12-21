@@ -31,7 +31,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Python 3.13 is supported and is in the CI matrix.
+- Supported Python versions are 3.11 and 3.12. Support for Python 3.13 is planned and waits for a newer NumPy pin.
 - `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` and `SECURITY.md` are in `.github/`. `NOTEBOOK.md`, `RERUN_LOG.md` and `THIRD_PARTY_NOTICES.md` are in `docs/`.
 - The session record of the server profile stays on disk after its session leaves memory, and `docs/SECURITY_REVIEW.md` says so.
 - Lint tool dependencies in `package-lock.json` are updated within their major versions for five advisories. The application does not load these packages.
