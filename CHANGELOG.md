@@ -18,8 +18,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Help text: the regression model entry is attached to its control, the file entry lists TSV and TXT, and the entries for `nu`, `alpha`, `learning_rate`, `init` and the seed state what the code does.
 - `docs/SECURITY_REVIEW.md` states the disk session record, the run queue and the worker of the server profile.
 
+- Desktop Save reads a file from the folder of the session of the window, and from no other session.
+- A file of new rows on the Inference page is checked against the total memory limit of the server before the parse.
+- The performance workbook and the additional-information workbook write text that starts a formula, also after a tab, as text.
+- The detection-limit rule stays selected when another setting on Model Preprocessing changes. The upload summary states the count of values below a limit. The guided page presets no rule.
+- The model card states that the training ranges are on the scale the model reads.
+- Help text for the scaler, blank cells, `eps`, AutoML intensity, units, the clustering model and the prediction file.
+
 ### Changed
 
+- Python 3.13 is supported and is in the CI matrix.
+- `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` and `SECURITY.md` are in `.github/`. `NOTEBOOK.md`, `RERUN_LOG.md` and `THIRD_PARTY_NOTICES.md` are in `docs/`.
+- The session record of the server profile stays on disk after its session leaves memory, and `docs/SECURITY_REVIEW.md` says so.
 - Lint tool dependencies in `package-lock.json` are updated within their major versions for five advisories. The application does not load these packages.
 
 ## [0.2.0] - 2026-12-21

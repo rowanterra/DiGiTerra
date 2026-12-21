@@ -3,7 +3,7 @@
 [![tests](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml/badge.svg)](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-forestgreen.svg)](https://github.com/rowanterra/DiGiTerra/blob/main/LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25490756.svg)](https://doi.org/10.5281/zenodo.25490756)
-![Python 3.11 to 3.12](https://img.shields.io/badge/python-3.11%20to%203.12-forestgreen.svg)
+![Python 3.11 to 3.13](https://img.shields.io/badge/python-3.11%20to%203.13-forestgreen.svg)
 
 DiGiTerra is a Flask application for data exploration, preprocessing, model training, and inference on tabular data (CSV, delimited text, Excel, and Parquet files). A desktop wrapper runs the same application on macOS, Windows, and Linux.
 

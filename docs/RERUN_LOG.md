@@ -1,6 +1,6 @@
 # Rerun log
 
-One row for each result whose input changed. Mark "done" with the new record after the rerun. Never delete a row (CMP-004, step 11.8).
+One row for each result whose input changed. Mark "done" with the new record after the rerun. A row is not deleted (CMP-004, step 11.8).
 
 | record | input that changed | date | status |
 | --- | --- | --- | --- |

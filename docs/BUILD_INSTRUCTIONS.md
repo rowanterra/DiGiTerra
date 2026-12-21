@@ -21,7 +21,7 @@ The page loads `static/js/init.js`, `core.js`, `upload.js`, `preprocess.js`, `mo
 
 ## Prerequisites
 
-Every platform needs Python 3.11 or 3.12, pip, and the packages in `requirements.txt` (`docs/DEPENDENCIES.md` lists the pins).
+Every platform needs Python 3.11, 3.12, or 3.13, pip, and the packages in `requirements.txt` (`docs/DEPENDENCIES.md` lists the pins).
 
 macOS: macOS 10.13 or later and the Xcode Command Line Tools.
 
