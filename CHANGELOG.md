@@ -10,6 +10,7 @@ Found by an audit of 2026-12-19 that trained probe files through the training fu
 ### Changed
 
 - The prediction column of a run with one target has the name of the target, `Predicted_<target>`, in `predictions.csv` and in the `/predict` response. The name was `Predicted_Target`. A cluster model writes `Predicted_Cluster`. A script that reads `Predicted_Target` needs the new name.
+- `README.md` is shorter. The verification and run-record sections are in `docs/VERIFICATION.md`, the repository layout and the seed-stability command are in `docs/documentation.md`, and the acknowledgements with references are in `docs/ACKNOWLEDGEMENTS.md`. The build steps were already in `docs/BUILD_INSTRUCTIONS.md`.
 - A regression run whose target has a missing or non-finite value after preprocessing and scaling now stops with a message. Such a value was replaced with 0.0 before, and the log file alone recorded the change.
 - Each value the regression pipeline fills or removes without a request (a missing feature value filled with the column mean, a column removed) is now listed with the result under "Values changed by DiGiTerra", in `manifest.json` (`data_checks.repairs`) and in the model card.
 - The heuristic that exchanged the feature scaler and the target scaler after training is removed. The scalers are stored as the pipeline fitted them.

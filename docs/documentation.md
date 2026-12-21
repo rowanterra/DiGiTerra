@@ -17,6 +17,22 @@ Indicators are the input columns. Targets are the output columns to predict or c
 
 `python_scripts/preprocessing/evaluate_regression_robustness.py` repeats the train/test split and cross-validation over a set of seeds, keeps the split consistent within each seed, and writes per-seed metrics for every model and feature-set combination together with aggregate statistics (median, mean, standard deviation, and 95% empirical interval). A run of 30 seeds is a reasonable screen. The finalist is then confirmed on an external validation dataset.
 
+```bash
+python python_scripts/preprocessing/evaluate_regression_robustness.py \
+  --input /path/to/data.xlsx \
+  --sheet Literature \
+  --target TREE \
+  --features pH,Fe,Mn,Al,SO4 \
+  --keep-feature pH \
+  --stratify-col pH \
+  --seed-start 0 \
+  --seed-count 30 \
+  --output-dir output \
+  --output-stem tree_robustness
+```
+
+The script writes `output/tree_robustness_per_seed.csv` (one row per seed, model, and feature set) and `output/tree_robustness_summary.csv` (median, mean, standard deviation, and 95% empirical interval).
+
 ## File format and column entry
 
 DiGiTerra reads CSV, Excel (.xlsx and .xlsm, first sheet only), and Parquet files. The first row of a CSV or Excel file is the header, and the Parquet schema names the columns.
@@ -42,6 +58,23 @@ Upload  ->  Data Exploration  ->  Model Preprocessing  ->  Modeling  ->  Outputs
               |                        |                      |
               +------ Backend pipelines +---------------------+
 ```
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `app.py`, `desktop_app.py` | entry points |
+| `core/`, `routes/`, `python_scripts/` | application code: state, jobs, and security in `core/`, Flask routes in `routes/`, and models, preprocessing, plotting, and reporting in `python_scripts/` |
+| `static/`, `templates/` | browser assets and page templates |
+| `tests/` | pytest suite with unit and integration tests (`make test`) |
+| `scripts/` | one-purpose scripts: adversarial check, roundtrip check, trainer defaults, every-model sweep, language check, bundle rerun |
+| `examples/` | example datasets |
+| `docs/` | documentation and dated verification records (adversarial checks, roundtrips, sweeps, `differential_test_E1/`, `audit_2026-09-25/`, `tree_platform_difference_2026-09-25/`), named by tests and scripts; `docs/reviews/` has the review and audit notes |
+| `build/`, `deploy/`, `dist/` | PyInstaller build files and specs; Docker and Kubernetes files; build output (not tracked) |
+| `paper/` | JOSS manuscript |
+| `NOTEBOOK.md`, `RERUN_LOG.md`, `CHANGELOG.md` | project records (CMP-004) |
+| `pyproject.toml`, `requirements.txt`, `requirements-dev.txt`, `package.json`, `package-lock.json`, `Makefile` | environment and build commands (CMP-003) |
+| `LICENSE`, `CITATION.cff`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`, `SECURITY.md` | release and policy files (CMP-006) |
 
 ## Code map
 
