@@ -1127,6 +1127,9 @@ def prediction(
 
     # Outlier capping of the training run: the new rows are clipped to the same bounds,
     # so the model reads values in the range the test scores describe.
+    # The novelty record was fitted before capping, so the applicability columns
+    # are scored on the frame as uploaded, not on the capped frame.
+    X_scaled_uncapped = X_scaled_full
     cap_bounds = getattr(model_for_attrs, "_digiterra_cap_bounds", None)
     capped_cells = 0
     if cap_bounds and isinstance(X_scaled_full, pd.DataFrame):
@@ -1266,9 +1269,9 @@ def prediction(
             # narrower matrix the model reads (review of 2026-09-24: with feature
             # selection on, the shapes disagreed and novelty was never written).
             app_frame = (
-                X_scaled_full.reindex(columns=applicability.feature_order)
-                if isinstance(X_scaled_full, pd.DataFrame)
-                and set(applicability.feature_order).issubset(X_scaled_full.columns)
+                X_scaled_uncapped.reindex(columns=applicability.feature_order)
+                if isinstance(X_scaled_uncapped, pd.DataFrame)
+                and set(applicability.feature_order).issubset(X_scaled_uncapped.columns)
                 else pd.DataFrame(np.asarray(X_new_scaled), columns=applicability.feature_order)
             )
             scored = score_rows(applicability, app_frame)

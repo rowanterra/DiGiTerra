@@ -129,6 +129,11 @@ def test_capping_bounds_are_stored_and_applied_to_new_rows(client):
     assert table[column].iloc[0] < 3 * 4 + abs(new.iloc[0, 1]) + 1
     assert table[column].iloc[0] != pytest.approx(table[column].iloc[2])
     assert "2 feature values" in payload["outlier_capping_note"]
+    # The applicability columns describe the uploaded values, not the capped ones.
+    first = df.columns[0]
+    flagged = table["out_of_range_columns"].fillna("").astype(str)
+    assert first in flagged.iloc[1].split(", ")
+    assert flagged.iloc[2] == ""
 
 
 def test_cap_bounds_function_counts_changed_cells():
