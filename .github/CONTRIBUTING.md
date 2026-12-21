@@ -2,17 +2,17 @@
 
 ## Reporting a problem and asking for help
 
-Problems, questions and feature requests go to the issue tracker at
-https://github.com/rowanterra/DiGiTerra/issues. The bug report form asks for the DiGiTerra version
-(the first line of `README.md`, or `environment.digiterra` in a run's `manifest.json`), the operating
-system, the Python version, the page and mode used, the smallest file that shows the problem, and the
-message the page displayed. A question about a page or a model goes in an issue with the Question form. A suspected security vulnerability is reported by email as `SECURITY.md` describes,
-not in a public issue.
+Bug reports, questions, and feature requests go to the issue tracker at
+https://github.com/rowanterra/DiGiTerra/issues, which has a form for each. The bug report form asks for
+the DiGiTerra version (the first line of `README.md`, or `environment.digiterra` in a run's
+`manifest.json`), operating system, Python version, page and mode, the smallest file that shows the
+problem, and the message on the page. Please report a suspected security vulnerability by email as
+`SECURITY.md` describes, not in a public issue.
 
 ## Branches and pull requests
 
 1. Create a feature branch from `main`.
-2. Push the branch and open a pull request against `main` (or `master`).
+2. Push the branch and open a pull request into `main`.
 3. Fix any CI failure before merging.
 
 ## Tests
@@ -46,7 +46,7 @@ MPLBACKEND=Agg pytest tests/ -q
 
 `core.js` defines the API root, fetch wrapper, `showTab`, and shared helpers such as `formatDateTimeForFilename` and `downloadFile`. `upload.js` handles upload and exploration, `preprocess.js` the preprocess form, `modeling.js` training and results, `inference.js` prediction and the AutoML and advanced forms, and `app.js` the welcome screen, navigation, and popups.
 
-Training runs in `python_scripts/app_model_training.py`, which looks up the model in `python_scripts/model_registry.py`. Exploration is in `python_scripts/app_exploration.py`, inference in `python_scripts/app_prediction.py`, and paths and the URL prefix in `python_scripts/config.py`. `apply_plot_style()` in `python_scripts/plotting/plot_style.py` gives training and export figures one style. The dated records in `docs/` are named by tests and scripts. `docs/NOTEBOOK.md`, `docs/RERUN_LOG.md`, and `CHANGELOG.md` are the project records.
+Training runs in `python_scripts/app_model_training.py`, which looks up the model in `python_scripts/model_registry.py`. Exploration is in `python_scripts/app_exploration.py`, inference in `python_scripts/app_prediction.py`, and paths and the URL prefix in `python_scripts/config.py`. `apply_plot_style()` in `python_scripts/plotting/plot_style.py` applies one style to training and export figures. Tests and scripts refer to the dated records in `docs/` by name. `docs/NOTEBOOK.md`, `docs/RERUN_LOG.md`, and `CHANGELOG.md` are the project records.
 
 ## Frontend bundle
 
@@ -64,13 +64,13 @@ Training runs in `python_scripts/app_model_training.py`, which looks up the mode
 
 `ruff check .` and `ruff format --check .` use the configuration in `pyproject.toml` (line length 120, rule sets E, F, I, B, and UP), and CI fails on a finding from either.
 
-CI (`.github/workflows/tests.yml`) runs on push and pull request to `main` or `master`, on Ubuntu, macOS, and Windows with Python 3.11 and 3.12. Each job installs the requirements, runs `scripts/check_requirements.py`, `npm run lint`, `npm run check-bundle`, `ruff check .`, `ruff format --check .`, `scripts/check_language.py`, the notices check, and `npm audit`, installs a Chromium for Playwright, and runs `pytest tests/` with `DIGITERRA_REQUIRE_BROWSER=1`, so a browser test that skips is counted as a failure.
+CI (`.github/workflows/tests.yml`) runs on each push and pull request to `main`, on Ubuntu, macOS, and Windows with Python 3.11 and 3.12. Each job installs the requirements, runs `scripts/check_requirements.py`, `npm run lint`, `npm run check-bundle`, `ruff check .`, `ruff format --check .`, `scripts/check_language.py`, the notices check, and `npm audit`, installs a Chromium for Playwright, and runs `pytest tests/` with `DIGITERRA_REQUIRE_BROWSER=1`, so a browser test that skips is counted as a failure.
 
 The JSON response shape is described in `docs/API_RESPONSES.md`.
 
 ## The guided page and accessibility
 
-`/guided` is a second front end on the same routes (`templates/guided.html`, `static/js/guided.js`, `routes/guided.py`). It is plain HTML and one script with no bundle step. `docs/ACCESSIBILITY.md` states what it does for WCAG 2.2 AA. Before a release, one person walks the page with the keyboard alone and once with VoiceOver on macOS (upload, target, model, run, result, predict), and `tests/integration/test_browser_guided.py` and `tests/integration/test_browser_advanced.py` run in Chromium through Playwright (`requirements-dev.txt`) with axe-core (`npm ci`). On a local machine the Chromium is the one `python -m playwright install chromium` downloads, or the browser named in `DIGITERRA_CHROMIUM`, for example `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` on macOS.
+`/guided` is a second front end on the same routes (`templates/guided.html`, `static/js/guided.js`, `routes/guided.py`). The guided page is plain HTML and one script with no bundle step. `docs/ACCESSIBILITY.md` describes the page's WCAG 2.2 AA features. Before a release, a person goes through the guided page (upload, target, model, run, result, predict) once with the keyboard alone and once with VoiceOver on macOS, and `tests/integration/test_browser_guided.py` and `tests/integration/test_browser_advanced.py` run in Chromium through Playwright (`requirements-dev.txt`) with axe-core (`npm ci`). On a local machine the Chromium is the one `python -m playwright install chromium` downloads, or the browser named in `DIGITERRA_CHROMIUM`, for example `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` on macOS.
 
 ## Code of conduct
 

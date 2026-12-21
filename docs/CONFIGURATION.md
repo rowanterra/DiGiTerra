@@ -1,6 +1,6 @@
 # Configuration
 
-This page is for a person who runs DiGiTerra as a web service or from the command line. The in-app Documentation tab describes the application itself.
+This page covers running DiGiTerra as a web service or from the command line. The Documentation tab in the app describes the app itself.
 
 ## Running the web app
 
@@ -25,7 +25,7 @@ The page is then at `http://127.0.0.1:5000/digiterra/` and at `http://127.0.0.1:
 
 ## Environment variables
 
-The defaults below are those of `python app.py`. The desktop launcher (`desktop_app.py`) changes six defaults and selects a free port, and the tables show the desktop value where it differs. A boolean variable is on when its value is `1`, `true`, `yes`, or `on`. A limit of `0` turns that limit off. `docs/SECURITY_REVIEW.md` describes the threat each limit addresses.
+The defaults below are those of `python app.py`. The desktop launcher (`desktop_app.py`) changes six defaults and selects a free port, and the tables show the desktop value where it differs. A boolean variable is on when its value is `1`, `true`, `yes`, or `on`. A limit of `0` turns that limit off. `docs/SECURITY_REVIEW.md` describes the purpose of the limits.
 
 Paths and logging
 
@@ -79,10 +79,10 @@ Workers, queue, and progress
 | --- | --- | --- |
 | `DIGITERRA_MAX_CONCURRENT_TRAINING` | `2` | Training runs at once. |
 | `DIGITERRA_JOB_CORES` | CPU cores divided by concurrent runs (1 in the built app) | CPU cores per run. |
-| `DIGITERRA_ISOLATE_WORK` | off (on under `server`) | Parse uploads and train in a child process with memory and time limits. |
-| `DIGITERRA_WORKER_MEMORY_MB` | `4096` | Memory limit of a training child process, in MB. |
+| `DIGITERRA_ISOLATE_WORK` | off (on under `server`) | Parse uploads in a child process with memory and time limits. Training runs in the main process. |
+| `DIGITERRA_WORKER_MEMORY_MB` | `4096` | Data memory of a parsing child process, in MB, used when `DIGITERRA_MAX_FRAME_MB` is `0`. Otherwise the data memory is four times `DIGITERRA_MAX_FRAME_MB`. |
 | `DIGITERRA_WORKER_BASE_MB` | `768` | Memory for the interpreter and libraries in a parsing child process, in MB, added to the data limit. |
-| `DIGITERRA_WORKER_TIMEOUT_SECONDS` | `1800` | Time limit of a training child process. |
+| `DIGITERRA_WORKER_TIMEOUT_SECONDS` | `1800` | Default time limit of a child process. Upload parsing uses `DIGITERRA_PARSE_TIMEOUT_SECONDS`. |
 | `DIGITERRA_PARSE_TIMEOUT_SECONDS` | `300` | Time limit of a parsing child process. |
 | `DIGITERRA_QUEUE` | off (on under `server`) | Queue runs in a SQLite database. |
 | `DIGITERRA_QUEUE_PATH` | `queue.sqlite3` in the support directory | Location of the queue database. |
@@ -125,7 +125,7 @@ Testing
 
 ## Regression stability across seeds
 
-`python_scripts/preprocessing/evaluate_regression_robustness.py` repeats the train/test split and cross-validation over a set of seeds, keeps the split consistent within each seed, and writes per-seed metrics for every model and feature-set combination together with aggregate statistics (median, mean, standard deviation, and 95% empirical interval). The guide example uses 30 seeds, and the summary file reports the spread across seeds. A model selected this way is evaluated on an independent dataset before conclusions about generalization are drawn.
+`python_scripts/preprocessing/evaluate_regression_robustness.py` repeats the train/test split and cross-validation over a set of seeds, keeps the split consistent within each seed, and writes metrics per seed for each combination of model and feature set, with aggregate statistics (median, mean, standard deviation, and 95% empirical interval). A model chosen this way still needs a test on an independent dataset before any conclusion about how the model generalizes.
 
 ```bash
 python python_scripts/preprocessing/evaluate_regression_robustness.py \

@@ -2,7 +2,7 @@
 
 This page covers the desktop build on macOS, Windows, and Linux, and the web deployment with Docker or gunicorn.
 
-Every build command runs with the project root as the working directory (the directory with `app.py`, `requirements.txt`, and `build/`). The PyInstaller spec files resolve paths relative to the project root.
+Build commands run from the project root (the directory with `app.py`, `requirements.txt`, and `build/`), because the PyInstaller spec files resolve paths relative to the project root.
 
 ## Desktop and web
 
@@ -21,7 +21,7 @@ The page loads `static/js/init.js`, `core.js`, `upload.js`, `preprocess.js`, `mo
 
 ## Prerequisites
 
-Every platform needs Python 3.11 or 3.12, pip, and the packages in `requirements.txt` (`docs/DEPENDENCIES.md` lists the pins). Support for Python 3.13 is planned.
+The build needs Python 3.11 or 3.12, pip, and the packages in `requirements.txt` (`docs/DEPENDENCIES.md` lists the pins). Support for Python 3.13 is planned.
 
 macOS: macOS 10.13 or later and the Xcode Command Line Tools.
 
@@ -102,19 +102,19 @@ Output: `dist/DiGiTerra/` with the `DiGiTerra` executable, the supporting librar
 
 "Module not found" at runtime: `python scripts/check_requirements.py` confirms that each package in `requirements.txt` imports. A package that PyInstaller does not detect goes in `hiddenimports` in the spec file.
 
-Executable size: PyInstaller includes the interpreter and every dependency. Builds of this project have been 400 to 800 MB.
+Executable size: PyInstaller includes the interpreter and the dependencies. DiGiTerra builds have been 400 to 800 MB.
 
 Crash at startup: set `DIGITERRA_DEBUG=1` (`set DIGITERRA_DEBUG=1` on Windows) and read the log file listed in README.md. Building with `console=True` in the spec file shows the error in a terminal.
 
 Linux "No module named 'webview'": install the GTK 3 development libraries, then `pip3 install --force-reinstall pywebview`.
 
-Antivirus on Windows: PyInstaller executables are sometimes reported as suspicious. Code signing or an allowlist entry resolves the report.
+Antivirus on Windows: some antivirus programs report PyInstaller executables as suspicious. A signed executable or an allowlist entry stops the report.
 
 macOS first launch: an unsigned app may need a right-click and Open. Signing avoids the prompt: `codesign --deep --force --verify --verbose --sign "Developer ID Application: <name>" dist/DiGiTerra.app`.
 
 Windows first launch: Windows Defender may show a SmartScreen prompt. More info, then Run anyway, starts the app. Code signing avoids the prompt.
 
-Linux: library requirements differ between distributions, so the build is tested on each target distribution. A `.deb` or `.rpm` package is an option for installation.
+Linux: library requirements differ between distributions, so a build is tested on the distribution where the build will run.
 
 ## Checking the build
 
@@ -122,7 +122,7 @@ Linux: library requirements differ between distributions, so the build is tested
 2. Windows: double-click `dist/DiGiTerra/DiGiTerra.exe`.
 3. Linux: run `dist/DiGiTerra/DiGiTerra`.
 
-The application starts without an error, displays the page, accepts a CSV upload, produces a visualization, and writes files to the platform directories listed in README.md.
+A working build starts without an error, displays the page, accepts a CSV upload, draws a figure, and writes files to the platform directories listed in README.md.
 
 ## Distribution
 
