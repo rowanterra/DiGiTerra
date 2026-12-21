@@ -720,10 +720,15 @@ function stopModelRun() {
         const fit = () => {
             tip.style.transform = '';
             const box = tip.getBoundingClientRect();
+            const at = target.getBoundingClientRect();
             const dx = Math.min(0, window.innerWidth - 8 - box.right) + Math.max(0, 8 - box.left);
-            const dy = box.bottom > window.innerHeight - 8
-                ? -(box.height + target.getBoundingClientRect().height + 12) : 0;
-            if (dx || dy) tip.style.transform = `translate(${dx}px, ${dy}px)`;
+            let dy = 0;
+            // Moved sideways onto its label, or below the lower edge: the tooltip goes under
+            // the label when there is room, otherwise above. The label stays clickable.
+            const covers = dx !== 0 && box.left + dx < at.right && box.right + dx > at.left && box.top < at.bottom && box.bottom > at.top;
+            if (covers) dy = at.bottom + 6 - box.top;
+            if (box.bottom + dy > window.innerHeight - 8) dy = at.top - 6 - box.bottom;
+            if (dx || dy) tip.style.transform = 'translate(' + dx + 'px, ' + dy + 'px)';
         };
         const open = () => {
             wrap.classList.remove('dismissed');

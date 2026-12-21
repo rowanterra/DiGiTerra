@@ -10,6 +10,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Advanced mode shows the two settings of the Linear model, the intercept and non-negative coefficients.
 - Advanced mode shows the scikit-learn parameters of ten models that had no settings on the main page: ARD Regression, Bayesian Ridge, Extra Trees for regression and classification, LassoLars, Gaussian Naive Bayes, the SGD classifier, DBSCAN, BIRCH, and Spectral Clustering. A changed value is sent under its scikit-learn name.
 
+### Security
+
+- Where an identity is required, the session cookie has a signature over the session id and the user name. Another user's cookie, or an id the server did not issue, gets a new session. A request refused with 401 sets no cookie.
+- The CSRF token is a signature over the session id. A cookie and header that another party chose do not pass.
+- `DIGITERRA_ALLOWED_HOSTS` lists the host names the server answers to. The desktop profile answers only to a loopback host name.
+- A write whose `Origin` header names another site is refused.
+- Behind a listed proxy, the rate limit counts the client address that the proxy wrote in `X-Forwarded-For`.
+- The deployment notes state that a reverse proxy with request buffering is required in front of gunicorn.
+
 ### Fixed
 
 - The data check for a small test set states the row count that the split uses. For 36 rows and a test size of 0.20, the check stated 7 rows and the split used 8.

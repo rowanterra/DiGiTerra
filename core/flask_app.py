@@ -49,6 +49,7 @@ logger = _configure_logging()
 from core import jobs  # noqa: E402  logging must be configured before the routes import
 from core.constants import DEFAULT_MAX_UPLOAD_MB  # noqa: E402  logging must be configured before the routes import
 from core.errors import register_error_handlers  # noqa: E402  logging must be configured before the routes import
+from core.security import auth_required, read_signed_session, resolve_identity, sign_session  # noqa: E402
 from core.security import install as install_security  # noqa: E402  logging is configured above
 from core.state import SESSION_COOKIE_NAME  # noqa: E402  logging must be configured before the routes import
 from core.state import flush as state_flush  # noqa: E402  logging is configured above
@@ -75,6 +76,13 @@ _VALID_SESSION_ID = re.compile(r"[0-9a-f]{32}")
 @app.before_request
 def _ensure_session_cookie():
     existing = request.cookies.get(SESSION_COOKIE_NAME)
+    g.session_identity = None
+    if auth_required():
+        # Where an identity is required, the cookie is the id and a signature over
+        # the id and the user. A value the client made up, or another user's cookie,
+        # has no valid signature and is replaced by a new session.
+        g.session_identity = resolve_identity()
+        existing = read_signed_session(existing, g.session_identity)
     if existing and _VALID_SESSION_ID.fullmatch(existing):
         g.session_id = existing
         g.new_session_id = None
@@ -108,7 +116,12 @@ def _clear_session_scope(exc=None):
 @app.after_request
 def _set_session_cookie(response):
     new_id = getattr(g, "new_session_id", None)
+    # A request refused for want of an identity gets no session cookie.
+    if new_id and auth_required() and getattr(g, "session_identity", None) is None:
+        return response
     if new_id:
+        if auth_required():
+            new_id = sign_session(new_id, g.session_identity)
         secure = request.is_secure or os.environ.get("DIGITERRA_COOKIE_SECURE", "").strip().lower() in {
             "1",
             "true",

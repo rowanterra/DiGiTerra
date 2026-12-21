@@ -34,4 +34,6 @@ EXPOSE 5000
 # synchronous worker does not allow. --timeout is the worker-silence timeout and
 # does not apply to a thread serving a request, so a long training run is safe.
 # Bind to 0.0.0.0 to accept connections from outside the container.
+# gunicorn has no time limit for reading a request, so the port must be reachable
+# only through a reverse proxy that buffers requests (see deploy/README.md).
 CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--worker-class", "gthread", "--threads", "8", "--timeout", "120", "--access-logfile", "-", "--error-logfile", "-", "app:app"]

@@ -61,6 +61,16 @@ helm upgrade --install digiterra deploy/helm/digiterra \
 
 `DIGITERRA_BUNDLE_KEY` signs exported model bundles. Without it the app writes a key file to its data directory, and that key changes on each restart unless persistence is on, so bundles exported before a restart no longer verify. `DIGITERRA_SHARED_SECRET` in the same Secret accepts a request whose `X-DiGiTerra-Token` header has the same value, for a deployment without a proxy. The liveness and readiness probes use `/health`, which needs no identity.
 
+`DIGITERRA_SESSION_KEY` in the same Secret signs the session cookie and the CSRF token. Without it the app writes a key file to its data directory, and sessions end at a restart unless persistence is on.
+
+`DIGITERRA_ALLOWED_HOSTS` lists the host names of the deployment, for example `--set env.DIGITERRA_ALLOWED_HOSTS=digiterra.example.com`. Without it the server answers to every `Host` header, and a redirect takes its host from that header.
+
+For the rate limit to count each client behind the proxy, the proxy address must be in `DIGITERRA_TRUSTED_PROXIES`. The server then reads the client address from the last entry of `X-Forwarded-For`.
+
+### Reverse proxy
+
+The container must run behind a reverse proxy, and the gunicorn port must not be reachable in another way. gunicorn has no time limit for reading a request, so eight connections that send their request slowly occupy the eight threads and stop the server. A proxy that buffers the request and sets header and body time limits prevents this. nginx and the nginx Ingress controller buffer requests by default. For nginx, the settings are `proxy_request_buffering on`, `client_header_timeout`, and `client_body_timeout`.
+
 ### Persistence
 
 To keep uploads and generated visualizations across restarts:
@@ -103,7 +113,7 @@ helm upgrade --install digiterra deploy/helm/digiterra \
 - `ingress.enabled`, `ingress.className`, `ingress.hosts`, `ingress.tls`: Ingress settings.
 - `resources`: CPU and memory requests and limits (default request 500m and 2Gi, limit 2 CPUs and 4Gi).
 - `existingSecret`: name of a Kubernetes Secret whose keys become environment variables.
-- `env`: `DIGITERRA_PROFILE` (default `server`), `DIGITERRA_TRUSTED_PROXIES`, `DIGITERRA_AUTH_HEADER`, `DIGITERRA_HOST`, `DIGITERRA_PORT`, and the upload limit variables.
+- `env`: `DIGITERRA_PROFILE` (default `server`), `DIGITERRA_TRUSTED_PROXIES`, `DIGITERRA_AUTH_HEADER`, `DIGITERRA_ALLOWED_HOSTS`, `DIGITERRA_HOST`, `DIGITERRA_PORT`, and the upload limit variables.
 
 ## Production settings
 

@@ -110,7 +110,7 @@ def test_csrf_is_required_for_a_write_and_not_for_a_read(client, monkeypatch):
     r = client.post(
         "/upload",
         data={"file": (_csv(), "x.csv")},
-        headers={**headers, security.CSRF_HEADER_NAME: security.issue_csrf_token()},
+        headers={**headers, security.CSRF_HEADER_NAME: security.issue_csrf_token("0" * 32)},
     )
     assert r.status_code == 403
 
@@ -204,3 +204,158 @@ def test_the_container_files_select_the_server_profile():
     deployment = (root / "deploy/helm/digiterra/templates/deployment.yaml").read_text()
     assert deployment.count("path: /health") == 2
     assert "DIGITERRA_PROFILE" in deployment
+
+
+# ---------------------------------------------------------------------------
+# Adversarial test of 2026-12-21 on the server profile.
+def _server(monkeypatch, csrf="1"):
+    monkeypatch.setenv("DIGITERRA_PROFILE", "server")
+    monkeypatch.setenv("DIGITERRA_TRUSTED_PROXIES", "127.0.0.1/32")
+    monkeypatch.setenv("DIGITERRA_REQUIRE_CSRF", csrf)
+    monkeypatch.setenv("DIGITERRA_ISOLATE_WORK", "0")
+    monkeypatch.setenv("DIGITERRA_RATE_LIMIT", "0")
+
+
+def _new_client():
+    from app import app
+
+    return app.test_client()
+
+
+def _session_cookie(client):
+    from core.state import SESSION_COOKIE_NAME
+
+    return SESSION_COOKIE_NAME, client.get_cookie(SESSION_COOKIE_NAME).value
+
+
+def test_one_user_cannot_use_the_session_cookie_of_another(monkeypatch):
+    _server(monkeypatch, csrf="0")
+    alice, bob = _new_client(), _new_client()
+    as_alice, as_bob = {"X-Forwarded-User": "alice"}, {"X-Forwarded-User": "bob"}
+    assert alice.post("/upload", data={"file": (_csv(), "alice.csv")}, headers=as_alice).status_code == 200
+    name, value = _session_cookie(alice)
+    assert alice.get("/column-types", headers=as_alice).get_json()["columns"]
+
+    # Alice's cookie under Bob's name is refused, and Bob gets a session of his own.
+    bob.set_cookie(name, value)
+    answer = bob.get("/column-types", headers=as_bob)
+    assert not (answer.get_json() or {}).get("columns")
+    assert bob.get_cookie(name).value != value
+
+    # The same cookie still serves Alice.
+    assert alice.get("/column-types", headers=as_alice).get_json()["columns"]
+    assert alice.get_cookie(name).value == value
+
+
+def test_a_session_id_that_the_client_chose_is_replaced(monkeypatch):
+    _server(monkeypatch, csrf="0")
+    client = _new_client()
+    from core.state import SESSION_COOKIE_NAME
+
+    for planted in ("0" * 32, "0" * 32 + "." + "0" * 32):
+        client.set_cookie(SESSION_COOKIE_NAME, planted)
+        assert client.get("/", headers={"X-Forwarded-User": "alice"}).status_code == 200
+        issued = client.get_cookie(SESSION_COOKIE_NAME).value
+        assert issued != planted and not issued.startswith("0" * 32)
+        assert security.read_signed_session(issued, "alice")
+        assert security.read_signed_session(issued, "bob") is None
+
+
+def test_a_refused_request_sets_no_cookie(monkeypatch):
+    _server(monkeypatch)
+    answer = _new_client().get("/")
+    assert answer.status_code == 401
+    assert "Set-Cookie" not in answer.headers
+
+
+def test_a_cookie_and_header_that_the_client_chose_fail_the_csrf_check(monkeypatch):
+    _server(monkeypatch)
+    client = _new_client()
+    headers = {"X-Forwarded-User": "alice"}
+    assert client.get("/", headers=headers).status_code == 200
+    real = client.get_cookie(security.CSRF_COOKIE_NAME).value
+
+    client.set_cookie(security.CSRF_COOKIE_NAME, "chosen")
+    tossed = client.post(
+        "/upload", data={"file": (_csv(), "x.csv")}, headers={**headers, security.CSRF_HEADER_NAME: "chosen"}
+    )
+    assert tossed.status_code == 403
+    form = client.post("/upload", data={"file": (_csv(), "x.csv"), "csrf_token": "chosen"}, headers=headers)
+    assert form.status_code == 403
+    # The server wrote the real token back over the chosen cookie.
+    assert client.get_cookie(security.CSRF_COOKIE_NAME).value == real
+    good = client.post(
+        "/upload", data={"file": (_csv(), "x.csv")}, headers={**headers, security.CSRF_HEADER_NAME: real}
+    )
+    assert good.status_code == 200
+
+    # The token of one session does not pass in another session.
+    other = _new_client()
+    assert other.get("/", headers=headers).status_code == 200
+    crossed = other.post(
+        "/upload", data={"file": (_csv(), "x.csv")}, headers={**headers, security.CSRF_HEADER_NAME: real}
+    )
+    assert crossed.status_code == 403
+
+
+def test_the_server_answers_only_to_its_listed_host_names(monkeypatch):
+    _server(monkeypatch, csrf="0")
+    monkeypatch.setenv("DIGITERRA_ALLOWED_HOSTS", "digiterra.example, .lab.example")
+    client = _new_client()
+    user = {"X-Forwarded-User": "alice"}
+    assert client.get("/", headers={**user, "Host": "digiterra.example"}).status_code == 200
+    assert client.get("/", headers={**user, "Host": "a.lab.example:8443"}).status_code == 200
+    refused = client.get("/download//x", headers={**user, "Host": "evil.example"})
+    assert refused.status_code == 400
+    assert "Location" not in refused.headers
+    # The container probe has no host name to send.
+    assert client.get("/health", headers={"Host": "10.1.2.3:5000"}).status_code == 200
+
+
+def test_the_desktop_profile_answers_only_to_a_loopback_host(client, monkeypatch):
+    monkeypatch.setenv("DIGITERRA_PROFILE", "desktop")
+    assert client.get("/", headers={"Host": "127.0.0.1:55307"}).status_code == 200
+    assert client.get("/", headers={"Host": "localhost:5000"}).status_code == 200
+    assert client.get("/", headers={"Host": "[::1]:5000"}).status_code == 200
+    assert client.get("/", headers={"Host": "evil.example"}).status_code == 400
+    monkeypatch.setenv("DIGITERRA_ALLOWED_HOSTS", "*")
+    assert client.get("/", headers={"Host": "evil.example"}).status_code == 200
+
+
+def test_a_write_from_another_origin_is_refused_on_the_desktop_profile(client, monkeypatch):
+    monkeypatch.setenv("DIGITERRA_PROFILE", "desktop")
+    host = {"Host": "127.0.0.1:55307"}
+    foreign = client.post(
+        "/upload", data={"file": (_csv(), "x.csv")}, headers={**host, "Origin": "https://evil.example"}
+    )
+    assert foreign.status_code == 403
+    sandboxed = client.post("/upload", data={"file": (_csv(), "x.csv")}, headers={**host, "Origin": "null"})
+    assert sandboxed.status_code == 403
+    own = client.post("/upload", data={"file": (_csv(), "x.csv")}, headers={**host, "Origin": "http://127.0.0.1:55307"})
+    assert own.status_code == 200
+    no_origin = client.post("/upload", data={"file": (_csv(), "x.csv")}, headers=host)
+    assert no_origin.status_code == 200
+
+
+def test_the_rate_limit_counts_the_client_that_a_listed_proxy_names(client, monkeypatch):
+    monkeypatch.setenv("DIGITERRA_PROFILE", "server")
+    monkeypatch.setenv("DIGITERRA_REQUIRE_CSRF", "0")
+    monkeypatch.setenv("DIGITERRA_SHARED_SECRET", "a-long-secret-value")
+    monkeypatch.setenv("DIGITERRA_RATE_PER_MINUTE", "60")
+    monkeypatch.setenv("DIGITERRA_RATE_BURST", "3")
+    token = {"X-DiGiTerra-Token": "a-long-secret-value"}
+
+    # No listed proxy: the header is ignored, and every request counts for the peer.
+    codes = [client.get("/models", headers={**token, "X-Forwarded-For": f"10.0.0.{i}"}).status_code for i in range(5)]
+    assert codes == [200, 200, 200, 429, 429]
+
+    # A listed proxy: each client address has a bucket of its own.
+    security.reset_rate_state()
+    monkeypatch.setenv("DIGITERRA_TRUSTED_PROXIES", "127.0.0.1/32")
+    first = [
+        client.get("/models", headers={**token, "X-Forwarded-For": "6.6.6.6, 10.0.0.1"}).status_code for _ in range(4)
+    ]
+    assert first == [200, 200, 200, 429]
+    assert client.get("/models", headers={**token, "X-Forwarded-For": "10.0.0.2"}).status_code == 200
+    # The entry the proxy wrote is the last one; an earlier entry comes from the client.
+    assert client.get("/models", headers={**token, "X-Forwarded-For": "10.0.0.9, 10.0.0.1"}).status_code == 429
