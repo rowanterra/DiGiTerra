@@ -18,59 +18,59 @@
 
   // ---- explanations, one per control (plain language, one or two sentences)
   const HELP = {
-    modeGroup: 'Guided fills every setting with a default and shows only the four steps. Full opens every setting the training route accepts, in the same steps. The choice is remembered in this browser.',
+    modeGroup: 'Guided uses default settings. Full shows additional model and preprocessing options in the same four steps. The choice is stored in this browser.',
     file: 'A table with one header row. CSV, Excel (.xlsx, .xlsm) and Parquet are read. Nothing is sent anywhere except this server.',
-    target: 'The column the model predicts. A text column or a number with few distinct values is treated as a class; other numbers as a quantity to regress.',
+    target: 'The column the model predicts. A text column or a number with few distinct values is treated as a class. Other numbers are treated as a quantity to regress.',
     predictors: 'Columns used as model inputs. All columns except the target are used unless changed here. Identifier columns and anything that leaks the target should be removed.',
-    task: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The page proposes one from the target column; change it if the proposal is wrong.',
-    model: 'The estimator to fit, from scikit-learn. The Guided default is a random forest, which needs little tuning. Every model in the list is trained through the same route.',
-    hyperTable: 'The parameters of the chosen estimator, as defined in scikit-learn. A blank keeps the default shown, which is the scikit-learn default; random_state takes the run seed. A value typed here reaches the estimator and is recorded in the run manifest.',
+    task: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The page proposes a task from the target column, and a different task can be selected.',
+    model: 'The estimator to fit, from scikit-learn. The Guided default is a random forest, which needs little tuning.',
+    hyperTable: 'The parameters of the chosen estimator, as defined in scikit-learn. A blank field keeps the scikit-learn default shown in the table, and a blank random_state takes the run seed. A typed value is passed to the estimator and recorded in the run manifest.',
     splitMethod: 'How rows are divided into training and test halves. Random is the usual choice. Time-ordered keeps the latest rows for the test. Grouped keeps every row of a group on one side, for data where several rows come from one site or sample.',
     splitColumn: 'The column used for a time-ordered or grouped split. Not used by the random split.',
     testSize: 'The fraction of rows held out as the test set. 0.20 keeps one row in five for testing.',
     stratify: 'Keeps the class mix of the chosen column the same in both halves of a random split. Off unless a column is chosen.',
-    targetTransform: 'Log fits the base 10 logarithm of the target. Use Log for a positive target that covers several orders of magnitude, such as a concentration. The metrics, figures and predictions stay in the units of the data. Regression only.',
-    scaler: 'Rescales the features before fitting. Trees do not need it; distance and linear models often do. Standard centres to mean zero and unit variance; min-max maps to 0 to 1; robust uses the median and quartiles; quantile maps to a uniform distribution.',
-    dropMissing: 'What to do with rows that have a blank in a modeling column: remove them, or fill the blank with the column mean, median or mode computed on the training rows only.',
-    zeroHandle: 'What to do with zeros in the modeling columns, for data where zero means "not measured": keep them, remove the rows, or fill them with the mean or median.',
-    seed: 'The random seed. The same seed and settings give the same split and the same fit. It is written to the run record.',
-    sigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
+    targetTransform: 'Log fits the base 10 logarithm of the target, for a positive target that covers several orders of magnitude, such as a concentration. The metrics, figures, and predictions are reported in the units of the data. Regression only.',
+    scaler: 'Rescales the features before fitting. Tree models do not need scaling, and distance and linear models often do. Standard centers to mean zero and unit variance, and min-max maps to 0 to 1. Robust uses the median and quartiles, and quantile maps to a uniform distribution.',
+    dropMissing: 'Rows with a blank in a modeling column are removed, or the blank is filled with the column mean, median, or mode. Fill values are computed on the training rows only.',
+    zeroHandle: 'Treatment of zeros in the modeling columns, for data where zero means "not measured". The zeros are kept, the rows are removed, or the zeros are filled with the column mean or median.',
+    seed: 'The seed controls the split and the other randomized steps, and is written to the run record. A refit reproduces a result only with the same data, package versions, and processor type.',
+    sigfig: 'Decimal places shown for the metrics. The predictions file is written at full precision.',
     featureSelection: 'Keeps a subset of features before fitting: the k with the strongest univariate score, recursive elimination, or the ones a model weights. The chosen columns are named in the result.',
     featureK: 'How many features to keep when feature selection is on.',
     outlierMethod: 'Finds and removes outlying training rows before fitting, by interquartile range, z-score, an isolation forest or the local outlier factor. The count removed is reported.',
-    cvType: 'Cross-validation on the training rows, reported beside the single test score. Stratified K-fold keeps the class mix in every fold.',
+    cvType: 'Cross-validation on all rows of the cleaned file, reported separately from the test score. The folds refit the missing-value fill, scaler, and target transform, but not feature selection, outlier removal, or zero replacement. Stratified K-fold keeps the class mix in each fold.',
     cvFolds: 'How many folds the cross-validation uses.',
-    search: 'Searches over hyperparameter values with cross-validation and keeps the best set. Randomized tries a sample of combinations; grid tries all of them. The chosen values are written to the run record.',
+    search: 'Searches over hyperparameter values with cross-validation and keeps the best set. Randomized search tries a sample of combinations, and grid search tries all of them. The chosen values are written to the run record.',
     runBtn: 'Fits the model with the settings on this page. A blocking data check stops the run and reports the reason.',
     result: 'The metrics on the held-out test rows, the baseline on the same rows, the data checks, and the parameters as fitted. The bundle link downloads the run record and the model.',
     predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
-    stepsNav: 'The four steps. A step opens when the one before it is done; any opened step can be revisited.',
+    stepsNav: 'The four steps. A step opens when the step before it is done. Any opened step can be revisited.',
   };
   const MODEL_HELP = {
     classification: 'Predicts a class label from the features.',
     regression: 'Predicts a number from the features.',
-    cluster: 'Groups rows by similarity; the number of groups is a setting of the model.',
+    cluster: 'Groups rows by similarity. The number of groups is a setting of the model.',
   };
   const PARAM_HELP = {
     n_estimators: 'Number of trees or rounds. More is slower and usually a little better, with diminishing returns.',
     max_depth: 'Deepest a tree may grow. Smaller values fit less closely to the training rows.',
     n_neighbors: 'How many nearest rows vote for a prediction. Small values follow the training rows closely.',
-    weights: 'uniform gives every neighbour one vote; distance gives nearer neighbours more.',
+    weights: 'With uniform, all neighbors have one vote. With distance, nearer neighbors have more weight.',
     learning_rate: 'How much each boosting round changes the model. Smaller needs more rounds.',
     C: 'Inverse regularization strength. Smaller values regularize more.',
     alpha: 'Regularization strength. Larger values regularize more.',
     max_iter: 'Cap on solver iterations.',
     tol: 'Stopping tolerance for the solver.',
     random_state: 'Seed for this estimator. The run seed is used when blank.',
-    class_weight: 'Reweights classes; balanced counters an uneven class mix.',
+    class_weight: 'Reweights classes. Balanced weights offset an uneven class mix.',
     criterion: 'The split quality measure the trees use.',
-    min_samples_leaf: 'Fewest rows a leaf may contain; larger values smooth the tree.',
+    min_samples_leaf: 'Fewest rows a leaf may contain. Larger values smooth the tree.',
     min_samples_split: 'Fewest rows a node needs before it can split.',
     kernel: 'The kernel function of the support vector machine.',
     gamma: 'Kernel width for rbf, poly and sigmoid kernels.',
-    solver: 'The optimization routine; the default suits most data.',
+    solver: 'The optimization routine of the estimator.',
     penalty: 'The regularization type.',
-    n_jobs: 'CPU cores to use; blank means one.',
+    n_jobs: 'CPU cores to use. A blank field uses one core.',
     p: 'Power of the Minkowski distance: 1 is Manhattan, 2 is Euclidean.',
     metric: 'The distance measure between rows.',
   };
@@ -375,7 +375,7 @@
       // EventSource reconnects on its own and the run continues on the server; after
       // several failures in a row the page says so rather than showing "Starting." forever.
       dropped += 1;
-      if (dropped >= 5) { es.close(); showError('The progress stream stopped. The run may still be going on the server; reload the page and run again if no result appears.'); $('runBtn').disabled = false; }
+      if (dropped >= 5) { es.close(); showError('The progress stream stopped. The run may still be going on the server. Reload the page and run again if no result appears.'); $('runBtn').disabled = false; }
     };
   }
 
@@ -395,10 +395,10 @@
     precision: 'Of the rows predicted as each class, the share that were that class, averaged by class size.',
     recall: 'Of the rows of each class, the share that were found, averaged by class size.',
     f1score: 'The harmonic mean of precision and recall, averaged by class size.',
-    test_silhouette: 'How well separated the clusters are, from -1 to 1; higher is better.',
+    test_silhouette: 'How well separated the clusters are, from -1 to 1. Higher is better.',
     train_silhouette: 'Silhouette on the training rows.',
-    test_davies_bouldin: 'Ratio of within-cluster spread to between-cluster distance; lower is better.',
-    test_calinski_harabasz: 'Ratio of between-cluster to within-cluster dispersion; higher is better.',
+    test_davies_bouldin: 'Ratio of within-cluster spread to between-cluster distance. Lower is better.',
+    test_calinski_harabasz: 'Ratio of between-cluster to within-cluster dispersion. Higher is better.',
   };
   function showResult(res) {
     $('runBtn').disabled = false;

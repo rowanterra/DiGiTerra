@@ -111,28 +111,125 @@ python app.py
 
 The page is then at `http://127.0.0.1:5000/digiterra/` and at `http://127.0.0.1:5000/`. The Dockerfile sets `URL_PREFIX=digiterra`.
 
-Other environment variables: `DIGITERRA_BASE_DIR`, `DIGITERRA_APP_SUPPORT_DIR`, `DIGITERRA_OUTPUT_DIR` (paths), `LOG_LEVEL`, `DIGITERRA_MAX_UPLOAD_MB`, `DIGITERRA_WARN_UPLOAD_MB`, `DIGITERRA_ENFORCE_UPLOAD_LIMIT`, `DIGITERRA_MAX_SESSIONS`, `DIGITERRA_MAX_CELLS`, `DIGITERRA_MAX_FRAME_MB`, `DIGITERRA_MAX_TOTAL_FRAME_MB`, `DIGITERRA_MAX_CONCURRENT_TRAINING`, `DIGITERRA_MAX_CONCURRENT_STREAMS`, `DIGITERRA_JOB_CORES`, `DIGITERRA_DEFAULT_MAX_UPLOAD_MB`, `DIGITERRA_ALLOW_BUNDLE_IMPORT`, `DIGITERRA_BUNDLE_KEY`, `DIGITERRA_MAX_BUNDLE_MEMBER_MB`, `DIGITERRA_MAX_BUNDLE_TOTAL_MB`, `DIGITERRA_ALLOW_UNSAFE_OVERRIDE`, `DIGITERRA_PROFILE`, `DIGITERRA_REQUIRE_AUTH`, `DIGITERRA_REQUIRE_CSRF`, `DIGITERRA_RATE_LIMIT`, `DIGITERRA_RATE_PER_MINUTE`, `DIGITERRA_RATE_BURST`, `DIGITERRA_AUTH_HEADER`, `DIGITERRA_TRUSTED_PROXIES`, `DIGITERRA_SHARED_SECRET`, `DIGITERRA_ISOLATE_WORK`, `DIGITERRA_WORKER_MEMORY_MB`, `DIGITERRA_WORKER_BASE_MB`, `DIGITERRA_WORKER_TIMEOUT_SECONDS`, `DIGITERRA_PARSE_TIMEOUT_SECONDS`, `DIGITERRA_ALLOW_LEGACY_PICKLE`, `DIGITERRA_SESSION_BACKEND`, `DIGITERRA_QUEUE`, `DIGITERRA_QUEUE_PATH`, `DIGITERRA_MAX_QUEUE_DEPTH`, `DIGITERRA_QUEUE_STALE_SECONDS`, `DIGITERRA_PROGRESS_TIMEOUT_SECONDS`, `DIGITERRA_RESULT_WAIT_SECONDS` (how long the progress stream waits for a result after the progress reads 100, 120 by default), `DIGITERRA_STALE_SESSION_HOURS`, `DIGITERRA_MIN_TEST_SIZE`, `DIGITERRA_MAX_TEST_SIZE`, `DIGITERRA_MAX_CV_FOLDS`, `DIGITERRA_MAX_SEARCH_CV_FOLDS`, `DIGITERRA_MAX_SEARCH_ITERATIONS`, and `DIGITERRA_COOKIE_SECURE`. `docs/SECURITY_REVIEW.md` describes what each limit does. `DIGITERRA_CHROMIUM` names a Chromium binary for the browser tests when Playwright's own is absent.
+### Environment variables
 
-## How far the new rows are from the training data
+The defaults below are those of `python app.py`. The desktop launcher (`desktop_app.py`) changes six defaults and selects a free port, and the tables show the desktop value where it differs. A boolean variable is on when its value is `1`, `true`, `yes`, or `on`. A limit of `0` turns that limit off. `docs/SECURITY_REVIEW.md` describes the threat each limit addresses.
 
-A model returns a prediction for any row whose columns parse, including a row nothing
-like the data it was trained on. Two sets of columns in `predictions.csv` say which of
-those a prediction is.
+Paths and logging
+
+| Variable | Default | Desktop | Description |
+| --- | --- | --- | --- |
+| `DIGITERRA_BASE_DIR` | repository root | application directory | Directory with `templates/` and `static/`. |
+| `DIGITERRA_APP_SUPPORT_DIR` | per-platform application data directory | same | Directory for the signing key, session files, and queue database. |
+| `DIGITERRA_OUTPUT_DIR` | `user_visualizations/` in the support directory | same | Directory for figures, run records, and predictions. |
+| `LOG_LEVEL` | `INFO` | same | Python logging level. |
+| `DIGITERRA_DEBUG` | off | same | Desktop only. Set to `1` to write a startup failure to the log file. |
+
+Server and profile
+
+| Variable | Default | Desktop | Description |
+| --- | --- | --- | --- |
+| `DIGITERRA_PROFILE` | `desktop` | `desktop` | `server` turns on authentication, CSRF checks, rate limits, worker isolation, the run queue, and disk sessions, unless a variable below sets one of them. |
+| `DIGITERRA_HOST` | `127.0.0.1` | `127.0.0.1` | Address the server listens on. |
+| `DIGITERRA_PORT` | `5000` | a free port | Port the server listens on. |
+| `URL_PREFIX` | none | none | Path prefix for a hosted instance, for example `digiterra`. |
+| `DIGITERRA_SESSION_BACKEND` | `memory` (`disk` under `server`) | `memory` | Where session data is stored. |
+| `DIGITERRA_STALE_SESSION_HOURS` | `24` | same | Age after which a session folder is removed. |
+| `DIGITERRA_USE_JS_BUNDLE` | off | same | Serve `static/js/app.bundle.js` in place of the separate scripts. |
+
+Upload and memory limits
+
+| Variable | Default | Desktop | Description |
+| --- | --- | --- | --- |
+| `DIGITERRA_MAX_UPLOAD_MB` | `0` (uses the next row) | `1024` | Largest request body in MB. |
+| `DIGITERRA_DEFAULT_MAX_UPLOAD_MB` | `32` | not used | Request body limit when `DIGITERRA_MAX_UPLOAD_MB` is `0`. |
+| `DIGITERRA_ENFORCE_UPLOAD_LIMIT` | off | off | Refuse a file larger than `DIGITERRA_MAX_UPLOAD_MB` with a message, before parsing. |
+| `DIGITERRA_WARN_UPLOAD_MB` | `1` | same | File size in MB above which the upload page shows a size note. |
+| `DIGITERRA_MAX_CELLS` | `5000000` | `200000000` | Most cells the reader parses from one file. |
+| `DIGITERRA_MAX_FRAME_MB` | `256` | `4096` | Largest parsed table in memory, in MB. |
+| `DIGITERRA_MAX_TOTAL_FRAME_MB` | `1024` | `0` | Total memory for parsed tables across sessions, in MB. |
+| `DIGITERRA_MAX_SESSIONS` | `32` | same | Most sessions kept at once. |
+
+Training limits
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `DIGITERRA_MIN_TEST_SIZE` | `0.05` | Smallest test fraction accepted. |
+| `DIGITERRA_MAX_TEST_SIZE` | `0.90` | Largest test fraction accepted. |
+| `DIGITERRA_MAX_CV_FOLDS` | `20` | Most cross-validation folds. |
+| `DIGITERRA_MAX_SEARCH_CV_FOLDS` | `10` | Most folds in a hyperparameter search. |
+| `DIGITERRA_MAX_SEARCH_ITERATIONS` | `100` | Most candidates in a randomized search. |
+| `DIGITERRA_ALLOW_UNSAFE_OVERRIDE` | off (on in the desktop app) | Allow a blocking data check to be overridden with a written reason. Accepts `1`, `true`, or `yes`. |
+
+Workers, queue, and progress
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `DIGITERRA_MAX_CONCURRENT_TRAINING` | `2` | Training runs at once. |
+| `DIGITERRA_JOB_CORES` | CPU cores divided by concurrent runs (1 in the built app) | CPU cores per run. |
+| `DIGITERRA_ISOLATE_WORK` | off (on under `server`) | Parse uploads and train in a child process with memory and time limits. |
+| `DIGITERRA_WORKER_MEMORY_MB` | `4096` | Memory limit of a training child process, in MB. |
+| `DIGITERRA_WORKER_BASE_MB` | `768` | Memory for the interpreter and libraries in a parsing child process, in MB, added to the data limit. |
+| `DIGITERRA_WORKER_TIMEOUT_SECONDS` | `1800` | Time limit of a training child process. |
+| `DIGITERRA_PARSE_TIMEOUT_SECONDS` | `300` | Time limit of a parsing child process. |
+| `DIGITERRA_QUEUE` | off (on under `server`) | Queue runs in a SQLite database. |
+| `DIGITERRA_QUEUE_PATH` | `queue.sqlite3` in the support directory | Location of the queue database. |
+| `DIGITERRA_MAX_QUEUE_DEPTH` | `50` | Most waiting runs. |
+| `DIGITERRA_QUEUE_STALE_SECONDS` | `7200` | Age after which a running job with no heartbeat returns to the queue. |
+| `DIGITERRA_MAX_CONCURRENT_STREAMS` | `4` | Progress streams open at once on the server. |
+| `DIGITERRA_PROGRESS_TIMEOUT_SECONDS` | `900` | Longest a progress stream stays open. |
+| `DIGITERRA_RESULT_WAIT_SECONDS` | `120` | Time the progress stream waits for a result after progress reaches 100. |
+
+Authentication and request limits
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `DIGITERRA_REQUIRE_AUTH` | off (on under `server`) | Require an identity from a trusted proxy or the shared secret. |
+| `DIGITERRA_AUTH_HEADER` | `X-Forwarded-User` | Header that contains the user name from the proxy. |
+| `DIGITERRA_TRUSTED_PROXIES` | none | Comma-separated addresses or networks whose identity header is accepted. |
+| `DIGITERRA_SHARED_SECRET` | none | Token accepted in the `X-DiGiTerra-Token` header. |
+| `DIGITERRA_REQUIRE_CSRF` | off (on under `server`) | Require the CSRF token on requests that change state. |
+| `DIGITERRA_COOKIE_SECURE` | off | Mark cookies as Secure when the request itself is not HTTPS. |
+| `DIGITERRA_RATE_LIMIT` | off (on under `server`) | Limit requests per client. |
+| `DIGITERRA_RATE_PER_MINUTE` | `120` | Sustained request rate per client. |
+| `DIGITERRA_RATE_BURST` | `40` | Requests allowed in a burst. |
+
+Bundles
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `DIGITERRA_ALLOW_BUNDLE_IMPORT` | off (on in the desktop app) | Allow `POST /import-bundle`. |
+| `DIGITERRA_BUNDLE_KEY` | a key file created in the support directory | Signing key. Installations with the same key can exchange bundles. |
+| `DIGITERRA_MAX_BUNDLE_MEMBER_MB` | `512` | Largest file inside an imported bundle, in MB. |
+| `DIGITERRA_MAX_BUNDLE_TOTAL_MB` | `1024` | Largest unpacked bundle, in MB. |
+| `DIGITERRA_ALLOW_LEGACY_PICKLE` | off | Read bundles from before the skops format. |
+
+Testing
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `DIGITERRA_CHROMIUM` | none | Path to a Chromium binary for the browser tests when Playwright's own browser is absent. |
+| `DIGITERRA_REQUIRE_BROWSER` | off | Set to `1` to fail, rather than skip, the browser tests when no browser is found. |
+
+## Novelty and range columns
+
+A model returns a prediction for any row whose columns parse, including a row unlike the
+training data. Two sets of columns in `predictions.csv` mark rows that differ from the
+training data.
 
 `novelty_score` comes from an IsolationForest fitted on the training rows, on the same
-features the model reads. A higher score means a row more like the training rows.
+features the model uses. A higher score means a row more like the training rows.
 `novel_row` is true when the score falls below the first percentile of the training
 rows' own scores. That threshold is recorded when the model is trained and is not
 recomputed from the new file, because a file of unusual rows would otherwise look
-ordinary against itself. `out_of_range_columns` lists the numeric columns whose value
+ordinary compared with itself. `out_of_range_columns` lists the numeric columns whose value
 for that row falls outside the range seen in training, and is empty when none do.
 
 A regression run also writes `lower_90` and `upper_90`, a 90 percent interval from
 split conformal. The half-width is the quantile of the absolute residuals on the
-validation rows, in the units of the target. The interval contains the observed value for at least nine
-rows in ten, provided the new rows are exchangeable with the validation rows. Where they are
-not, that coverage is not guaranteed, and the novelty score is the check on that: a row reported as
-unlike the training data is a row whose interval should not be relied on.
+validation rows, in the units of the target. Coverage of at least nine rows in ten depends on
+the new rows being exchangeable with the calibration rows. Novelty scores can mark unusual
+inputs but cannot verify this assumption.
 
 A classification run writes one `probability_` column per class and `max_probability`.
 An estimator with no probability of its own writes neither, and the model card records

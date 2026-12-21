@@ -126,7 +126,7 @@
                 </figure>
             <p>A run passes through the five pages in the figure, which are Upload, Data Exploration, Model Preprocessing, Modeling, and Inference on New Data. After upload, the rail on the left of the window lists these pages in that order.</p>
             <div class="doc-warning-content welcome-disclaimer-box">
-                <p class="caution-note"><strong>Disclaimer.</strong> DiGiTerra is an exploration tool and is not intended for production use. Results from the application are not claimed to be reliable for decision making, and findings should be checked with a statistician for model assumptions, performance in context, and interpretation. DiGiTerra is intended to support expert analysis.</p>
+                <p class="caution-note"><strong>Disclaimer.</strong> DiGiTerra is an exploration tool and is not intended for production use. Results from the application are not claimed to be reliable for decision making. A statistician should check the model assumptions, performance in context, and interpretation of the findings. DiGiTerra is intended to support expert analysis.</p>
             </div>
         </div>
             </details>
@@ -165,13 +165,13 @@
 
                     <h4>5. Predict on new rows</h4>
                     <p class="doc-step">Click <strong>Continue to Inference on New Data</strong>, then <strong>Use the Example Rows</strong>.</p>
-                    <p class="doc-note">DiGiTerra predicts a species for 22 synthetic rows and reports how many rows differ from the training data.</p>
+                    <p class="doc-note">DiGiTerra predicts a species for 22 synthetic rows and reports how many rows the novelty detector marks as unusual.</p>
 
                     <h4>Columns in the prediction file</h4>
                     <ul class="doc-list">
                         <li><code>novelty_score</code> and <code>novel_row</code>: an IsolationForest score from the training rows. A row is novel below the first percentile of the training scores.</li>
                         <li><code>out_of_range_columns</code>: numeric columns with a value outside the training range.</li>
-                        <li><code>lower_90</code> and <code>upper_90</code> (regression): a 90 percent split conformal interval. The interval is not reliable for a novel row.</li>
+                        <li><code>lower_90</code> and <code>upper_90</code> (regression): a 90 percent split conformal interval. The 90 percent coverage assumes that new rows are exchangeable with the calibration rows. A novelty score cannot verify that assumption.</li>
                         <li>One probability column per class and <code>max_probability</code> (classification), when the estimator computes probabilities.</li>
                     </ul>
 
@@ -256,7 +256,7 @@
             <!-- Types Not Supported -->
             <div class="doc-not-supported">
                 <h4 class="doc-not-supported-header">Not included</h4>
-                <p>DiGiTerra fits models to tabular data only. For time series forecasting, DiGiTerra has no ARIMA or sequence model, and a regression on lagged columns can be used in place of one. The only neural network is the multilayer perceptron, so DiGiTerra has no CNN, RNN, or transformer network. The preprocessing transformers that encode text columns are a different method and are included. Reinforcement learning and recommendation systems are not included. The outlier step removes or caps training rows with Isolation Forest or LOF, and new rows are checked separately by the novelty score described in the Tutorial.</p>
+                <p>DiGiTerra fits models to tabular data only. For time series forecasting, DiGiTerra has no ARIMA or sequence model, and a regression on lagged columns can be used in place of one. The only neural network is the multilayer perceptron, so DiGiTerra has no CNN, RNN, or transformer network. The preprocessing transformers that encode text columns are a different method and are included. Reinforcement learning and recommendation systems are not included. The outlier step removes or caps training rows with Isolation Forest or LOF. New rows are checked separately by the novelty score described in the Tutorial.</p>
             </div>
         </div>
             </details>
@@ -272,7 +272,7 @@
                 <div class="doc-section-body">
                     <p>DiGiTerra includes 69 trainable estimators, with 33 for regression, 24 for classification, and 12 for clustering. All modes offer all estimators for the selected task, so the model list has 33, 24, or 12 entries.</p>
             <p>For regression and classification, the Modeling page offers three modes. Clustering has one interface and no mode selection.</p>
-            <p><strong>AutoML</strong> selects and tunes the model with no manual settings. AutoML chooses an estimator or uses the estimator that was selected, selects features by recursive feature elimination, removes outliers with Isolation Forest, tunes hyperparameters by randomized search, and scores the model by cross-validation.</p>
+            <p><strong>AutoML</strong> selects and tunes the model with no manual settings. AutoML chooses an estimator or uses the selected one, selects features by recursive feature elimination, and removes outliers with Isolation Forest. AutoML then tunes hyperparameters by randomized search and scores the model by cross-validation.</p>
             <p><strong>Simple Modeling</strong> fits one selected estimator with its main hyperparameters and compares the score with a baseline.</p>
             <p><strong>Advanced Modeling</strong> includes the Simple settings and adds manual settings for feature selection, outlier handling, hyperparameter search, and cross-validation.</p>
         </div>
@@ -5748,7 +5748,7 @@
                                     <label for="advancedAllowUnsafe">Run Despite Blocking Findings</label>
                                     <select name="advancedAllowUnsafe" id="advancedAllowUnsafe">
                                         <option value="no">No (stop the run)</option>
-                                        <option value="yes">Yes (train anyway; the result is labeled not valid for decision use)</option>
+                                        <option value="yes">Yes (train anyway and label the result not valid for decision use)</option>
                                     </select>
                                 </div>
                                 <div class="scaling-container">
@@ -5756,7 +5756,7 @@
                                     <input type="text" id="advancedAllowUnsafeReason" name="advancedAllowUnsafeReason" placeholder="Ex: the marked column is a known proxy kept for a sensitivity check" maxlength="500">
                                 </div>
                                 {% else %}
-                                <p class="field-note">This deployment has no override; a blocking finding stops the run.</p>
+                                <p class="field-note">This deployment has no override. A blocking finding stops the run.</p>
                                 {% endif %}
 
                                 <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: #000000;">Hyperparameter Search</h4>
@@ -6059,9 +6059,7 @@
     <div id="popup" class="popup-container">
         <div class="popup-box">
             <h2>Glossary</h2>
-            <p>RMSE is Root Mean Square Error. It measures the differences between true or predicted values</p>
-            <p>MAE is Mean Absolute Error. Absolute error is the magnitude of the difference between the prediction and the observation's value. MAE is the average absolute error values for a set of predictions and observations. It measures the magnitude of errors for the group.</p>
-            <p>A MAE or RMSE of 0 is a perfect prediction so lower scores are better but vary depending on the values in the dataset </p>
+            <p>MAE (mean absolute error) is the average absolute prediction error. RMSE (root mean squared error) gives larger errors more weight. Both are in the units of the target. Lower is better, and zero means no prediction error.</p>
             <button class="close-btn" onclick="closePopup()">×</button>
         </div>
     </div>

@@ -12,8 +12,11 @@ documents and to comments and docstrings. No em dash, no figurative verb, and no
 first or second person.
 
 Neither standard can be checked completely by a program. Word order, one meaning
-per word, and whether a refusal names the action all need a reader. What this
-finds is the part that recurs, so a sweep does not have to happen twice.
+per word, whether a refusal names the action, repetition, overexplanation, and
+claims stronger than the evidence all need a reader. What this finds is the part
+that recurs, so a sweep does not have to happen twice. A clean result means that
+none of these mechanical patterns was found. A clean result is not an editorial
+review.
 
 Run: python scripts/check_language.py [--fix-nothing]
 Exit code 1 when anything is reported.
@@ -24,6 +27,7 @@ from __future__ import annotations
 import ast
 import re
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,11 +43,19 @@ STE_JS = (
     "static/js/narrative.js",
     "static/js/inference.js",
     "static/js/init.js",
+    "static/js/guided.js",
+)
+
+# The visible text of the page templates (tags, scripts, styles, and Jinja removed).
+STE_HTML = (
+    "templates/guided.html",
+    "templates/index.html",
 )
 
 # Standard B: the prose.
 PROSE = (
     "README.md",
+    "paper/paper.md",
     "CHANGELOG.md",
     "CONTRIBUTING.md",
     "docs/reviews/AUDIT_RESUME.md",
@@ -101,7 +113,14 @@ FIGURATIVE = (
     "ride",
     "rides",
 )
-FIRST_SECOND = ("we", "our", "us", "ours", "my", "mine")
+FIRST_SECOND = ("we", "our", "us", "ours", "my", "mine", "you", "your", "yours")
+# Absolutes that state more than a test can show. A sentence with one of these is
+# read again: the claim is bounded ("within 1e-12", "in the recorded environment")
+# or the word goes.
+# Records of past work (the changelog, review notes, the security review) state what
+# was true then and are not rewritten, so the absolutes check skips them.
+ABSOLUTES_SKIP = ("CHANGELOG.md", "docs/reviews/", "docs/SECURITY_REVIEW.md")
+ABSOLUTES = ("always", "never", "guaranteed", "guarantees", "identical", "identically", "every machine", "any machine")
 # "I" is checked against the original case, and only where it is used as a pronoun:
 # followed by a space and a lowercase word. Lowercasing the line first made every
 # author initial read as first person, and a bare capital test made the ruff rule
@@ -224,6 +243,9 @@ def scan_python_messages(report: Report) -> None:
                 check_ste_sentence(report, path, lineno, text, "message")
 
 
+# A quoted run that is code, such as the text between two string literals on one
+# minified line, is not a message.
+CODE_LIKE = re.compile(r"\);|\s=\s|=>|^[),;]|\.(?:textContent|innerHTML|value|className)\b")
 JS_STRING = re.compile(r"'((?:[^'\\]|\\.){20,}?)'|\"((?:[^\"\\]|\\.){20,}?)\"")
 # A run of CSS declarations, an HTML fragment or a selector is not prose.
 CSS_LIKE = re.compile(r"^[a-z-]+\s*:\s*[^;]+;|(?:\d+(?:px|rem|em|%)|#[0-9a-fA-F]{3,6}|\bflex\b|\bmargin\b|\bpadding\b)")
@@ -246,8 +268,52 @@ def scan_js_messages(report: Report) -> None:
                     and not CSS_LIKE.search(text)
                     and "${" not in text
                     and " ? " not in text
+                    and not CODE_LIKE.search(text)
                 ):
                     check_ste_sentence(report, path, i, text, "message")
+
+
+# The government disclaimer is required wording and is not edited.
+LEGAL_TEXT = ("Disclaimer: This project was funded",)
+
+
+class _VisibleText(HTMLParser):
+    """Text a person reads in a template: element text and the title, aria-label, and placeholder values."""
+
+    SKIP = {"script", "style", "code", "pre"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.depth = 0
+        self.items: list[tuple[int, str]] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.depth += 1
+        for name, value in attrs:
+            if name in ("title", "aria-label", "placeholder") and value and "{{" not in value:
+                self.items.append((self.getpos()[0], value))
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self.depth:
+            self.depth -= 1
+
+    def handle_data(self, data):
+        text = " ".join(data.split())
+        if not self.depth and text and "{{" not in text and "{%" not in text:
+            self.items.append((self.getpos()[0], text))
+
+
+def scan_html_text(report: Report) -> None:
+    for rel in STE_HTML:
+        path = ROOT / rel
+        if not path.exists():
+            continue
+        parser = _VisibleText()
+        parser.feed(path.read_text(encoding="utf-8"))
+        for line, text in parser.items:
+            if " " in text and not text.startswith(LEGAL_TEXT):
+                check_ste_sentence(report, path, line, text, "page text")
 
 
 def _prose_files() -> list[Path]:
@@ -259,6 +325,7 @@ def _prose_files() -> list[Path]:
 
 def scan_prose(report: Report) -> None:
     for path in _prose_files():
+        rel = path.relative_to(ROOT).as_posix()
         in_code = False
         for i, raw in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
             if raw.strip().startswith("```"):
@@ -284,6 +351,10 @@ def scan_prose(report: Report) -> None:
                 if re.search(rf"\b{pron}\b", low):
                     report.add(path, i, f"first person {pron!r}", line.strip()[:70])
                     break
+            for word in () if rel.startswith(ABSOLUTES_SKIP) else ABSOLUTES:
+                if re.search(rf"\b{word}\b", low):
+                    report.add(path, i, f"absolute {word!r}", line.strip()[:70])
+                    break
             if re.search(r"\bR and Python\b", line) or re.search(r"\bR or Python\b", line):
                 report.add(path, i, "R before Python", line.strip()[:70])
     return
@@ -299,6 +370,7 @@ def main() -> int:
     if "a" in which:
         scan_python_messages(report)
         scan_js_messages(report)
+        scan_html_text(report)
     if "b" in which:
         scan_prose(report)
     return report.show()

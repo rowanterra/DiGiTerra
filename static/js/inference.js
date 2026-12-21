@@ -405,12 +405,12 @@ function showApplicabilityLine(summary) {
         ? '1 row has a value outside the training range.'
         : `${summary.out_of_range} rows have a value outside the training range.`
     if (summary.novel === 0 && summary.out_of_range === 0) {
-        line.textContent = 'All rows are inside the range of the training data.'
+        line.textContent = 'The novelty detector marked no unusual rows, and no value is outside the training range.'
     } else if (summary.novel === 0) {
-        line.textContent = `No row is far from the training data in feature space. ${outOfRange}`
+        line.textContent = `The novelty detector marked no unusual rows. ${outOfRange}`
     } else {
-        const far = summary.novel === 1 ? '1 row is' : `${summary.novel} of ${summary.rows} rows are`
-        line.textContent = `${far} far from the training data in feature space. ${outOfRange}`
+        const marked = summary.novel === 1 ? '1 row is' : `${summary.novel} of ${summary.rows} rows are`
+        line.textContent = `${marked} marked as unusual by the novelty detector. ${outOfRange}`
     }
     host.appendChild(line)
 }

@@ -134,7 +134,7 @@
         <button type="submit" class="primary">Upload</button>
         <p class="status" id="uploadStatus" aria-live="polite"></p>
       </form>
-      <p id="modeHelp">Guided shows the steps with sensible defaults. Full opens every setting the training route accepts, in the same steps. Each step fills the window; the buttons at the top and the bottom move between them.</p>
+      <p id="modeHelp">Guided uses default settings. Full shows additional model and preprocessing options. The buttons at the top and bottom of the page move between the steps.</p>
     </div>
     <div class="actions"><span class="spacer"></span><button type="button" class="next" data-go="2" disabled>Next: target</button></div>
   </section>
@@ -241,7 +241,7 @@
   </section>
 </main>
 <footer>
-  Every run writes a record with the file's SHA-256, the seed, the request, the estimator's parameters, the metrics, the data checks and the installed package versions; download it from the result. This page is built to WCAG 2.2 AA; <code>docs/ACCESSIBILITY.md</code> lists the checks.
+  The model and run record are downloaded from step 4. <a href="https://github.com/rowanterra/DiGiTerra/blob/main/docs/documentation.md#run-records" target="_blank" rel="noopener">Run record contents</a> &middot; <a href="https://github.com/rowanterra/DiGiTerra/blob/main/docs/ACCESSIBILITY.md" target="_blank" rel="noopener">Accessibility</a>
 </footer>
 <script>window.DIGITERRA_API_ROOT = {{ api_root|tojson }};</script>
 <script src="{{ static_root }}/js/guided.js"></script>
