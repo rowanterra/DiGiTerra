@@ -1,0 +1,39 @@
+{
+  "upload_type": "software",
+  "title": "DiGiTerra: An interactive interface for machine learning model development",
+  "description": "<p>DiGiTerra is a graphical interface for data exploration and machine learning using tabular data, written for researchers who need to produce predictive models but do not write code. The application registers 69 estimators from scikit-learn (33 for regression, 24 for classification, and 12 for clustering), and any fitted model can be applied to new data rows. Each model creation run creates a record of the input hash, random seed, settings, metrics, and package versions. DiGiTerra runs in a browser or as a desktop application on macOS, Windows, and Linux.</p>",
+  "creators": [
+    {
+      "name": "DiGirolamo, Paige E.",
+      "affiliation": "Stevens Institute of Technology; Duquesne University",
+      "orcid": "0009-0007-9028-3401"
+    },
+    {
+      "name": "Terra, Rowan R.",
+      "affiliation": "Duquesne University; National Energy Technology Laboratory; Oak Ridge Institute for Science and Education",
+      "orcid": "0009-0001-3890-705X"
+    },
+    {
+      "name": "Gulliver, Djuna M.",
+      "affiliation": "National Energy Technology Laboratory",
+      "orcid": "0000-0003-4219-5849"
+    },
+    {
+      "name": "Trun, Nancy J.",
+      "affiliation": "Duquesne University",
+      "orcid": "0000-0003-0149-3874"
+    }
+  ],
+  "access_right": "open",
+  "license": "mit",
+  "language": "eng",
+  "keywords": [
+    "machine learning",
+    "scikit-learn",
+    "Flask",
+    "tabular data",
+    "desktop application",
+    "graphical user interface",
+    "reproducibility"
+  ]
+}
