@@ -51,6 +51,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A bundle whose model was changed under this installation's key is described as changed after export.
 - A metric with no value is written in the performance workbook as "not available", where the cell had an Excel error.
 - `CITATION.cff` lists the three affiliations of Rowan R. Terra that the paper and the Zenodo record list.
+- The desktop Save dialog keeps the file extension. A name that the dialog cut, or a name typed without the extension, is saved with the extension of the file, and a message on the page gives the saved name.
+- A cancelled Save dialog writes no error into the log.
+- A save that fails shows a message on the page with the reason.
 
 ## [0.2.2] - 2026-12-21
 

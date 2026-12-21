@@ -809,6 +809,33 @@ if (document.readyState === 'loading') {
     }, 1000);
 }
 
+// A short message about a save in the desktop app, at the lower edge of the window.
+// A failed save stays until it is closed; a note on the saved name goes after 8 seconds.
+function showSaveNotice(text, isError) {
+    let box = document.getElementById('saveNotice');
+    if (!box) {
+        box = document.createElement('div');
+        box.id = 'saveNotice';
+        box.className = 'save-notice';
+        box.setAttribute('role', 'status');
+        box.setAttribute('aria-live', 'polite');
+        const words = document.createElement('span');
+        words.className = 'save-notice-text';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'save-notice-close';
+        close.textContent = 'Close';
+        close.addEventListener('click', () => { box.hidden = true; });
+        box.append(words, close);
+        document.body.appendChild(box);
+    }
+    box.querySelector('.save-notice-text').textContent = text;
+    box.classList.toggle('is-error', Boolean(isError));
+    box.hidden = false;
+    clearTimeout(showSaveNotice.timer);
+    if (!isError) showSaveNotice.timer = setTimeout(() => { box.hidden = true; }, 8000);
+}
+
 document.addEventListener('click', (event) => {
     if (event.defaultPrevented) {
         return;
@@ -834,13 +861,7 @@ document.addEventListener('click', (event) => {
             const downloadName = requestedName ? decodeURIComponent(requestedName) : sourceFilename;
             console.log('Intercepting download link, calling pywebview API:', sourceFilename, downloadName);
             window.pywebview.api.save_file(sourceFilename, downloadName)
-            .then((success) => {
-                if (success) {
-                    console.log('File saved successfully via pywebview API');
-                } else {
-                    console.warn('File save was cancelled or failed');
-                }
-            })
+            .then(showSaveAnswer)
             .catch((error) => {
                 console.error('Error saving file via pywebview API:', error);
                 // If API fails, navigate directly to the download URL to trigger server-side download
@@ -1608,12 +1629,22 @@ function formatDateTimeForFilename(date = new Date()) {
     return `${year}${month}${day}_${hours}${minutes}${seconds}`;
 }
 
+// The desktop app answers a save with an object. An older build answered true or false.
+function showSaveAnswer(answer) {
+    const result = (answer && typeof answer === 'object') ? answer : { saved: Boolean(answer), cancelled: !answer };
+    if (result.message) {
+        showSaveNotice(result.message, !result.saved);
+    } else if (!result.saved && !result.cancelled) {
+        showSaveNotice('DiGiTerra could not save the file. Select another folder and save again.', true);
+    }
+}
+
 function downloadFile(filename, downloadName = filename) {
     try {
         if (window.pywebview?.api?.save_file) {
             pywebviewReady = true;
             window.pywebview.api.save_file(filename, downloadName)
-                .then((success) => { if (success) {} else {} })
+                .then(showSaveAnswer)
                 .catch((error) => { console.error('Error saving file via pywebview API:', error); });
             return false;
         }

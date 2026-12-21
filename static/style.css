@@ -6685,3 +6685,37 @@ body.dark-mode #computerCheckLine.check-pass { background: none; }
 .estimator-field-grid label { margin: 0; }
 .estimator-field-grid > input,
 .estimator-field-grid > select { width: 100%; margin: 0; }
+
+/* Message about a save in the desktop app. */
+.save-notice {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    z-index: 3000;
+    max-width: min(640px, 90vw);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 16px;
+    border: 1px solid #5e3a7a;
+    border-radius: 6px;
+    background: #ffffff;
+    color: #222222;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+.save-notice[hidden] { display: none; }
+.save-notice.is-error { border-color: #b3261e; }
+.save-notice-close {
+    flex: none;
+    padding: 4px 10px;
+    border: 1px solid #888888;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+body.dark-mode .save-notice {
+    background: #2a2a2e;
+    color: #f0f0f0;
+}
