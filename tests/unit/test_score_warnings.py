@@ -131,3 +131,54 @@ def test_a_run_with_an_ordinary_score_has_neither_warning(client):
     frame["y"] = 2 * frame.a + frame.b + 0.6 * rng.normal(size=200)
     codes = _codes(_run(client, frame, [0, 1, 2], [3], "Linear"))
     assert not codes & {"score_near_perfect", "repeated_samples"}
+
+
+def test_the_decimal_places_of_the_page_do_not_change_the_warnings():
+    """With 0 decimal places the rounded R² values were 1 and 0, and the run warned of overfitting."""
+    import uuid
+
+    import pandas as pd
+
+    from core import state
+    from python_scripts.app_model_training import run_model_training
+    from python_scripts.preprocessing.progress_tracker import get_result, get_tracker
+
+    frame = pd.read_csv("examples/diabetes.csv")
+    codes = {}
+    for places in (0, 3):
+        sid = uuid.uuid4().hex
+        store = state.get_session_storage(sid)
+        store["data"] = frame
+        n = len(frame.columns)
+        indicators, predictors = list(range(n - 1)), [n - 1]
+        store["last_preprocess_request"] = {"indicators": indicators, "predictors": predictors}
+        request = {
+            "filename": "diabetes.csv",
+            "indicators": indicators,
+            "predictors": predictors,
+            "models": "Ridge",
+            "hyperparameters": {},
+            "nonreq": False,
+            "scaler": "standard",
+            "units": "",
+            "sigfig": places,
+            "seedValue": 42,
+            "testSize": "0.20",
+            "stratifyBool": False,
+            "dropMissing": "none",
+            "imputeStrategy": "none",
+            "dropZero": "none",
+            "quantileBinDict": {"quantile": 0, "bin": 0, "binsLabel": ""},
+            "useTransformer": "No",
+            "transformerCols": [],
+            "crossValidationType": "None",
+            "crossValidationFolds": 5,
+        }
+        run_id = uuid.uuid4().hex
+        get_tracker(run_id, sid)
+        run_model_training(run_id, request, sid, state.get_session_storage)
+        result = get_result(run_id)
+        assert "error" not in result, result
+        codes[places] = sorted(w["code"] for w in result["data_checks"]["warnings"])
+    assert "train_test_gap" not in codes[0]
+    assert codes[0] == codes[3]

@@ -955,6 +955,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 reset_estimator_params(params_token)
             # Pipelines append a baseline comparison as their last element.
             baseline_info = result[11] if problem_type != "cluster" and len(result) > 11 else None
+            # The scores before rounding to the decimal places of the page. The warnings
+            # read these values. With 0 decimal places the rounded R² values were 1 and 0.
+            exact_scores = {}
             if problem_type == "classification":
                 (
                     report,
@@ -1132,6 +1135,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             #  'accuracy': 1.0, 'macro avg': {'precision': 1.0, 'recall': 1.0, 'f1-score': 1.0, 'support': 67.0},
             #  'weighted avg': {'precision': 1.0, 'recall': 1.0, 'f1-score': 1.0, 'support': 67.0}}
 
+            exact_scores["test"] = report["accuracy"]
             result = {
                 "accuracy": format(round(report["accuracy"], sigfig), fmt),
                 "precision": format(round(report["weighted avg"]["precision"], sigfig), fmt),
@@ -1234,6 +1238,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             train_n = shapes.get("X_train", (0,))[0] if isinstance(shapes, dict) and "X_train" in shapes else 0
             test_n = shapes.get("X_test", (0,))[0] if isinstance(shapes, dict) and "X_test" in shapes else 0
 
+            exact_scores["train"] = getattr(train_results, "attrs", {}).get("exact_overall_r2", trainOverall["R²"])
+            exact_scores["test"] = getattr(test_results, "attrs", {}).get("exact_overall_r2", testOverall["R²"])
             result = {
                 "trainscore": format(round(trainOverall["R²"], sigfig), fmt),
                 "valscore": format(round(testOverall["R²"], sigfig), fmt),
@@ -1458,11 +1464,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
 
         result["split_note"] = split_plan.note
         # A finding that needs the fitted model: the gap between the training and test scores.
-        gap = overfit_finding(result.get("trainscore"), result.get("valscore"), problem_type)
-        back = log_back_transform_finding(result.get("trainscore"), result.get("valscore"), target_transform)
-        too_good = near_perfect_finding(
-            result.get("valscore") if problem_type == "regression" else result.get("accuracy"), problem_type
-        )
+        gap = overfit_finding(exact_scores.get("train"), exact_scores.get("test"), problem_type)
+        back = log_back_transform_finding(exact_scores.get("train"), exact_scores.get("test"), target_transform)
+        too_good = near_perfect_finding(exact_scores.get("test"), problem_type)
         no_interval = None
         if problem_type == "regression" and store.get("conformal") is None and interval_shortfall is not None:
             no_interval = Finding(

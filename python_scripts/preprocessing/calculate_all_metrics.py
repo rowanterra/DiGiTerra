@@ -211,7 +211,11 @@ def calculate_regression_metrics(y_true, y_pred, target_names=None, sigfig=3):
     overall_df = pd.DataFrame([overall_dict])
     result = pd.concat([df, overall_df], ignore_index=True)
 
-    return result.round(sigfig)
+    rounded = result.round(sigfig)
+    # The data checks read the overall R² before rounding. With 0 decimal places a
+    # rounded R² is 0 or 1.
+    rounded.attrs["exact_overall_r2"] = float(overall_dict["R²"])
+    return rounded
 
 
 def calculate_clustering_metrics(X, labels):

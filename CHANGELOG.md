@@ -27,6 +27,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The overfitting warning, the near-perfect score warning, and the log-target warning read the scores before rounding. With 0 decimal places, Ridge on the diabetes example warned that the training R² is 1.000 and the test R² is 0.000, where the values are 0.53 and 0.45.
 - A Parquet file with repeated row labels is read with one label per row. The split selects rows by label, so copies of a row were in the training rows and in the test rows, and the scores were too high. Shuffled species in the Penguins example scored 0.85 with a random forest and score under 0.6 now. Version 0.2.2 has the same defect for classification.
 - The run record states the file that the model was trained on when another file is uploaded during the run.
 - In the server profile, a session save that stops before its end leaves the earlier save in place. The table and the fitted objects are written first under new names, and the record is written last. The code for this order was in the memory store, which did not call the code, since 2026-12-21.
