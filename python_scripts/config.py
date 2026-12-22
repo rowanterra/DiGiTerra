@@ -191,8 +191,32 @@ def _restore_earlier_file(kept: Path, target: Path) -> None:
     move_file_over(kept, target)
 
 
-def commit_output_staging() -> int:
-    """Move the staged files into the session folder. Returns the number of files moved."""
+RUN_ID_FILE = ".last_run_id"
+
+
+def write_run_id(session_dir: Path, run_id: str | None) -> None:
+    """Name the run whose files the session folder has, or remove the name."""
+    target = Path(session_dir) / RUN_ID_FILE
+    if run_id:
+        target.write_text(str(run_id), encoding="utf-8")
+    else:
+        target.unlink(missing_ok=True)
+
+
+def read_run_id(session_dir: Path) -> str | None:
+    try:
+        return (Path(session_dir) / RUN_ID_FILE).read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+def commit_output_staging(run_id: str | None = None) -> int:
+    """Move the staged files into the session folder. Returns the number of files moved.
+
+    run_id names the run in the folder before the first file moves. The session and the
+    run record get the same name later, so an export can tell a folder whose files are
+    from a run that the session did not keep, such as after the server stopped here.
+    """
     name = _staging_scope.get()
     if name is None:
         return 0
@@ -201,6 +225,8 @@ def commit_output_staging() -> int:
     staging = session_dir / name
     moved = 0
     if staging.is_dir():
+        if run_id:
+            write_run_id(session_dir, run_id)
         written = []
         # The earlier copy of each file waits in this folder until every file is moved.
         # A move that fails puts the earlier copies back, so the folder has the whole
@@ -261,6 +287,7 @@ def remove_run_outputs(session_dir: Path, also: tuple[str, ...] = ()) -> None:
         if root in target.parents and target.is_file():
             target.unlink(missing_ok=True)
     record.unlink(missing_ok=True)
+    write_run_id(session_dir, None)
 
 
 def _remove_outputs_of_the_earlier_run(session_dir: Path, written: list[str]) -> None:

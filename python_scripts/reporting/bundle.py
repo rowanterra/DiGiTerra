@@ -677,6 +677,27 @@ def serialized_size(store: dict) -> int:
     return artifact_serialized_size(fitted_objects(store))
 
 
+MIXED_RUN_MESSAGE = (
+    "The model, the run record and the result files of this session are not from one run. "
+    "A run did not finish writing. Train the model again, then export the bundle."
+)
+
+
+def _check_one_run(store: dict, vis_dir: Path, manifest: dict) -> None:
+    """Refuse a session whose model, record and result files name different runs.
+
+    A run names itself in the folder before its files move, in the session with the
+    model, and in the record. A server that stops between these steps, or a record that
+    could not be written, leaves names that differ. A session from an earlier version
+    has no name in any of the three places and is exported as before.
+    """
+    from python_scripts.config import read_run_id
+
+    names = {store.get("run_id"), manifest.get("run_id"), read_run_id(vis_dir)}
+    if len(names) > 1:
+        raise ValueError(MIXED_RUN_MESSAGE)
+
+
 def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = None) -> Path:
     """Zip manifest, model card, fitted objects, and any listed session files."""
     vis_dir = Path(vis_dir)
@@ -692,6 +713,7 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
         raise ValueError(str(e)) from e
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    _check_one_run(store, vis_dir, manifest)
     key = signing_key(create=True)
     manifest["artifact"] = {
         "file": MODEL_NAME,

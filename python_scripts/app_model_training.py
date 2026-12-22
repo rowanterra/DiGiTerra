@@ -1615,8 +1615,15 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # From here the run writes its results. A stop that arrived earlier ends the run
         # now with nothing written into the session. A stop that arrives later is refused.
         tracker.begin_commit()
-        _config.commit_output_staging()
+        import uuid as _uuid
+
+        run_id = _uuid.uuid4().hex
+        _config.commit_output_staging(run_id)
         store = store.commit()
+        # The session, the folder and the run record name one run. A record that is not
+        # written, or a session that is not saved, leaves names that differ, and the
+        # export refuses that set.
+        store["run_id"] = run_id
 
         # The run record: what ran, on which bytes, with which versions, and what came out.
         try:
@@ -1627,6 +1634,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             store["last_training_request"] = dict(data)
             store["feature_scaler"] = scaler
             manifest = build_manifest(store, data, result, store["model_type"], modelName, data=trained_on)
+            manifest["run_id"] = run_id
             write_run_record(_config.VIS_DIR.current(), manifest)
             result["model_card_url"] = "/user-visualizations/model_card.html"
             result["graphics_pdf"] = (_config.VIS_DIR.current() / "visualizations.pdf").is_file()

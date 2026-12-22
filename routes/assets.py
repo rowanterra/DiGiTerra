@@ -169,6 +169,9 @@ def import_bundle():
 
     _config.remove_run_outputs(vis_dir, also=MODEL_BOUND_FILES)
     write_run_record(vis_dir, manifest)
+    # The session and the folder take the run name of the loaded record, so the three agree.
+    store["run_id"] = manifest.get("run_id")
+    _config.write_run_id(vis_dir, manifest.get("run_id"))
     drift = package_drift(manifest)
     return jsonify(
         {

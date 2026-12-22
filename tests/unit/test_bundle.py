@@ -637,3 +637,72 @@ def test_the_scorer_reads_a_missing_value_code_as_a_blank_like_the_app(client, t
     column = next(c for c in from_app.columns if c.startswith("Predicted_"))
     assert len(from_scorer) == len(from_app) == 6
     assert from_scorer[column].tolist() == pytest.approx(from_app[column].tolist())
+
+
+def test_an_export_refuses_a_session_whose_files_are_from_a_run_it_did_not_keep(client):
+    """The server stopped after a run moved its files and before the session was saved.
+
+    The saved session then had the earlier model, and the folder had the workbook and
+    plots of the later run. The export zipped the two together.
+    """
+    from python_scripts.reporting.bundle import MIXED_RUN_MESSAGE
+
+    sid = uuid.uuid4().hex
+    _train_in_session(sid)
+    store = get_session_storage(sid)
+    folder = config.VIS_DIR.base / sid
+    run_id = store["run_id"]
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["run_id"] == run_id == config.read_run_id(folder)
+    client.set_cookie("digiterra_session", sid)
+    assert client.get("/export-bundle").status_code == 200
+
+    # The files of a later run are in the folder. The session and the record are of the first run.
+    config.write_run_id(folder, uuid.uuid4().hex)
+    refused = client.get("/export-bundle")
+    assert refused.status_code == 404
+    assert refused.get_json()["error"] == MIXED_RUN_MESSAGE
+
+    # The record of the later run was written too. The session still has the first model.
+    later = config.read_run_id(folder)
+    manifest["run_id"] = later
+    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert client.get("/export-bundle").get_json()["error"] == MIXED_RUN_MESSAGE
+
+    # A complete run puts the three names in step again.
+    _train_in_session(sid)
+    assert client.get("/export-bundle").status_code == 200
+
+
+def test_a_record_that_was_not_written_leaves_a_session_that_the_export_refuses(client, monkeypatch):
+    """A second run kept its model while the record of the first run stayed in the folder."""
+    from python_scripts import app_model_training
+    from python_scripts.reporting.bundle import MIXED_RUN_MESSAGE
+
+    sid = uuid.uuid4().hex
+    _train_in_session(sid)
+
+    def fail(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(app_model_training, "write_run_record", fail)
+    _train_in_session(sid, {"seedValue": 8})
+    client.set_cookie("digiterra_session", sid)
+    refused = client.get("/export-bundle")
+    assert refused.status_code == 404
+    assert refused.get_json()["error"] == MIXED_RUN_MESSAGE
+
+
+def test_a_loaded_bundle_exports_again_with_the_run_name_of_its_record(client, monkeypatch):
+    sid = uuid.uuid4().hex
+    _train_in_session(sid)
+    client.set_cookie("digiterra_session", sid)
+    bundle = client.get("/export-bundle").data
+    other = uuid.uuid4().hex
+    _train_in_session(other, {"seedValue": 9})
+    client.set_cookie("digiterra_session", other)
+    monkeypatch.setenv("DIGITERRA_ALLOW_BUNDLE_IMPORT", "1")
+    assert client.post("/import-bundle", data={"bundle": (io.BytesIO(bundle), "b.zip")}).status_code == 200
+    again = client.get("/export-bundle")
+    assert again.status_code == 200, again.get_json()
+    assert read_manifest(io.BytesIO(again.data))["run_id"] == get_session_storage(sid)["run_id"]
