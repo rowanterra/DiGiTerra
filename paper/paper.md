@@ -67,7 +67,7 @@ Each model has a manifest and model card [@mitchell2019modelcards], and the mani
 
 # Verification
 
-`scripts/train_every_model.py` trains each registered estimator on a matching example dataset and 69 of 69 train. `scripts/check_artifact_roundtrip.py` writes and reloads each estimator through the bundle format, and for 69 of 69 the predictions for the first eight rows are equal before and after the round trip.
+`scripts/train_every_model.py` trains each registered estimator on a matching example dataset and 69 of 69 train. `scripts/check_artifact_roundtrip.py` writes and reloads each estimator through the bundle format, and for 69 of 69 the predictions for the first eight rows are equal.
 
 In a black-box differential test, fixed training and test splits of the iris [@fisher1936iris] and diabetes [@efron2004lars] example files were run with the same predictors and settings in DiGiTerra, Orange 3.39.0, RapidMiner AI Studio 2026.0.1, and R 4.5.1, with a scikit-learn script as the reference. For ordinary least squares the ten coefficients and all 89 test predictions agree across the four programs at six significant figures, and the intercept agrees in the three programs that export it. For k-nearest neighbors, all 30 predicted classes agree. For logistic regression, DiGiTerra reproduces the class probabilities of scikit-learn to within 3e-16.
 
@@ -79,7 +79,7 @@ DiGiTerra is available publicly on GitHub, with releases archived on Zenodo. The
 
 # AI usage disclosure
 
-Claude Opus 5.5 (Anthropic) [@anthropic2026claudeopus55], Cursor in Auto mode [@anysphere2026cursor], and Codex (OpenAI) [@openai2026codex] assisted with code development, testing and auditing, and editing of the documentation and paper. The authors designed the software and reviewed, edited, and validated all changes.
+Claude Opus 5.5 (Anthropic) [@anthropic2026claudeopus55] assisted with code development, testing, and editing of the documentation and paper. Cursor in Auto mode [@anysphere2026cursor] and Codex (OpenAI) [@openai2026codex] assisted with adversarial audits. The authors designed the software and reviewed, edited, and validated all changes.
 
 # Author contributions
 
