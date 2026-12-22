@@ -27,6 +27,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- In Advanced mode, a value typed for a model reaches the estimator with the More options switch off. Twelve regression models trained with the scikit-learn defaults in that case: AdaBoost, Bagging, ElasticNetCV, HistGradientBoosting, Huber, LinearSVR, NuSVR, PassiveAggressive, Quantile, RadiusNeighbors, RANSAC, and SGD. A quantile of 0.75 gave a model with a quantile of 0.5. The run record listed the values of the fitted model under `model.params`. Versions up to 0.2.2 have the same defect. One test sends each form value alone for each model.
+- The number of alphas typed for ElasticNetCV and LassoCV reaches the estimator.
 - A finished run removes each file that the earlier run wrote and the new run did not write. The Graphics PDF button and the exported ZIP gave the PDF of an earlier model, and the cluster pages showed pictures of an earlier cluster model. One test trains each classifier and each cluster model in one session and checks the files after each run. Version 0.2.2 has the same defect.
 - The Graphics PDF button is hidden after a run that wrote no PDF.
 - The calibration curve is drawn when the classes are text. The plot compared class names with class numbers and drew no picture.

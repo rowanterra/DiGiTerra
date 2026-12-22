@@ -16,7 +16,7 @@ from core import constants as _constants
 from core.constants import MAX_CV_FOLDS, MAX_SEARCH_CV_FOLDS, MAX_SEARCH_ITERATIONS, MAX_TEST_SIZE, MIN_TEST_SIZE
 from core.state import MemoryBudgetExceeded, admit_model, discard_model
 from python_scripts import config as _config
-from python_scripts.estimator_params import built_estimator, reset_estimator_params, set_estimator_params
+from python_scripts.estimator_params import form_estimator_params, reset_estimator_params, set_estimator_params
 from python_scripts.helpers import (
     fit_xlsx_column_widths,
     preprocess_data,
@@ -918,11 +918,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             # Advanced-form values whose names are the estimator's own parameters reach
             # the estimator even where the trainer does not read them (LinearSVR dual,
             # MiniBatchKMeans n_init). Values the guided page typed take precedence.
-            if nonreq and hyperparameters:
-                valid = set(built_estimator(modelName).get_params(deep=False))
-                for key, value in hyperparameters.items():
-                    if key in valid and key not in estimator_params:
-                        estimator_params[key] = value
+            # The More options switch does not decide this. Twelve regression models read
+            # no form value in their trainer, and a typed value was ignored with the switch off.
+            estimator_params = form_estimator_params(modelName, hyperparameters, estimator_params)
             # The guided page sends parameters by their scikit-learn names; the
             # pipelines set them on the estimator the trainer built.
             params_token = set_estimator_params(estimator_params)
