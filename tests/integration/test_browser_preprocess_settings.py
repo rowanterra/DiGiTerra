@@ -192,3 +192,30 @@ def test_a_corrected_file_with_the_same_columns_sets_the_defaults_again(browser,
         assert page.evaluate("() => document.getElementById('imputeStrategy').disabled") is False
     finally:
         session.close()
+
+
+def test_a_ridge_alpha_of_one_half_is_accepted_and_is_the_alpha_of_the_fitted_model(browser, base_url):  # noqa: F811
+    """The field had no step, so the browser refused 0.5 and the form did not send."""
+    session = Session(browser, base_url, intercept=False)
+    try:
+        page = session.page
+        session.upload_and_preprocess("diabetes.csv", "Numeric", "A-J", "K")
+        session.select_advanced("advancedNModels", "Ridge")
+        page.fill("#advancedRidgeAlpha", "0.5")
+        for field in ("advancedRidgeAlpha", "RidgeAlpha", "LassoAlpha", "advancedLassoAlpha", "ENAlpha", "eta0"):
+            valid = page.evaluate(
+                "(id) => { const e = document.getElementById(id); e.value = '0.37'; return e.checkValidity(); }", field
+            )
+            assert valid, field
+        page.fill("#advancedRidgeAlpha", "0.5")
+        with page.expect_request(lambda r: r.url.endswith("/process") and r.method == "POST") as sent:
+            page.click("#advancedOptimizationSubmitButton")
+        assert sent.value.post_data_json["hyperparameters"]["alpha"] == 0.5
+        cell = "() => [...document.querySelectorAll('.model-stats-table td, .hyperparameterstable td')]"
+        page.wait_for_function(cell + ".some(td => td.textContent.trim() === 'alpha')", timeout=120000)
+        shown = page.evaluate(
+            cell + ".find(td => td.textContent.trim() === 'alpha').nextElementSibling.textContent.trim()"
+        )
+        assert float(shown) == 0.5
+    finally:
+        session.close()

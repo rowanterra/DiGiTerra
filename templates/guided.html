@@ -197,7 +197,7 @@
           <div><label class="block" for="splitMethod">Split method</label>
             <select id="splitMethod"><option value="random">Random</option><option value="time">Time-ordered holdout</option><option value="group">Grouped holdout</option></select></div>
           <div><label class="block" for="splitColumn">Split column (time or group)</label><select id="splitColumn"><option value="">None</option></select></div>
-          <div><label class="block" for="testSize">Test fraction</label><input type="number" id="testSize" value="0.20" min="0.05" max="0.5" step="0.05"></div>
+          <div><label class="block" for="testSize">Test fraction</label><input type="number" id="testSize" value="0.20" min="0.05" max="0.90" step="0.01"></div>
           <div><label class="block" for="stratify">Stratify the random split by a column</label><select id="stratify"><option value="">No</option></select></div>
           <div><label class="block" for="targetTransform">Target transform (regression)</label>
             <select id="targetTransform"><option value="none">None</option><option value="log">Log (base 10)</option></select></div>
@@ -207,7 +207,7 @@
             <select id="dropMissing"><option value="none">Remove</option><option value="mean">Fill with the mean</option><option value="median">Fill with the median</option><option value="mode">Fill with the mode</option></select></div>
           <div><label class="block" for="zeroHandle">Zeros</label>
             <select id="zeroHandle"><option value="none">Keep</option><option value="drop">Remove rows</option><option value="mean">Fill with the mean</option><option value="median">Fill with the median</option></select></div>
-          <div><label class="block" for="seed">Random seed</label><input type="number" id="seed" value="33" min="0" max="1000"></div>
+          <div><label class="block" for="seed">Random seed</label><input type="number" id="seed" value="33" min="0" max="4294967295" step="1"></div>
           <div><label class="block" for="sigfig">Decimal places in the results</label><input type="number" id="sigfig" value="3" min="1" max="10"></div>
         </div>
         <h3>Selection, outliers, validation</h3>
