@@ -79,7 +79,7 @@ DiGiTerra is available publicly on GitHub, with releases archived on Zenodo. The
 
 # AI usage disclosure
 
-Claude Opus 5.5 (Anthropic) [@anthropic2026claudeopus55] assisted with code development, testing, and editing of the documentation and paper. Cursor in Auto mode [@anysphere2026cursor] and Codex (OpenAI) [@openai2026codex] assisted with adversarial audits. The authors designed the software and reviewed, edited, and validated all changes.
+Claude Opus 5.5 (Anthropic) [@anthropic2026claudeopus55] assisted with code development, testing, and copyediting of the documentation and paper. Cursor in Auto mode [@anysphere2026cursor] and Codex (OpenAI) [@openai2026codex] assisted with adversarial audits. The authors designed the software and reviewed, edited, and validated all changes.
 
 # Author contributions
 
