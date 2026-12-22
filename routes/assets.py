@@ -161,6 +161,14 @@ def import_bundle():
         store[key] = objects.get(key)
     store["model_name"] = (manifest.get("model") or {}).get("name")
     store["imported_manifest"] = manifest
+    # The files of the earlier run describe another model. The page drew the plots of
+    # that run beside the loaded model's predictions, and an export wrote the earlier
+    # run's record around the loaded model. The folder now has the loaded model's record.
+    from python_scripts import config as _config
+    from python_scripts.reporting.bundle import MODEL_BOUND_FILES, write_run_record
+
+    _config.remove_run_outputs(vis_dir, also=MODEL_BOUND_FILES)
+    write_run_record(vis_dir, manifest)
     drift = package_drift(manifest)
     return jsonify(
         {

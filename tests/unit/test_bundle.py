@@ -550,3 +550,56 @@ def test_a_birch_model_is_written_as_its_prediction_state():
     loaded = artifact.loads(data)["model"]
     assert type(loaded).__name__ == "BirchCentroids"
     assert (loaded.predict(X) == model.predict(X)).all() and (loaded.labels_ == model.labels_).all()
+
+
+def test_a_bundle_loaded_after_another_run_takes_its_record_and_plots_with_it(client, monkeypatch):
+    """Ridge on 3 columns is exported, Lasso on 9 columns is trained, the Ridge bundle is loaded.
+
+    The page showed Lasso's plots beside Ridge's predictions, and an export wrote a
+    signed bundle with the Ridge model inside Lasso's record.
+    """
+    import pandas as pd
+
+    from tests.unit.test_applicability_uncertainty import _predict, _train
+
+    monkeypatch.setenv("DIGITERRA_ALLOW_BUNDLE_IMPORT", "1")
+    frame = pd.read_csv("examples/diabetes.csv")
+    _train(client, "examples/diabetes.csv", [0, 1, 2], [10], "Ridge", "Numeric", 0)
+    ridge_predictions, _ = _predict(client, frame.iloc[:20, :3])
+    ridge_bundle = client.get("/export-bundle").data
+    ridge_record = json.loads(zipfile.ZipFile(io.BytesIO(ridge_bundle)).read("manifest.json"))
+
+    _train(client, "examples/diabetes.csv", list(range(9)), [9], "Lasso", "Numeric", 0)
+    _, lasso_answer = _predict(client, frame.iloc[:20, :9])
+    assert lasso_answer["training_visualization"]
+
+    r = client.post(
+        "/import-bundle",
+        data={"bundle": (io.BytesIO(ridge_bundle), "bundle.zip")},
+        content_type="multipart/form-data",
+    )
+    assert r.status_code == 200, r.get_json()
+    for name in ("model_performance.xlsx", "visualizations.pdf", "training_feature_map.json"):
+        assert client.get(f"/download/{name}").status_code != 200, name
+
+    predictions, answer = _predict(client, frame.iloc[:20, :3])
+    predicted = [c for c in predictions.columns if c.startswith("Predicted_")]
+    pd.testing.assert_frame_equal(predictions[predicted], ridge_predictions[predicted])
+    assert answer["training_visualization"] is None
+    assert answer.get("map_visualization") is None
+
+    exported = client.get("/export-bundle").data
+    record = json.loads(zipfile.ZipFile(io.BytesIO(exported)).read("manifest.json"))
+    assert record["model"]["name"] == ridge_record["model"]["name"]
+    assert record["model"]["features"] == ridge_record["model"]["features"]
+    assert record["data"] == ridge_record["data"]
+    assert record["metrics"] == ridge_record["metrics"]
+
+    client.set_cookie("digiterra_session", uuid.uuid4().hex)
+    again = client.post(
+        "/import-bundle",
+        data={"bundle": (io.BytesIO(exported), "bundle.zip")},
+        content_type="multipart/form-data",
+    )
+    assert again.status_code == 200, again.get_json()
+    assert again.get_json()["model"]["name"] == ridge_record["model"]["name"]

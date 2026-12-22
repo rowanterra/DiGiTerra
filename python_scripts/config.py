@@ -210,6 +210,26 @@ def commit_output_staging() -> int:
 RUN_OUTPUTS_FILE = ".last_run_outputs.json"
 
 
+def remove_run_outputs(session_dir: Path, also: tuple[str, ...] = ()) -> None:
+    """Delete the files that the last run wrote, and the named files, from one session folder.
+
+    A model loaded from a bundle replaces the model of the session. The plots, workbook
+    and record of the earlier run describe another model, so they leave the folder.
+    """
+    session_dir = Path(session_dir)
+    record = session_dir / RUN_OUTPUTS_FILE
+    try:
+        names = [name for name in json.loads(record.read_text(encoding="utf-8")) if isinstance(name, str)]
+    except (OSError, ValueError, TypeError):
+        names = []
+    root = session_dir.resolve()
+    for name in set(names) | set(also):
+        target = (session_dir / name).resolve()
+        if root in target.parents and target.is_file():
+            target.unlink(missing_ok=True)
+    record.unlink(missing_ok=True)
+
+
 def _remove_outputs_of_the_earlier_run(session_dir: Path, written: list[str]) -> None:
     """Delete the files that the earlier run wrote and this run did not.
 

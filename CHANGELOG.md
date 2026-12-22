@@ -23,10 +23,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `DIGITERRA_ALLOWED_HOSTS` lists the host names the server answers to. The desktop profile answers only to a loopback host name.
 - A write whose `Origin` header names another site is refused.
 - Behind a listed proxy, the rate limit counts the client address that the proxy wrote in `X-Forwarded-For`.
-- The deployment notes state that a reverse proxy with request buffering is required in front of gunicorn.
+- The deployment notes recommend a reverse proxy with request buffering in front of the server.
 
 ### Fixed
 
+- A bundle loaded after another run replaces the record, plots, and workbook of that run. The Inference page showed the earlier run's plots beside the loaded model's predictions, and an export wrote the loaded model inside the earlier run's record with a valid signature. Versions 0.2.0 to 0.2.2 have the same defect.
 - A run that writes no feature map removes the feature map of the earlier run. The Inference page showed the earlier model's map after a second run on one numeric feature. The same rule covers each file that a run writes only for some data.
 - On a server with the run queue, Stop cancels the waiting run of the session. The waiting run started later and replaced the model.
 - The container command starts waitress with `--no-clear-untrusted-proxy-headers`. waitress removed `X-Forwarded-For` and `X-Forwarded-Host`, so behind a proxy that replaces `Host`, each write got a 403 answer and the rate limit counted the proxy as one client. The application reads both headers only from an address in `DIGITERRA_TRUSTED_PROXIES`.

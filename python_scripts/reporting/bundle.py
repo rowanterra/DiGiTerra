@@ -634,6 +634,28 @@ STORE_KEYS = (
 )
 
 
+# Files in the session folder that describe one model and that no run record lists.
+# The first rows are written after a run, the next rows at prediction, and the last
+# rows by a run. A model loaded from a bundle removes each of them.
+MODEL_BOUND_FILES = (
+    MANIFEST_NAME,
+    CARD_JSON_NAME,
+    CARD_HTML_NAME,
+    BUNDLE_NAME,
+    "predictions.csv",
+    "predictor_spread.png",
+    "feature_map.png",
+    "training_feature_map.json",
+    "training_plot_data.json",
+    "training_predictor_spread.json",
+    "training_target_summary.json",
+    "model_performance.xlsx",
+    "model_results.xlsx",
+    "visualizations.pdf",
+    "shap_summary.png",
+)
+
+
 def fitted_objects(store: dict) -> dict:
     return {k: store.get(k) for k in STORE_KEYS}
 
