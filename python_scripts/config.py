@@ -4,6 +4,7 @@ Single source of truth for BASE_DIR, APP_SUPPORT_DIR, UPLOAD_DIR, LOG_DIR, VIS_D
 """
 
 import json
+import logging
 import os
 import platform
 import re
@@ -81,6 +82,8 @@ def reset_session_scope(token):
 # A run writes its files into a staging folder inside the session folder. The files
 # move into the session folder when the run commits. A run that is stopped or that
 # fails removes its staging folder, so the files of the earlier run stay as they were.
+logger = logging.getLogger(__name__)
+
 STAGING_PREFIX = ".run_"
 STALE_STAGING_SECONDS = 24 * 3600
 
@@ -182,6 +185,12 @@ def _move_staged_file(source: Path, target: Path) -> None:
     move_file_over(source, target)
 
 
+def _restore_earlier_file(kept: Path, target: Path) -> None:
+    from core.files import move_file_over
+
+    move_file_over(kept, target)
+
+
 def commit_output_staging() -> int:
     """Move the staged files into the session folder. Returns the number of files moved."""
     name = _staging_scope.get()
@@ -193,15 +202,39 @@ def commit_output_staging() -> int:
     moved = 0
     if staging.is_dir():
         written = []
-        for source in sorted(staging.rglob("*")):
-            if not source.is_file():
-                continue
-            relative = source.relative_to(staging)
-            target = session_dir / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            _move_staged_file(source, target)
-            written.append(relative.as_posix())
-            moved += 1
+        # The earlier copy of each file waits in this folder until every file is moved.
+        # A move that fails puts the earlier copies back, so the folder has the whole
+        # set of the earlier run and not a mix (2026-12-22).
+        earlier = session_dir / f"{name}_earlier"
+        done: list[tuple[Path, Path | None]] = []
+        try:
+            for source in sorted(staging.rglob("*")):
+                if not source.is_file():
+                    continue
+                relative = source.relative_to(staging)
+                target = session_dir / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                kept = None
+                if target.is_file():
+                    kept = earlier / relative
+                    kept.parent.mkdir(parents=True, exist_ok=True)
+                    _move_staged_file(target, kept)
+                done.append((target, kept))
+                _move_staged_file(source, target)
+                written.append(relative.as_posix())
+                moved += 1
+        except BaseException:
+            for target, kept in reversed(done):
+                try:
+                    target.unlink(missing_ok=True)
+                    if kept is not None and kept.is_file():
+                        _restore_earlier_file(kept, target)
+                except OSError:
+                    logger.warning("The earlier copy of %s was not put back.", target.name)
+            shutil.rmtree(earlier, ignore_errors=True)
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+        shutil.rmtree(earlier, ignore_errors=True)
         shutil.rmtree(staging, ignore_errors=True)
         _remove_outputs_of_the_earlier_run(session_dir, written)
     return moved

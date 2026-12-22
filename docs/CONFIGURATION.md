@@ -49,7 +49,7 @@ Server and profile
 | `URL_PREFIX` | none | none | Path prefix for a hosted instance, for example `digiterra`. |
 | `DIGITERRA_ALLOWED_HOSTS` | none (every host) | `127.0.0.1`, `localhost`, `::1` | Comma-separated host names the server answers to. An entry that starts with a dot matches its subdomains, and `*` turns the check off. Another `Host` header gets a 400. |
 | `DIGITERRA_SESSION_KEY` | a key file in the application support directory | not used | Key that signs the session cookie and the CSRF token where an identity is required. |
-| `DIGITERRA_SESSION_BACKEND` | `memory` (`disk` under `server`) | `memory` | Where session data is stored. |
+| `DIGITERRA_SESSION_BACKEND` | `memory` (`disk` under `server`) | `memory` | Where session data is stored. Disk sessions are for one server process. A process keeps a session in memory after the first read and does not read a save of another process. |
 | `DIGITERRA_STALE_SESSION_HOURS` | `24` | same | Age after which a session folder is removed. |
 | `DIGITERRA_USE_JS_BUNDLE` | off | same | Serve `static/js/app.bundle.js` in place of the separate scripts. |
 

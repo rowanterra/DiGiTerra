@@ -50,6 +50,12 @@ def score(bundle_path: str, rows_path: str, trust_unsigned: bool = False) -> pd.
     if drift:
         print(f"note: installed versions differ from the bundle for {', '.join(drift)}", file=sys.stderr)
     data = read_table_bounded(rows_path, max_cells=0, max_frame_mb=0)
+    # Cells such as "#DIV/0!" or "--" in a column of numbers are read as blanks, as in the app.
+    from python_scripts.preprocessing.missing_codes import blank_missing_codes, describe_missing_codes
+
+    data, missing_codes = blank_missing_codes(data)
+    if missing_codes:
+        print(f"note: {describe_missing_codes(missing_codes)}", file=sys.stderr)
     cfg = objects.get("inference_config") or {}
     # Cells such as "<0.5" in the feature columns follow the rule of the training file.
     limit_rule = cfg.get("detection_limit_rule")

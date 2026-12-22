@@ -170,3 +170,26 @@ def test_the_memory_backend_returns_the_mapping_it_was_given():
     memory.save("abc", {"step": 1})
     assert memory.load("abc") == {"step": 1}
     assert memory.load("missing") is None
+
+
+def test_a_reader_between_the_file_writes_of_a_save_gets_one_whole_save(tmp_path):
+    """A reader after the record and before the table got the new record with the old table."""
+    import pandas as pd
+
+    from core.session_store import DiskBackend
+
+    store = DiskBackend(tmp_path)
+    sid = "a" * 32
+    store.save(sid, {"epoch": 1, "data": pd.DataFrame({"epoch": [1]})})
+    original = store._write_atomic
+    seen = []
+
+    def read_after_each_write(path, write):
+        original(path, write)
+        got = store.load(sid)
+        seen.append((got["epoch"], int(got["data"]["epoch"].iloc[0])))
+
+    store._write_atomic = read_after_each_write
+    store.save(sid, {"epoch": 2, "data": pd.DataFrame({"epoch": [2]})})
+    assert len(seen) >= 2
+    assert set(seen) <= {(1, 1), (2, 2)} and seen[-1] == (2, 2)

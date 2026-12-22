@@ -603,3 +603,37 @@ def test_a_bundle_loaded_after_another_run_takes_its_record_and_plots_with_it(cl
     )
     assert again.status_code == 200, again.get_json()
     assert again.get_json()["model"]["name"] == ridge_record["model"]["name"]
+
+
+def test_the_scorer_reads_a_missing_value_code_as_a_blank_like_the_app(client, tmp_path):
+    """The app predicted a row with "--" from the training fill. The scorer raised ValueError."""
+    import io
+
+    sid = uuid.uuid4().hex
+    _train_in_session(sid, {"dropMissing": "indicator", "imputeStrategy": "mean"})
+    client.set_cookie("digiterra_session", sid)
+    bundle = tmp_path / "bundle.zip"
+    bundle.write_bytes(client.get("/export-bundle").data)
+    frame = pd.read_csv(DIABETES).iloc[:6, :-1].astype(object)
+    frame.iloc[1, 2] = "--"
+    frame.iloc[4, 5] = "#DIV/0!"
+    rows = tmp_path / "rows.csv"
+    frame.to_csv(rows, index=False)
+
+    answer = client.post("/predict", data={"predictFile": (io.BytesIO(rows.read_bytes()), "rows.csv")})
+    assert answer.status_code == 200, answer.get_json()
+    from_app = pd.read_csv(io.BytesIO(client.get("/download/" + answer.get_json()["results_file"]).data))
+
+    out = tmp_path / "pred.csv"
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "score_bundle.py"), str(bundle), str(rows), "--out", str(out)],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=300,
+    )
+    assert proc.returncode == 0, proc.stderr
+    from_scorer = pd.read_csv(out)
+    column = next(c for c in from_app.columns if c.startswith("Predicted_"))
+    assert len(from_scorer) == len(from_app) == 6
+    assert from_scorer[column].tolist() == pytest.approx(from_app[column].tolist())

@@ -766,3 +766,36 @@ def test_two_predictions_of_one_session_at_once_each_answer_with_their_own_rows(
     b.join(60)
     assert together["a"] == alone["a"]
     assert together["b"] == alone["b"]
+
+
+def test_a_move_of_staged_files_that_fails_partway_leaves_the_whole_earlier_set(tmp_path, monkeypatch):
+    """The first file was the new one and the second the earlier one after a failed move."""
+    from python_scripts import config
+
+    monkeypatch.setattr(config.VIS_DIR, "_base", tmp_path)
+    token = config.set_session_scope("partway")
+    try:
+        folder = config.VIS_DIR.session_dir()
+        (folder / "a.txt").write_text("earlier")
+        (folder / "b.txt").write_text("earlier")
+        config.begin_output_staging()
+        (config.VIS_DIR / "a.txt").write_text("new")
+        (config.VIS_DIR / "b.txt").write_text("new")
+        (config.VIS_DIR / "c.txt").write_text("new")
+        real = config._move_staged_file
+
+        def move(source, target):
+            if config.STAGING_PREFIX in str(source) and "_earlier" not in str(source) and target.name == "b.txt":
+                raise OSError("simulated write failure")
+            return real(source, target)
+
+        monkeypatch.setattr(config, "_move_staged_file", move)
+        with pytest.raises(OSError, match="simulated"):
+            config.commit_output_staging()
+        assert {p.name: p.read_text() for p in folder.iterdir() if p.is_file()} == {
+            "a.txt": "earlier",
+            "b.txt": "earlier",
+        }
+        assert not [p for p in folder.iterdir() if p.is_dir()]
+    finally:
+        config.reset_session_scope(token)
