@@ -40,7 +40,7 @@ import pandas as pd  # noqa: E402
 
 from core.helpers import normalize_predict_preprocess_mode, read_table_bounded  # noqa: E402
 from python_scripts import config  # noqa: E402
-from python_scripts.helpers import prediction, preprocess_data  # noqa: E402
+from python_scripts.helpers import prediction, preprocess_data, text_cells_as_text  # noqa: E402
 from python_scripts.reporting.bundle import load_bundle, package_drift, read_manifest  # noqa: E402
 
 
@@ -117,7 +117,7 @@ def main() -> int:
         print(json.dumps(read_manifest(args.bundle), indent=2))
         return 0
     frame = score(args.bundle, args.rows, trust_unsigned=args.trust_unsigned)
-    frame.to_csv(args.out, index=False)
+    text_cells_as_text(frame).to_csv(args.out, index=False)
     print(f"wrote {len(frame)} rows to {args.out}")
     return 0
 

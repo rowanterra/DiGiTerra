@@ -122,6 +122,10 @@ def _get_scaler(kind: str):
         return QuantileTransformer()
     if kind == "minmax":
         return MinMaxScaler()
+    if kind == "minmax_clip":
+        # For CategoricalNB. A value outside the training range would be a category that the
+        # model has no count for, so such a value takes the nearest training bound.
+        return MinMaxScaler(clip=True)
     if kind == "none":
         return None
     raise ValueError("Unknown scaler kind")
@@ -363,3 +367,19 @@ def _ensure_numeric_series(s: pd.Series) -> pd.Series:
     if not np.issubdtype(s.dtype, np.number):
         return pd.to_numeric(s, errors="coerce")
     return s
+
+
+# Models that take no negative feature value. A standard or robust scaler gives negative
+# values, so a run of such a model uses the MinMax scaler.
+NON_NEGATIVE_MODELS = ("MultinomialNB_classifier", "ComplementNB_classifier", "CategoricalNB_classifier")
+
+
+def scaler_for_model(model_name: str, kind: str) -> str:
+    """Return the feature scaler that a run of ``model_name`` uses for the requested ``kind``.
+
+    The run record, workbook and model card state this name. Before 2026-12-22 the
+    trainers changed the scaler and the records stated the requested one.
+    """
+    if model_name in NON_NEGATIVE_MODELS and kind in ("standard", "robust"):
+        return "minmax"
+    return kind

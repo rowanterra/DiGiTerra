@@ -294,7 +294,9 @@ def compare_candidates(
         try:
             record["png"] = str(plot_comparison(scores, summary, task, seeds, folds, Path(out_dir) / COMPARISON_PNG))
             rows = [{"model": n, "fold": i + 1, SCORING[task]: v} for n, vs in scores.items() for i, v in enumerate(vs)]
-            pd.DataFrame(rows).to_csv(Path(out_dir) / COMPARISON_CSV, index=False)
+            from python_scripts.helpers import text_cells_as_text
+
+            text_cells_as_text(pd.DataFrame(rows)).to_csv(Path(out_dir) / COMPARISON_CSV, index=False)
             record["csv"] = str(Path(out_dir) / COMPARISON_CSV)
         except Exception as e:
             logger.warning("Model comparison figure not written: %s", e)

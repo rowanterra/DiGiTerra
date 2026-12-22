@@ -54,6 +54,7 @@ from python_scripts.preprocessing.uncertainty import (
     min_validation_rows,
     set_conformal,
 )
+from python_scripts.preprocessing.utilities import scaler_for_model
 from python_scripts.reporting.bundle import build_manifest, data_record, serialized_size, write_run_record
 
 DEFAULT_CV_FOLDS = 5
@@ -428,6 +429,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # A copy, so the request recorded in the manifest stays as the page sent it.
         estimator_params = dict(raw_params)
         scaler = data["scaler"]
+        requested_scaler = scaler
         units = data["units"]
         # A cleared field arrives as "", null or 0 depending on the form; 0 decimal
         # places is a choice only when typed, so the blank forms fall to the default.
@@ -795,6 +797,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                         "Remove the rows with a target of 0, or set Target Transform to None, then train again."
                     )
                 check_positive_target(y_data, list(y_data.columns))
+            scaler = scaler_for_model(modelName, scaler)
             y_scaler_kind = target_scaler_kind(scaler, target_transform)
 
             def _setting_rows():
@@ -893,6 +896,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 )
                 if model_comparison.get("chosen"):
                     modelName = model_comparison["chosen"]
+                    scaler = scaler_for_model(modelName, scaler)
                     train_fn, problem_type = MODEL_REGISTRY[modelName]
                     hyperparameters = {}
                     nonreq = False
@@ -1048,7 +1052,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     indicator_names=indicator_names,
                     predictor_names=predictor_names,
                     model=storedModel,
-                    scaler=scaler,
+                    scaler="minmax_clip" if modelName == "CategoricalNB_classifier" and scaler != "none" else scaler,
                     cv_type=cross_validation_type,
                     cv_folds=cross_validation_folds,
                     useTransformer=useTransformer,
@@ -1519,7 +1523,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "A larger radius leaves fewer such rows.",
             )
         category_note = None
-        if modelName == "CategoricalNB":
+        if modelName in ("CategoricalNB", "CategoricalNB_classifier"):
             feature_frame = df[[c for c in indicator_names if c in df.columns]].select_dtypes(include="number")
             fractional = [c for c in feature_frame.columns if (feature_frame[c].dropna() % 1 != 0).any()]
             if fractional:
@@ -1531,6 +1535,14 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     "categories. GaussianNB is the model for measurements.",
                     columns=[str(c) for c in fractional[:20]],
                 )
+        scaler_note = None
+        if scaler != requested_scaler:
+            scaler_note = Finding(
+                "scaler_changed",
+                "warn",
+                f"The run used the MinMax scaler in place of the {requested_scaler} scaler, because the model takes "
+                "no negative feature value. The records of the run state the MinMax scaler.",
+            )
         # The rows that the cleaning settings removed, stated with the results.
         rows_removed_note = None
         removed_rows = int(rows_before_cleaning) - rows_after_cleaning
@@ -1575,6 +1587,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             zeros_note,
             fallback_note,
             category_note,
+            scaler_note,
             left_out_note,
             rows_removed_note,
         ):
@@ -1607,8 +1620,11 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         try:
             store["seed"] = seed
             store["model_name"] = modelName
-            store["last_training_request"] = dict(data)
-            manifest = build_manifest(store, data, result, store["model_type"], modelName, data=trained_on)
+            # The record states the scaler that the run used. A run of a model that takes no
+            # negative value uses MinMax in place of a standard or robust scaler.
+            recorded = dict(data, scaler=scaler)
+            store["last_training_request"] = recorded
+            manifest = build_manifest(store, recorded, result, store["model_type"], modelName, data=trained_on)
             write_run_record(_config.VIS_DIR.current(), manifest)
             result["model_card_url"] = "/user-visualizations/model_card.html"
             result["graphics_pdf"] = (_config.VIS_DIR.current() / "visualizations.pdf").is_file()

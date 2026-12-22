@@ -10,7 +10,7 @@ from werkzeug.utils import secure_filename
 from core.constants import HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND
 from core.helpers import ensure_user_vis_dir
 from core.state import get_session_storage
-from python_scripts.helpers import _as_text_cell
+from python_scripts.helpers import _as_text_cell, text_cells_as_text
 
 bp = Blueprint("assets", __name__)
 logger = __import__("logging").getLogger(__name__)
@@ -59,7 +59,7 @@ def download_predictions_xlsx():
     try:
         frame = pd.read_csv(csv_path)
         with pd.ExcelWriter(xlsx_path, engine="openpyxl") as writer:
-            frame.to_excel(writer, sheet_name="Predictions", index=False)
+            text_cells_as_text(frame).to_excel(writer, sheet_name="Predictions", index=False)
     except Exception as e:
         logger.error("Error writing predictions workbook: %s", str(e))
         return jsonify({"error": "The predictions workbook could not be written."}), HTTP_INTERNAL_SERVER_ERROR
@@ -89,7 +89,7 @@ def download_additional_info():
         filename = f"additional_info_{uuid.uuid4().hex[:8]}.xlsx"
         file_path = ensure_user_vis_dir() / filename
         with pd.ExcelWriter(file_path, engine="openpyxl") as writer:
-            df.to_excel(writer, sheet_name=sheet_name, index=False)
+            text_cells_as_text(df).to_excel(writer, sheet_name=sheet_name, index=False)
         return jsonify({"filename": filename})
     except Exception as e:
         logger.error("Error generating additional info Excel: %s", str(e))

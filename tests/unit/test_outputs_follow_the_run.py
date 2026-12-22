@@ -142,3 +142,52 @@ def test_the_page_hides_the_graphics_pdf_button_when_the_run_wrote_no_pdf():
     script = Path("static/js/modeling.js").read_text(encoding="utf-8")
     assert "classList.toggle('no-graphics-pdf', !!data && data.graphics_pdf === false)" in script
     assert '.no-graphics-pdf a[href*="visualizations.pdf"]' in Path("static/style.css").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["MultinomialNB_classifier", "ComplementNB_classifier", "CategoricalNB_classifier"])
+def test_the_records_state_the_scaler_that_a_naive_bayes_run_used(name, monkeypatch):
+    """The trainers changed a standard scaler to MinMax and the records stated standard.
+
+    With cross-validation on, the folds used the standard scaler and the run failed.
+    """
+    import openpyxl
+
+    from python_scripts import config
+    from tests.unit.test_pipelines import _train
+
+    monkeypatch.setenv("DIGITERRA_SHAP_MAX_SECONDS", "1")
+    store = {}
+    result, _ = _train(
+        store,
+        "examples/wine.csv",
+        list(range(13)),
+        [13],
+        name,
+        scaler="standard",
+        crossValidationType="KFold",
+        crossValidationFolds=3,
+    )
+    assert type(store["X_scaler"]).__name__ == "MinMaxScaler"
+    assert store["last_training_request"]["scaler"] == "minmax"
+    assert "scaler_changed" in {f["code"] for f in result["data_checks"]["warnings"]}
+    assert result["cross_validation_file"] and (config.VIS_DIR / result["cross_validation_file"]).is_file()
+    sheet = openpyxl.load_workbook(config.VIS_DIR / "model_performance.xlsx")["Preprocessing"]
+    cells = " ".join(str(c.value) for row in sheet.iter_rows() for c in row if c.value is not None).lower()
+    assert "minmax" in cells and "standard" not in cells
+
+
+def test_categorical_naive_bayes_predicts_rows_above_the_training_range(monkeypatch):
+    """A value above the training range was a category with no count, and the model raised IndexError."""
+    from tests.unit.test_pipelines import _train
+
+    monkeypatch.setenv("DIGITERRA_SHAP_MAX_SECONDS", "1")
+    frame = pd.read_csv("examples/wine.csv")
+    for seed in (1, 2, 3, 4):
+        store = {}
+        result, _ = _train(
+            store, "examples/wine.csv", list(range(13)), [13], "CategoricalNB_classifier", seedValue=seed
+        )
+        assert "categorical_nb_continuous" in {f["code"] for f in result["data_checks"]["warnings"]}
+        rows = frame.iloc[:20, :13] * 1.5
+        scaled = store["X_scaler"].transform(rows[store["feature_order"]])
+        assert len(store["model"].predict(scaled)) == 20

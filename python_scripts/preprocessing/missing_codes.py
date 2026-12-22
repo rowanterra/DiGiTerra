@@ -153,6 +153,27 @@ _OTHER_MINUS = ("\u2212", "\u2013")
 _OTHER_SPACE = ("\u00a0", "\u202f", "\u2009")
 
 
+# Text after a number that is a unit of measurement for certain.
+_KNOWN_UNITS = frozenset(
+    "g kg mg ug \u00b5g \u03bcg ng t lb oz l ml ul \u00b5l dl m cm mm km um \u00b5m nm in ft mi ha "
+    "s ms min h hr d yr ppm ppb ppt pct mol mmol umol nmol pa kpa mpa hpa bar mbar psi atm n kn j kj cal kcal "
+    "w kw mw v mv kv ma hz khz mhz k ntu ph psu tds us ms/cm us/cm meq".split()
+)
+
+
+def _is_series_of_codes(cells: pd.Series, unit: str) -> bool:
+    """True for cells such as "100 A" to "159 A", which are sample codes more often than numbers.
+
+    The cells are whole numbers that are all different, and the text after the number
+    is not a known unit. A shared suffix alone does not make the cells measurements,
+    so the column keeps its labels and gets the warning for digits with text.
+    """
+    if unit in _KNOWN_UNITS or any(ch in unit for ch in "/%\u00b0^\u00b7"):
+        return False
+    numbers = cells.str.extract(r"^\s*([+\-]?\d+)\s*[^\d.,\s]", expand=False)
+    return bool(numbers.notna().all() and len(numbers) >= 3 and numbers.nunique() == len(numbers))
+
+
 def _shown(value) -> str:
     """A cell for a message, with a note where the odd character cannot be seen."""
     text = str(value)
@@ -196,7 +217,9 @@ def numbers_read_as_text(df: pd.DataFrame, columns) -> dict[str, dict]:
             if with_unit.any():
                 counts = units[with_unit].str.casefold().value_counts()
                 if counts.iloc[0] >= _SAME_UNIT_SHARE * int(with_unit.sum()):
-                    formatted = formatted | (with_unit & (units.str.casefold() == counts.index[0]))
+                    same = with_unit & (units.str.casefold() == counts.index[0])
+                    if not _is_series_of_codes(text[same], str(counts.index[0])):
+                        formatted = formatted | same
             loose = candidate & ~formatted & text.str.match(_DIGITS_WITH_TEXT).fillna(False)
         except (TypeError, ValueError):
             continue

@@ -47,10 +47,11 @@ def train_perceptron(
         "class_weight",
         "warm_start",
     )
-    model = Perceptron(
-        **{n: kwargs.get(n, sk_default(Perceptron, n)) for n in names},
-        random_state=kwargs.get("random_state", seed),
-    )
+    params = {n: kwargs.get(n, sk_default(Perceptron, n)) for n in names}
+    # The form sends the text "None" for no penalty. The estimator takes the value None.
+    if isinstance(params["penalty"], str) and params["penalty"].lower() == "none":
+        params["penalty"] = None
+    model = Perceptron(**params, random_state=kwargs.get("random_state", seed))
 
     return run_classification(
         model,

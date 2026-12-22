@@ -463,8 +463,10 @@ def _one_column(cell, rows=60):
         lambda i: f"({i}.5)" if i % 3 == 0 else f"{i}.5",
         lambda i: f"{i} mg/L",
         lambda i: f"${i}.50",
+        lambda i: f"{i % 7 + 1} kg",
+        lambda i: f"{i} widgets" if i % 2 else f"{i}.5 widgets",
     ],
-    ids=["unit with no space", "accounting negative", "one unit", "currency"],
+    ids=["unit with no space", "accounting negative", "one unit", "currency", "known unit", "decimals with a word"],
 )
 def test_a_number_with_one_unit_or_in_parentheses_stops_the_run(cell):
     frame = _one_column(cell)
@@ -484,8 +486,9 @@ def test_a_number_with_one_unit_or_in_parentheses_stops_the_run(cell):
         lambda i: f"{i % 12 + 1} {['North', 'South'][i % 2]}",
         lambda i: f"1.{i % 4}.{i % 3}",
         lambda i: f"412 555 {1000 + i}",
+        lambda i: f"{100 + i} A",
     ],
-    ids=["dates", "sample codes", "labels", "plot names", "lot numbers", "identifiers"],
+    ids=["dates", "sample codes", "labels", "plot names", "lot numbers", "identifiers", "codes with one suffix"],
 )
 def test_digits_with_text_that_is_not_a_number_for_certain_gets_a_warning_and_no_block(cell):
     frame = _one_column(cell)
@@ -660,3 +663,48 @@ def test_repeated_row_labels_do_not_put_a_row_in_training_and_test():
     accuracy = float(re.search(r"'(?:test_)?accuracy'[^0-9]*([0-9.]+)", text, re.I).group(1))
     assert accuracy < 0.6, accuracy
     assert rows < 100
+
+
+def test_radius_neighbors_fills_blanks_like_the_other_models(tmp_path):
+    """The trainer removed the rows with a blank before the chosen fill, so 382 of 442 rows were used."""
+    from tests.unit.test_pipelines import _train
+
+    frame = pd.read_csv("examples/diabetes.csv").head(200)
+    frame.loc[np.random.default_rng(1).choice(len(frame), 40, replace=False), "bmi"] = np.nan
+    rows = {}
+    for model in ("RadiusNeighbors", "Linear"):
+        result, _ = _train(
+            {"data": frame.copy()}, None, list(range(10)), [10], model, dropMissing="indicator", imputeStrategy="median"
+        )
+        rows[model] = result["train_n"]
+    assert rows["RadiusNeighbors"] == rows["Linear"] == 160
+
+
+@pytest.mark.parametrize("task", ["regression", "classification"])
+def test_no_workbook_of_a_run_has_a_formula_cell_from_a_column_or_class_name(task, monkeypatch):
+    """A target named =1+1 was written to Train Results and Test Results as a formula."""
+    import openpyxl
+
+    from python_scripts import config
+    from tests.unit.test_pipelines import _train
+
+    monkeypatch.setenv("DIGITERRA_SHAP_MAX_SECONDS", "1")
+    rng = np.random.default_rng(4)
+    frame = pd.DataFrame({"=2+2": rng.normal(size=90), "@x": rng.normal(size=90), "+c": rng.normal(size=90)})
+    if task == "regression":
+        frame["=1+1"] = frame["=2+2"] * 2 + rng.normal(size=90)
+        model = "Linear"
+    else:
+        frame["=1+1"] = np.where(frame["=2+2"] > 0, "=A1", "+B2")
+        model = "Logistic_classifier"
+    _train(
+        {"data": frame}, None, [0, 1, 2], [3], model, crossValidationType="KFold", crossValidationFolds=3, units="=u"
+    )
+    books = sorted(config.VIS_DIR.glob("*.xlsx"))
+    assert books
+    formulas = []
+    for book in books:
+        for sheet in openpyxl.load_workbook(book).worksheets:
+            for row in sheet.iter_rows():
+                formulas += [f"{book.name}!{sheet.title}!{c.coordinate}={c.value}" for c in row if c.data_type == "f"]
+    assert formulas == []

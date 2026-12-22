@@ -268,9 +268,20 @@
     ensureModels().then(fillModels).catch((e) => { showError('The model list could not be read. ' + e.message); $('runBtn').disabled = true; });
   });
   $('predictors').addEventListener('change', () => {
-    state.predictors = Array.from($('predictors').selectedOptions).map((o) => Number(o.value)).filter((i) => i !== state.target);
+    state.predictors = Array.from($('predictors').selectedOptions).map((o) => Number(o.value)).filter((i) => state.task === 'cluster' || i !== state.target);
   });
-  document.querySelectorAll('input[name=task]').forEach((r) => r.addEventListener('change', () => { state.task = r.value; ensureModels().then(fillModels).catch((e) => showError('The model list could not be read. ' + e.message)); }));
+  // Clustering has no target, so the column proposed as the target is a feature column
+  // that can be selected. A supervised task takes the column out of the features again.
+  function syncTargetColumnForTask() {
+    const cluster = state.task === 'cluster';
+    Array.from($('predictors').options).forEach((o) => {
+      if (Number(o.value) !== state.target) return;
+      o.disabled = !cluster;
+      o.selected = cluster;
+    });
+    state.predictors = Array.from($('predictors').selectedOptions).map((o) => Number(o.value)).filter((i) => cluster || i !== state.target);
+  }
+  document.querySelectorAll('input[name=task]').forEach((r) => r.addEventListener('change', () => { state.task = r.value; syncTargetColumnForTask(); ensureModels().then(fillModels).catch((e) => showError('The model list could not be read. ' + e.message)); }));
 
   // ---- step 3: model, hyperparameters, run
   async function ensureModels() { if (!state.models) state.models = await getJSON('/models'); }

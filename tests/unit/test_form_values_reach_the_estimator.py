@@ -207,3 +207,28 @@ def test_a_quantile_typed_with_the_switch_off_is_the_quantile_of_the_fitted_mode
         bundle = zipfile.ZipFile(BytesIO(client.get("/export-bundle").data))
         record = json.loads(bundle.read("manifest.json"))
         assert float(record["model"]["params"]["quantile"]) == 0.75
+
+
+@pytest.mark.parametrize(
+    "name, settings",
+    [
+        ("Logistic_classifier", {"Class_Logistic_penalty": "None", "Class_LogisticSolver": "lbfgs"}),
+        ("Perceptron", {"PerceptronPenalty": "None"}),
+    ],
+)
+def test_the_none_option_of_a_penalty_field_fits_a_model_with_no_penalty(name, settings):
+    """The page sends the text "None". scikit-learn refused the text, so the run failed."""
+    from tests.unit.test_pipelines import _train
+
+    store = {}
+    _train(
+        store,
+        "examples/iris.csv",
+        [0, 1, 2, 3],
+        [4],
+        name,
+        modelingMode="advanced",
+        nonreq=True,
+        hyperparameters=settings,
+    )
+    assert store["model"].get_params()["penalty"] is None

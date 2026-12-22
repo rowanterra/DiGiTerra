@@ -394,3 +394,24 @@ def test_the_forwarded_host_counts_only_from_a_listed_proxy(client, monkeypatch)
     monkeypatch.setenv("DIGITERRA_TRUSTED_PROXIES", "127.0.0.1")
     proxied = client.post("/upload", data={"file": (_csv(), "x.csv")}, headers=headers)
     assert proxied.status_code == 200
+
+
+def test_the_helm_template_passes_every_env_value_of_the_chart_to_the_container():
+    """DIGITERRA_ALLOWED_HOSTS was in values.yaml and not in the template, so the host check was off."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    values = (root / "deploy/helm/digiterra/values.yaml").read_text().split("\nenv:\n", 1)[1]
+    names = []
+    for line in values.splitlines():
+        if line and not line.startswith(" "):
+            break
+        found = re.match(r"^  ([A-Z][A-Z0-9_]*):", line)
+        if found:
+            names.append(found.group(1))
+    assert "DIGITERRA_ALLOWED_HOSTS" in names and "DIGITERRA_TRUSTED_PROXIES" in names
+    template = (root / "deploy/helm/digiterra/templates/deployment.yaml").read_text()
+    for name in names:
+        assert f"- name: {name}\n" in template, name
+        assert f"{{{{ .Values.env.{name} | quote }}}}" in template, name

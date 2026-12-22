@@ -1,5 +1,4 @@
 import numpy as np
-import pandas as pd
 from sklearn.neighbors import KNeighborsRegressor, RadiusNeighborsRegressor
 
 from python_scripts.preprocessing.run_regression_pipeline import run_regression
@@ -82,19 +81,8 @@ def train_radius_neighbors_regressor(
     progress_tracker=None,
     **kwargs,
 ):
-    # RadiusNeighborsRegressor cannot handle NaN values
-    # Ensure data is clean before training
-    if isinstance(X, pd.DataFrame):
-        X = X.dropna()
-    if isinstance(y, (pd.DataFrame, pd.Series)):
-        y = y.dropna()
-    # Align X and y indices after dropping NaN
-    if isinstance(X, pd.DataFrame) and isinstance(y, (pd.DataFrame, pd.Series)):
-        common_idx = X.index.intersection(y.index)
-        X = X.loc[common_idx]
-        y = y.loc[common_idx]
-        train_data = train_data.loc[common_idx]
-
+    # Blanks are filled by the pipeline from the training rows, as for every other model.
+    # Before 2026-12-22 the rows with a blank were removed here, before the chosen fill.
     model = RadiusNeighborsWithFallback(
         radius=kwargs.get("radius", 1.0),
         weights=kwargs.get("weights", "uniform"),

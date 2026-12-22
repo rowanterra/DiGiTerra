@@ -35,6 +35,10 @@ function setupStartModelingButton() {
     }
 }
 
+// The welcome screen changes the view only. The server keeps the data and the model,
+// and a run in progress continues. Restart is the control that clears them.
+const LOGO_QUESTION = 'Return to the welcome screen? The data and the model are kept. Restart clears them.';
+
 // Function to reset to welcome screen (full restart when user clicks logo)
 function resetToWelcomeScreen() {
     // Show welcome screen
@@ -96,7 +100,7 @@ function setupHeaderLogoClick() {
     const headerLogo = document.getElementById('headerLogo');
     if (headerLogo) {
         headerLogo.addEventListener('click', function() {
-            if (confirm('Returning to the welcome screen resets the current session. Continue?')) {
+            if (confirm(LOGO_QUESTION)) {
                 resetToWelcomeScreen();
             }
         });
@@ -105,7 +109,7 @@ function setupHeaderLogoClick() {
         headerLogo.addEventListener('keydown', function(e) {
             if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                if (confirm('Returning to the welcome screen resets the current session. Continue?')) {
+                if (confirm(LOGO_QUESTION)) {
                     resetToWelcomeScreen();
                 }
             }
