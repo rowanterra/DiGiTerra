@@ -66,7 +66,7 @@ def test_regression_noise_with_an_r2_above_0_is_not_reported_as_higher_than_the_
         if r2 > max(info["baseline_value"], 0) and not info["model_beats_baseline"]:
             assert "the difference could be chance" in info["verdict"]
             assert "24 test rows" in info["verdict"] and info["p_value"] >= 0.05
-    assert by_old_rule > 3 * max(fired, 1)
+    assert by_old_rule > 2 * max(fired, 1)
     assert fired <= 15  # 0.05 of 300
 
 
@@ -82,3 +82,51 @@ def test_regression_with_signal_is_reported_as_higher_than_the_baseline():
     assert info["model_beats_baseline"] is True and info["p_value"] < 0.05 and info["verdict"] is None
     two = regression_baseline(y[:96], y[96:98], 0.9, y_pred=pred[:2])
     assert two["model_beats_baseline"] is False and "2 test rows" in two["verdict"]
+
+
+def _strong_small(seed, n_test):
+    rng = np.random.default_rng(seed)
+    x = rng.normal(size=40 + n_test)
+    y = 2 * x + rng.normal(size=40 + n_test)
+    slope = np.polyfit(x[:40], y[:40], 1)
+    return y[:40], y[40:], np.polyval(slope, x[40:])
+
+
+def test_a_strong_relation_is_accepted_on_eight_test_rows():
+    """A paired test of the squared errors called 54 percent of these models chance."""
+    from sklearn.metrics import r2_score
+
+    accepted = 0
+    for seed in range(200):
+        y_train, y_test, y_pred = _strong_small(seed, 8)
+        info = regression_baseline(y_train, y_test, float(r2_score(y_test, y_pred)), y_pred=y_pred)
+        accepted += bool(info["model_beats_baseline"])
+    assert accepted >= 180
+
+
+def test_noise_is_accepted_at_about_the_test_level_on_eight_test_rows():
+    from sklearn.metrics import r2_score
+
+    rng = np.random.default_rng(77)
+    accepted = 0
+    for _ in range(400):
+        y = rng.normal(size=48)
+        y_pred = y[:40].mean() + 0.3 * rng.normal(size=8)
+        info = regression_baseline(y[:40], y[40:], float(r2_score(y[40:], y_pred)), y_pred=y_pred)
+        accepted += bool(info["model_beats_baseline"])
+    assert accepted <= 32
+
+
+def test_a_small_test_set_without_a_shown_relation_is_called_too_small_to_tell():
+    y_train = np.arange(40, dtype=float)
+    y_test = np.array([10.0, 20.0, 30.0, 22.0, 18.0])
+    y_pred = np.array([19.0, 21.0, 22.0, 18.0, 23.0])
+    from sklearn.metrics import r2_score
+
+    r2 = float(r2_score(y_test, y_pred))
+    assert r2 > 0
+    info = regression_baseline(y_train, y_test, r2, y_pred=y_pred)
+    assert info["model_beats_baseline"] is False
+    assert info["verdict"] == (
+        "The test set of 5 test rows is too small to tell whether the model scores higher than the baseline."
+    )

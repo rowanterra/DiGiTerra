@@ -15,7 +15,7 @@ from collections import Counter
 
 import numpy as np
 import pandas as pd
-from scipy.stats import binomtest, ttest_1samp
+from scipy.stats import binomtest, combine_pvalues, pearsonr
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, mean_squared_error, r2_score
 
 # The report states that the model scores higher than the baseline when chance gives the
@@ -28,32 +28,43 @@ def _as_2d(values) -> np.ndarray:
     return arr.reshape(-1, 1) if arr.ndim == 1 else arr
 
 
-def _error_gain_p_value(yte: np.ndarray, base_pred: np.ndarray, y_pred) -> float | None:
-    """One-sided p value that the model's squared error on the test rows is below the baseline's.
+SMALL_TEST_SET_ROWS = 10
 
-    For each test row the squared error of the training mean minus the squared error of
-    the model is taken, each target divided by its baseline error so that targets count
-    equally. A paired t test asks whether the mean of these differences is above 0.
-    None when there are fewer than 3 test rows or the differences have no spread.
+
+def _relation_p_value(yte: np.ndarray, y_pred) -> float | None:
+    """One-sided p value that the predictions rise with the measured values on the test rows.
+
+    The test is the Pearson correlation of each target with its predictions, with the
+    alternative that the correlation is above 0. Several targets are combined with
+    Fisher's method. None when there are fewer than 3 test rows, or a target or its
+    predictions have one value only.
+
+    A paired t test of the squared errors was used first (2026-12-22). With 8 test rows
+    and a strong relation (median R2 of 0.68) that test called 54 percent of the models
+    chance, because a few large errors set the spread of the differences. The correlation
+    test accepted 93 percent or more of such models and about 4 percent of models on noise.
     """
     pred = _as_2d(y_pred)
     if pred.shape != yte.shape or yte.shape[0] < 3:
         return None
-    base_error = (yte - base_pred) ** 2
-    scale = base_error.sum(axis=0)
-    scale[scale == 0] = 1.0
-    gain = ((base_error - (yte - pred) ** 2) / scale).sum(axis=1)
-    gain = gain[np.isfinite(gain)]
-    if gain.size < 3 or float(np.std(gain)) == 0.0:
-        return None
-    return float(ttest_1samp(gain, 0.0, alternative="greater").pvalue)
+    values = []
+    for column in range(yte.shape[1]):
+        measured, predicted = yte[:, column], pred[:, column]
+        keep = np.isfinite(measured) & np.isfinite(predicted)
+        measured, predicted = measured[keep], predicted[keep]
+        if measured.size < 3 or np.ptp(measured) == 0 or np.ptp(predicted) == 0:
+            return None
+        values.append(float(pearsonr(measured, predicted, alternative="greater").pvalue))
+    if len(values) == 1:
+        return values[0]
+    return float(combine_pvalues(values, method="fisher").pvalue)
 
 
 def regression_baseline(y_train, y_test, model_r2: float | None, y_pred=None) -> dict:
     """Score a predict-the-training-mean baseline on the validation rows.
 
     With ``y_pred``, the model scores higher than the baseline only when its R² is above
-    the baseline and above 0 and the paired test of the squared errors gives p below 0.05.
+    the baseline and above 0 and the one-sided correlation test of the test rows gives p below 0.05.
     On random targets a model has an R² above 0 in a share of the runs by chance, and
     R² above 0 alone reported a gain in 6 of 20 such runs (2026-12-22).
     """
@@ -77,14 +88,20 @@ def regression_baseline(y_train, y_test, model_r2: float | None, y_pred=None) ->
                 "so the model is not shown to predict better than a mean."
             )
         elif beats and y_pred is not None:
-            p_value = _error_gain_p_value(yte, pred, y_pred)
+            p_value = _relation_p_value(yte, y_pred)
             if p_value is None or p_value >= BEATS_BASELINE_ALPHA:
                 beats = False
                 rows = "1 test row" if n_test == 1 else f"{n_test:,} test rows"
-                verdict = (
-                    f"The model scores higher than the baseline by no more than chance gives on {rows}, "
-                    "so the difference could be chance."
-                )
+                if n_test < SMALL_TEST_SET_ROWS:
+                    verdict = (
+                        f"The test set of {rows} is too small to tell whether the model scores higher "
+                        "than the baseline."
+                    )
+                else:
+                    verdict = (
+                        f"The model scores higher than the baseline by no more than chance gives on {rows}, "
+                        "so the difference could be chance."
+                    )
     return {
         "verdict": verdict,
         "p_value": round(p_value, 4) if p_value is not None else None,
