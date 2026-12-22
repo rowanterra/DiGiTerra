@@ -537,3 +537,104 @@ def test_staged_files_move_when_the_rename_fails_across_drives(tmp_path, monkeyp
     finally:
         config.discard_output_staging()
         config.reset_session_scope(token)
+
+
+def _strict_cp1252_stderr(monkeypatch):
+    import io
+    import logging
+    import sys
+
+    stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="strict")
+    monkeypatch.setattr(sys, "stderr", stream)
+    handler = logging.StreamHandler(stream)
+    root = logging.getLogger()
+    root.addHandler(handler)
+    return root, handler
+
+
+def test_a_blocked_run_reports_its_error_when_the_console_cannot_write_the_message(monkeypatch):
+    """A column named with U+2212 blocked the run, and the log line raised in a Windows-1252 console."""
+    import numpy as np
+    import pandas as pd
+
+    from tests.unit.test_features_2026_12_19 import _run
+
+    root, handler = _strict_cp1252_stderr(monkeypatch)
+    try:
+        rng = np.random.default_rng(0)
+        frame = pd.DataFrame({"a": rng.normal(size=80), "b\u2212c": 0.0, "二倍": 0.0, "y": rng.normal(size=80)})
+        frame["b\u2212c"] = frame["y"]
+        frame["二倍"] = frame["y"] * 2
+        app.config["TESTING"] = True
+        with app.test_client() as client:
+            client.set_cookie("digiterra_session", uuid.uuid4().hex)
+            result = _run(client, frame, [0, 1, 2], [3], "Linear", expect_error=True)
+        assert "b\u2212c" in result["error"]
+    finally:
+        root.removeHandler(handler)
+
+
+def test_the_console_streams_write_an_unknown_character_as_an_escape(monkeypatch):
+    import io
+    import sys
+
+    from core.helpers import make_console_streams_tolerant
+
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+    monkeypatch.setattr(sys, "stderr", stream)
+    monkeypatch.setattr(sys, "stdout", None)
+    make_console_streams_tolerant()
+    stream.write("b\u2212c 二倍")
+    stream.flush()
+    assert raw.getvalue() == b"b\\u2212c \\u4e8c\\u500d"
+
+
+def test_a_failure_outside_the_training_function_still_ends_the_progress_stream():
+    from python_scripts.preprocessing.progress_tracker import get_result, get_tracker
+    from routes.modeling import _report_unreported_failure
+
+    run_id = uuid.uuid4().hex
+    get_tracker(run_id)
+    _report_unreported_failure(run_id, RuntimeError("b\u2212c"))
+    assert get_result(run_id)["error"] == "b\u2212c"
+
+
+@pytest.mark.parametrize("refuse", ["from another folder", "every rename"])
+def test_a_file_moves_over_its_target_when_the_system_refuses_renames(tmp_path, monkeypatch, refuse):
+    """Windows answered WinError 17 for the rename inside one folder where AppData is redirected."""
+    import os
+
+    from core import files
+
+    source = tmp_path / "staging" / "model_performance.xlsx"
+    source.parent.mkdir()
+    source.write_bytes(b"new")
+    target = tmp_path / "model_performance.xlsx"
+    target.write_bytes(b"earlier")
+    real_replace = os.replace
+
+    def replace(a, b):
+        if refuse == "every rename" or os.path.dirname(a) != os.path.dirname(b):
+            raise OSError(17, "The system cannot move the file to a different disk drive")
+        return real_replace(a, b)
+
+    monkeypatch.setattr(files.os, "replace", replace)
+    files.move_file_over(source, target)
+    assert target.read_bytes() == b"new"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["model_performance.xlsx", "staging"]
+    assert not source.exists()
+
+
+def test_the_session_store_writes_a_file_when_the_system_refuses_renames(tmp_path, monkeypatch):
+    from core import files
+    from core.session_store import DiskBackend
+
+    def replace(a, b):
+        raise OSError(17, "The system cannot move the file to a different disk drive")
+
+    monkeypatch.setattr(files.os, "replace", replace)
+    path = tmp_path / "state.json"
+    DiskBackend._write_atomic(path, lambda tmp: tmp.write_text("{}"))
+    assert path.read_text() == "{}"
+    assert [p.name for p in tmp_path.iterdir()] == ["state.json"]

@@ -450,3 +450,83 @@ def test_a_model_well_above_the_baseline_still_beats_it():
     negative = regression_baseline(y_train, y_test + 1.0, -0.42)
     assert negative["baseline_value"] < -0.42
     assert negative["model_beats_baseline"] is False and "at or below 0" in negative["verdict"]
+
+
+def _one_column(cell, rows=60):
+    return pd.DataFrame({"x": [cell(i) for i in range(rows)], "y": np.arange(rows, dtype=float)})
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        lambda i: f"{i + 0.5}mg/L",
+        lambda i: f"({i}.5)" if i % 3 == 0 else f"{i}.5",
+        lambda i: f"{i} mg/L",
+        lambda i: f"${i}.50",
+    ],
+    ids=["unit with no space", "accounting negative", "one unit", "currency"],
+)
+def test_a_number_with_one_unit_or_in_parentheses_stops_the_run(cell):
+    frame = _one_column(cell)
+    info = numbers_read_as_text(frame, ["x"])["x"]
+    assert "ambiguous" not in info
+    assert info["formatted"] > 0
+    report = run_guardrails(frame, ["x"], ["y"], "regression")
+    assert "numbers_read_as_text" in {f.code for f in report.blocking}
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        lambda i: f"{i % 28 + 1:02d}.01.2024",
+        lambda i: f"{100 + i} {'ABC'[i % 3]}",
+        lambda i: ["1 Low", "2 Medium", "3 High"][i % 3],
+        lambda i: f"{i % 12 + 1} {['North', 'South'][i % 2]}",
+        lambda i: f"1.{i % 4}.{i % 3}",
+        lambda i: f"412 555 {1000 + i}",
+    ],
+    ids=["dates", "sample codes", "labels", "plot names", "lot numbers", "identifiers"],
+)
+def test_digits_with_text_that_is_not_a_number_for_certain_gets_a_warning_and_no_block(cell):
+    frame = _one_column(cell)
+    info = numbers_read_as_text(frame, ["x"])["x"]
+    assert info["ambiguous"] == len(frame)
+    report = run_guardrails(frame, ["x"], ["y"], "regression")
+    assert "numbers_read_as_text" not in {f.code for f in report.blocking}
+    warning = next(f for f in report.warnings if f.code == "digits_with_text")
+    assert "reads the column as text" in warning.message
+
+
+def test_the_shap_summary_is_not_computed_above_the_time_limit_and_values_are_unchanged_below_it(monkeypatch):
+    import shap
+    from sklearn.linear_model import LinearRegression
+
+    from python_scripts import config
+
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(60, 5))
+    model = LinearRegression().fit(X, X[:, 0] + 2 * X[:, 1])
+    names = list("abcde")
+
+    def values(trial):
+        np.random.seed(5)
+        explainer = shap.KernelExplainer(model.predict, X[:20])
+        if trial:
+            assert shap_plot._estimated_seconds(explainer, X[:10]) > 0
+        return explainer.shap_values(X[:10], silent=True)
+
+    # The timed trial row leaves the values of a computed plot as they were.
+    assert np.array_equal(values(False), values(True))
+
+    token = config.set_session_scope(uuid.uuid4().hex)
+    try:
+        monkeypatch.setattr(shap_plot, "_estimated_seconds", lambda explainer, rows: 1500.0)
+        assert shap_plot.plot_shap_summary(model, X, names, "Linear", None, file_suffix="_slow") == (None, None)
+        note = shap_plot.VIS_DIR / "shap_summary_slow.png"
+        assert note.exists() and note.stat().st_size > 0
+        monkeypatch.setenv("DIGITERRA_SHAP_MAX_SECONDS", "0")
+        assert shap_plot.shap_time_limit() == 0
+        computed, _explainer = shap_plot.plot_shap_summary(model, X, names, "Linear", None, file_suffix="_slow")
+        assert computed is not None and computed.shape == (60, 5)
+    finally:
+        config.reset_session_scope(token)

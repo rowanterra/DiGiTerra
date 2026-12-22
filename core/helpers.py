@@ -518,3 +518,24 @@ def normalize_predict_preprocess_mode(mode: str) -> str:
     if mode in {"target", "indicatorAndTarget"}:
         return "indicator"
     return mode
+
+
+def make_console_streams_tolerant() -> None:
+    """Let stdout and stderr write a character that their encoding does not have.
+
+    On Windows the console streams of a built application use Windows-1252. A log
+    line with a character outside that set, such as the minus sign U+2212 in a column
+    name, raised UnicodeEncodeError inside the logging call. The error left the run
+    without a result, and the page waited with no end. The streams now write such a
+    character as an escape sequence.
+    """
+    import sys
+
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(errors="backslashreplace")
+        except (ValueError, OSError):
+            continue

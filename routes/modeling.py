@@ -18,6 +18,23 @@ bp = Blueprint("modeling", __name__)
 logger = logging.getLogger(__name__)
 
 
+def _report_unreported_failure(session_id: str, error: BaseException) -> None:
+    """Give the page an error when the training function ended without a result.
+
+    The training function reports its own errors. This covers an error raised outside
+    that handling, so that the progress stream ends in every case.
+    """
+    from python_scripts.preprocessing.progress_tracker import get_result, get_tracker, set_result
+
+    try:
+        if get_result(session_id) is None:
+            text = str(error) or type(error).__name__
+            set_result(session_id, {"error": text, "session_id": session_id})
+            get_tracker(session_id).fail(text)
+    except Exception:  # noqa: BLE001 - the original error is raised again by the caller
+        pass
+
+
 def _run_model_training(session_id: str, data: dict, storage_session_id: str, job_id: str | None = None):
     """Run model training in a background thread.
 
@@ -30,6 +47,7 @@ def _run_model_training(session_id: str, data: dict, storage_session_id: str, jo
         if job_id:
             queue.finish(job_id, queue.DONE)
     except BaseException as e:
+        _report_unreported_failure(session_id, e)
         if job_id:
             queue.finish(job_id, queue.FAILED, str(e)[:500])
         raise

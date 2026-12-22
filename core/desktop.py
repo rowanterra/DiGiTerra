@@ -221,6 +221,9 @@ def _configure_logging(debug: bool) -> None:
     returns without doing anything, so DIGITERRA_DEBUG=1 changes nothing and
     LOG_FILE stays empty.
     """
+    from core.helpers import make_console_streams_tolerant
+
+    make_console_streams_tolerant()
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     level = logging.DEBUG if debug else logging.INFO
     logging.basicConfig(

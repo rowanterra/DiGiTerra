@@ -26,6 +26,9 @@ def _configure_logging():
     level_name = os.environ.get("LOG_LEVEL", "INFO").upper()
     level = getattr(logging, level_name, logging.INFO)
     fmt = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+    from core.helpers import make_console_streams_tolerant
+
+    make_console_streams_tolerant()
     logging.basicConfig(level=level, format=fmt, datefmt="%Y-%m-%d %H:%M:%S", force=True)
     # SHAP KernelExplainer logs very chatty INFO (num_full_subsets, phi, weights) on every explain call.
     logging.getLogger("shap").setLevel(logging.WARNING)

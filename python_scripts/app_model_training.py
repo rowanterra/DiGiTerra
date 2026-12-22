@@ -56,6 +56,19 @@ from python_scripts.preprocessing.uncertainty import (
 from python_scripts.reporting.bundle import build_manifest, serialized_size, write_run_record
 
 DEFAULT_CV_FOLDS = 5
+
+
+def _log_without_raising(level: int, message: str, exc_info: bool = False) -> None:
+    """Write a log line. A handler that cannot write the line does not stop the caller."""
+    try:
+        logger.log(level, message, exc_info=exc_info)
+    except Exception:  # noqa: BLE001 - the run reports its result with or without the log line
+        try:
+            logger.log(level, message.encode("ascii", "backslashreplace").decode("ascii"))
+        except Exception:  # noqa: BLE001
+            pass
+
+
 DEFAULT_SEARCH_ITERATIONS = 50
 RANDOM_SEED_MAX = 1000
 
@@ -1620,20 +1633,21 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             reset_split_plan(locals()["split_plan_token"])
         if locals().get("fill_plan_token") is not None:
             reset_fill_plan(locals()["fill_plan_token"])
-        logger.info("Run %s was stopped. The session keeps its earlier model.", session_id)
         set_result(session_id, {"error": STOPPED_MESSAGE, "cancelled": True, "session_id": session_id})
+        _log_without_raising(logging.INFO, f"Run {session_id} was stopped. The session keeps its earlier model.")
     except Exception as e:
         if locals().get("split_plan_token") is not None:
             reset_split_plan(locals()["split_plan_token"])
         if locals().get("fill_plan_token") is not None:
             reset_fill_plan(locals()["fill_plan_token"])
-        # Ensure tracker is cleaned up on error
-        logger.error(f"Error in model training: {e}", exc_info=True)
+        # The result and the terminal progress value are set before the log line, so
+        # that a failure of the log line cannot leave the page waiting for the run.
         error_result = {"error": str(e), "session_id": session_id}
         set_result(session_id, error_result)
         # fail() drives progress to the terminal value so the stream delivers this
         # result. Removing the tracker here would delete the result with it.
         tracker.fail(str(e))
+        _log_without_raising(logging.ERROR, f"Error in model training: {e}", exc_info=True)
     finally:
         # A run that did not commit leaves the files of the earlier run as they were.
         _config.discard_output_staging()

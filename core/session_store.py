@@ -28,6 +28,8 @@ import time
 import uuid
 from pathlib import Path
 
+from core.files import move_file_over
+
 logger = logging.getLogger(__name__)
 
 # Keys whose values are too large or too specialized for JSON, and how each is
@@ -220,7 +222,7 @@ class DiskBackend:
         tmp = path.with_suffix(path.suffix + f".tmp{os.getpid()}")
         try:
             write(tmp)
-            os.replace(tmp, path)
+            move_file_over(tmp, path)
         finally:
             if tmp.exists():
                 try:

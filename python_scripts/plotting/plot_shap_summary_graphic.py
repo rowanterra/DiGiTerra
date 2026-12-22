@@ -1,6 +1,8 @@
 #!/usr/bin/env python
 
 import logging
+import os
+import time
 
 import matplotlib
 import numpy as np
@@ -27,6 +29,33 @@ def shap_feature_limit() -> int:
         return max(0, int(raw)) if raw else SHAP_MAX_FEATURES
     except ValueError:
         return SHAP_MAX_FEATURES
+
+
+# Longest estimated time for the SHAP summary, in seconds. DIGITERRA_SHAP_MAX_SECONDS changes it; 0 removes the limit.
+SHAP_MAX_SECONDS = 180.0
+
+
+def shap_time_limit() -> float:
+    raw = os.environ.get("DIGITERRA_SHAP_MAX_SECONDS", "").strip()
+    try:
+        return max(0.0, float(raw)) if raw else SHAP_MAX_SECONDS
+    except ValueError:
+        return SHAP_MAX_SECONDS
+
+
+def _estimated_seconds(explainer, rows) -> float:
+    """Time of the SHAP values for one row, multiplied by the row count.
+
+    The trial row restores the state of the NumPy random generator, so the values
+    of a run that computes the plot are the values without the trial.
+    """
+    state = np.random.get_state()
+    try:
+        started = time.perf_counter()
+        explainer.shap_values(rows[:1], silent=True)
+        return (time.perf_counter() - started) * len(rows)
+    finally:
+        np.random.set_state(state)
 
 
 def _save_note_figure(text: str, title: str, file_suffix: str, pdf_pages) -> None:
@@ -113,6 +142,25 @@ def plot_shap_summary(
         logger.debug(f"Computing SHAP values for {max_shap_samples} samples (random subset)")
     else:
         X_shap = X_train_array
+
+    # The time of the kernel method depends on the model, the feature count and the row
+    # counts. A text column with 100 values on 600 rows took about 25 minutes, below
+    # the feature limit. One row is timed, and above the limit the note takes the place
+    # of the plot.
+    seconds_limit = shap_time_limit()
+    if seconds_limit:
+        estimate = _estimated_seconds(explainer, X_shap)
+        if estimate > seconds_limit:
+            logger.warning("SHAP summary not computed: estimated %.0f s, limit %.0f s", estimate, seconds_limit)
+            _save_note_figure(
+                f"SHAP values were not computed.\nThe estimated time for this plot is about "
+                f"{max(1, round(estimate / 60)):,} minutes for {n_features:,} features after encoding, "
+                f"and the limit is {max(1, round(seconds_limit / 60)):,} minutes.",
+                f"{model_name} | SHAP Summary Plot {label_suffix}".strip(),
+                file_suffix,
+                pdf_pages,
+            )
+            return None, None
 
     shap_values = explainer.shap_values(X_shap)
 

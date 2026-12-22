@@ -131,13 +131,24 @@ def describe_missing_codes(summary: dict) -> str | None:
     return " ".join(out)
 
 
-# A number written with other characters: a thousands separator, a decimal comma, a
-# currency sign, a unit after a space, a percent sign, or a minus sign that is not the
-# hyphen. The check does not convert such a cell, because "12,5" and "1,234" look alike.
-_FORMATTED_NUMBER = re.compile(
-    r"^[+\-\u2212\u2013]?\s*[$\u20ac\u00a3\u00a5]?\s*\d[\d.,'\u00a0\u202f\u2009 ]*"
-    r"(?:\s*%|\s+[^\W\d_\u00b0\u00b5]?[^\d]{0,14})?$"
+# A number written with other characters. The check does not convert such a cell,
+# because "12,5" and "1,234" look alike. Three forms are read as a number for certain:
+# a separator or decimal comma with a sign, currency sign or percent sign, an accounting
+# negative in parentheses, and a number with a unit. A unit counts when one unit
+# is on at least _SAME_UNIT_SHARE of the cells with text after the number. A column of
+# sample codes such as "100 A" and "101 B", plot names, dates and version numbers does
+# not have one unit or a valid separator pattern, and such a column gets a warning.
+_NUMBER_CORE = r"(?:\d{1,3}(?:[,.'\u00a0\u202f\u2009 ]\d{3})+(?:[.,]\d+)?|\d+[.,]\d+|\d+)"
+_NUMBER_PREFIX = r"[+\-\u2212\u2013]?\s*[$\u20ac\u00a3\u00a5]?\s*"
+_SURE_NUMBER = re.compile(
+    rf"^(?:{_NUMBER_PREFIX}{_NUMBER_CORE}\s*%?|\(\s*[$\u20ac\u00a3\u00a5]?\s*{_NUMBER_CORE}\s*%?\s*\))$"
 )
+_NUMBER_WITH_UNIT = re.compile(
+    rf"^{_NUMBER_PREFIX}{_NUMBER_CORE}\s*((?:[^\W\d_]|\u00b0)[\w/\u00b7^%\u00b0.\-]{{0,11}})$"
+)
+# Digits at the start and other characters after, in any pattern.
+_DIGITS_WITH_TEXT = re.compile(r"^[+\-\u2212\u2013(]?\s*[$\u20ac\u00a3\u00a5]?\s*\d.{0,40}$")
+_SAME_UNIT_SHARE = 0.8
 _OTHER_MINUS = ("\u2212", "\u2013")
 _OTHER_SPACE = ("\u00a0", "\u202f", "\u2009")
 
@@ -161,6 +172,8 @@ def numbers_read_as_text(df: pd.DataFrame, columns) -> dict[str, dict]:
     other characters, and a number with a hidden space around it. tokens counts
     detection-limit cells and missing-value codes. unknown counts the rest. examples
     shows the unknown cells when the column has one, and otherwise the formatted cells and the tokens.
+    An entry with the key "ambiguous" is a column of digits with text that is not a number
+    for certain, such as sample codes or dates. It has numbers, ambiguous and examples only.
     """
     found: dict[str, dict] = {}
     for name in columns:
@@ -174,7 +187,17 @@ def numbers_read_as_text(df: pd.DataFrame, columns) -> dict[str, dict]:
             # A cell that is a number only after its surrounding spaces are removed.
             is_string = series.map(lambda v: isinstance(v, str)).astype(bool)
             hidden = present & number & is_string & pd.to_numeric(series, errors="coerce").isna()
-            formatted = present & ~number & ~token & ~code & text.str.match(_FORMATTED_NUMBER).fillna(False)
+            candidate = present & ~number & ~token & ~code
+            formatted = candidate & text.str.match(_SURE_NUMBER).fillna(False)
+            units = text.where(candidate & ~formatted).str.extract(_NUMBER_WITH_UNIT, expand=False)
+            # One letter with no space before it, as in "2x" or "4x", is a label more often than a unit.
+            units = units.where(~text.str.match(r"^.*\d[^\W\d_]$").fillna(False))
+            with_unit = units.notna()
+            if with_unit.any():
+                counts = units[with_unit].str.casefold().value_counts()
+                if counts.iloc[0] >= _SAME_UNIT_SHARE * int(with_unit.sum()):
+                    formatted = formatted | (with_unit & (units.str.casefold() == counts.index[0]))
+            loose = candidate & ~formatted & text.str.match(_DIGITS_WITH_TEXT).fillna(False)
         except (TypeError, ValueError):
             continue
         n_present = int(present.sum())
@@ -183,6 +206,15 @@ def numbers_read_as_text(df: pd.DataFrame, columns) -> dict[str, dict]:
         if not n_present or n_number == n_present:
             continue
         if (n_number + n_formatted) / n_present < MOSTLY_NUMERIC_SHARE:
+            # Digits with text in a pattern that is not a number for certain.
+            n_loose = int(loose.sum())
+            if n_loose and (n_number + n_formatted + n_loose) / n_present >= MOSTLY_NUMERIC_SHARE:
+                shown = series.astype("string")[loose | formatted].tolist()
+                found[str(name)] = {
+                    "ambiguous": n_loose + n_formatted,
+                    "numbers": n_number,
+                    "examples": [_shown(v) for v in dict.fromkeys(shown)][:EXAMPLES_SHOWN],
+                }
             continue
         other = present & ~(number & ~hidden)
         known = token | code

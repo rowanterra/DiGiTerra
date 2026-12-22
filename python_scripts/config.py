@@ -175,29 +175,10 @@ def begin_output_staging():
 
 
 def _move_staged_file(source: Path, target: Path) -> None:
-    """Move one staged file over its target.
+    """Move one staged file over its target (core.files.move_file_over)."""
+    from core.files import move_file_over
 
-    os.replace fails when the two paths are on different drives, which happens where
-    Windows redirects part of the data folder. The file is then copied beside the
-    target under a temporary name and renamed, so the target is the earlier file or
-    the complete new file and not a part of one.
-    """
-    try:
-        os.replace(source, target)
-        return
-    except OSError:
-        pass
-    partial = target.with_name(f"{target.name}.{uuid.uuid4().hex[:8]}.part")
-    try:
-        shutil.copyfile(source, partial)
-        os.replace(partial, target)
-    finally:
-        if partial.exists():
-            partial.unlink()
-    try:
-        source.unlink()
-    except OSError:
-        pass
+    move_file_over(source, target)
 
 
 def commit_output_staging() -> int:

@@ -81,6 +81,7 @@ Workers, queue, and progress
 | --- | --- | --- |
 | `DIGITERRA_MAX_CONCURRENT_TRAINING` | `2` | Training runs at once. |
 | `DIGITERRA_SHAP_MAX_FEATURES` | `200` | Most features, after encoding, for which the SHAP summary is computed. `0` removes the limit. |
+| `DIGITERRA_SHAP_MAX_SECONDS` | `180` | Longest estimated time of the SHAP summary. The step times one row and multiplies by the row count. Above the limit a note takes the place of the plot. `0` removes the limit. |
 | `DIGITERRA_JOB_CORES` | CPU cores divided by concurrent runs (1 in the built app) | CPU cores per run. |
 | `DIGITERRA_ISOLATE_WORK` | off (on under `server`) | Parse uploads in a child process with memory and time limits. Training runs in the main process. |
 | `DIGITERRA_WORKER_MEMORY_MB` | `4096` | Data memory of a parsing child process, in MB, used when `DIGITERRA_MAX_FRAME_MB` is `0`. Otherwise the data memory is four times `DIGITERRA_MAX_FRAME_MB`. |

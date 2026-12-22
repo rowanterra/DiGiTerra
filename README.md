@@ -45,6 +45,10 @@ uv pip install -r requirements.txt
 | Guided page | `python app.py`, then open http://127.0.0.1:5000/guided |
 | Desktop window | `python desktop_app.py` |
 
+The commands in the table run inside the environment made above, where `python` is the Python of that environment. Outside an environment, macOS has `python3` and no `python`.
+
+On macOS, AirPlay Receiver uses port 5000, and `python app.py` then stops with "Port 5000 is in use by another program". `DIGITERRA_PORT` selects another port: `DIGITERRA_PORT=5050 python app.py`, then open http://127.0.0.1:5050.
+
 The desktop window uses the web view of the operating system (pywebview). Windows needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes. Linux needs GTK 3, WebKit2GTK, and PyGObject (`docs/BUILD_INSTRUCTIONS.md` lists the packages). macOS and the browser commands need no extra package.
 
 The guided page has four steps: upload a table, choose the target, train a model, and read the result. Full mode shows additional model and preprocessing options.
@@ -65,7 +69,7 @@ $env:MPLBACKEND = "Agg"
 2. Select Try an Example on the welcome screen and choose Penguins, which is a classification example.
 3. Open Data Exploration and select Evaluate to read the descriptive statistics and figures.
 4. Open Model Preprocessing, keep the suggested settings, and continue to Modeling.
-5. Select Run This Model in Simple mode. The results page shows the metrics, figures, and download buttons.
+5. Select Run This Model in Simple mode. The results page shows the metrics, figures, and download buttons. The page also shows a data-check warning that the test accuracy is close to 1. The warning is expected for this example, because the three penguin species differ clearly in the measured features. The warning appears for every score that high and asks for a check of the features and the split.
 6. Continue to Inference on New Data and select Use the Example Rows to predict new rows.
 
 The Documentation tab in the application has a screen recording of these steps.

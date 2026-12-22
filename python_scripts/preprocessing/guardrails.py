@@ -465,6 +465,17 @@ def run_guardrails(
 
     as_text = numbers_read_as_text(df, features + (targets if problem_type == "regression" else []))
     for c, info in as_text.items():
+        if "ambiguous" in info:
+            cells = _count_phrase(info["ambiguous"], "cell", "cells")
+            report.add(
+                "digits_with_text",
+                "warn",
+                f"Column '{c}' has {cells} with digits and other characters, such as {', '.join(info['examples'])}. "
+                "DiGiTerra reads the column as text, so each value is a category. If the cells are measurements, "
+                "write each number with digits and a period as the decimal mark, then upload the file again.",
+                [c],
+            )
+            continue
         report.add("numbers_read_as_text", "block", _numbers_as_text_message(c, info), [c])
     long_text = {}
     for c in features:

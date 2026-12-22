@@ -25,6 +25,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The randomized and Bayesian searches of the logistic classifier finish. The search grid paired the l1 penalty with the lbfgs solver, which the estimator refuses, and the grid now has the liblinear and saga solvers.
+- The Bayesian search of both multilayer perceptrons finishes. The Bayesian search does not take the hidden layer sizes, so a randomized search with the same number of candidates runs, and the split note states this.
+- One test runs each search type for each regression and classification model through the routes (`tests/unit/test_every_search_route.py`).
+- A finished run is saved where Windows refuses a rename inside the data folder with WinError 17. One helper (`core/files.py`) moves each file of a run and each session file. The helper renames, then copies beside the target and renames, then copies over the target.
+- The SHAP summary is limited by its estimated time (`DIGITERRA_SHAP_MAX_SECONDS`, 180 seconds). The step times one row. A file of 600 rows with a text column of 100 values spent about 25 minutes in this step, below the feature limit. Above the limit a note takes the place of the plot. The values of a computed plot are unchanged.
+- The README states the macOS port conflict with AirPlay Receiver and the `DIGITERRA_PORT` setting.
+- A run that ends with an error reports the error to the page when the console cannot write the message. In the built Windows application, a message with a character outside Windows-1252, such as the minus sign U+2212 in a column name, raised an error inside the log call, and the page waited at 33% with no end. The console streams now write such a character as an escape sequence, and the run sets its result before the log line.
+- A number with a unit and no space, such as 12.5mg/L, and an accounting negative such as (12.5) stop the run as numbers read as text.
+- The check for numbers written with other characters no longer stops a run for a text column of dates, sample codes, labels, plot names, version numbers, or identifiers. A unit counts when one unit is on at least 80% of the cells with text after the number. A column of digits with other text gets the warning `digits_with_text`.
 - The model card of a regression run states that the novelty score cannot verify the assumption of the prediction interval, as the Documentation tab does. The card stated the opposite.
 - A table parse that reaches the memory limit of the worker process is reported as the memory limit. On Linux the parser of pandas reported the failed allocation as a parser error, and the upload answered with a message about the file.
 - The README states the supported Python versions and the install steps for Ubuntu 26.04, which includes Python 3.14 and no pip.
