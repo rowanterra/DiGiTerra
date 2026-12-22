@@ -523,7 +523,7 @@
       const j = await r.json();
       if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
       const a = j.applicability_summary || {};
-      $('predictStatus').innerHTML = 'Predictions written for ' + esc(a.rows !== undefined ? a.rows : '') + ' rows' + (a.out_of_range ? ', ' + esc(a.out_of_range) + ' outside the training range' : '') + '. <a href="' + API + '/download/' + (/^predictions_[0-9a-f]{16}\.csv$/.test(a.results_file || '') ? a.results_file : 'predictions.csv') + '?download_name=predictions.csv">Download predictions.csv</a>';
+      $('predictStatus').innerHTML = 'Predictions written for ' + esc(a.rows !== undefined ? a.rows : '') + ' rows' + (a.out_of_range ? ', ' + esc(a.out_of_range) + ' outside the training range' : '') + '. <a href="' + API + '/download/' + (/^predictions_[0-9a-f]{16}\.csv$/.test(j.results_file || '') ? j.results_file : 'predictions.csv') + '?download_name=predictions.csv">Download predictions.csv</a>';
     } catch (e) { showError('Prediction failed. ' + e.message); $('predictStatus').textContent = ''; }
   });
 
