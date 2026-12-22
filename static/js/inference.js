@@ -349,6 +349,8 @@ wireAdvancedOptimizationFormSubmit(document.getElementById('advancedOptimization
                 status.textContent = data.error || 'DiGiTerra cannot load the bundle.';
                 return;
             }
+            // The files of the earlier run are removed on the server, so its results go too.
+            if (typeof clearModelResults === 'function') clearModelResults();
             const model = data.model || {};
             const features = Array.isArray(model.features) ? model.features.join(', ') : '';
             status.textContent = `Loaded ${model.name || 'model'} (${model.problem_type || ''}) trained ${data.created_at || ''}. Features: ${features}. ${data.note || ''}`;

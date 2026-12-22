@@ -131,15 +131,9 @@ processForm.addEventListener('submit', async (e) => {
         }
     }
 
-    // Clear old results only after validation passes
-    // Hide all result divs - processModelResult will show the appropriate one based on output type
-    NumericResultDiv.innerHTML = '';
-    ClusterResultDiv.innerHTML = '';
-    ClassifierResultDiv.innerHTML = '';
-    NumericResultDiv.classList.add('hidden');
-    ClusterResultDiv.classList.add('hidden');
-    ClassifierResultDiv.classList.add('hidden');
-    
+    // The earlier results stay on the page until this run has a result. A run that is
+    // stopped or fails leaves the earlier model on the server, so its results stay usable.
+    // processModelResult clears the results of every mode when the new result arrives.
     // Show placeholder when clearing results - use mode-specific placeholder
     let resultsPlaceholder = null;
     if (currentMode === 'simple') {
@@ -149,7 +143,7 @@ processForm.addEventListener('submit', async (e) => {
     } else if (currentMode === 'automl') {
         resultsPlaceholder = document.getElementById('automlResultsPlaceholder');
     }
-    if (resultsPlaceholder) resultsPlaceholder.style.display = 'block';
+    if (resultsPlaceholder && !modeHasResults(currentMode)) resultsPlaceholder.style.display = 'block';
     
     //loading graphic - will be replaced by detailed progress bars
     // Always show and reset loading when starting a new model run
@@ -2837,6 +2831,35 @@ function runFileButtons(data) {
         + (data.bundle_url ? `<a href="${escapeHtml(data.bundle_url)}"><button type="button" class="export-button">Model ZIP</button></a>` : '');
 }
 
+const RESULT_PANELS = {
+    simple: { ids: ['NumericResultDiv', 'ClusterResultDiv', 'ClassifierResultDiv'], placeholder: 'resultsPlaceholder' },
+    advanced: { ids: ['AdvancedNumericResultDiv', 'AdvancedClusterResultDiv', 'AdvancedClassifierResultDiv'], placeholder: 'advancedResultsPlaceholder' },
+    automl: { ids: ['AutoMLNumericResultDiv', 'AutoMLClusterResultDiv', 'AutoMLClassifierResultDiv'], placeholder: 'automlResultsPlaceholder' },
+};
+
+function modeHasResults(mode) {
+    const panels = RESULT_PANELS[mode];
+    return !!panels && panels.ids.some((id) => {
+        const el = document.getElementById(id);
+        return el && el.innerHTML.trim() !== '' && !el.classList.contains('hidden');
+    });
+}
+
+// The server keeps the files of one run. The pictures and file buttons of results that
+// are on the page read those files, so results of an earlier run in any mode would show
+// the newest run's pictures. This empties the result panels of every mode. The caller
+// then draws the newest result in its own mode.
+function clearModelResults() {
+    Object.values(RESULT_PANELS).forEach((panels) => {
+        panels.ids.forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) { el.innerHTML = ''; el.classList.add('hidden'); }
+        });
+        const placeholder = document.getElementById(panels.placeholder);
+        if (placeholder) placeholder.style.display = 'block';
+    });
+}
+
 function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperparameters = {}) {
     // The units are text that a person typed. They go into table HTML below, so the
     // markup characters are escaped here, once, for every use in this function.
@@ -2895,6 +2918,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
             if (errorDiv) showError(errorDiv, `Error: ${data.error}`);
             return;
         }
+        clearModelResults();
         
         // Use predictorCols from data if available, otherwise use passed parameter
         const actualPredictorCols = data.predictors && data.predictors.length > 0 ? data.predictors : predictorCols;
