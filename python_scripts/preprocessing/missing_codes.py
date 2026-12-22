@@ -157,7 +157,11 @@ _OTHER_SPACE = ("\u00a0", "\u202f", "\u2009")
 _KNOWN_UNITS = frozenset(
     "g kg mg ug \u00b5g \u03bcg ng t lb oz l ml ul \u00b5l dl m cm mm km um \u00b5m nm in ft mi ha "
     "s ms min h hr d yr ppm ppb ppt pct mol mmol umol nmol pa kpa mpa hpa bar mbar psi atm n kn j kj cal kcal "
-    "w kw mw v mv kv ma hz khz mhz k ntu ph psu tds us ms/cm us/cm meq".split()
+    "w kw mw v mv kv ma hz khz mhz k ntu ph psu tds us ms/cm us/cm meq "
+    # Flow, volume, time and rotation. A column such as "120 cfs" was read as sample codes.
+    "cfs cms cfm gpm gph gpd mgd lpm lps gal gallon gallons bbl "
+    "sec secs second seconds mins minute minutes hrs hour hours day days wk wks week weeks "
+    "mo month months yrs year years rpm".split()
 )
 
 
