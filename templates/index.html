@@ -1290,12 +1290,6 @@
                             <option value="false">False</option>
                         </select>
 
-                        <label for="RidgeNormalize">Normalize:</label>
-                        <select name="RidgeNormalize" id="RidgeNormalize">
-                            <option value="false">False</option>
-                            <option value="true">True</option>
-                        </select>
-                        <br>
                         <label for="RidgeCopyX">Copy X:</label>
                         <select name="RidgeCopyX" id="RidgeCopyX">
                             <option value="true">True</option>
@@ -1430,12 +1424,6 @@
                             <option value="saga">saga</option>
                         </select>
                         <div><br></div>
-                        <label for="LogisticMultiClass">Multi Class:</label>
-                        <select name="LogisticMultiClass" id="LogisticMultiClass">
-                            <option value="auto">auto</option>
-                            <option value="ovr">ovr</option>
-                            <option value="multinomial">multinomial</option>
-                        </select>
                         <label for="LogisticWarmStart">Warm Start:</label>
                         <select name="LogisticWarmStart" id="LogisticWarmStart">
                             <option value="false">False</option>
@@ -1532,17 +1520,6 @@
                             <option value="true">True</option>
                             <option value="false">False</option>
                         </select>
-                        <label for="SVMprobability">Probability:</label>
-                        <select name="SVMprobability" id="SVMprobability">
-                            <option value="false">False</option>
-                            <option value="true">True</option>
-                        </select>
-                        <br>
-                        <label for="SVMBreakTies">Break Ties:</label>
-                        <select name="SVMBreakTies" id="SVMBreakTies">
-                            <option value="false">False</option>
-                            <option value="true">True</option>
-                        </select>
                         <label for="SVMverbose">Verbose:</label>
                         <select name="SVMverbose" id="SVMverbose">
                             <option value="false">False</option>
@@ -1558,17 +1535,8 @@
                         <label for="SVMCacheSize">Cache Size (float):</label>
                         <input type="number" step="any" value=200 placeholder=200 id="SVMCacheSize" name="SVMCacheSize">
                         <div><br></div>
-                        <label for="SVMClassWeight">Class Weight (enter a dictionary or 'balanced')</label>
-                        <input type="text" id="SVMClassWeight" name="SVMClassWeight">
-                        <div><br></div>
                         <label for="SVMmaxIter">Max Iterations (int):</label>
                         <input type="number" step=1 value=-1 placeholder=-1 id="SVMmaxIter" name="SVMmaxIter">
-                        <div><br></div>
-                        <label for="SVMdecisionFunctionShape">Decision Function Shape:</label>
-                        <select name="SVMdecisionFunctionShape" id="SVMdecisionFunctionShape">
-                            <option value="ovr">ovr</option>
-                            <option value="ovo">ovo</option>
-                        </select>
                         <div><br></div>
                         <!-- <label for="SVMrandomState">Random State (an integer or leave blank for None):</label>
                         <input type="number" step=1 id="SVMrandomState" name="SVMrandomState">
@@ -1989,12 +1957,6 @@
                             <option value="saga">saga</option>
                         </select>
                         <div><br></div>
-                        <label for="Class_LogisticMultiClass">Multi Class:</label>
-                        <select name="Class_LogisticMultiClass" id="Class_LogisticMultiClass">
-                            <option value="auto">auto</option>
-                            <option value="ovr">ovr</option>
-                            <option value="multinomial">multinomial</option>
-                        </select>
                         <label for="Class_LogisticWarmStart">Warm Start:</label>
                         <select name="Class_LogisticWarmStart" id="Class_LogisticWarmStart">
                             <option value="false">False</option>
@@ -2687,12 +2649,6 @@
                                             <option value="true">True</option>
                                             <option value="false">False</option>
                                         </select>
-                                        <label for="advancedRidgeNormalize">Normalize:</label>
-                                        <select name="advancedRidgeNormalize" id="advancedRidgeNormalize">
-                                            <option value="false">False</option>
-                                            <option value="true">True</option>
-                                        </select>
-                                        <br>
                                         <label for="advancedRidgeCopyX">Copy X:</label>
                                         <select name="advancedRidgeCopyX" id="advancedRidgeCopyX">
                                             <option value="true">True</option>
@@ -2812,12 +2768,6 @@
                                             <option value="saga">saga</option>
                                         </select>
                                         <div><br></div>
-                                        <label for="advancedLogisticMultiClass">Multi Class:</label>
-                                        <select name="advancedLogisticMultiClass" id="advancedLogisticMultiClass">
-                                            <option value="auto">auto</option>
-                                            <option value="ovr">ovr</option>
-                                            <option value="multinomial">multinomial</option>
-                                        </select>
                                         <label for="advancedLogisticWarmStart">Warm Start:</label>
                                         <select name="advancedLogisticWarmStart" id="advancedLogisticWarmStart">
                                             <option value="false">False</option>
@@ -2897,17 +2847,6 @@
                                             <option value="true">True</option>
                                             <option value="false">False</option>
                                         </select>
-                                        <label for="advancedSVMprobability">Probability:</label>
-                                        <select name="advancedSVMprobability" id="advancedSVMprobability">
-                                            <option value="false">False</option>
-                                            <option value="true">True</option>
-                                        </select>
-                                        <br>
-                                        <label for="advancedSVMBreakTies">Break Ties:</label>
-                                        <select name="advancedSVMBreakTies" id="advancedSVMBreakTies">
-                                            <option value="false">False</option>
-                                            <option value="true">True</option>
-                                        </select>
                                         <label for="advancedSVMverbose">Verbose:</label>
                                         <select name="advancedSVMverbose" id="advancedSVMverbose">
                                             <option value="false">False</option>
@@ -2923,17 +2862,9 @@
                                         <label for="advancedSVMCacheSize">Cache Size (float):</label>
                                         <input type="number" step="any" value=200 placeholder=200 id="advancedSVMCacheSize" name="advancedSVMCacheSize">
                                         <div><br></div>
-                                        <label for="advancedSVMClassWeight">Class Weight (enter a dictionary or 'balanced')</label>
-                                        <input type="text" id="advancedSVMClassWeight" name="advancedSVMClassWeight">
-                                        <div><br></div>
                                         <label for="advancedSVMmaxIter">Max Iterations (int):</label>
                                         <input type="number" step=1 value=-1 placeholder=-1 id="advancedSVMmaxIter" name="advancedSVMmaxIter">
                                         <div><br></div>
-                                        <label for="advancedSVMdecisionFunctionShape">Decision Function Shape:</label>
-                                        <select name="advancedSVMdecisionFunctionShape" id="advancedSVMdecisionFunctionShape">
-                                            <option value="ovr">ovr</option>
-                                            <option value="ovo">ovo</option>
-                                        </select>
                                     </div>
                                 </div>
                             </div>
@@ -3293,12 +3224,6 @@
                                             <option value="saga">saga</option>
                                         </select>
                                         <div><br></div>
-                                        <label for="advancedClass_LogisticMultiClass">Multi Class:</label>
-                                        <select name="advancedClass_LogisticMultiClass" id="advancedClass_LogisticMultiClass">
-                                            <option value="auto">auto</option>
-                                            <option value="ovr">ovr</option>
-                                            <option value="multinomial">multinomial</option>
-                                        </select>
                                         <label for="advancedClass_LogisticWarmStart">Warm Start:</label>
                                         <select name="advancedClass_LogisticWarmStart" id="advancedClass_LogisticWarmStart">
                                             <option value="false">False</option>
@@ -4236,8 +4161,6 @@
                                             <option value="true">True</option>
                                         </select>
                                         <div><br></div>
-                                        <label for="PassiveAggressiveNJobs">N Jobs (int or None):</label>
-                                        <input type="number" step=1 id="PassiveAggressiveNJobs" name="PassiveAggressiveNJobs">
                                     </div>
                                 </div>
                             </div>

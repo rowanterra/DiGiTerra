@@ -314,7 +314,6 @@ def _model_kwargs(
                 "alpha": h.get("alpha"),
                 "solver": h.get("solver"),
                 "RidgeFitIntersept": _b(h, "RidgeFitIntersept"),
-                "RidgeNormalize": _b(h, "RidgeNormalize"),
                 "RidgeCopyX": _b(h, "RidgeCopyX"),
                 "RidgePositive": _b(h, "RidgePositive"),
                 "RidgeMaxIter": h.get("RidgeMaxIter"),
@@ -349,14 +348,10 @@ def _model_kwargs(
                     {
                         "coef0": h.get("SVMcoef0"),
                         "shrinking": _b(h, "SVMshrinking"),
-                        "probability": _b(h, "SVMprobability"),
                         "tol": h.get("SVMtol"),
                         "cache_size": h.get("SVMCacheSize"),
-                        "class_weight": h.get("SVMClassWeight"),
                         "verbose": _b(h, "SVMverbose"),
                         "max_iter": h.get("SVMmaxIter"),
-                        "decision_function_shape": h.get("SVMdecisionFunctionShape"),
-                        "break_ties": _b(h, "SVMBreakTies"),
                     }
                 )
         elif kernel == "poly":
@@ -367,14 +362,10 @@ def _model_kwargs(
                     {
                         "coef0": h.get("SVMcoef0"),
                         "shrinking": _b(h, "SVMshrinking"),
-                        "probability": _b(h, "SVMprobability"),
                         "tol": h.get("SVMtol"),
                         "cache_size": h.get("SVMCacheSize"),
-                        "class_weight": h.get("SVMClassWeight"),
                         "verbose": _b(h, "SVMverbose"),
                         "max_iter": h.get("SVMmaxIter"),
-                        "decision_function_shape": h.get("SVMdecisionFunctionShape"),
-                        "break_ties": _b(h, "SVMBreakTies"),
                     }
                 )
         elif n:
@@ -382,14 +373,10 @@ def _model_kwargs(
                 {
                     "coef0": h.get("SVMcoef0"),
                     "shrinking": _b(h, "SVMshrinking"),
-                    "probability": _b(h, "SVMprobability"),
                     "tol": h.get("SVMtol"),
                     "cache_size": h.get("SVMCacheSize"),
-                    "class_weight": h.get("SVMClassWeight"),
                     "verbose": _b(h, "SVMverbose"),
                     "max_iter": h.get("SVMmaxIter"),
-                    "decision_function_shape": h.get("SVMdecisionFunctionShape"),
-                    "break_ties": _b(h, "SVMBreakTies"),
                 }
             )
         return base
@@ -553,7 +540,6 @@ def _model_kwargs(
                 "Class_LogisticFitIntercept": _b(h, "Class_LogisticFitIntercept"),
                 "Class_LogisticWarmStart": _b(h, "Class_LogisticWarmStart"),
                 "Class_LogisticSolver": h.get("Class_LogisticSolver"),
-                "Class_LogisticMultiClass": h.get("Class_LogisticMultiClass"),
                 "Class_CLogistic": h.get("Class_CLogistic"),
                 "Class_Logistic_penalty": h.get("Class_Logistic_penalty"),
                 "Class_LogisticTol": h.get("Class_LogisticTol"),

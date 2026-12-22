@@ -122,3 +122,45 @@ def test_new_columns_set_the_defaults_again(browser, base_url, tmp_path):  # noq
         assert _values(page)["strategy"] == "none"
     finally:
         session.close()
+
+
+def test_the_lasso_alpha_typed_in_advanced_mode_is_the_alpha_of_the_fitted_model(browser, base_url):  # noqa: F811
+    """The page read the Simple field in both modes, so 2 typed in Advanced mode sent 1."""
+    session = Session(browser, base_url, intercept=False)
+    try:
+        page = session.page
+        session.upload_and_preprocess("diabetes.csv", "Numeric", "A-J", "K")
+        session.select_advanced("advancedNModels", "Lasso")
+        page.fill("#advancedLassoAlpha", "2")
+        with page.expect_request(lambda r: r.url.endswith("/process") and r.method == "POST") as sent:
+            page.click("#advancedOptimizationSubmitButton", force=True)
+        assert sent.value.post_data_json["hyperparameters"]["alpha"] == 2
+        cell = "() => [...document.querySelectorAll('.model-stats-table td, .hyperparameterstable td')]"
+        try:
+            page.wait_for_function(cell + ".some(td => td.textContent.trim() === 'alpha')", timeout=120000)
+        except Exception:
+            raise AssertionError(page.evaluate("() => document.body.innerText.slice(-1500)")) from None
+        shown = page.evaluate(
+            cell + ".find(td => td.textContent.trim() === 'alpha').nextElementSibling.textContent.trim()"
+        )
+        assert float(shown) == 2.0
+        names = page.evaluate(cell + ".filter(td => !td.previousElementSibling).map(td => td.textContent.trim())")
+        # The table lists parameters of the fitted model, not the names of form fields.
+        assert not [n for n in names if n.startswith(("Lasso", "Ridge", "SVM", "Class_"))]
+    finally:
+        session.close()
+
+
+def test_the_page_has_no_field_for_a_setting_that_the_estimator_does_not_have(browser, base_url):  # noqa: F811
+    session = Session(browser, base_url)
+    try:
+        gone = session.page.evaluate(
+            """() => ['RidgeNormalize', 'advancedRidgeNormalize', 'Class_LogisticMultiClass',
+            'advancedClass_LogisticMultiClass', 'PassiveAggressiveNJobs', 'SVMprobability', 'advancedSVMprobability',
+            'SVMBreakTies', 'advancedSVMBreakTies', 'SVMClassWeight', 'advancedSVMClassWeight',
+            'SVMdecisionFunctionShape', 'advancedSVMdecisionFunctionShape']
+            .filter(id => document.getElementById(id))"""
+        )
+        assert gone == []
+    finally:
+        session.close()

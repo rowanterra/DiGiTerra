@@ -40,16 +40,8 @@ NO_EFFECT = {
     ("SVM", "SVMrandomState"),
     ("gradient_boosting", "GBRandomState"),
     # scikit-learn 1.9 has no such parameter for the estimator.
-    ("Ridge", "RidgeNormalize"),
-    ("Logistic_classifier", "Class_LogisticMultiClass"),
     ("NuSVC_classifier", "C"),
     ("CategoricalNB_classifier", "min_category_count"),
-    ("SVM", "SVMBreakTies"),
-    ("SVM", "SVMClassWeight"),
-    ("SVM", "SVMdecisionFunctionShape"),
-    ("SVM", "SVMprobability"),
-    # The number of processes does not change the fitted model.
-    ("PassiveAggressive", "n_jobs"),
 }
 
 

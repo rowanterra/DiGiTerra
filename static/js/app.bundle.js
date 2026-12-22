@@ -5267,7 +5267,6 @@ processForm.addEventListener('submit', async (e) => {
         if (nonreqRidgeSlider && nonreqRidgeSlider.checked){
             nonreq=true
             let RidgeFitIntersept = getModeScopedElement('RidgeFitIntersept').value
-            let RidgeNormalize = getModeScopedElement('RidgeNormalize').value
             let RidgeCopyX = getModeScopedElement('RidgeCopyX').value
             let RidgePositive = getModeScopedElement('RidgePositive').value
             let RidgeMaxIter = getModeScopedElement('RidgeMaxIter').value
@@ -5276,7 +5275,6 @@ processForm.addEventListener('submit', async (e) => {
             hyperparameters['solver'] = solver.value
             //let RidgeRandomState = document.getElementById('RidgeRandomState').value
             hyperparameters['RidgeFitIntersept'] = RidgeFitIntersept
-            hyperparameters['RidgeNormalize'] = RidgeNormalize
             hyperparameters['RidgeCopyX'] = RidgeCopyX
             hyperparameters['RidgePositive'] = RidgePositive
             hyperparameters['RidgeMaxIter'] = parseInt(RidgeMaxIter)
@@ -5287,7 +5285,9 @@ processForm.addEventListener('submit', async (e) => {
     } 
     else if (selectedModel === "Lasso") {
         // Get essential hyperparameters - check both pages
-        const alpha = document.getElementById('LassoAlpha');
+        // Advanced mode has its own field. The Simple field was read in both modes, so a
+        // value typed in Advanced mode was not sent.
+        const alpha = getModeScopedElement('LassoAlpha');
         if (alpha) {
             hyperparameters['alpha'] = parseFloat(alpha.value);
         }
@@ -5330,7 +5330,6 @@ processForm.addEventListener('submit', async (e) => {
             let LogisticDual = getModeScopedElement('LogisticDual').value
             let LogisticFitIntercept = getModeScopedElement('LogisticFitIntercept').value
             let LogisticSolver = getModeScopedElement('LogisticSolver').value
-            let LogisticMultiClass = getModeScopedElement('LogisticMultiClass').value
             let LogisticWarmStart = getModeScopedElement('LogisticWarmStart').value
             let LogisticTol = getModeScopedElement('LogisticTol').value
             let Logisticintercept_scaling = getModeScopedElement('Logisticintercept_scaling').value
@@ -5349,7 +5348,6 @@ processForm.addEventListener('submit', async (e) => {
             hyperparameters['LogisticDual'] = LogisticDual
             hyperparameters['LogisticFitIntercept'] = LogisticFitIntercept
             hyperparameters['LogisticSolver'] = LogisticSolver
-            hyperparameters['LogisticMultiClass'] = LogisticMultiClass
             hyperparameters['LogisticWarmStart'] = LogisticWarmStart
             hyperparameters['LogisticTol'] = parseFloat(LogisticTol)
             hyperparameters['Logisticintercept_scaling'] = parseFloat(Logisticintercept_scaling)
@@ -5425,27 +5423,19 @@ processForm.addEventListener('submit', async (e) => {
         if (nonreqSVMSlider && nonreqSVMSlider.checked){
             nonreq=true
             let SVMshrinking = getModeScopedElement('SVMshrinking').value
-            let SVMprobability = getModeScopedElement('SVMprobability').value
-            let SVMBreakTies = getModeScopedElement('SVMBreakTies').value
             let SVMverbose = getModeScopedElement('SVMverbose').value
             let SVMcoef0 = getModeScopedElement('SVMcoef0').value
             let SVMtol = getModeScopedElement('SVMtol').value
             let SVMCacheSize = getModeScopedElement('SVMCacheSize').value
-            let SVMClassWeight = getModeScopedElement('SVMClassWeight').value
             let SVMmaxIter = getModeScopedElement('SVMmaxIter').value
-            let SVMdecisionFunctionShape = getModeScopedElement('SVMdecisionFunctionShape').value
             //let SVMrandomState = document.getElementById('SVMrandomState').value
             
             hyperparameters['SVMshrinking'] = SVMshrinking
-            hyperparameters['SVMprobability'] = SVMprobability
-            hyperparameters['SVMBreakTies'] = SVMBreakTies
             hyperparameters['SVMverbose'] = SVMverbose
             hyperparameters['SVMcoef0'] = parseFloat(SVMcoef0)
             hyperparameters['SVMtol'] = parseFloat(SVMtol)
             hyperparameters['SVMCacheSize'] = parseFloat(SVMCacheSize)
-            hyperparameters['SVMClassWeight'] = SVMClassWeight
             hyperparameters['SVMmaxIter'] = parseInt(SVMmaxIter)
-            hyperparameters['SVMdecisionFunctionShape'] = SVMdecisionFunctionShape
             //hyperparameters['SVMrandomState'] = SVMrandomState
             
         }
@@ -5690,7 +5680,6 @@ processForm.addEventListener('submit', async (e) => {
             let Class_LogisticDual = getModeScopedElement('Class_LogisticDual').value
             let Class_LogisticFitIntercept = getModeScopedElement('Class_LogisticFitIntercept').value
             let Class_LogisticSolver = getModeScopedElement('Class_LogisticSolver').value
-            let Class_LogisticMultiClass = getModeScopedElement('Class_LogisticMultiClass').value
             let Class_LogisticWarmStart = getModeScopedElement('Class_LogisticWarmStart').value
             let Class_CLogistic = getModeScopedElement('Class_CLogistic').value
             let Class_Logistic_penalty = getModeScopedElement('Class_Logistic_penalty').value
@@ -5705,7 +5694,6 @@ processForm.addEventListener('submit', async (e) => {
             hyperparameters['Class_LogisticDual'] = Class_LogisticDual
             hyperparameters['Class_LogisticFitIntercept'] = Class_LogisticFitIntercept
             hyperparameters['Class_LogisticSolver'] = Class_LogisticSolver
-            hyperparameters['Class_LogisticMultiClass'] = Class_LogisticMultiClass
             hyperparameters['Class_LogisticWarmStart'] = Class_LogisticWarmStart
             hyperparameters['Class_CLogistic'] = parseFloat(Class_CLogistic)
             hyperparameters['Class_Logistic_penalty'] = Class_Logistic_penalty
@@ -6249,7 +6237,6 @@ processForm.addEventListener('submit', async (e) => {
             const nIterNoChange = document.getElementById('PassiveAggressiveNIterNoChange');
             const warmStart = document.getElementById('PassiveAggressiveWarmStart');
             const average = document.getElementById('PassiveAggressiveAverage');
-            const nJobs = document.getElementById('PassiveAggressiveNJobs');
             if (loss) hyperparameters['loss'] = loss.value;
             if (fitIntercept) hyperparameters['fit_intercept'] = fitIntercept.value === 'true';
             if (maxIter) hyperparameters['max_iter'] = parseInt(maxIter.value);
@@ -6261,7 +6248,6 @@ processForm.addEventListener('submit', async (e) => {
             if (nIterNoChange) hyperparameters['n_iter_no_change'] = parseInt(nIterNoChange.value);
             if (warmStart) hyperparameters['warm_start'] = warmStart.value === 'true';
             if (average) hyperparameters['average'] = average.value === 'true';
-            if (nJobs && nJobs.value) hyperparameters['n_jobs'] = parseInt(nJobs.value);
         }
     }
     else if (selectedModel === "RANSAC") {
@@ -7813,7 +7799,7 @@ function runFileButtons(data) {
         + (data.bundle_url ? `<a href="${escapeHtml(data.bundle_url)}"><button type="button" class="export-button">Model ZIP</button></a>` : '');
 }
 
-function processModelResult(data, unitStr = '', predictorCols = [], hyperparameters = {}) {
+function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperparameters = {}) {
     // The units are text that a person typed. They go into table HTML below, so the
     // markup characters are escaped here, once, for every use in this function.
     unitStr = escapeHtml(unitStr);
@@ -7875,16 +7861,12 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
         // Use predictorCols from data if available, otherwise use passed parameter
         const actualPredictorCols = data.predictors && data.predictors.length > 0 ? data.predictors : predictorCols;
         
-        // Merge form hyperparameters with model params to show all hyperparameters actually used
-        // Model params include all parameters (essential and non-essential) with their actual values
-        // Form hyperparameters include non-essential ones only if toggle was enabled
-        // Merge them: model params take precedence (they're what was actually used), but form hyperparameters
-        // fill in any gaps (like non-essential ones that weren't in model params)
-        let allHyperparameters = {...hyperparameters};
+        // The table lists the parameters of the fitted model, which the server reports.
+        // Before 2026-12-22 the table also listed the values that the page sent, so a
+        // value that the model did not take was shown as used.
+        let allHyperparameters = {};
         if (data.model_params && typeof data.model_params === 'object') {
-            // Merge model params - these include all parameters actually used by the model
-            // This ensures non-essential hyperparameters are shown even if toggle was off
-            allHyperparameters = {...allHyperparameters, ...data.model_params};
+            allHyperparameters = {...data.model_params};
         }
         
         if (errorDiv) errorDiv.innerHTML = '';
@@ -10664,14 +10646,14 @@ function copyHyperparametersToAdvanced(selectedModel, _outputType) {
         // Copy non-essential hyperparameters (they share the same IDs between Simple and Advanced)
         // List of common non-essential field IDs that are shared
         const sharedFieldIds = [
-            'RidgeFitIntersept', 'RidgeNormalize', 'RidgeCopyX', 'RidgePositive', 'RidgeMaxIter', 'RidgeTol', 'RidgeSolver',
+            'RidgeFitIntersept', 'RidgeCopyX', 'RidgePositive', 'RidgeMaxIter', 'RidgeTol', 'RidgeSolver',
             'LassoFitIntersept', 'LassoPrecompute', 'LassoCopyX', 'LassoWarmStart', 'LassoSelection', 'LassoMaxIter', 'LassoTol',
-            'SVMcoef0', 'SVMCacheSize', 'SVMClassWeight', 'SVMdecisionFunctionShape', 'SVMprobability', 'SVMBreakTies', 'SVMverbose', 'SVMtol',
+            'SVMcoef0', 'SVMCacheSize', 'SVMverbose', 'SVMtol',
             'RFoobScore', 'RFCriterion', 'RFmin_weight_fraction_leaf', 'RFMinImpurityDecrease', 'RFMax_depth', 'RFMin_samples_split', 'RFMin_samples_leaf',
             'MLPAlpha', 'MLPBatchSize', 'MLPValidationFraction', 'MLPLearningRate', 'MLPLearningRateInit',
             'metric', 'KNearestMetricParams',
             'GBCriterion', 'GBMax_depth', 'GBMinWeightFractionLeaf', 'GBMinImpurityDecrease', 'GBAlpha',
-            'Class_LogisticDual', 'Class_LogisticFitIntercept', 'Class_LogisticSolver', 'Class_LogisticMultiClass', 'Class_LogisticWarmStart', 'Class_CLogistic', 'Class_Logistic_penalty', 'Class_LogisticTol', 'Class_Logisticintercept_scaling', 'Class_LogisticClassWeight',
+            'Class_LogisticDual', 'Class_LogisticFitIntercept', 'Class_LogisticSolver', 'Class_LogisticWarmStart', 'Class_CLogistic', 'Class_Logistic_penalty', 'Class_LogisticTol', 'Class_Logisticintercept_scaling', 'Class_LogisticClassWeight',
             'Class_MLPAlpha', 'Class_MLPBatchSize', 'Class_MLPValidationFraction', 'Class_MLPLearningRate', 'Class_MLPLearningRateInit',
             'Class_RFoobScore', 'Class_RFCriterion', 'Class_RFmin_weight_fraction_leaf', 'Class_RFMinImpurityDecrease', 'Class_RFMax_depth', 'Class_RFMin_samples_split', 'Class_RFMin_samples_leaf',
             'Class_SVMcoef0', 'Class_SVMCacheSize', 'Class_SVMClassWeight', 'Class_SVMdecisionFunctionShape', 'Class_SVMprobability', 'Class_SVMBreakTies', 'Class_SVMverbose', 'Class_SVMtol', 'Class_SVMdegree'
