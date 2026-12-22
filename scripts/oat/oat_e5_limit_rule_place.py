@@ -210,7 +210,7 @@ def main():
         "c040: the data check stops the run, names column b and points to the replacement rule",
         c040["failed_step"] == "training"
         and "Column 'b'" in c040_error
-        and "select a replacement rule in Model Preprocessing" in c040_error,
+        and "Select a replacement rule for values below a detection limit in Model Preprocessing" in c040_error,
         f"{c040} {text_codes}",
     )
 

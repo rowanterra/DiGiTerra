@@ -462,6 +462,8 @@ def render_model_card(manifest: dict) -> str:
             False: "The model does not beat the baseline.",
             None: "",
         }[baseline.get("model_beats_baseline")]
+        if baseline.get("verdict") and baseline.get("model_beats_baseline") is False:
+            verdict = html.escape(str(baseline["verdict"]))
         baseline_html = (
             f"<p>{html.escape(str(baseline.get('description')))} scores "
             f"{html.escape(str(baseline.get('baseline_value')))} {html.escape(str(baseline.get('metric')))} on the "

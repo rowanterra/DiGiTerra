@@ -154,23 +154,23 @@ def test_in_the_server_profile_a_stopped_run_counts_toward_the_limit_until_its_t
     monkeypatch.setattr(jobs, "MAX_CONCURRENT_TRAINING", 1)
     jobs.acquire("s-one", "r-one")
     jobs.release_stopped("s-one", "r-one")
-    with pytest.raises(jobs.SlotUnavailable, match="still ending"):
+    with pytest.raises(jobs.SlotUnavailable, match="still finishing"):
         jobs.acquire("s-two", "r-two")
     jobs.release("s-one", "r-one")
     jobs.acquire("s-two", "r-two")
     jobs.release("s-two", "r-two")
 
 
-def test_in_the_desktop_profile_stop_and_run_again_works_while_stopped_runs_end(monkeypatch):
+def test_in_the_desktop_profile_stop_and_run_again_works_once_and_then_waits(monkeypatch):
     monkeypatch.delenv("DIGITERRA_PROFILE", raising=False)
     monkeypatch.setattr(jobs, "MAX_CONCURRENT_TRAINING", 2)
-    stopped = [f"r-{n}" for n in range(jobs.DESKTOP_STOPPED_ALLOWANCE + 2)]
+    stopped = ["r-0", "r-1"]
     try:
+        # Stop and Run again works once, and the second stopped run fills the limit.
         for run in stopped:
             jobs.acquire("s-desk", run)
             jobs.release_stopped("s-desk", run)
-        # The allowance and the limit are both used up by runs that are ending, so the next start waits.
-        with pytest.raises(jobs.SlotUnavailable, match="still ending"):
+        with pytest.raises(jobs.SlotUnavailable, match="still finishing"):
             jobs.acquire("s-desk", "r-last")
     finally:
         for run in stopped:
@@ -409,30 +409,53 @@ def test_a_run_that_fails_removes_its_staged_files(client):
         config.reset_session_scope(token)
 
 
-def test_an_old_staging_folder_is_removed_when_a_run_starts(tmp_path, monkeypatch):
+def test_a_staging_folder_of_a_closed_copy_is_removed_and_an_open_copy_keeps_its_folder(tmp_path, monkeypatch):
     import os
+    import subprocess
+    import sys
 
     from python_scripts import config
 
     monkeypatch.setattr(config.VIS_DIR, "_base", tmp_path)
+    monkeypatch.setattr(config, "_VIS_BASE", tmp_path)
     token = config.set_session_scope("abc")
+    ended = subprocess.Popen([sys.executable, "-c", "pass"])
+    ended.wait()
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     try:
         folder = config.VIS_DIR.session_dir()
-        old = folder / (config.STAGING_PREFIX + "old")
-        old.mkdir()
-        (old / "plot.png").write_bytes(b"x")
+
+        def staged(pid, process_token):
+            path = folder / f"{config.STAGING_PREFIX}{pid}-{process_token}_{'0' * 12}"
+            path.mkdir()
+            (path / "plot.png").write_bytes(b"x")
+            return path
+
+        closed_copy = staged(ended.pid, "aaaaaaaa")
+        open_copy = staged(other.pid, "bbbbbbbb")
+        earlier_process_with_this_id = staged(os.getpid(), "cccccccc")
+        this_process = staged(os.getpid(), config._PROCESS_TOKEN)
+        unnamed_old = folder / (config.STAGING_PREFIX + "old")
+        unnamed_old.mkdir()
         long_ago = time.time() - config.STALE_STAGING_SECONDS - 60
-        os.utime(old, (long_ago, long_ago))
-        recent = folder / (config.STAGING_PREFIX + "recent")
-        recent.mkdir()
+        os.utime(unnamed_old, (long_ago, long_ago))
 
         config.begin_output_staging()
         (config.VIS_DIR / "new.png").write_bytes(b"y")
-        assert not old.exists() and recent.exists()
+        assert not closed_copy.exists() and not earlier_process_with_this_id.exists() and not unnamed_old.exists()
+        assert open_copy.exists() and this_process.exists()
         assert not (folder / "new.png").exists()
         assert config.commit_output_staging() == 1
         assert (folder / "new.png").read_bytes() == b"y"
+
+        # At start, the search covers every session folder.
+        left = tmp_path / "othersession" / f"{config.STAGING_PREFIX}{ended.pid}-dddddddd_{'1' * 12}"
+        left.mkdir(parents=True)
+        assert config.remove_abandoned_staging() == 1
+        assert not left.exists() and open_copy.exists()
     finally:
+        other.kill()
+        other.wait()
         config.discard_output_staging()
         config.reset_session_scope(token)
 
@@ -483,3 +506,34 @@ def test_progress_reports_the_time_since_the_last_change():
     assert tracker.get_progress()["seconds_in_step"] >= 40
     tracker.update_stage("model_training", "running", 70, "Predicting")
     assert tracker.get_progress()["seconds_in_step"] < 2
+
+
+def test_staged_files_move_when_the_rename_fails_across_drives(tmp_path, monkeypatch):
+    import os
+
+    from python_scripts import config
+
+    monkeypatch.setattr(config.VIS_DIR, "_base", tmp_path)
+    token = config.set_session_scope("drives")
+    try:
+        folder = config.VIS_DIR.session_dir()
+        (folder / "plot.png").write_bytes(b"earlier")
+        config.begin_output_staging()
+        (config.VIS_DIR / "plot.png").write_bytes(b"new")
+        (config.VIS_DIR / "table.xlsx").write_bytes(b"sheet")
+        real_replace = os.replace
+
+        def replace(source, target):
+            # Windows answers WinError 17 for a rename from the staging folder to another drive.
+            if config.STAGING_PREFIX in str(source):
+                raise OSError(17, "The system cannot move the file to a different disk drive")
+            return real_replace(source, target)
+
+        monkeypatch.setattr(config.os, "replace", replace)
+        assert config.commit_output_staging() == 2
+        assert (folder / "plot.png").read_bytes() == b"new"
+        assert (folder / "table.xlsx").read_bytes() == b"sheet"
+        assert sorted(p.name for p in folder.iterdir()) == ["plot.png", "table.xlsx"]
+    finally:
+        config.discard_output_staging()
+        config.reset_session_scope(token)

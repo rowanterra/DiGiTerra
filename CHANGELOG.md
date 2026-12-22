@@ -23,6 +23,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Gradient boosting regression trains. Since 2026-12-21 the run stopped after the fit with a NumPy truth-value error, in versions 0.2.0 to 0.2.2.
+- A bundle of an Advanced run with a hyperparameter search loads. The bundle now contains the fitted best estimator in place of the search object. The loader's list of allowed types is unchanged. The export of a Bayesian search no longer fails.
+- The classification baseline comparison reports that the model beats the baseline only when the accuracy is above the baseline and above one divided by the class count, and an exact binomial test on the test rows gives p below 0.05. A regression model with an R² at or below 0 is not reported as beating the baseline.
 - The data check for a small test set states the row count that the split uses. For 36 rows and a test size of 0.20, the check stated 7 rows and the split used 8.
 - The message to select a detection-limit rule stays beside the rule when the page redraws the Model Preprocessing findings.
 - A help tip that would cross the right or lower edge of the window opens inside the window.
@@ -60,6 +63,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A classification run reports its training and plot stages. The Model Training stage stayed at 0% until the run ended.
 - A step that has run for 10 seconds or more shows its running time under the stage, so one long fit does not look stopped.
 - The desktop window asks for confirmation when the window is closed while a model run is in progress.
+- A column in which each cell is a number written with other characters stops the run at the data checks. Examples are `1,234.5`, `12,5`, `12.5 mg/L`, a number with a non-breaking space, and a number with a Unicode minus sign. Such a column was one-hot encoded, and the run finished with warnings alone.
+- The data check for numbers read as text names the cells that no rule reads, such as `<-1`. The advice to select a detection-limit rule appears only when the rule can replace each such cell.
+- The files of a finished run move into the session folder where the staging folder and the session folder are on different disk volumes.
+- A staging folder that a closed copy of the application left is removed when the application starts and when a run starts. The staging folder of a run in a second open copy stays.
+- Each stopped run counts toward the limit of two runs until its current step ends, in the desktop profile as in the server profile. Stop and Run again works once. A further run waits with the message "A stopped run is still finishing its current step."
+- On macOS, the Return key selects Cancel in the question that the window asks when it is closed during a run.
 
 ## [0.2.2] - 2026-12-21
 

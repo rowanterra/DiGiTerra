@@ -47,7 +47,11 @@ def fallback_count(model) -> int:
             inner = getattr(item, name, None)
             if inner is not None:
                 stack.append(inner)
-        stack.extend(getattr(item, "estimators_", None) or [])
+        # estimators_ is a list for most ensembles and a NumPy array for gradient
+        # boosting, and the truth value of such an array is an error.
+        members = getattr(item, "estimators_", None)
+        if members is not None:
+            stack.extend(m for m in np.asarray(members, dtype=object).ravel() if m is not None)
     return 0
 
 

@@ -261,7 +261,10 @@ def test_a_text_feature_column_that_the_model_does_not_read_is_named(client):
     assert finding["columns"] == ["b"]
     # A text column that is numbers with one other cell stops the run, with the cell named.
     stopped = _run(client, numbers_as_text, [0, 1, 2], [3], "Linear", expect_error=True)
-    assert "199 numbers and 1 cell that is not a number, such as <5x" in stopped["error"]
+    assert (
+        "199 numbers and 1 cell that is not a number or a detection limit that DiGiTerra knows, such as <5x"
+        in stopped["error"]
+    )
 
 
 # --- the detection-limit rule goes with Model Preprocessing ------------------------

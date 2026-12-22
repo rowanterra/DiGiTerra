@@ -304,6 +304,56 @@ def ask_before_close_during_run(window) -> None:
         window.confirm_close = False
 
 
+def cancel_is_the_default_button(alert) -> None:
+    """On a macOS alert with two buttons, give the Return key to the second button.
+
+    The window library adds Quit first, and macOS gives Return to the first button, so
+    Return closed the window and ended the run. Escape and Return now both cancel.
+    """
+    buttons = alert.buttons()
+    buttons[0].setKeyEquivalent_("")
+    buttons[1].setKeyEquivalent_("\r")
+
+
+def install_macos_close_question() -> bool:
+    """Replace the close confirmation of the window library on macOS. True when replaced.
+
+    The library has no setting for the default button. The replacement builds the
+    same alert and moves the Return key to Cancel. On an error the library's own
+    alert is shown.
+    """
+    if sys.platform != "darwin":
+        return False
+    try:
+        import AppKit
+        from webview.platforms import cocoa
+
+        original = cocoa.BrowserView.display_confirmation_dialog
+
+        def display_confirmation_dialog(first_button, second_button, message):
+            try:
+                AppKit.NSApplication.sharedApplication()
+                AppKit.NSRunningApplication.currentApplication().activateWithOptions_(
+                    AppKit.NSApplicationActivateIgnoringOtherApps
+                )
+                alert = AppKit.NSAlert.alloc().init()
+                alert.addButtonWithTitle_(first_button)
+                alert.addButtonWithTitle_(second_button)
+                alert.setMessageText_(message)
+                alert.setAlertStyle_(AppKit.NSWarningAlertStyle)
+                cancel_is_the_default_button(alert)
+            except Exception as error:
+                logging.warning("The close question of the application could not be shown: %s", error)
+                return original(first_button, second_button, message)
+            return alert.runModal() == AppKit.NSAlertFirstButtonReturn
+
+        cocoa.BrowserView.display_confirmation_dialog = staticmethod(display_confirmation_dialog)
+        return True
+    except Exception as error:
+        logging.warning("The close question keeps the default button of the window library: %s", error)
+        return False
+
+
 def main():
     debug = os.environ.get("DIGITERRA_DEBUG") == "1"
     _configure_logging(debug)
@@ -350,6 +400,7 @@ def main():
         )
         api._window = window
         window.events.closing += lambda: ask_before_close_during_run(window)
+        install_macos_close_question()
         # Fallback for Save: let the web view hand a download to the system when
         # the js_api bridge is not available.
         webview.settings["ALLOW_DOWNLOADS"] = True

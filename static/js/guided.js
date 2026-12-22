@@ -476,7 +476,7 @@
     if (res.detection_limits_note) out.push('<p>' + esc(res.detection_limits_note) + '</p>');
     if (res.baseline) {
       const b = res.baseline;
-      out.push('<p>Baseline (' + esc(b.description || 'baseline') + '): ' + esc(b.metric || '') + ' ' + esc(b.baseline_value) + ' against the model’s ' + esc(b.model_value) + '. ' + (b.model_beats_baseline ? 'The model beat the baseline.' : 'The model did not beat the baseline.') + '</p>');
+      out.push('<p>Baseline (' + esc(b.description || 'baseline') + '): ' + esc(b.metric || '') + ' ' + esc(b.baseline_value) + ' against the model’s ' + esc(b.model_value) + '. ' + (b.model_beats_baseline ? 'The model beat the baseline.' : esc(b.verdict || 'The model did not beat the baseline.')) + '</p>');
     }
     const dc = res.data_checks;
     if (dc && ((dc.blocking && dc.blocking.length) || (dc.warnings && dc.warnings.length))) {

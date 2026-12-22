@@ -17,6 +17,8 @@ a feature, because the encoding is not what the file means.
 
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 
 from python_scripts.preprocessing.detection_limits import _ABOVE, _BELOW, _NO_LIMIT
@@ -129,8 +131,37 @@ def describe_missing_codes(summary: dict) -> str | None:
     return " ".join(out)
 
 
+# A number written with other characters: a thousands separator, a decimal comma, a
+# currency sign, a unit after a space, a percent sign, or a minus sign that is not the
+# hyphen. The check does not convert such a cell, because "12,5" and "1,234" look alike.
+_FORMATTED_NUMBER = re.compile(
+    r"^[+\-\u2212\u2013]?\s*[$\u20ac\u00a3\u00a5]?\s*\d[\d.,'\u00a0\u202f\u2009 ]*"
+    r"(?:\s*%|\s+[^\W\d_\u00b0\u00b5]?[^\d]{0,14})?$"
+)
+_OTHER_MINUS = ("\u2212", "\u2013")
+_OTHER_SPACE = ("\u00a0", "\u202f", "\u2009")
+
+
+def _shown(value) -> str:
+    """A cell for a message, with a note where the odd character cannot be seen."""
+    text = str(value)
+    shown = text.strip()[:40]
+    if any(ch in text for ch in _OTHER_SPACE):
+        return f"{shown} (with a space that is not a plain space)"
+    if any(ch in text for ch in _OTHER_MINUS):
+        return f"{shown} (with a minus sign that is not the hyphen)"
+    return shown
+
+
 def numbers_read_as_text(df: pd.DataFrame, columns) -> dict[str, dict]:
-    """Text columns that are mostly numbers. {name: {"numbers": n, "other": n, "examples": [..]}}."""
+    """Text columns that are numbers, or numbers written with other characters.
+
+    {name: {"numbers": n, "other": n, "examples": [..], "formatted": n, "tokens": n, "unknown": n}}.
+    numbers counts the cells that are plain numbers. formatted counts numbers written with
+    other characters, and a number with a hidden space around it. tokens counts
+    detection-limit cells and missing-value codes. unknown counts the rest. examples
+    shows the unknown cells when the column has one, and otherwise the formatted cells and the tokens.
+    """
     found: dict[str, dict] = {}
     for name in columns:
         if name not in df.columns:
@@ -139,14 +170,36 @@ def numbers_read_as_text(df: pd.DataFrame, columns) -> dict[str, dict]:
         if not _is_text(series):
             continue
         try:
-            text, present, _numeric, number, _token, _code = _parts(series)
+            text, present, _numeric, number, token, code = _parts(series)
+            # A cell that is a number only after its surrounding spaces are removed.
+            is_string = series.map(lambda v: isinstance(v, str)).astype(bool)
+            hidden = present & number & is_string & pd.to_numeric(series, errors="coerce").isna()
+            formatted = present & ~number & ~token & ~code & text.str.match(_FORMATTED_NUMBER).fillna(False)
         except (TypeError, ValueError):
             continue
         n_present = int(present.sum())
-        n_number = int(number.sum())
-        if not n_present or n_number == n_present or n_number / n_present < MOSTLY_NUMERIC_SHARE:
+        n_number = int((number & ~hidden).sum())
+        n_formatted = int((formatted | hidden).sum())
+        if not n_present or n_number == n_present:
             continue
-        other = present & ~number
-        examples = [str(v)[:40] for v in dict.fromkeys(text[other].tolist())][:EXAMPLES_SHOWN]
-        found[str(name)] = {"numbers": n_number, "other": int(other.sum()), "examples": examples}
+        if (n_number + n_formatted) / n_present < MOSTLY_NUMERIC_SHARE:
+            continue
+        other = present & ~(number & ~hidden)
+        known = token | code
+        unknown = other & ~known & ~formatted & ~hidden
+        raw = series.astype("string")
+        # With a cell that DiGiTerra cannot read, the examples show such cells alone.
+        if unknown.any():
+            ordered = [*raw[unknown].tolist(), *raw[formatted | hidden].tolist()]
+        else:
+            ordered = [*raw[formatted | hidden].tolist(), *raw[other & known].tolist()]
+        examples = [_shown(v) for v in dict.fromkeys(ordered)][:EXAMPLES_SHOWN]
+        found[str(name)] = {
+            "numbers": n_number,
+            "other": int(other.sum()),
+            "examples": examples,
+            "formatted": n_formatted,
+            "tokens": int((other & known).sum()),
+            "unknown": int(unknown.sum()),
+        }
     return found

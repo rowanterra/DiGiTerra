@@ -196,6 +196,48 @@ def log_back_transform_finding(train_score, test_score, target_transform: str) -
     )
 
 
+def _numbers_as_text_message(column: str, info: dict) -> str:
+    """The message for a column of numbers that the file reader took as text."""
+    examples = ", ".join(info["examples"])
+    numbers = _count_phrase(info["numbers"], "number", "numbers")
+    has = f"has {numbers} and" if info["numbers"] else "has"
+    formatted = int(info.get("formatted", 0))
+    tokens = int(info.get("tokens", 0))
+    unknown = int(info.get("unknown", 0))
+    as_text = "DiGiTerra reads the column as text, so each value would become a category."
+    if formatted and not unknown:
+        cells = _count_phrase(
+            formatted,
+            "cell that is a number written with other characters",
+            "cells that are numbers written with other characters",
+        )
+        return (
+            f"Column '{column}' {has} {cells}, such as {examples}. {as_text} "
+            "Write each number with digits and a period as the decimal mark, with no separator, unit, or "
+            "other character, then upload the file again."
+        )
+    if tokens and not unknown and not formatted:
+        cells = _count_phrase(tokens, "detection-limit cell", "detection-limit cells")
+        return (
+            f"Column '{column}' {has} {cells}, such as {examples}. {as_text} "
+            "Select a replacement rule for values below a detection limit in Model Preprocessing."
+        )
+    not_read = unknown + formatted
+    cells = _count_phrase(
+        not_read,
+        "cell that is not a number or a detection limit that DiGiTerra knows",
+        "cells that are not numbers or detection limits that DiGiTerra knows",
+    )
+    also = ""
+    if tokens:
+        limit_cells = _count_phrase(tokens, "detection-limit cell", "detection-limit cells")
+        also = f" The column also has {limit_cells}. The rule in Model Preprocessing applies after the correction."
+    return (
+        f"Column '{column}' {has} {cells}, such as {examples}. {as_text} "
+        f"Correct or remove those cells in the file, then upload the file again.{also}"
+    )
+
+
 def run_guardrails(
     df: pd.DataFrame,
     indicator_names: list[str],
@@ -317,22 +359,7 @@ def run_guardrails(
 
     as_text = numbers_read_as_text(df, features + (targets if problem_type == "regression" else []))
     for c, info in as_text.items():
-        other = _count_phrase(info["other"], "cell that is not a number", "cells that are not numbers")
-        # A cell such as <0.5 is a value below a detection limit, which a rule can replace.
-        limit_like = any(str(example).strip().startswith(("<", ">")) for example in info["examples"])
-        limit_advice = (
-            " For a value below a detection limit, select a replacement rule in Model Preprocessing."
-            if limit_like
-            else ""
-        )
-        report.add(
-            "numbers_read_as_text",
-            "block",
-            f"Column '{c}' has {info['numbers']:,} numbers and {other}, such as {', '.join(info['examples'])}. "
-            "DiGiTerra reads the column as text, so each number would become a category. "
-            f"Correct or remove those cells in the file, then upload the file again.{limit_advice}",
-            [c],
-        )
+        report.add("numbers_read_as_text", "block", _numbers_as_text_message(c, info), [c])
     long_text = {}
     for c in features:
         s = df[c]

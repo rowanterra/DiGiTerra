@@ -213,3 +213,35 @@ def test_the_closing_event_runs_the_handler_before_the_library_reads_the_setting
     cancelled = window.events.closing.set()
     assert seen == ["handler"] and cancelled is False
     assert window.localization_override == {"global.quitConfirmation": "q"}
+
+
+def test_on_the_macos_alert_the_return_key_goes_to_cancel():
+    from core import desktop
+
+    class Button:
+        def __init__(self, key):
+            self.key = key
+
+        def setKeyEquivalent_(self, key):  # noqa: N802  the AppKit name
+            self.key = key
+
+    class Alert:
+        def __init__(self):
+            self.items = [Button("\r"), Button("\x1b")]
+
+        def buttons(self):
+            return self.items
+
+    alert = Alert()
+    desktop.cancel_is_the_default_button(alert)
+    assert [b.key for b in alert.items] == ["", "\r"]
+
+
+def test_the_close_question_is_replaced_on_macos_only(monkeypatch):
+    import inspect
+
+    from core import desktop
+
+    monkeypatch.setattr(desktop.sys, "platform", "linux")
+    assert desktop.install_macos_close_question() is False
+    assert "install_macos_close_question()" in inspect.getsource(desktop.main)

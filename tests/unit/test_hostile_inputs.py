@@ -79,7 +79,9 @@ def test_codes_beside_detection_limit_cells_leave_those_cells_for_the_rule():
 def test_a_mostly_numeric_text_column_is_reported_with_the_cells_that_are_not_numbers():
     values = [str(v) for v in range(1, 19)] + ["<-1", "12 mg/L"]
     found = numbers_read_as_text(pd.DataFrame({"a": values, "site": ["s"] * 20}), ["a", "site"])
-    assert found == {"a": {"numbers": 18, "other": 2, "examples": ["<-1", "12 mg/L"]}}
+    assert found == {
+        "a": {"numbers": 18, "other": 2, "examples": ["<-1", "12 mg/L"], "formatted": 1, "tokens": 0, "unknown": 1}
+    }
 
 
 def test_training_stops_on_a_feature_of_numbers_read_as_text():
@@ -88,7 +90,10 @@ def test_training_stops_on_a_feature_of_numbers_read_as_text():
     frame.loc[[2, 7], "a"] = ["<-1", "12 mg/L"]
     report = run_guardrails(frame, ["a", "b"], ["y"], "regression")
     finding = next(f for f in report.blocking if f.code == "numbers_read_as_text")
-    assert "98 numbers and 2 cells that are not numbers, such as <-1, 12 mg/L" in finding.message
+    assert (
+        "98 numbers and 2 cells that are not numbers or detection limits that DiGiTerra knows, such as <-1, 12 mg/L"
+        in finding.message
+    )
 
 
 def test_a_file_with_one_div0_cell_trains_on_the_numbers(client):
@@ -326,3 +331,122 @@ def test_a_file_over_ten_million_cells_is_refused_from_its_footer(tmp_path):
     with pytest.raises(helpers.FrameTooLarge, match="The limit is 10,000,000 cells"):
         read_table_bounded(path, max_cells=10_000_000)
     assert len(read_table_bounded(path, max_cells=10_200_000)) == rows
+
+
+# --- a whole column of formatted numbers, and mixed detection-limit codes -------------
+
+
+def _blocks(frame, features=("a", "b"), target="y"):
+    from python_scripts.preprocessing.guardrails import run_guardrails
+
+    report = run_guardrails(frame, list(features), [target], "regression")
+    return [f.message for f in report.blocking if f.code == "numbers_read_as_text"]
+
+
+def _numbers_frame(cells):
+    import numpy as np
+    import pandas as pd
+
+    rng = np.random.default_rng(1)
+    n = len(cells)
+    return pd.DataFrame({"a": cells, "b": rng.normal(size=n), "y": rng.normal(size=n)})
+
+
+@pytest.mark.parametrize(
+    "cell, shown",
+    [
+        ("9,566.0", "9,566.0"),
+        ("12,5", "12,5"),
+        ("12.5 mg/L", "12.5 mg/L"),
+        ("12.5\u00a0", "12.5 (with a space that is not a plain space)"),
+        ("\u22122.333", "\u22122.333 (with a minus sign that is not the hyphen)"),
+        ("45 %", "45 %"),
+        ("$1,200", "$1,200"),
+    ],
+)
+def test_a_whole_column_of_formatted_numbers_stops_the_run(cell, shown):
+    messages = _blocks(_numbers_frame([cell] * 60))
+    assert len(messages) == 1
+    assert "Column 'a' has 60 cells that are numbers written with other characters" in messages[0]
+    assert shown in messages[0]
+    assert "then upload the file again" in messages[0]
+    assert "replacement rule" not in messages[0]
+
+
+@pytest.mark.parametrize(
+    "cells", [["2x", "4x", "8x"], ["S01", "S02", "A3"], ["2026-01-02", "2026-01-03"], ["low", "high"]]
+)
+def test_a_column_of_labels_is_not_taken_for_formatted_numbers(cells):
+    assert _blocks(_numbers_frame(cells * 30)) == []
+
+
+def test_a_cell_that_no_rule_reads_is_named_without_the_rule_advice():
+    cells = [str(i + 1.5) for i in range(94)] + ["<0.5", "<LOD", "ND", "BDL", ">100", "<-1"]
+    messages = _blocks(_numbers_frame(cells))
+    assert len(messages) == 1
+    assert "1 cell that is not a number or a detection limit that DiGiTerra knows, such as <-1." in messages[0]
+    assert "Select a replacement rule" not in messages[0]
+    assert "The column also has 5 detection-limit cells." in messages[0]
+
+
+def test_detection_limit_cells_alone_get_the_rule_advice():
+    cells = [str(i + 1.5) for i in range(94)] + ["<0.5", "<LOD", "ND", "BDL", ">100", "<0.2"]
+    messages = _blocks(_numbers_frame(cells))
+    assert len(messages) == 1
+    assert "6 detection-limit cells" in messages[0]
+    assert "Select a replacement rule for values below a detection limit in Model Preprocessing." in messages[0]
+
+
+def test_the_five_known_forms_in_one_column_are_counted_at_upload():
+    from python_scripts.preprocessing.detection_limits import scan_detection_limits
+
+    cells = [str(i + 1.5) for i in range(94)] + ["<0.5", "<LOD", "ND", "BDL", ">100", "<0.2"]
+    pending = scan_detection_limits(_numbers_frame(cells))
+    assert pending is not None and pending["count"] == 6
+
+
+# --- the baseline claim on noise ----------------------------------------------------
+
+
+def test_on_noise_the_classification_baseline_claim_is_rare():
+    from python_scripts.preprocessing.baseline import classification_baseline
+
+    rng = np.random.default_rng(7)
+    claims = 0
+    runs = 400
+    for _ in range(runs):
+        y_train = rng.integers(0, 2, size=160)
+        y_test = rng.integers(0, 2, size=40)
+        predicted = rng.integers(0, 2, size=40)
+        info = classification_baseline(y_train, y_test, float((predicted == y_test).mean()))
+        claims += bool(info["model_beats_baseline"])
+    # The test level is 0.05, so chance gives the claim in at most about 1 run of 20.
+    assert claims / runs <= 0.08
+
+
+def test_a_baseline_below_a_random_guess_is_not_the_reference():
+    from python_scripts.preprocessing.baseline import classification_baseline
+
+    # The most common training class is 11 of the 40 test rows: baseline 0.275, chance 0.5.
+    y_train = ["a"] * 90 + ["b"] * 70
+    y_test = ["a"] * 11 + ["b"] * 29
+    info = classification_baseline(y_train, y_test, 0.45)
+    assert info["baseline_value"] == 0.275 and info["chance_value"] == 0.5
+    assert info["model_beats_baseline"] is False
+    assert "no more than chance gives on 40 test rows" in info["verdict"]
+
+
+def test_a_model_well_above_the_baseline_still_beats_it():
+    from python_scripts.preprocessing.baseline import classification_baseline, regression_baseline
+
+    info = classification_baseline(["a"] * 80 + ["b"] * 80, ["a"] * 20 + ["b"] * 20, 0.9)
+    assert info["model_beats_baseline"] is True and info["verdict"] is None and info["p_value"] < 0.001
+    same = classification_baseline(["a"] * 150 + ["b"] * 10, ["a"] * 38 + ["b"] * 2, 0.95)
+    assert same["model_beats_baseline"] is False and same["verdict"] is None
+
+    rng = np.random.default_rng(2)
+    y_train, y_test = rng.normal(size=100), rng.normal(size=30)
+    assert regression_baseline(y_train, y_test, 0.8)["model_beats_baseline"] is True
+    negative = regression_baseline(y_train, y_test + 1.0, -0.42)
+    assert negative["baseline_value"] < -0.42
+    assert negative["model_beats_baseline"] is False and "at or below 0" in negative["verdict"]

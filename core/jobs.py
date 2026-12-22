@@ -26,19 +26,6 @@ _active: dict[str, str] = {}  # storage session id -> training id
 _stopping: set[str] = set()
 
 
-# Stopped runs that may still be ending before they count toward the limit, in the
-# desktop profile. One person uses the desktop app, and a run inside a long fit ends
-# only when that fit returns, so pressing Stop and Run again must work. In the server
-# profile every stopped run counts, so starting and stopping runs cannot pile up threads.
-DESKTOP_STOPPED_ALLOWANCE = 4
-
-
-def _stopped_allowance() -> int:
-    if os.environ.get("DIGITERRA_PROFILE", "").strip().lower() == "server":
-        return 0
-    return DESKTOP_STOPPED_ALLOWANCE
-
-
 class SlotUnavailable(Exception):
     """No slot was free. `reason` is the message for the client."""
 
@@ -52,10 +39,15 @@ def acquire(storage_session_id: str, training_id: str) -> None:
     with _lock:
         if storage_session_id in _active:
             raise SlotUnavailable("A model is already training for this session. Wait for it to finish or stop it.")
-        counted = len(_active) + max(0, len(_stopping) - _stopped_allowance())
+        # A stopped run inside a long fit uses a core until that fit returns, so it counts
+        # toward the limit in both profiles. Stop and Run again works once. A second
+        # Stop and Run waits for a stopped run to end, so fits cannot pile up.
+        counted = len(_active) + len(_stopping)
         if MAX_CONCURRENT_TRAINING and counted >= MAX_CONCURRENT_TRAINING:
             if len(_active) < MAX_CONCURRENT_TRAINING:
-                raise SlotUnavailable("A stopped run is still ending. Try again in a moment.")
+                raise SlotUnavailable(
+                    "A stopped run is still finishing its current step. Wait for it to end, then run again."
+                )
             raise SlotUnavailable("The server is training the maximum number of models. Try again shortly.")
         _active[storage_session_id] = training_id
 

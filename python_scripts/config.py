@@ -86,21 +86,118 @@ STALE_STAGING_SECONDS = 24 * 3600
 _staging_scope: ContextVar = ContextVar("digiterra_vis_staging", default=None)
 
 
+# A staging folder is named .run_<process id>-<process token>_<run id>. The process id
+# and the token name the running copy of the application that owns the folder, so a
+# folder that a closed copy left is told apart from the folder of a second open copy.
+_PROCESS_TOKEN = uuid.uuid4().hex[:8]
+_STAGING_NAME = re.compile(r"^\.run_(\d+)-([0-9a-f]{8})_[0-9a-f]{12}$")
+
+
+def _process_is_running(pid: int) -> bool:
+    """Whether a process with this id exists. An answer that cannot be read counts as running."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            kernel = ctypes.windll.kernel32
+            handle = kernel.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                # Error 5 is access denied, which a running process of another user gives.
+                return kernel.GetLastError() == 5
+            try:
+                code = ctypes.c_ulong()
+                if not kernel.GetExitCodeProcess(handle, ctypes.byref(code)):
+                    return True
+                return code.value == 259  # STILL_ACTIVE
+            finally:
+                kernel.CloseHandle(handle)
+        except Exception:
+            return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def staging_folder_is_abandoned(folder: Path, now: float | None = None) -> bool:
+    """Whether no running copy of the application owns this staging folder."""
+    match = _STAGING_NAME.fullmatch(folder.name)
+    if match:
+        pid, token = int(match.group(1)), match.group(2)
+        if pid == os.getpid():
+            # The same process id with another token is an earlier process.
+            return token != _PROCESS_TOKEN
+        if not _process_is_running(pid):
+            return True
+    # A folder with another name, or one whose process id is in use, is removed by age.
+    try:
+        age = (time.time() if now is None else now) - folder.stat().st_mtime
+    except OSError:
+        return False
+    return age > STALE_STAGING_SECONDS
+
+
+def remove_abandoned_staging(session_dir: Path | None = None) -> int:
+    """Remove the staging folders that a closed copy of the application left.
+
+    With no folder given, every session folder under the output folder is searched.
+    The staging folder of a run in this process, or in a second open copy, stays.
+    Returns the number of folders removed.
+    """
+    if session_dir is not None:
+        candidates = list(Path(session_dir).glob(STAGING_PREFIX + "*"))
+    else:
+        candidates = [*_VIS_BASE.glob(STAGING_PREFIX + "*"), *_VIS_BASE.glob("*/" + STAGING_PREFIX + "*")]
+    removed = 0
+    for folder in candidates:
+        try:
+            if folder.is_dir() and staging_folder_is_abandoned(folder):
+                shutil.rmtree(folder, ignore_errors=True)
+                removed += 1
+        except OSError:
+            pass
+    return removed
+
+
 def begin_output_staging():
     """Send the files that this thread writes into a new staging folder."""
     session_dir = VIS_DIR.session_dir()
-    cutoff = time.time() - STALE_STAGING_SECONDS
-    for old in session_dir.glob(STAGING_PREFIX + "*"):
-        # A staging folder this old belongs to a process that ended before its run did.
-        try:
-            if old.is_dir() and old.stat().st_mtime < cutoff:
-                shutil.rmtree(old, ignore_errors=True)
-        except OSError:
-            pass
-    name = STAGING_PREFIX + uuid.uuid4().hex[:12]
+    remove_abandoned_staging(session_dir)
+    name = f"{STAGING_PREFIX}{os.getpid()}-{_PROCESS_TOKEN}_{uuid.uuid4().hex[:12]}"
     (session_dir / name).mkdir(parents=True, exist_ok=True)
     _staging_scope.set(name)
     return name
+
+
+def _move_staged_file(source: Path, target: Path) -> None:
+    """Move one staged file over its target.
+
+    os.replace fails when the two paths are on different drives, which happens where
+    Windows redirects part of the data folder. The file is then copied beside the
+    target under a temporary name and renamed, so the target is the earlier file or
+    the complete new file and not a part of one.
+    """
+    try:
+        os.replace(source, target)
+        return
+    except OSError:
+        pass
+    partial = target.with_name(f"{target.name}.{uuid.uuid4().hex[:8]}.part")
+    try:
+        shutil.copyfile(source, partial)
+        os.replace(partial, target)
+    finally:
+        if partial.exists():
+            partial.unlink()
+    try:
+        source.unlink()
+    except OSError:
+        pass
 
 
 def commit_output_staging() -> int:
@@ -118,7 +215,7 @@ def commit_output_staging() -> int:
                 continue
             target = session_dir / source.relative_to(staging)
             target.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(source, target)
+            _move_staged_file(source, target)
             moved += 1
         shutil.rmtree(staging, ignore_errors=True)
     return moved
@@ -326,6 +423,11 @@ def sweep_stale_outputs(now: float | None = None, force: bool = False) -> int:
 
 def start_sweep_timer() -> None:
     """Run the sweep on a timer so cleanup does not depend on a visitor arriving."""
+    # A copy of the application that was closed during a run left its staging folder.
+    try:
+        remove_abandoned_staging()
+    except Exception:
+        pass
     if STALE_SESSION_HOURS <= 0:
         return
 

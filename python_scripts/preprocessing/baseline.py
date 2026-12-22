@@ -3,7 +3,9 @@
 A regression baseline predicts the training mean of each target for every
 validation row. A classification baseline predicts the most common training
 class. A model that does not beat these has learned nothing beyond the target
-distribution, and the report says so next to the score.
+distribution, and the report says so next to the score. A classification model beats
+the baseline only when its accuracy is above the baseline and above a random guess by
+more than chance gives on the test rows.
 """
 
 from __future__ import annotations
@@ -12,7 +14,12 @@ from collections import Counter
 
 import numpy as np
 import pandas as pd
+from scipy.stats import binomtest
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, mean_squared_error, r2_score
+
+# The model beats the classification baseline when chance gives its test accuracy with a
+# probability below this value.
+BEATS_BASELINE_ALPHA = 0.05
 
 
 def _as_2d(values) -> np.ndarray:
@@ -29,9 +36,18 @@ def regression_baseline(y_train, y_test, model_r2: float | None) -> dict:
     r2 = float(r2_score(yte, pred)) if yte.shape[0] > 1 else float("nan")
     rmse = float(np.sqrt(mean_squared_error(yte, pred)))
     beats = None
+    verdict = None
     if model_r2 is not None and np.isfinite(model_r2) and np.isfinite(r2):
-        beats = bool(model_r2 > r2)
+        # The training mean scores at or below 0 on the test rows. A model at or below 0
+        # is no better than the mean of the test rows, so a higher negative score is not a gain.
+        beats = bool(model_r2 > max(r2, 0.0))
+        if not beats and model_r2 > r2:
+            verdict = (
+                "The model scores above the baseline and at or below 0, "
+                "so the model is not shown to predict better than a mean."
+            )
     return {
+        "verdict": verdict,
         "kind": "regression",
         "description": "Predicting the training mean",
         "metric": "R²",
@@ -52,9 +68,34 @@ def classification_baseline(y_train, y_test, model_accuracy: float | None) -> di
     acc = float(accuracy_score(yte, pred))
     bal = float(balanced_accuracy_score(yte, pred)) if len(set(yte)) > 1 else acc
     beats = None
+    verdict = None
+    chance = None
+    p_value = None
+    n_test = int(len(yte))
     if model_accuracy is not None and np.isfinite(model_accuracy):
-        beats = bool(model_accuracy > acc)
+        # The most common training class can be a rare class of the test rows, and the
+        # baseline is then below the accuracy of a random guess. The model is compared
+        # with the higher of the two, and the difference has to be more than chance
+        # gives on this number of test rows (exact one-sided binomial test, 0.05).
+        classes = len(set(ytr) | set(yte.tolist()))
+        chance = 1.0 / classes if classes else None
+        reference = max(acc, chance or 0.0)
+        beats = False
+        if model_accuracy > reference and n_test:
+            correct = int(round(float(model_accuracy) * n_test))
+            p_value = float(binomtest(correct, n_test, min(reference, 1.0), alternative="greater").pvalue)
+            beats = bool(p_value < BEATS_BASELINE_ALPHA)
+        if not beats and model_accuracy > acc:
+            rows = "1 test row" if n_test == 1 else f"{n_test:,} test rows"
+            verdict = (
+                f"The model scores above the baseline by no more than chance gives on {rows}, "
+                "so the model is not shown to beat the baseline."
+            )
     return {
+        "verdict": verdict,
+        "chance_value": round(chance, 4) if chance is not None else None,
+        "p_value": round(p_value, 4) if p_value is not None else None,
+        "test_rows": n_test,
         "kind": "classification",
         "description": f"Predicting the most common training class ({majority}, {count} of {len(ytr)} training rows)",
         "metric": "accuracy",
