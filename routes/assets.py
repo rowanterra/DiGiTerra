@@ -1,5 +1,7 @@
 """User visualizations, download, and additional info."""
 
+import io
+import re
 import uuid
 import zipfile
 
@@ -44,26 +46,41 @@ def download_visualization(filename):
     return send_file(file_path, as_attachment=True, download_name=download_name)
 
 
+_PREDICTION_COPY = re.compile(r"^predictions_[0-9a-f]{16}\.csv$")
+
+
 @bp.route("/download/predictions.xlsx")
 def download_predictions_xlsx():
-    """Write this session's predictions.csv as a workbook and serve the workbook.
+    """Serve the predictions of this session as a workbook.
 
-    The CSV is converted with openpyxl on each request, so the workbook is
-    current with the last inference run. 404 when no predictions.csv exists.
+    `file` names the copy of one response (`results_file` of /predict), so the workbook
+    has the rows of that response after a later prediction. Without `file` the workbook
+    has the newest prediction of the session. The workbook is built in memory for each
+    request, so two requests do not write one file. 404 when the CSV does not exist.
     """
     vis_dir = ensure_user_vis_dir()
-    csv_path = vis_dir / "predictions.csv"
+    requested = request.args.get("file", "")
+    if requested and not _PREDICTION_COPY.match(requested):
+        return jsonify({"error": "File not found."}), HTTP_NOT_FOUND
+    csv_path = vis_dir / (requested or "predictions.csv")
     if not csv_path.is_file():
-        return jsonify({"error": "No predictions have been written for this session."}), HTTP_NOT_FOUND
-    xlsx_path = vis_dir / "predictions.xlsx"
+        message = "File not found." if requested else "No predictions have been written for this session."
+        return jsonify({"error": message}), HTTP_NOT_FOUND
+    buffer = io.BytesIO()
     try:
         frame = pd.read_csv(csv_path)
-        with pd.ExcelWriter(xlsx_path, engine="openpyxl") as writer:
+        with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
             text_cells_as_text(frame).to_excel(writer, sheet_name="Predictions", index=False)
     except Exception as e:
         logger.error("Error writing predictions workbook: %s", str(e))
         return jsonify({"error": "The predictions workbook could not be written."}), HTTP_INTERNAL_SERVER_ERROR
-    return send_file(xlsx_path, as_attachment=True, download_name="predictions.xlsx")
+    buffer.seek(0)
+    return send_file(
+        buffer,
+        as_attachment=True,
+        download_name="predictions.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
 
 
 @bp.route("/downloadAdditionalInfo", methods=["POST"])
