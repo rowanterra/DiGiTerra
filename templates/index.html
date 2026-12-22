@@ -207,7 +207,7 @@
                 <div class="doc-tip-item">
                     <div>
                         <strong>Features and targets</strong>
-                        <p>Features are the input columns, such as geochemical or environmental measurements. The target is the column to predict, such as species or concentration. Regression accepts more than one target column, as in <code>C-D</code>. Each target gets its own predictions and scores.</p>
+                        <p>Features are the input columns, such as geochemical or environmental measurements. The target is the column to predict, such as species or concentration. Of the 33 regression models, 21 accept more than one target column, as in <code>C-D</code>, and each target gets its own predictions and scores. The other 12 regression models and the classification models take one target column, and a run with more is refused with a message.</p>
                     </div>
                 </div>
                 <div class="doc-tip-item">
@@ -913,7 +913,7 @@
                         <option value="GradientBoosting_classifier">Gradient Boosting Classifier</option>
                         <option value="KNeighbors_classifier">K-Neighbors Classifier</option>
                     </optgroup>
-                    <optgroup label="Multi-Output Models (Multiple Targets)">
+                    <optgroup label="Naive Bayes Models">
                         <option value="GaussianNB_classifier">Gaussian Naive Bayes</option>
                         <option value="BernoulliNB_classifier">Bernoulli Naive Bayes</option>
                         <option value="CategoricalNB_classifier">Categorical Naive Bayes</option>
@@ -1016,7 +1016,7 @@
                         <option value="GradientBoosting_classifier">Gradient Boosting Classifier</option>
                         <option value="KNeighbors_classifier">K-Neighbors Classifier</option>
                     </optgroup>
-                    <optgroup label="Multi-Output Models (Multiple Targets)">
+                    <optgroup label="Naive Bayes Models">
                         <option value="GaussianNB_classifier">Gaussian Naive Bayes</option>
                         <option value="BernoulliNB_classifier">Bernoulli Naive Bayes</option>
                         <option value="CategoricalNB_classifier">Categorical Naive Bayes</option>
@@ -1119,7 +1119,7 @@
                         <option value="GradientBoosting_classifier">Gradient Boosting Classifier</option>
                         <option value="KNeighbors_classifier">K-Neighbors Classifier</option>
                     </optgroup>
-                    <optgroup label="Multi-Output Models (Multiple Targets)">
+                    <optgroup label="Naive Bayes Models">
                         <option value="GaussianNB_classifier">Gaussian Naive Bayes</option>
                         <option value="BernoulliNB_classifier">Bernoulli Naive Bayes</option>
                         <option value="CategoricalNB_classifier">Categorical Naive Bayes</option>
@@ -1241,7 +1241,7 @@
                             <option value="GradientBoosting_classifier">Gradient Boosting Classifier</option>
                             <option value="KNeighbors_classifier">K-Neighbors Classifier</option>
                         </optgroup>
-                        <optgroup label="Multi-Output Models (Multiple Targets)">
+                        <optgroup label="Naive Bayes Models">
                             <option value="GaussianNB_classifier">Gaussian Naive Bayes</option>
                             <option value="BernoulliNB_classifier">Bernoulli Naive Bayes</option>
                             <option value="CategoricalNB_classifier">Categorical Naive Bayes</option>
@@ -2581,7 +2581,7 @@
                                         <option value="GradientBoosting_classifier">Gradient Boosting Classifier</option>
                                         <option value="KNeighbors_classifier">K-Neighbors Classifier</option>
                                     </optgroup>
-                                    <optgroup label="Multi-Output Models (Multiple Targets)">
+                                    <optgroup label="Naive Bayes Models">
                                         <option value="GaussianNB_classifier">Gaussian Naive Bayes</option>
                                         <option value="BernoulliNB_classifier">Bernoulli Naive Bayes</option>
                                         <option value="CategoricalNB_classifier">Categorical Naive Bayes</option>
@@ -5913,7 +5913,7 @@
                                         <option value="GradientBoosting_classifier">Gradient Boosting Classifier</option>
                                         <option value="KNeighbors_classifier">K-Neighbors Classifier</option>
                                     </optgroup>
-                                    <optgroup label="Multi-Output Models (Multiple Targets)">
+                                    <optgroup label="Naive Bayes Models">
                                         <option value="GaussianNB_classifier">Gaussian Naive Bayes</option>
                                         <option value="BernoulliNB_classifier">Bernoulli Naive Bayes</option>
                                         <option value="CategoricalNB_classifier">Categorical Naive Bayes</option>

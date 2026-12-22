@@ -232,3 +232,37 @@ def test_the_none_option_of_a_penalty_field_fits_a_model_with_no_penalty(name, s
         hyperparameters=settings,
     )
     assert store["model"].get_params()["penalty"] is None
+
+
+def test_a_run_with_more_targets_than_the_model_takes_is_refused_with_a_message(monkeypatch):
+    """Twelve regression models and every classifier failed inside scikit-learn with two targets."""
+    import pandas as pd
+
+    from python_scripts.app_model_training import run_model_training
+    from python_scripts.model_registry import MODEL_REGISTRY, ONE_TARGET_REGRESSION
+    from python_scripts.preprocessing.progress_tracker import get_result
+    from tests.unit.test_pipelines import BASE, _train
+
+    monkeypatch.setenv("DIGITERRA_SHAP_MAX_SECONDS", "1")
+    assert len(ONE_TARGET_REGRESSION) == 12 and ONE_TARGET_REGRESSION <= set(MODEL_REGISTRY)
+    frame = pd.read_csv("examples/diabetes.csv").head(120)
+    classes = pd.read_csv("examples/iris.csv")
+    classes["second"] = (classes.iloc[:, 0] > 5.8).map({True: "a", False: "b"})
+    cases = [(name, frame, list(range(8)), [9, 10]) for name in sorted(ONE_TARGET_REGRESSION)]
+    cases += [(name, classes, [0, 1, 2, 3], [4, 5]) for name in ("RF_classifier", "GaussianNB_classifier")]
+    for number, (name, table, features, targets) in enumerate(cases):
+        sid = f"pytest-target-count-{number}"
+        store = {"data": table.copy()}
+        run_model_training(
+            sid,
+            dict(BASE, indicators=features, predictors=targets, models=name),
+            "store",
+            lambda _s, store=store: store,
+        )
+        error = get_result(sid)["error"]
+        assert "takes one target column, and the request has 2" in error, (name, error)
+        assert "model" not in store
+    for name in ("Linear", "RF", "K-Nearest"):
+        store = {"data": frame.copy()}
+        _train(store, None, list(range(8)), [9, 10], name)
+        assert "model" in store

@@ -26,7 +26,7 @@ from python_scripts.helpers import (
     write_to_excelCluster,
     write_to_excelRegression,
 )
-from python_scripts.model_registry import CLUSTER_MODELS, MODEL_REGISTRY, get_model_kwargs
+from python_scripts.model_registry import CLUSTER_MODELS, MODEL_REGISTRY, check_target_count, get_model_kwargs
 from python_scripts.preprocessing.applicability import get_applicability, set_applicability
 from python_scripts.preprocessing.detection_limits import describe as describe_detection_limits
 from python_scripts.preprocessing.guardrails import (
@@ -758,6 +758,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             )
         else:
             train_fn, problem_type = MODEL_REGISTRY[modelName]
+            check_target_count(problem_type, modelName, len(predictor_names))
             target_transform = parse_target_transform(data.get("targetTransform"))
             # Data checks run on the cleaned frame with the columns the model will see.
             # A blocking finding stops the run unless the request set allowUnsafe.
@@ -898,6 +899,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     modelName = model_comparison["chosen"]
                     scaler = scaler_for_model(modelName, scaler)
                     train_fn, problem_type = MODEL_REGISTRY[modelName]
+                    check_target_count(problem_type, modelName, len(predictor_names))
                     hyperparameters = {}
                     nonreq = False
                     estimator_params = {}

@@ -130,6 +130,45 @@ def _o(h: dict, k: str) -> Any | None:
     return v
 
 
+# Regression models whose scikit-learn estimator takes one target column. The other
+# regression models take several. Each name was trained with two targets on 2026-12-22.
+ONE_TARGET_REGRESSION = frozenset(
+    {
+        "ARDRegression",
+        "AdaBoost",
+        "BayesianRidge",
+        "ElasticNetCV",
+        "HistGradientBoosting",
+        "Huber",
+        "LARSCV",
+        "LassoCV",
+        "PassiveAggressive",
+        "Quantile",
+        "SGD",
+        "TheilSen",
+    }
+)
+
+
+def check_target_count(problem_type: str, model_name: str, n_targets: int) -> None:
+    """Refuse a run with more target columns than the model takes, with a message for the page.
+
+    Before 2026-12-22 such a run failed inside scikit-learn with a message about array shapes.
+    """
+    if n_targets <= 1:
+        return
+    if problem_type == "classification":
+        raise ValueError(
+            f"Classification takes one target column, and the request has {n_targets}. "
+            "Select one target column, then train again."
+        )
+    if problem_type == "regression" and model_name in ONE_TARGET_REGRESSION:
+        raise ValueError(
+            f"{model_name} takes one target column, and the request has {n_targets}. Select one target "
+            "column, or select a model that takes several, such as Linear or Random Forest, then train again."
+        )
+
+
 MODEL_REGISTRY: dict[str, tuple[Callable | None, str]] = {
     # Regression
     "Linear": (train_linear, "regression"),
