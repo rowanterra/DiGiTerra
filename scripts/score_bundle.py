@@ -94,6 +94,12 @@ def score(bundle_path: str, rows_path: str, trust_unsigned: bool = False) -> pd.
     targets = objects.get("predictor_names")
     if targets is not None and hasattr(targets, "tolist"):
         targets = targets.tolist()
+    if objects.get("model_type") == "cluster":
+        from python_scripts.helpers import no_predict_step_message
+
+        refusal = no_predict_step_message(objects["model"])
+        if refusal:
+            raise SystemExit(refusal)
     # prediction() writes predictions.csv into the session output directory.
     out_dir = config.VIS_DIR.current()
     prediction(

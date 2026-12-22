@@ -181,18 +181,13 @@ def _run_predict(
             {"error": "DiGiTerra has no recorded feature order. Train a model, then run the prediction again."},
             400,
         )
-    # Cluster models: only some support assigning new points to clusters (e.g. KMeans, GMM). Spectral, DBSCAN, OPTICS,
-    # etc. do not.
+    # A cluster model without a prediction step cannot assign new rows. The message names the model.
     if store.get("model_type") == "cluster":
-        m = store["model"]
-        if not (hasattr(m, "predict") and callable(getattr(m, "predict", None))):
-            return (
-                {
-                    "error": "This cluster model (Spectral, DBSCAN, or OPTICS) has no predict method. KMeans and GMM "
-                    "assign new rows to clusters."
-                },
-                400,
-            )
+        from python_scripts.helpers import no_predict_step_message
+
+        refusal = no_predict_step_message(store["model"])
+        if refusal:
+            return ({"error": refusal}, 400)
     infer_cfg = store.get("inference_config", {})
     indicator_names = infer_cfg.get("indicator_names")
     drop_missing = normalize_preprocess_mode_fn(infer_cfg.get("drop_missing", "none"))

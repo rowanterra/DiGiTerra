@@ -706,3 +706,71 @@ def test_a_loaded_bundle_exports_again_with_the_run_name_of_its_record(client, m
     again = client.get("/export-bundle")
     assert again.status_code == 200, again.get_json()
     assert read_manifest(io.BytesIO(again.data))["run_id"] == get_session_storage(sid)["run_id"]
+
+
+def _cluster_bundle(client, tmp_path, model):
+    from python_scripts.app_model_training import run_model_training
+
+    sid = uuid.uuid4().hex
+    store = get_session_storage(sid)
+    store.clear()
+    frame = pd.read_csv(ROOT / "examples" / "iris_clustering.csv").select_dtypes("number")
+    store["data"] = frame
+    payload = dict(BASE, indicators=list(range(frame.shape[1])), predictors=[], models=model)
+    token = config.set_session_scope(sid)
+    try:
+        run_model_training(sid, payload, sid, lambda s: get_session_storage(s))
+        result = get_result(sid)
+    finally:
+        config.reset_session_scope(token)
+    remove_tracker(sid)
+    assert result is not None and "error" not in result, result
+    client.set_cookie("digiterra_session", sid)
+    bundle = tmp_path / f"{model}.zip"
+    bundle.write_bytes(client.get("/export-bundle").data)
+    rows = tmp_path / "rows.csv"
+    frame.iloc[:7].to_csv(rows, index=False)
+    return bundle, rows
+
+
+def _run_scorer(bundle, rows, out):
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "score_bundle.py"), str(bundle), str(rows), "--out", str(out)],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=300,
+    )
+
+
+@pytest.mark.parametrize("model", ["agglo", "dbscan", "hdbscan", "optics", "spectral"])
+def test_the_scorer_refuses_a_cluster_model_without_a_prediction_step_by_name(client, tmp_path, model):
+    """The scorer ended with a traceback, and the app named Spectral, DBSCAN, or OPTICS for each model."""
+    bundle, rows = _cluster_bundle(client, tmp_path, model)
+    proc = _run_scorer(bundle, rows, tmp_path / "pred.csv")
+    assert proc.returncode != 0
+    assert "Traceback" not in proc.stderr
+    assert "has no prediction step" in proc.stderr
+    answer = client.post("/predict", data={"predictFile": (io.BytesIO(rows.read_bytes()), "rows.csv")})
+    assert answer.status_code == 400
+    message = answer.get_json()["error"]
+    assert message in proc.stderr
+    named = {"agglo": "Agglomerative", "dbscan": "DBSCAN", "hdbscan": "HDBSCAN", "optics": "OPTICS"}
+    assert named.get(model, "Spectral") in message
+    if model == "agglo":
+        assert "OPTICS" not in message and "DBSCAN" not in message
+
+
+@pytest.mark.parametrize("model", ["birch", "kmeans"])
+def test_the_scorer_names_the_cluster_column_as_the_app_does(client, tmp_path, model):
+    bundle, rows = _cluster_bundle(client, tmp_path, model)
+    out = tmp_path / "pred.csv"
+    proc = _run_scorer(bundle, rows, out)
+    assert proc.returncode == 0, proc.stderr
+    from_scorer = pd.read_csv(out)
+    answer = client.post("/predict", data={"predictFile": (io.BytesIO(rows.read_bytes()), "rows.csv")})
+    assert answer.status_code == 200, answer.get_json()
+    from_app = pd.read_csv(io.BytesIO(client.get("/download/" + answer.get_json()["results_file"]).data))
+    assert "Predicted_Cluster" in from_scorer.columns
+    assert "Predicted_Target" not in from_scorer.columns
+    assert from_scorer["Predicted_Cluster"].tolist() == from_app["Predicted_Cluster"].tolist()

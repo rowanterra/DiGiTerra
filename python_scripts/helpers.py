@@ -1082,6 +1082,20 @@ def _model_for_inference_attrs(model):
     return model
 
 
+def no_predict_step_message(model) -> str | None:
+    """The refusal for a cluster model that cannot assign new rows, or None."""
+    if hasattr(model, "predict") and callable(getattr(model, "predict", None)):
+        return None
+    inner = _model_for_inference_attrs(model)
+    if hasattr(inner, "predict") and callable(getattr(inner, "predict", None)):
+        return None
+    return (
+        f"The {type(inner).__name__} cluster model has no prediction step, so new rows cannot be assigned "
+        "to its clusters. Cluster models with a prediction step, such as KMeans and Gaussian Mixture, "
+        "assign new rows."
+    )
+
+
 def prediction(
     df_clean,
     best_model,
@@ -1208,6 +1222,10 @@ def prediction(
     # is not enough to identify a scaled regression target. The training run records
     # its problem type on the model; anything else leaves the prediction alone.
     problem_type = getattr(model_for_attrs, "_digiterra_problem_type", None)
+    # A model read from a bundle can lack the mark of the training run. A Birch model is
+    # stored as its prediction state, and its column was named Predicted_Target.
+    if problem_type is None and model_type in ("regression", "classification", "cluster"):
+        problem_type = model_type
     if y_scaler is not None and problem_type in (None, "regression") and int_to_label is None:
         if np.issubdtype(y_pred.dtype, np.floating) or np.issubdtype(y_pred.dtype, np.integer):
             y_pred = y_scaler.inverse_transform(y_pred)
