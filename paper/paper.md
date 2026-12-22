@@ -51,7 +51,7 @@ Amazon SageMaker Canvas bills custom model training by the hour of training time
 
 @dudley2018review share design principles for interfaces that let non-experts train models, among them explicit task goals and constraints and a display of model uncertainty and confidence. RapidMiner offers guided Turbo Prep and Auto Model paths and a blank process in its Design View [@rapidminer2026gettingstarted]. DataRobot runs Quick Autopilot by default, and its Manual mode lets the user choose which blueprints run [@datarobot2026basicworkflow]. Canvas and Azure add advanced settings to a default but have no per-model hyperparameters in their no-code interfaces, and no free desktop tool documents either design. The desktop tools that have per-model hyperparameters (Orange, KNIME, Weka, and JASP) do not document leakage, duplicate-row, or class-imbalance checks before training. No product in the survey states that its run record includes a hash of the input data or the installed package versions. Among the free tools, only jamovi documents screen reader support [@jasp2026; @jamovi2026].
 
-A new application was developed instead of extending existing ones, because one code base had to serve a researcher's machine and a hosted instance behind an institutional proxy, with a fixed order of steps and data checks with every model fit. DiGiTerra uses scikit-learn for all estimators, so a fitted model is a scikit-learn object that Python code can load from the model file when DiGiTerra is importable.
+A new application was developed instead of an extension to existing ones, because one code base had to serve a researcher's own machine and a hosted instance behind an institutional proxy, with a fixed order of steps and data checks with every model fit. DiGiTerra uses scikit-learn for all estimators, so a fitted model is a scikit-learn object that other Python code can load from the model file.
 
 # Software design
 
@@ -67,7 +67,7 @@ Each model has a manifest and model card [@mitchell2019modelcards], and the mani
 
 # Verification
 
-`scripts/train_every_model.py` trains each registered estimator on a matching example dataset and 69 of 69 train. `scripts/check_artifact_roundtrip.py` writes and reloads each estimator through the bundle format, and for 69 of 69 the predictions or cluster labels for the first eight rows are equal.
+`scripts/train_every_model.py` trains each registered estimator on a matching example dataset and 69 of 69 entries train. `scripts/check_artifact_roundtrip.py` writes and reloads each estimator through the bundle format, and for 69 of 69 the predictions or cluster labels for the first eight rows are equal.
 
 In a black-box differential test, fixed training and test splits of the iris [@fisher1936iris] and diabetes [@efron2004lars] example files were run with the same predictors and settings in DiGiTerra, Orange 3.39.0, RapidMiner AI Studio 2026.0.1, and R 4.5.1, with a scikit-learn script as the reference. For ordinary least squares the ten coefficients and all 89 test predictions agree across the four programs at six significant figures, and the intercept agrees in the three programs that export it. For k-nearest neighbors, all 30 predicted classes agree. For logistic regression, DiGiTerra reproduces the class probabilities of scikit-learn to within 3e-16.
 
