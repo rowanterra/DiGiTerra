@@ -675,3 +675,34 @@ def test_the_record_of_run_files_cannot_delete_a_file_outside_the_session_folder
     (session_dir / config.RUN_OUTPUTS_FILE).write_text('["../outside.txt", 7]', encoding="utf-8")
     config._remove_outputs_of_the_earlier_run(session_dir, ["a.png"])
     assert outside.read_text(encoding="utf-8") == "kept"
+
+
+def test_a_file_uploaded_during_a_run_does_not_enter_the_record_of_that_run(client, monkeypatch):
+    import json
+
+    from python_scripts import config
+
+    _run(client, _frame(), [0, 1, 2], [3], "Ridge")
+    sid = client.get_cookie("digiterra_session").value
+    session = state.get_session_storage(sid)
+    first_file = dict(session["data_fingerprint"])
+
+    run_id = uuid.uuid4().hex
+    tracker = get_tracker(run_id, sid)
+    original = tracker.begin_commit
+
+    def upload_then_commit():
+        # Another file arrives while the run is in progress.
+        session["data_fingerprint"] = {"filename": "other.csv", "rows": 5, "columns": 2, "sha256": "0" * 64}
+        original()
+
+    monkeypatch.setattr(tracker, "begin_commit", upload_then_commit)
+    token = config.set_session_scope(sid)
+    try:
+        run_model_training(run_id, _request([0, 1, 2], [3], "Linear"), sid, state.get_session_storage)
+        assert "error" not in get_result(run_id)
+        record = json.loads((config.VIS_DIR.session_dir() / "manifest.json").read_text(encoding="utf-8"))
+    finally:
+        config.reset_session_scope(token)
+    assert record["model"]["name"] == "Linear"
+    assert record["data"] == json.loads(json.dumps(first_file, default=str))

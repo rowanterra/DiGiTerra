@@ -562,3 +562,101 @@ def test_shuffled_labels_seldom_give_the_baseline_claim():
         claims += bool(classification_baseline(y_train, y_test, model.score(X_test, y_test))["model_beats_baseline"])
     # The test level is 0.05, so 40 runs with no signal give about 2 claims or fewer.
     assert claims <= 3
+
+
+def _repeated_label_parquet():
+    import io
+
+    import pandas as pd
+
+    frame = pd.read_csv("examples/penguins.csv").dropna().reset_index(drop=True)
+    frame["species"] = frame["species"].sample(frac=1.0, random_state=0).to_numpy()
+    half = len(frame) // 2
+    joined = pd.concat([frame.iloc[:half], frame.iloc[half:].reset_index(drop=True)])
+    assert not joined.index.is_unique
+    buffer = io.BytesIO()
+    joined.to_parquet(buffer)
+    buffer.seek(0)
+    return frame, buffer
+
+
+def test_a_parquet_file_with_repeated_row_labels_is_read_with_one_label_per_row(tmp_path):
+    from core.helpers import read_table_bounded
+
+    frame, buffer = _repeated_label_parquet()
+    path = tmp_path / "joined.parquet"
+    path.write_bytes(buffer.getvalue())
+    table = read_table_bounded(path)
+    assert list(table.index) == list(range(len(frame)))
+    assert table["species"].tolist() == frame["species"].tolist()
+
+
+def test_repeated_row_labels_do_not_put_a_row_in_training_and_test():
+    """Shuffled species cannot be predicted. Copies of a row in both parts gave 0.97."""
+    import uuid
+
+    from app import app
+    from python_scripts.preprocessing.progress_tracker import get_result
+
+    frame, buffer = _repeated_label_parquet()
+    app.config["TESTING"] = True
+    client = app.test_client()
+    client.set_cookie("digiterra_session", uuid.uuid4().hex)
+    r = client.post("/upload", data={"file": (buffer, "joined.parquet")}, content_type="multipart/form-data")
+    assert r.status_code == 200, r.get_json()
+    columns = list(frame.columns)
+    indicators = [columns.index(c) for c in ("bill_length_mm", "bill_depth_mm", "flipper_length_mm", "body_mass_g")]
+    target = [columns.index("species")]
+    r = client.post(
+        "/preprocess",
+        json={
+            "indicators": indicators,
+            "predictors": target,
+            "stratify": 0,
+            "outputType": "Classifier",
+            "quantileBins": "None",
+        },
+    )
+    assert r.status_code == 200, r.get_json()
+    r = client.post(
+        "/process",
+        json={
+            "filename": "joined.parquet",
+            "indicators": indicators,
+            "predictors": target,
+            "models": "RF_classifier",
+            "hyperparameters": {},
+            "nonreq": False,
+            "scaler": "standard",
+            "units": "",
+            "sigfig": 3,
+            "seedValue": 42,
+            "testSize": "0.20",
+            "stratifyBool": False,
+            "dropMissing": "none",
+            "imputeStrategy": "none",
+            "dropZero": "none",
+            "quantileBinDict": {"quantile": 0, "bin": 0, "binsLabel": ""},
+            "useTransformer": "No",
+            "transformerCols": [],
+            "crossValidationType": "None",
+            "crossValidationFolds": 5,
+        },
+    )
+    assert r.status_code == 202, r.get_json()
+    run_id = r.get_json()["session_id"]
+    import time
+
+    for _ in range(600):
+        result = get_result(run_id)
+        if result is not None:
+            break
+        time.sleep(0.2)
+    assert result is not None and "error" not in result, result
+    text = str(result)
+    import re
+
+    rows = int(round(len(frame) * 0.20 + 0.499))
+    accuracy = float(re.search(r"'(?:test_)?accuracy'[^0-9]*([0-9.]+)", text, re.I).group(1))
+    assert accuracy < 0.6, accuracy
+    assert rows < 100

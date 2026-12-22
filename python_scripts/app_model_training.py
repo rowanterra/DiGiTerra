@@ -4,6 +4,7 @@ Extracted from app.py so route logic stays thin. get_storage is injected
 to avoid circular imports (app.py passes _get_session_storage).
 """
 
+import copy
 import logging
 import random
 import time
@@ -53,7 +54,7 @@ from python_scripts.preprocessing.uncertainty import (
     min_validation_rows,
     set_conformal,
 )
-from python_scripts.reporting.bundle import build_manifest, serialized_size, write_run_record
+from python_scripts.reporting.bundle import build_manifest, data_record, serialized_size, write_run_record
 
 DEFAULT_CV_FOLDS = 5
 
@@ -544,6 +545,11 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # Data preprocessing
         tracker.update_stage("data_preprocessing", "running", 10, "Loading data...")
         df = store["data"]
+        trained_on = copy.deepcopy(data_record(store))
+        # A session saved by an earlier version can have a table with repeated row labels.
+        # The split selects rows by label, so the labels have to differ.
+        if not df.index.is_unique:
+            df = df.reset_index(drop=True)
         if store.get("detection_limits_pending") and (store.get("detection_limits") or {}).get("rule") is None:
             raise ValueError(
                 "The file has values below a detection limit, and no rule is selected for them. "
@@ -724,7 +730,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     rows_before_cleaning,
                     blank_columns,
                     [str(c) for c in predictor_names],
-                    str((store.get("data_fingerprint") or {}).get("filename") or ""),
+                    str(trained_on.get("filename") or ""),
                 )
             )
         fill_plan_token = set_fill_plan(fill_plan)
@@ -1581,7 +1587,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             store["seed"] = seed
             store["model_name"] = modelName
             store["last_training_request"] = dict(data)
-            manifest = build_manifest(store, data, result, store["model_type"], modelName)
+            manifest = build_manifest(store, data, result, store["model_type"], modelName, data=trained_on)
             write_run_record(_config.VIS_DIR.current(), manifest)
             result["model_card_url"] = "/user-visualizations/model_card.html"
             result["bundle_url"] = "/export-bundle"

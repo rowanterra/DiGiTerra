@@ -438,6 +438,18 @@ def read_table_bounded(filepath, max_cells: int = 0, max_frame_mb: float = 0):
     if any(not isinstance(name, str) for name in data.columns):
         data.columns = [str(name) for name in data.columns]
 
+    # A Parquet file can store row labels, and the labels can repeat, for example after
+    # two tables were joined end to end. The split selects rows by label, so a repeated
+    # label put copies of a row in the training rows and in the test rows. Each table
+    # leaves this function with the labels 0, 1, 2 and so on.
+    if (
+        list(data.index[:1]) != [0]
+        or not data.index.is_monotonic_increasing
+        or not data.index.is_unique
+        or data.index[-1] != len(data) - 1
+    ):
+        data = data.reset_index(drop=True)
+
     if max_frame_mb:
         frame_mb = float(data.memory_usage(index=True, deep=True).sum()) / (1024 * 1024)
         if frame_mb > max_frame_mb:

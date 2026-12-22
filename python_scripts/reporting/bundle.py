@@ -290,19 +290,30 @@ def _uncertainty_record(store: dict) -> dict | None:
     }
 
 
-def build_manifest(store: dict, request: dict, result: dict, problem_type: str, model_name: str) -> dict:
+def data_record(store: dict) -> dict:
+    """The file facts of the table in the store: name, rows, columns and SHA-256.
+
+    A run reads this record when it reads the table. A file uploaded during the run
+    replaces the record in the session, and the run record has to describe the table
+    that the model was trained on.
+    """
+    return store.get("data_fingerprint") or {
+        "note": "Uploaded before fingerprinting was in place; rows and columns recorded from memory.",
+        "rows": int(len(store["data"])) if store.get("data") is not None else None,
+        "columns": int(len(store["data"].columns)) if store.get("data") is not None else None,
+    }
+
+
+def build_manifest(
+    store: dict, request: dict, result: dict, problem_type: str, model_name: str, data: dict | None = None
+) -> dict:
     """Assemble the run record from the session store, the request, and the result."""
     metrics = {k: result.get(k) for k in _METRIC_KEYS.get(problem_type, []) if k in result}
     cv = result.get("cross_validation_summary")
     manifest = {
         "format": BUNDLE_FORMAT,
         "created_at": _dt.datetime.now(_dt.UTC).replace(microsecond=0).isoformat(),
-        "data": store.get("data_fingerprint")
-        or {
-            "note": "Uploaded before fingerprinting was in place; rows and columns recorded from memory.",
-            "rows": int(len(store["data"])) if store.get("data") is not None else None,
-            "columns": int(len(store["data"].columns)) if store.get("data") is not None else None,
-        },
+        "data": data if data is not None else data_record(store),
         "model": {
             "name": model_name,
             "problem_type": problem_type,

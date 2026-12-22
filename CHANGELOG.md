@@ -27,6 +27,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A Parquet file with repeated row labels is read with one label per row. The split selects rows by label, so copies of a row were in the training rows and in the test rows, and the scores were too high. Shuffled species in the Penguins example scored 0.85 with a random forest and score under 0.6 now. Version 0.2.2 has the same defect for classification.
+- The run record states the file that the model was trained on when another file is uploaded during the run.
+- In the server profile, a session save that stops before its end leaves the earlier save in place. The table and the fitted objects are written first under new names, and the record is written last. The code for this order was in the memory store, which did not call the code, since 2026-12-21.
 - A bundle loaded after another run replaces the record, plots, and workbook of that run. The Inference page showed the earlier run's plots beside the loaded model's predictions, and an export wrote the loaded model inside the earlier run's record with a valid signature. Versions 0.2.0 to 0.2.2 have the same defect.
 - A run that writes no feature map removes the feature map of the earlier run. The Inference page showed the earlier model's map after a second run on one numeric feature. The same rule covers each file that a run writes only for some data.
 - On a server with the run queue, Stop cancels the waiting run of the session. The waiting run started later and replaced the model.

@@ -68,6 +68,59 @@ class MemoryBackend:
     def __init__(self):
         self._data: dict[str, dict] = {}
 
+    def load(self, session_id: str) -> dict | None:
+        return self._data.get(session_id)
+
+    def save(self, session_id: str, mapping: dict) -> None:
+        self._data[session_id] = mapping
+
+    def delete(self, session_id: str) -> None:
+        self._data.pop(session_id, None)
+
+    def ids(self) -> list[str]:
+        return list(self._data)
+
+    def touched_at(self, session_id: str) -> float:
+        return time.time()
+
+
+class DiskBackend:
+    """One directory per session, written atomically.
+
+    A frame is parquet because it is the format this application already reads and
+    writes and it keeps dtypes. Fitted objects go through the artifact format, so
+    a session read back does not execute what its file says any more than a bundle
+    does. Anything else is JSON.
+    """
+
+    def __init__(self, root: Path | None = None):
+        if root is None:
+            from python_scripts import config
+
+            root = Path(config.APP_SUPPORT_DIR) / "sessions"
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def _dir(self, session_id: str) -> Path:
+        # The id is 32 hex characters this application issued; anything else is
+        # refused rather than used to build a path.
+        if not session_id or not all(c in "0123456789abcdef-_" for c in session_id.lower()):
+            raise ValueError(f"Unusable session id: {session_id!r}")
+        return self.root / session_id
+
+    @staticmethod
+    def _write_atomic(path: Path, write) -> None:
+        tmp = path.with_suffix(path.suffix + f".tmp{os.getpid()}")
+        try:
+            write(tmp)
+            move_file_over(tmp, path)
+        finally:
+            if tmp.exists():
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+
     def _read_generation(self, session_id: str, d: Path):
         """One attempt to read the session. Returns (mapping, complete)."""
         meta_path = d / META_NAME
@@ -182,133 +235,6 @@ class MemoryBackend:
                     old.unlink()
                 except OSError:
                     pass  # open in a reader on Windows; the next save removes the file
-
-    def delete(self, session_id: str) -> None:
-        self._data.pop(session_id, None)
-
-    def ids(self) -> list[str]:
-        return list(self._data)
-
-    def touched_at(self, session_id: str) -> float:
-        return time.time()
-
-
-class DiskBackend:
-    """One directory per session, written atomically.
-
-    A frame is parquet because it is the format this application already reads and
-    writes and it keeps dtypes. Fitted objects go through the artifact format, so
-    a session read back does not execute what its file says any more than a bundle
-    does. Anything else is JSON.
-    """
-
-    def __init__(self, root: Path | None = None):
-        if root is None:
-            from python_scripts import config
-
-            root = Path(config.APP_SUPPORT_DIR) / "sessions"
-        self.root = Path(root)
-        self.root.mkdir(parents=True, exist_ok=True)
-
-    def _dir(self, session_id: str) -> Path:
-        # The id is 32 hex characters this application issued; anything else is
-        # refused rather than used to build a path.
-        if not session_id or not all(c in "0123456789abcdef-_" for c in session_id.lower()):
-            raise ValueError(f"Unusable session id: {session_id!r}")
-        return self.root / session_id
-
-    @staticmethod
-    def _write_atomic(path: Path, write) -> None:
-        tmp = path.with_suffix(path.suffix + f".tmp{os.getpid()}")
-        try:
-            write(tmp)
-            move_file_over(tmp, path)
-        finally:
-            if tmp.exists():
-                try:
-                    tmp.unlink()
-                except OSError:
-                    pass
-
-    def load(self, session_id: str) -> dict | None:
-        d = self._dir(session_id)
-        meta_path = d / META_NAME
-        if not meta_path.is_file():
-            return None
-        try:
-            mapping = json.loads(meta_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as e:
-            logger.warning("Session %s has an unreadable record: %s", session_id, e)
-            return None
-        frame_path = d / FRAME_NAME
-        if frame_path.is_file():
-            import pandas as pd
-
-            try:
-                mapping[FRAME_KEY] = pd.read_parquet(frame_path)
-            except Exception as e:
-                logger.warning("Session %s frame not read: %s", session_id, e)
-        objects_path = d / OBJECTS_NAME
-        if objects_path.is_file():
-            from python_scripts.reporting import artifact
-            from python_scripts.reporting.bundle import signature_valid, signing_key
-
-            # The objects file is read only when it carries the signature this
-            # installation wrote at save time, so a file put in place by anything
-            # else is refused before a single object is built (review of 2026-09-24).
-            try:
-                data = objects_path.read_bytes()
-                sig_path = d / OBJECTS_SIG_NAME
-                sig = sig_path.read_text(encoding="utf-8").strip() if sig_path.is_file() else None
-                if not signature_valid(data, sig, signing_key(create=False)):
-                    logger.warning("Session %s objects not read: the signature does not verify", session_id)
-                else:
-                    mapping.update(artifact.loads(data))
-            except Exception as e:
-                logger.warning("Session %s objects not read: %s", session_id, e)
-        return mapping
-
-    def save(self, session_id: str, mapping: dict) -> None:
-        d = self._dir(session_id)
-        d.mkdir(parents=True, exist_ok=True)
-        rest = {}
-        frame = mapping.get(FRAME_KEY)
-        objects = {k: mapping.get(k) for k in OBJECT_KEYS if mapping.get(k) is not None}
-        for key, value in mapping.items():
-            if key == FRAME_KEY or key in OBJECT_KEYS:
-                continue
-            try:
-                json.dumps(value)
-            except (TypeError, ValueError):
-                # Not JSON, not a frame, not a fitted object. The value is not kept, and the log says so.
-                logger.warning(
-                    "Session %s value %r is not kept on disk: type %s", session_id, key, type(value).__name__
-                )
-                continue
-            rest[key] = value
-        self._write_atomic(d / META_NAME, lambda p: p.write_text(json.dumps(rest, default=str), encoding="utf-8"))
-        if frame is not None:
-            self._write_atomic(d / FRAME_NAME, lambda p: frame.to_parquet(p))
-        elif (d / FRAME_NAME).exists():
-            (d / FRAME_NAME).unlink()
-        if objects and objects.get("model") is not None:
-            from python_scripts.reporting import artifact
-            from python_scripts.reporting.bundle import sign_bytes, signing_key
-
-            try:
-                payload = artifact.dumps(objects)
-                key = signing_key(create=True)
-                if key is None:
-                    raise RuntimeError("no signing key")
-                signature = sign_bytes(payload, key)
-                self._write_atomic(d / OBJECTS_NAME, lambda p: p.write_bytes(payload))
-                self._write_atomic(d / OBJECTS_SIG_NAME, lambda p: p.write_text(signature, encoding="utf-8"))
-            except Exception as e:
-                logger.warning("Session %s objects not written: %s", session_id, e)
-        elif (d / OBJECTS_NAME).exists():
-            (d / OBJECTS_NAME).unlink()
-            if (d / OBJECTS_SIG_NAME).exists():
-                (d / OBJECTS_SIG_NAME).unlink()
 
     def delete(self, session_id: str) -> None:
         shutil.rmtree(self._dir(session_id), ignore_errors=True)
