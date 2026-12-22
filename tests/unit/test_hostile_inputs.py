@@ -530,3 +530,35 @@ def test_the_shap_summary_is_not_computed_above_the_time_limit_and_values_are_un
         assert computed is not None and computed.shape == (60, 5)
     finally:
         config.reset_session_scope(token)
+
+
+def test_the_baseline_claim_uses_the_largest_class_share_of_the_test_rows():
+    from python_scripts.preprocessing.baseline import classification_baseline
+
+    # 3 classes and 30 test rows with shares 13, 9 and 8. An accuracy of 16 of 30 is above
+    # 1/3 with p 0.019, and above 13/30 with p 0.18, so no gain is shown.
+    train = ["a"] * 37 + ["b"] * 41 + ["c"] * 42
+    test = ["a"] * 13 + ["b"] * 9 + ["c"] * 8
+    found = classification_baseline(train, test, 16 / 30)
+    assert found["reference_value"] == round(13 / 30, 4)
+    assert found["model_beats_baseline"] is False
+    assert "not shown to beat the baseline" in found["verdict"]
+    assert classification_baseline(train, test, 27 / 30)["model_beats_baseline"] is True
+
+
+def test_shuffled_labels_seldom_give_the_baseline_claim():
+    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.model_selection import train_test_split
+
+    from python_scripts.preprocessing.baseline import classification_baseline
+
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(150, 4))
+    claims = 0
+    for seed in range(40):
+        y = np.random.default_rng(seed).permutation(np.repeat(["a", "b", "c"], 50))
+        X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=seed)
+        model = RandomForestClassifier(n_estimators=30, random_state=seed).fit(X_train, y_train)
+        claims += bool(classification_baseline(y_train, y_test, model.score(X_test, y_test))["model_beats_baseline"])
+    # The test level is 0.05, so 40 runs with no signal give about 2 claims or fewer.
+    assert claims <= 3

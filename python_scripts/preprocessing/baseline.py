@@ -71,15 +71,21 @@ def classification_baseline(y_train, y_test, model_accuracy: float | None) -> di
     verdict = None
     chance = None
     p_value = None
+    reference = None
     n_test = int(len(yte))
     if model_accuracy is not None and np.isfinite(model_accuracy):
         # The most common training class can be a rare class of the test rows, and the
         # baseline is then below the accuracy of a random guess. The model is compared
         # with the higher of the two, and the difference has to be more than chance
         # gives on this number of test rows (exact one-sided binomial test, 0.05).
+        # The test rows are seldom balanced. A model with no information that predicts one
+        # class scores the share of that class, and the largest class share of the test
+        # rows is the highest such score. With 3 shuffled classes and 30 test rows this
+        # share was 0.40 or more, and a comparison with 1/3 reported a gain in 4 of 9 runs.
         classes = len(set(ytr) | set(yte.tolist()))
         chance = 1.0 / classes if classes else None
-        reference = max(acc, chance or 0.0)
+        largest_share = max(Counter(yte.tolist()).values()) / n_test if n_test else 0.0
+        reference = max(acc, chance or 0.0, largest_share)
         beats = False
         if model_accuracy > reference and n_test:
             correct = int(round(float(model_accuracy) * n_test))
@@ -94,6 +100,7 @@ def classification_baseline(y_train, y_test, model_accuracy: float | None) -> di
     return {
         "verdict": verdict,
         "chance_value": round(chance, 4) if chance is not None else None,
+        "reference_value": round(reference, 4) if reference is not None else None,
         "p_value": round(p_value, 4) if p_value is not None else None,
         "test_rows": n_test,
         "kind": "classification",
