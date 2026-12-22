@@ -225,6 +225,8 @@ def commit_output_staging(run_id: str | None = None) -> int:
     staging = session_dir / name
     moved = 0
     if staging.is_dir():
+        # A move that fails puts the earlier files back, and the name of the earlier run with them.
+        earlier_run_id = read_run_id(session_dir)
         if run_id:
             write_run_id(session_dir, run_id)
         written = []
@@ -259,6 +261,11 @@ def commit_output_staging(run_id: str | None = None) -> int:
                     logger.warning("The earlier copy of %s was not put back.", target.name)
             shutil.rmtree(earlier, ignore_errors=True)
             shutil.rmtree(staging, ignore_errors=True)
+            if run_id:
+                try:
+                    write_run_id(session_dir, earlier_run_id)
+                except OSError:
+                    logger.warning("The name of the earlier run was not put back.")
             raise
         shutil.rmtree(earlier, ignore_errors=True)
         shutil.rmtree(staging, ignore_errors=True)
@@ -282,11 +289,23 @@ def remove_run_outputs(session_dir: Path, also: tuple[str, ...] = ()) -> None:
     except (OSError, ValueError, TypeError):
         names = []
     root = session_dir.resolve()
-    for name in set(names) | set(also):
+    left: list[str] = []
+    for name in set(names) | set(also) | set(stale_outputs(session_dir)):
         target = (session_dir / name).resolve()
         if root in target.parents and target.is_file():
-            target.unlink(missing_ok=True)
+            try:
+                target.unlink(missing_ok=True)
+            except OSError:
+                left.append(name)
+                logger.warning("A file of the earlier run could not be deleted: %s", name)
     record.unlink(missing_ok=True)
+    try:
+        if left:
+            (session_dir / STALE_OUTPUTS_FILE).write_text(json.dumps(sorted(left)), encoding="utf-8")
+        else:
+            (session_dir / STALE_OUTPUTS_FILE).unlink(missing_ok=True)
+    except OSError:
+        pass
     write_run_id(session_dir, None)
 
 
@@ -304,14 +323,43 @@ def _remove_outputs_of_the_earlier_run(session_dir: Path, written: list[str]) ->
     except (OSError, ValueError, TypeError):
         earlier = []
     root = session_dir.resolve()
-    for name in set(earlier) - set(written):
+    # The new files are in place, so the run is finished. A file of the earlier run that
+    # cannot be deleted, such as a picture that is open on Windows, does not undo the run.
+    # Its name goes on a list, the routes do not serve a listed name, and the next run
+    # deletes the file.
+    left = []
+    for name in (set(earlier) | set(stale_outputs(session_dir))) - set(written):
         target = (session_dir / name).resolve()
-        if root in target.parents and target.is_file():
+        if root not in target.parents or not target.is_file():
+            continue
+        try:
             target.unlink(missing_ok=True)
+        except OSError:
+            left.append(name)
+            logger.warning("A file of the earlier run could not be deleted: %s", name)
     try:
         record.write_text(json.dumps(sorted(written)), encoding="utf-8")
     except OSError:
         pass
+    try:
+        if left:
+            (session_dir / STALE_OUTPUTS_FILE).write_text(json.dumps(sorted(left)), encoding="utf-8")
+        else:
+            (session_dir / STALE_OUTPUTS_FILE).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+STALE_OUTPUTS_FILE = ".stale_outputs.json"
+
+
+def stale_outputs(session_dir: Path) -> list[str]:
+    """Files of an earlier run that could not be deleted. The routes answer 404 for these names."""
+    try:
+        names = json.loads((Path(session_dir) / STALE_OUTPUTS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return []
+    return [name for name in names if isinstance(name, str)] if isinstance(names, list) else []
 
 
 def discard_output_staging() -> None:

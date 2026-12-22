@@ -18,10 +18,20 @@ bp = Blueprint("assets", __name__)
 logger = __import__("logging").getLogger(__name__)
 
 
+def _is_stale(vis_dir, filename: str) -> bool:
+    """True for a file of an earlier run that could not be deleted when a later run finished."""
+    from python_scripts.config import stale_outputs
+
+    names = stale_outputs(vis_dir)
+    return bool(names) and str(filename).replace("\\", "/").lstrip("/") in names
+
+
 @bp.route("/user-visualizations/<path:filename>")
 def user_visualizations(filename):
     """Serve user-generated visualization files."""
     vis_dir = ensure_user_vis_dir()
+    if _is_stale(vis_dir, filename):
+        return jsonify({"error": "File not found."}), HTTP_NOT_FOUND
     response = send_from_directory(str(vis_dir), filename)
     if response.status_code == 200:
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
@@ -39,7 +49,7 @@ def download_visualization(filename):
         file_path.relative_to(base_resolved)
     except ValueError:
         return jsonify({"error": "File not found."}), HTTP_NOT_FOUND
-    if not file_path.is_file():
+    if not file_path.is_file() or _is_stale(vis_dir, file_path.relative_to(base_resolved).as_posix()):
         return jsonify({"error": "File not found."}), HTTP_NOT_FOUND
     requested_name = request.args.get("download_name", filename)
     download_name = secure_filename(requested_name) or filename

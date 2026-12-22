@@ -739,9 +739,12 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
         z.write(vis_dir / CARD_JSON_NAME, CARD_JSON_NAME)
         z.write(vis_dir / CARD_HTML_NAME, CARD_HTML_NAME)
         z.writestr(MODEL_NAME, model_bytes)
+        from python_scripts.config import stale_outputs
+
+        stale = set(stale_outputs(vis_dir))
         for name in extra_files or []:
             p = vis_dir / name
-            if p.is_file():
+            if p.is_file() and name not in stale:
                 z.write(p, name)
     return out
 

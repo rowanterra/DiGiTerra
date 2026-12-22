@@ -799,3 +799,80 @@ def test_a_move_of_staged_files_that_fails_partway_leaves_the_whole_earlier_set(
         assert not [p for p in folder.iterdir() if p.is_dir()]
     finally:
         config.reset_session_scope(token)
+
+
+def test_a_move_that_fails_puts_back_the_name_of_the_earlier_run(tmp_path, monkeypatch):
+    """The folder kept the name of the failed run, so the earlier model could not be exported."""
+    from python_scripts import config
+
+    monkeypatch.setattr(config.VIS_DIR, "_base", tmp_path)
+    token = config.set_session_scope("name-back")
+    try:
+        folder = config.VIS_DIR.session_dir()
+        config.begin_output_staging()
+        (config.VIS_DIR / "a.txt").write_text("first")
+        config.commit_output_staging("first-run")
+        assert config.read_run_id(folder) == "first-run"
+
+        config.begin_output_staging()
+        (config.VIS_DIR / "a.txt").write_text("second")
+
+        def move(source, target):
+            raise OSError("simulated write failure")
+
+        monkeypatch.setattr(config, "_move_staged_file", move)
+        with pytest.raises(OSError, match="simulated"):
+            config.commit_output_staging("second-run")
+        assert config.read_run_id(folder) == "first-run"
+        assert (folder / "a.txt").read_text() == "first"
+    finally:
+        config.reset_session_scope(token)
+
+
+def test_a_file_of_the_earlier_run_that_cannot_be_deleted_does_not_undo_the_run(client, tmp_path, monkeypatch):
+    """One failed delete reported the run as failed and left the new files beside the earlier model."""
+    from pathlib import Path
+
+    from python_scripts import config
+
+    sid = "f" * 32
+    monkeypatch.setattr(config.VIS_DIR, "_base", tmp_path)
+    token = config.set_session_scope(sid)
+    try:
+        folder = config.VIS_DIR.session_dir()
+        config.begin_output_staging()
+        (config.VIS_DIR / "scores.txt").write_text("first")
+        (config.VIS_DIR / "feature_map.png").write_text("first map")
+        config.commit_output_staging("first-run")
+
+        config.begin_output_staging()
+        (config.VIS_DIR / "scores.txt").write_text("second")
+        real = Path.unlink
+
+        def unlink(self, *args, **kwargs):
+            if self.name == "feature_map.png":
+                raise PermissionError("the file is open in another program")
+            return real(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "unlink", unlink)
+        assert config.commit_output_staging("second-run") == 1
+        assert (folder / "scores.txt").read_text() == "second"
+        assert config.read_run_id(folder) == "second-run"
+        assert config.stale_outputs(folder) == ["feature_map.png"]
+
+        # The file of the earlier run is in the folder, and no route serves it.
+        client.set_cookie("digiterra_session", sid)
+        assert client.get("/user-visualizations/feature_map.png").status_code == 404
+        assert client.get("/download/feature_map.png").status_code == 404
+        assert client.get("/download/scores.txt").status_code == 200
+
+        # The next run deletes the file once the other program has closed it.
+        monkeypatch.setattr(Path, "unlink", real)
+        config.set_session_scope(sid)
+        config.begin_output_staging()
+        (config.VIS_DIR / "scores.txt").write_text("third")
+        config.commit_output_staging("third-run")
+        assert not (folder / "feature_map.png").exists()
+        assert config.stale_outputs(folder) == []
+    finally:
+        config.reset_session_scope(token)
