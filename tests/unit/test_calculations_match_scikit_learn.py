@@ -433,3 +433,69 @@ def test_a_reloaded_bundle_fills_a_blank_with_the_value_of_the_training_run(monk
     assert len(from_bundle) == 6
     assert not np.isnan(from_bundle).any()
     assert from_bundle == pytest.approx(from_training_session)
+
+
+# --- lower limit of the interquartile rule, probability columns of a prediction file ---
+
+
+def _frame_with_one_low_value():
+    """Quartiles 25 and 75 give a lower limit of -50 at a factor of 1.5, and -125 at 3."""
+    values = np.arange(0, 101, dtype=float)
+    train = pd.DataFrame({"a": np.append(values, -100.0), "b": np.append(values[::-1], 50.0)})
+    test = pd.DataFrame({"a": [10.0, -110.0], "b": [20.0, 30.0]})
+    return train, test
+
+
+def test_the_interquartile_rule_removes_a_value_below_the_lower_limit():
+    train, test = _frame_with_one_low_value()
+    q1, q3 = train["a"].quantile(0.25), train["a"].quantile(0.75)
+    lower = q1 - 1.5 * (q3 - q1)
+    assert q1 - 3 * (q3 - q1) < -100.0 < lower
+    kept, _test_out, mask = apply_outlier_handling(train, test, method="IQR", action="remove")
+    assert list(np.flatnonzero(~np.asarray(mask))) == [101]
+    assert kept["a"].min() == 0.0
+
+
+def test_the_interquartile_rule_caps_at_the_lower_limit():
+    train, test = _frame_with_one_low_value()
+    q1, q3 = train["a"].quantile(0.25), train["a"].quantile(0.75)
+    lower = q1 - 1.5 * (q3 - q1)
+    capped, test_out, _ = apply_outlier_handling(train, test, method="IQR", action="cap")
+    assert capped["a"].min() == pytest.approx(lower)
+    assert test_out["a"].min() == pytest.approx(lower)
+    assert capped["a"].max() == 100.0
+
+
+def test_each_probability_column_of_a_prediction_file_has_the_name_of_its_class():
+    """Probability columns in another order put the highest probability under another class."""
+    from sklearn.linear_model import LogisticRegression
+
+    from python_scripts import config
+
+    iris = pd.read_csv("examples/iris.csv")
+    features = list(iris.columns[:4])
+    labels = iris[iris.columns[4]].astype(str)
+    model = LogisticRegression(max_iter=500).fit(iris[features].to_numpy(), labels)
+    token = config.set_session_scope(uuid.uuid4().hex)
+    try:
+        helpers.prediction(
+            iris[features].copy(),
+            best_model=model,
+            training_features=features,
+            X_scaler=None,
+            y_scaler=None,
+            feature_order=features,
+            target_names=["species"],
+            model_type="classification",
+        )
+        written = pd.read_csv(config.VIS_DIR.current() / "predictions.csv")
+    finally:
+        config.reset_session_scope(token)
+    reference = model.predict_proba(iris[features].to_numpy())
+    assert len(set(model.classes_)) == 3
+    for position, name in enumerate(model.classes_):
+        assert written[f"probability_{name}"].to_numpy() == pytest.approx(reference[:, position], abs=1e-6)
+    columns = [f"probability_{name}" for name in model.classes_]
+    highest = written[columns].idxmax(axis=1).str.replace("probability_", "", regex=False)
+    assert (highest == written["Predicted_species"].astype(str)).all()
+    assert written["max_probability"].to_numpy() == pytest.approx(reference.max(axis=1), abs=1e-6)
