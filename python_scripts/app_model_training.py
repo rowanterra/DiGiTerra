@@ -1620,11 +1620,11 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         try:
             store["seed"] = seed
             store["model_name"] = modelName
-            # The record states the scaler that the run used. A run of a model that takes no
-            # negative value uses MinMax in place of a standard or robust scaler.
-            recorded = dict(data, scaler=scaler)
-            store["last_training_request"] = recorded
-            manifest = build_manifest(store, recorded, result, store["model_type"], modelName, data=trained_on)
+            # The record keeps the request as sent and states the scaler that the run used. A run of
+            # a model that takes no negative value uses MinMax in place of a standard or robust scaler.
+            store["last_training_request"] = dict(data)
+            store["feature_scaler"] = scaler
+            manifest = build_manifest(store, data, result, store["model_type"], modelName, data=trained_on)
             write_run_record(_config.VIS_DIR.current(), manifest)
             result["model_card_url"] = "/user-visualizations/model_card.html"
             result["graphics_pdf"] = (_config.VIS_DIR.current() / "visualizations.pdf").is_file()

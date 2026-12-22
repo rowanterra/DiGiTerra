@@ -168,7 +168,9 @@ def test_the_records_state_the_scaler_that_a_naive_bayes_run_used(name, monkeypa
         crossValidationFolds=3,
     )
     assert type(store["X_scaler"]).__name__ == "MinMaxScaler"
-    assert store["last_training_request"]["scaler"] == "minmax"
+    record = json.loads((config.VIS_DIR / "manifest.json").read_text(encoding="utf-8"))
+    assert record["request"]["scaler"] == "standard"
+    assert record["preprocessing"]["feature_scaler"] == "minmax"
     assert "scaler_changed" in {f["code"] for f in result["data_checks"]["warnings"]}
     assert result["cross_validation_file"] and (config.VIS_DIR / result["cross_validation_file"]).is_file()
     sheet = openpyxl.load_workbook(config.VIS_DIR / "model_performance.xlsx")["Preprocessing"]

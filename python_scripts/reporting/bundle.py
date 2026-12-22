@@ -325,6 +325,7 @@ def build_manifest(
         },
         "request": {k: _json_safe(v) for k, v in request.items() if k not in _REQUEST_SKIP},
         "preprocessing": {
+            "feature_scaler": store.get("feature_scaler"),
             "inference_config": store.get("inference_config"),
             "impute_fill_values": store.get("impute_fill_values"),
             "zero_fill_values": store.get("zero_fill_values"),
