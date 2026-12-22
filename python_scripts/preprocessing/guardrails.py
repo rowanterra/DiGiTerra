@@ -53,6 +53,21 @@ SKEW_WARN = 2.0
 SKEW_MAX_OVER_MEDIAN = 10.0
 # Training R² above test R² by more than this margin is reported.
 OVERFIT_GAP = 0.3
+# A test score at or above these values is reported as something to examine. Measured
+# data seldom gives such a score, and a feature computed from the target often does.
+NEAR_PERFECT_R2 = 0.95
+NEAR_PERFECT_ACCURACY = 0.99
+# A column whose values repeat in small sets of rows can name the site or sample of
+# each row. The mean count of rows per value is between these limits, and the column
+# has at least this many values.
+REPEAT_MIN_MEAN_ROWS = 2.0
+REPEAT_MAX_MEAN_ROWS = 20.0
+REPEAT_MIN_VALUES = 5
+REPEAT_MIN_SHARED_FRAC = 0.5
+# The standard deviation of the row counts of a whole-number column, as a share of the mean count.
+REPEAT_MAX_COUNT_SPREAD = 0.5
+# The share of the variance of a numeric target that is between the values of the column.
+REPEAT_MIN_TARGET_SHARE = 0.5
 # A text value longer than this is not a category label. The value would become the name
 # of an encoded column and a label on every figure.
 MAX_CATEGORY_CHARS = 200
@@ -166,6 +181,97 @@ def overfit_finding(train_score, test_score, problem_type: str) -> Finding | Non
         f"The training R² is {train:.3f} and the test R² is {test:.3f}. "
         "The model fits the training rows much better than new rows, which is overfitting. "
         "Use fewer features, a simpler model, or more rows.",
+    )
+
+
+def near_perfect_finding(test_score, problem_type: str) -> Finding | None:
+    """A warning when the test score is close to 1. The score is R² or accuracy.
+
+    The finding asks for a check of the columns and the split. A good model on clean
+    data can produce the same score, so the finding does not state that a leak exists.
+    """
+    try:
+        score = float(test_score)
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(score):
+        return None
+    if problem_type == "regression":
+        name, limit = "R²", NEAR_PERFECT_R2
+    elif problem_type == "classification":
+        name, limit = "accuracy", NEAR_PERFECT_ACCURACY
+    else:
+        return None
+    if score < limit:
+        return None
+    return Finding(
+        "score_near_perfect",
+        "warn",
+        f"The test {name} is {score:.3f}. A score this close to 1 is uncommon for measured data. "
+        "Check that no feature is computed from the target, alone or together with another feature. "
+        "Check that rows of one site or sample are not on both sides of the split.",
+    )
+
+
+def repeated_samples_finding(df: pd.DataFrame, targets: list[str], split_method: str = "random") -> Finding | None:
+    """A warning when a column looks like the site or sample name of repeated rows.
+
+    The check runs for a random split only. It reads text columns and whole-number
+    columns that are not a target, and reports the column with the most values.
+    """
+    if str(split_method or "random").lower() != "random":
+        return None
+    n = len(df)
+    if n < 2 * REPEAT_MIN_VALUES:
+        return None
+    best = None
+    numeric_target = None
+    if len(targets) == 1 and targets[0] in df.columns and pd.api.types.is_float_dtype(df[targets[0]]):
+        numeric_target = df[targets[0]]
+    for c in df.columns:
+        if c in targets:
+            continue
+        s = df[c]
+        if pd.api.types.is_bool_dtype(s):
+            continue
+        is_text = s.dtype == object or pd.api.types.is_string_dtype(s)
+        if not (is_text or pd.api.types.is_integer_dtype(s)):
+            continue
+        counts = s.dropna().value_counts()
+        k = len(counts)
+        if k < REPEAT_MIN_VALUES or counts.sum() < n * 0.9:
+            continue
+        mean_rows = counts.sum() / k
+        if not (REPEAT_MIN_MEAN_ROWS <= mean_rows <= REPEAT_MAX_MEAN_ROWS):
+            continue
+        if counts[counts >= 2].sum() < REPEAT_MIN_SHARED_FRAC * n:
+            continue
+        # A whole-number measurement such as an age has values that repeat by chance,
+        # and its counts vary more than the counts of a site column.
+        if not is_text and counts.std(ddof=0) > REPEAT_MAX_COUNT_SPREAD * mean_rows:
+            continue
+        # For a numeric target, the rows of one value have to be alike in the target.
+        if numeric_target is not None:
+            ok = numeric_target.notna() & s.notna()
+            total = float(((numeric_target[ok] - numeric_target[ok].mean()) ** 2).sum())
+            if total <= 0:
+                continue
+            within = float(((numeric_target[ok] - numeric_target[ok].groupby(s[ok]).transform("mean")) ** 2).sum())
+            if 1 - within / total < REPEAT_MIN_TARGET_SHARE:
+                continue
+        if best is None or k > best[1]:
+            best = (c, k, mean_rows)
+    if best is None:
+        return None
+    c, k, mean_rows = best
+    return Finding(
+        "repeated_samples",
+        "warn",
+        f"Column '{c}' has {k:,} values, and one value is in {mean_rows:.1f} rows on average. "
+        "If rows with one value are repeated samples of one site or sample, select the column as the "
+        "Group Column under Train/Test Split. A random split puts such rows on both sides, and the test "
+        "score is then higher than the score for a new site.",
+        [str(c)],
     )
 
 

@@ -1,0 +1,68 @@
+E6 PLAN. One-at-a-time test of two warnings, a test score close to 1 and repeated samples.
+Written 2026-12-22 (UTC), before the first run. Changes after the first run go to NOTEBOOK.txt.
+
+Question
+  Does the warning score_near_perfect appear when a test R2 is 0.95 or more, or a test
+  accuracy is 0.99 or more, and not below these limits? Does the warning repeated_samples
+  appear for a column of site names with a random split, and not with a group split? How
+  often do the two warnings appear on the example files, where no leak is known?
+
+Data
+  Program: DiGiTerra working tree (env.json records the commit). Engine: scikit-learn and
+  Python versions in env.json.
+  Base file E6_base.csv, numpy seed 20261222, 200 rows. Columns: site (200 different text
+  values), a, b, c (standard normal), y = 2a + b + 0.6 e, e standard normal. md5 in env.json.
+  Example files for the rate: examples/penguins.csv (rows with a blank cell removed, the four
+  numeric columns as features, target species), iris.csv, wine.csv, breast_cancer.csv
+  (classification, last column as target), diabetes.csv (regression, last column as target).
+
+Method
+  The program runs through its routes with the Flask test client, one session per case.
+  Base case: Simple mode, Linear, features a b c, target y, random split, test size 0.20,
+  seed 33. Each case changes one item unless the line states two.
+
+  c010_low_noise        y = 2a + b + 0.06 e
+  c020_split_leak       two more features, p = y/2 + u and q = y/2 - u, u normal with sd 5
+  c030_model_rf         model RF
+  c031_rf_square        model RF and one more feature, y squared (two items, compared with c030)
+  c040_sites            site has 40 values, 5 rows each, and y = site effect + 0.05 e
+  c041_sites_group      c040 with a group split on site (two items, compared with c040)
+  c042_sites_integer    c040 with the site written as a whole number
+  c050_class_base       target cls, three classes cut from y, model Logistic_classifier
+  c051_class_code       c050 and one more feature, the class number + normal noise with sd 0.05
+                        (two items, compared with c050)
+
+  Rate: each example file with three models (regression Linear, RF, gradient_boosting,
+  classification Logistic_classifier, RF_classifier, GradientBoosting_classifier) and seeds
+  1 to 5, 75 runs. The count of runs with each warning is reported per file.
+
+Controls
+  c000_base_a, c001_base_b at the start and c999_base_c at the end. Pass rule: the test
+  score, the training score and the list of data-check codes are equal in the three.
+  Negative control: c010_low_noise must differ from the base case in the test score. If the
+  comparison reports no difference, the run is void.
+  A void run is kept as results_void_runN with VOID_README.txt.
+
+Measure
+  The test score and the data-check codes of each case.
+  base  R2 below 0.95, neither warning.
+  c010  R2 at or above 0.95, score_near_perfect, no repeated_samples.
+  c020  R2 at or above 0.95, score_near_perfect.
+  c030  R2 below 0.95, neither warning.
+  c031  score_near_perfect if and only if the R2 is at or above 0.95. The R2 is recorded.
+  c040  repeated_samples names column site.
+  c041  no repeated_samples.
+  c042  repeated_samples names column site.
+  c050  accuracy below 0.99, neither warning.
+  c051  accuracy at or above 0.99, score_near_perfect.
+  Rate: no pass rule. The counts are the result.
+
+Checkpoint
+  Each case is written to <out>/cases/<case>/ when it finishes, with done.txt last. A restart
+  skips a case that has done.txt. Each rate run is one line of rate.csv, and a restart skips
+  a line that exists.
+
+Saved outputs
+  Per case: input file, request.json, result.json. Per run: design.csv, values.csv,
+  rate.csv, rate_summary.csv, env.json, NOTEBOOK.txt, RESULT_<date>.txt. Size limit 50 MB
+  per file.

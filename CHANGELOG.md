@@ -7,6 +7,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- A warning when the test R² is 0.95 or more, or the test accuracy is 0.99 or more. The warning lists the features and the split as items to check, and the run finishes. In the test of 2026-12-22 (`scripts/oat/oat_e6_score_warnings.py`) the warning appeared in 12 of 75 runs on five example files, where no leak is known. The 12 runs are classification runs on the iris, penguins, and wine files.
+- A warning that names the Group Column when a text or whole-number column has values that repeat in small sets of rows, with a random split. For a numeric target, the rows of one value also have to be alike in the target.
 - Advanced mode shows the two settings of the Linear model, the intercept and non-negative coefficients.
 - Advanced mode shows the scikit-learn parameters of ten models that had no settings on the main page: ARD Regression, Bayesian Ridge, Extra Trees for regression and classification, LassoLars, Gaussian Naive Bayes, the SGD classifier, DBSCAN, BIRCH, and Spectral Clustering. A changed value is sent under its scikit-learn name.
 

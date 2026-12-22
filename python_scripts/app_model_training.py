@@ -31,7 +31,9 @@ from python_scripts.preprocessing.detection_limits import describe as describe_d
 from python_scripts.preprocessing.guardrails import (
     Finding,
     log_back_transform_finding,
+    near_perfect_finding,
     overfit_finding,
+    repeated_samples_finding,
     run_guardrails,
 )
 from python_scripts.preprocessing.progress_tracker import STOPPED_MESSAGE, RunCancelled, get_tracker, set_result
@@ -746,6 +748,10 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 cv_folds=cross_validation_folds if cv_enabled else None,
                 target_transform=target_transform,
             )
+            if problem_type != "cluster":
+                repeats = repeated_samples_finding(df, list(predictor_names), split_plan.method)
+                if repeats is not None:
+                    guardrail_report.findings.append(repeats)
             for finding in guardrail_report.findings:
                 logger.warning("data check %s (%s): %s", finding.code, finding.severity, finding.message)
             allow_unsafe = _truthy(data.get("allowUnsafe"))
@@ -1435,6 +1441,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # A finding that needs the fitted model: the gap between the training and test scores.
         gap = overfit_finding(result.get("trainscore"), result.get("valscore"), problem_type)
         back = log_back_transform_finding(result.get("trainscore"), result.get("valscore"), target_transform)
+        too_good = near_perfect_finding(
+            result.get("valscore") if problem_type == "regression" else result.get("accuracy"), problem_type
+        )
         no_interval = None
         if problem_type == "regression" and store.get("conformal") is None and interval_shortfall is not None:
             no_interval = Finding(
@@ -1520,6 +1529,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         for finding in (
             gap,
             back,
+            too_good,
             no_interval,
             limited,
             cv_scope,
