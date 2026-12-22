@@ -706,3 +706,63 @@ def test_a_file_uploaded_during_a_run_does_not_enter_the_record_of_that_run(clie
         config.reset_session_scope(token)
     assert record["model"]["name"] == "Linear"
     assert record["data"] == json.loads(json.dumps(first_file, default=str))
+
+
+def test_two_predictions_of_one_session_at_once_each_answer_with_their_own_rows(client, monkeypatch):
+    """A paused request used to read the file that a second request wrote in the pause."""
+    import threading
+
+    from python_scripts import app_prediction
+
+    client.post("/upload", data={"file": (_csv(), "t.csv")})
+    client.post("/preprocess", json={"indicators": [0, 1, 2], "predictors": [3], "stratify": 0})
+    run_id = client.post("/process", json=_request([0, 1, 2], [3], "Linear")).get_json()["session_id"]
+    for _ in range(480):
+        if get_result(run_id) is not None:
+            break
+        time.sleep(0.25)
+    session = client.get_cookie("digiterra_session").value
+    files = {"a": _frame().drop(columns="y").head(4), "b": _frame().drop(columns="y").tail(4) * 3}
+
+    def ask(name, into):
+        with app.test_client() as c:
+            c.set_cookie("digiterra_session", session)
+            answer = c.post("/predict", data={"predictFile": (_csv(files[name]), f"{name}.csv")})
+            assert answer.status_code == 200, answer.get_json()
+            body = answer.get_json()
+            assert body["results"].endswith(body["results_file"])
+            rows = pd.read_csv(io.BytesIO(c.get("/download/" + body["results_file"]).data))
+            into[name] = (rows["Predicted_y"].tolist(), body["predictions_preview"])
+
+    alone = {}
+    ask("a", alone)
+    ask("b", alone)
+    assert alone["a"][0] != alone["b"][0]
+
+    real = app_prediction.prediction
+    first_wrote, second_done, calls = threading.Event(), threading.Event(), []
+
+    def paused(df, *args, **kwargs):
+        calls.append(1)
+        out = real(df, *args, **kwargs)
+        if len(calls) == 1:
+            first_wrote.set()
+            second_done.wait(timeout=2)
+        return out
+
+    monkeypatch.setattr(app_prediction, "prediction", paused)
+    together = {}
+
+    def second():
+        ask("b", together)
+        second_done.set()
+
+    a = threading.Thread(target=ask, args=("a", together))
+    a.start()
+    assert first_wrote.wait(timeout=30)
+    b = threading.Thread(target=second)
+    b.start()
+    a.join(60)
+    b.join(60)
+    assert together["a"] == alone["a"]
+    assert together["b"] == alone["b"]

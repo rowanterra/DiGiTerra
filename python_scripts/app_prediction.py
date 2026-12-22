@@ -7,6 +7,9 @@ Invoked by app.py predict route. Receives store, request, and helpers to avoid c
 import json
 import logging
 import os
+import secrets
+import shutil
+import threading
 from pathlib import Path
 
 import pandas as pd
@@ -28,7 +31,52 @@ from python_scripts.plotting.plot_predictor_spread import SPREAD_FILE, plot_pred
 logger = logging.getLogger(__name__)
 
 
-def run_predict(
+_PREDICT_LOCKS: dict = {}
+_PREDICT_LOCKS_GUARD = threading.Lock()
+KEPT_PREDICTION_FILES = 5
+
+
+def _session_predict_lock(session_id) -> threading.Lock:
+    with _PREDICT_LOCKS_GUARD:
+        return _PREDICT_LOCKS.setdefault(str(session_id), threading.Lock())
+
+
+def _own_predictions_file(user_vis_dir: Path) -> str:
+    """Copy predictions.csv to a name of this request and return the name.
+
+    predictions.csv is the file of the newest prediction of the session. A second
+    request of the session replaces it, so the download link of a response names a
+    copy that no later request writes. The oldest copies are deleted.
+    """
+    name = f"predictions_{secrets.token_hex(8)}.csv"
+    shutil.copyfile(user_vis_dir / "predictions.csv", user_vis_dir / name)
+    copies = sorted(user_vis_dir.glob("predictions_*.csv"), key=lambda path: path.stat().st_mtime)
+    for old in copies[:-KEPT_PREDICTION_FILES]:
+        if old.name != name:
+            old.unlink(missing_ok=True)
+    return name
+
+
+def run_predict(store: dict, request, upload_folder: str, user_vis_dir: Path, *args, **kwargs):
+    """Run one prediction of a session at a time.
+
+    The prediction writes predictions.csv in the session folder and reads the file to
+    build the response. Before 2026-12-22 two requests of one session at the same time
+    could both answer with the rows of the request that wrote last.
+    """
+    with _session_predict_lock(getattr(store, "session_id", None) or get_session_id()):
+        result, status = _run_predict(store, request, upload_folder, user_vis_dir, *args, **kwargs)
+        if status == 200 and isinstance(result, dict) and "results" in result:
+            try:
+                name = _own_predictions_file(Path(user_vis_dir))
+                result["results_file"] = name
+                result["results"] = result["results"].replace("predictions.csv", name)
+            except OSError as e:
+                logger.warning("No copy of the predictions file was written: %s", e)
+        return result, status
+
+
+def _run_predict(
     store: dict,
     request,
     upload_folder: str,

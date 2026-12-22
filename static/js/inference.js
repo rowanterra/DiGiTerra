@@ -135,6 +135,8 @@ predictionForm.addEventListener('submit', async (e) => {
             ` : '<p class="field-note">No graphic for this run.</p>';
             const rowCount = summary.length && summary[0].n != null ? summary[0].n : null;
 
+            // The file of this response. A later prediction of the session writes another file.
+            const predictionFile = /^predictions_[0-9a-f]{16}\.csv$/.test(data.results_file || '') ? data.results_file : 'predictions.csv';
             predictionResults.innerHTML = `
                 <div class="model-card inference-card">
                     <h2>Inference Results</h2>
@@ -142,7 +144,7 @@ predictionForm.addEventListener('submit', async (e) => {
                         <p class="run-note field-note" id="inferenceNoteLine"><span>${rowCount != null ? `${rowCount} rows` : 'Rows'} of <strong>${escapeHtml(data.filename || 'file')}</strong> predicted (${escapeHtml(modelTypeLabel.toLowerCase())}).</span></p>
                     </div>
                     <div class="inference-actions">
-                        <a href="${withApiRoot('/download/predictions.csv')}?download_name=${encodeURIComponent(predictionDownloadName)}" onclick="return downloadFile('predictions.csv', '${predictionDownloadName}')">
+                        <a href="${withApiRoot('/download/' + predictionFile)}?download_name=${encodeURIComponent(predictionDownloadName)}" onclick="return downloadFile('${predictionFile}', '${predictionDownloadName}')">
                             <button type="button" class="predictionresultButton export-button">Predictions CSV</button>
                         </a>
                         <button type="button" class="secondary-button" onclick="newPredict()">Predict another file</button>
