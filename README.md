@@ -25,9 +25,10 @@ On Windows, where a newer Python can be the default, the `py` launcher selects t
 
 ```powershell
 py -3.12 -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
+.venv\Scripts\python -m pip install -r requirements.txt
 ```
+
+These commands call the Python of the environment by path, because a default PowerShell does not run the activation script. On Windows the commands in the table below start the same way, for example `.venv\Scripts\python app.py`.
 
 Ubuntu 26.04 includes Python 3.14 and no pip, so the commands above fail there. [uv](https://docs.astral.sh/uv/) installs Python 3.12 and the packages beside the system Python:
 
@@ -48,7 +49,15 @@ The desktop window uses the web view of the operating system (pywebview). Window
 
 The guided page has four steps: upload a table, choose the target, train a model, and read the result. Full mode shows additional model and preprocessing options.
 
-Tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`, or with `make test`. `make check` runs lint, tests, bundle check, and requirements check. In Windows PowerShell, which has no `make`, the test command is `$env:MPLBACKEND = "Agg"; pytest tests/ -q`.
+Tests need the packages in `requirements-dev.txt`, which include pytest. On macOS and Linux, tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`, or with `make test`. `make check` runs lint, tests, bundle check, and requirements check.
+
+In Windows PowerShell, which has no `make`:
+
+```powershell
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+$env:MPLBACKEND = "Agg"
+.venv\Scripts\python -m pytest tests/ -q
+```
 
 ## First run
 
