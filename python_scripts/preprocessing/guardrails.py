@@ -318,12 +318,19 @@ def run_guardrails(
     as_text = numbers_read_as_text(df, features + (targets if problem_type == "regression" else []))
     for c, info in as_text.items():
         other = _count_phrase(info["other"], "cell that is not a number", "cells that are not numbers")
+        # A cell such as <0.5 is a value below a detection limit, which a rule can replace.
+        limit_like = any(str(example).strip().startswith(("<", ">")) for example in info["examples"])
+        limit_advice = (
+            " For a value below a detection limit, select a replacement rule in Model Preprocessing."
+            if limit_like
+            else ""
+        )
         report.add(
             "numbers_read_as_text",
             "block",
             f"Column '{c}' has {info['numbers']:,} numbers and {other}, such as {', '.join(info['examples'])}. "
             "DiGiTerra reads the column as text, so each number would become a category. "
-            "Correct or remove those cells in the file, then upload the file again.",
+            f"Correct or remove those cells in the file, then upload the file again.{limit_advice}",
             [c],
         )
     long_text = {}
