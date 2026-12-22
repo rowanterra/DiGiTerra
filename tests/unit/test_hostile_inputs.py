@@ -487,8 +487,20 @@ def test_a_number_with_one_unit_or_in_parentheses_stops_the_run(cell):
         lambda i: f"1.{i % 4}.{i % 3}",
         lambda i: f"412 555 {1000 + i}",
         lambda i: f"{100 + i} A",
+        lambda i: f"{100 + i // 2} A",
+        lambda i: f"{100 + i % 20} rep",
     ],
-    ids=["dates", "sample codes", "labels", "plot names", "lot numbers", "identifiers", "codes with one suffix"],
+    ids=[
+        "dates",
+        "sample codes",
+        "labels",
+        "plot names",
+        "lot numbers",
+        "identifiers",
+        "codes with one suffix",
+        "codes of duplicate samples",
+        "codes of replicates",
+    ],
 )
 def test_digits_with_text_that_is_not_a_number_for_certain_gets_a_warning_and_no_block(cell):
     frame = _one_column(cell)

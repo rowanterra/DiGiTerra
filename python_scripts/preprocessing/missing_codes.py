@@ -164,14 +164,16 @@ _KNOWN_UNITS = frozenset(
 def _is_series_of_codes(cells: pd.Series, unit: str) -> bool:
     """True for cells such as "100 A" to "159 A", which are sample codes more often than numbers.
 
-    The cells are whole numbers that are all different, and the text after the number
-    is not a known unit. A shared suffix alone does not make the cells measurements,
-    so the column keeps its labels and gets the warning for digits with text.
+    The cells are whole numbers with at least three different values, and the text after
+    the number is not a known unit. A shared suffix alone does not make the cells
+    measurements, so the column keeps its labels and gets the warning for digits with text.
+    A code can repeat, as the code of a replicate sample does. A number with a known unit,
+    or with a decimal part, is a measurement and stops the run.
     """
     if unit in _KNOWN_UNITS or any(ch in unit for ch in "/%\u00b0^\u00b7"):
         return False
     numbers = cells.str.extract(r"^\s*([+\-]?\d+)\s*[^\d.,\s]", expand=False)
-    return bool(numbers.notna().all() and len(numbers) >= 3 and numbers.nunique() == len(numbers))
+    return bool(numbers.notna().all() and numbers.nunique() >= 3)
 
 
 def _shown(value) -> str:
