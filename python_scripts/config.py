@@ -3,6 +3,7 @@
 Single source of truth for BASE_DIR, APP_SUPPORT_DIR, UPLOAD_DIR, LOG_DIR, VIS_DIR, and URL_PREFIX.
 """
 
+import json
 import os
 import platform
 import re
@@ -191,15 +192,46 @@ def commit_output_staging() -> int:
     staging = session_dir / name
     moved = 0
     if staging.is_dir():
+        written = []
         for source in sorted(staging.rglob("*")):
             if not source.is_file():
                 continue
-            target = session_dir / source.relative_to(staging)
+            relative = source.relative_to(staging)
+            target = session_dir / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             _move_staged_file(source, target)
+            written.append(relative.as_posix())
             moved += 1
         shutil.rmtree(staging, ignore_errors=True)
+        _remove_outputs_of_the_earlier_run(session_dir, written)
     return moved
+
+
+RUN_OUTPUTS_FILE = ".last_run_outputs.json"
+
+
+def _remove_outputs_of_the_earlier_run(session_dir: Path, written: list[str]) -> None:
+    """Delete the files that the earlier run wrote and this run did not.
+
+    A run writes some files only for some data, such as the feature map, which needs
+    two numeric features. Without this step the page showed the earlier run's copy
+    beside the new model. Files that no run wrote, such as predictions, are kept.
+    """
+    record = session_dir / RUN_OUTPUTS_FILE
+    try:
+        earlier = json.loads(record.read_text(encoding="utf-8"))
+        earlier = [name for name in earlier if isinstance(name, str)]
+    except (OSError, ValueError, TypeError):
+        earlier = []
+    root = session_dir.resolve()
+    for name in set(earlier) - set(written):
+        target = (session_dir / name).resolve()
+        if root in target.parents and target.is_file():
+            target.unlink(missing_ok=True)
+    try:
+        record.write_text(json.dumps(sorted(written)), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def discard_output_staging() -> None:

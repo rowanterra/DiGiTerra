@@ -27,6 +27,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A run that writes no feature map removes the feature map of the earlier run. The Inference page showed the earlier model's map after a second run on one numeric feature. The same rule covers each file that a run writes only for some data.
+- On a server with the run queue, Stop cancels the waiting run of the session. The waiting run started later and replaced the model.
+- The container command starts waitress with `--no-clear-untrusted-proxy-headers`. waitress removed `X-Forwarded-For` and `X-Forwarded-Host`, so behind a proxy that replaces `Host`, each write got a 403 answer and the rate limit counted the proxy as one client. The application reads both headers only from an address in `DIGITERRA_TRUSTED_PROXIES`.
 - The build scripts use the Python of the project environment (`.venv`) or `DIGITERRA_PYTHON`, and stop when that Python is not version 3.11 or 3.12 or lacks the DiGiTerra packages. The Windows script called a bare `python`, `pip`, and `pyinstaller`, which on a computer with a newer default Python would build without the packages.
 - The randomized and Bayesian searches of the logistic classifier finish. The search grid paired the l1 penalty with the lbfgs solver, which the estimator refuses, and the grid now has the liblinear and saga solvers.
 - The Bayesian search of both multilayer perceptrons finishes. The Bayesian search does not take the hidden layer sizes, so a randomized search with the same number of candidates runs, and the split note states this.

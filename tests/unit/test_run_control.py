@@ -533,7 +533,7 @@ def test_staged_files_move_when_the_rename_fails_across_drives(tmp_path, monkeyp
         assert config.commit_output_staging() == 2
         assert (folder / "plot.png").read_bytes() == b"new"
         assert (folder / "table.xlsx").read_bytes() == b"sheet"
-        assert sorted(p.name for p in folder.iterdir()) == ["plot.png", "table.xlsx"]
+        assert sorted(p.name for p in folder.iterdir()) == [config.RUN_OUTPUTS_FILE, "plot.png", "table.xlsx"]
     finally:
         config.discard_output_staging()
         config.reset_session_scope(token)
@@ -638,3 +638,40 @@ def test_the_session_store_writes_a_file_when_the_system_refuses_renames(tmp_pat
     DiskBackend._write_atomic(path, lambda tmp: tmp.write_text("{}"))
     assert path.read_text() == "{}"
     assert [p.name for p in tmp_path.iterdir()] == ["state.json"]
+
+
+def test_a_second_run_removes_the_optional_files_that_only_the_first_run_wrote(client):
+    """The feature map needs two numeric features. A later run on one feature has no map."""
+    from python_scripts import config
+    from python_scripts.plotting.plot_feature_map import MAP_FILE
+
+    _run(client, _frame(), [0, 1, 2], [3], "Ridge")
+    sid = client.get_cookie("digiterra_session").value
+    token = config.set_session_scope(sid)
+    try:
+        folder = config.VIS_DIR.session_dir()
+        assert (folder / MAP_FILE).is_file()
+        (folder / "predictions.csv").write_text("kept", encoding="utf-8")
+
+        run_id = uuid.uuid4().hex
+        get_tracker(run_id, sid)
+        run_model_training(run_id, _request([0], [3], "Linear"), sid, state.get_session_storage)
+
+        assert "error" not in get_result(run_id)
+        assert not (folder / MAP_FILE).exists()
+        assert (folder / "model_performance.xlsx").is_file()
+        assert (folder / "predictions.csv").read_text(encoding="utf-8") == "kept"
+    finally:
+        config.reset_session_scope(token)
+
+
+def test_the_record_of_run_files_cannot_delete_a_file_outside_the_session_folder(tmp_path):
+    from python_scripts import config
+
+    session_dir = tmp_path / "session"
+    session_dir.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("kept", encoding="utf-8")
+    (session_dir / config.RUN_OUTPUTS_FILE).write_text('["../outside.txt", 7]', encoding="utf-8")
+    config._remove_outputs_of_the_earlier_run(session_dir, ["a.png"])
+    assert outside.read_text(encoding="utf-8") == "kept"

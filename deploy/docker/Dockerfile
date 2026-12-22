@@ -34,5 +34,8 @@ EXPOSE 5000
 # request, so a connection that sends its request slowly does not occupy a thread.
 # Such a connection still counts toward --connection-limit, so a reverse proxy that
 # buffers requests remains the recommended front (see deploy/README.md).
+# waitress removes X-Forwarded-For and X-Forwarded-Host unless told otherwise.
+# --no-clear-untrusted-proxy-headers keeps them. The application reads the two
+# headers only from an address listed in DIGITERRA_TRUSTED_PROXIES.
 # Listen on 0.0.0.0 to accept connections from outside the container.
-CMD ["waitress-serve", "--listen=0.0.0.0:5000", "--threads=8", "--connection-limit=1000", "--channel-timeout=60", "app:app"]
+CMD ["waitress-serve", "--listen=0.0.0.0:5000", "--threads=8", "--connection-limit=1000", "--channel-timeout=60", "--no-clear-untrusted-proxy-headers", "app:app"]

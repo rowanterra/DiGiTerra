@@ -9,8 +9,10 @@ This page covers running DiGiTerra as a web service or from the command line. Th
 For production, waitress with eight threads:
 
 ```bash
-waitress-serve --listen=0.0.0.0:5000 --threads=8 --connection-limit=1000 --channel-timeout=60 app:app
+waitress-serve --listen=0.0.0.0:5000 --threads=8 --connection-limit=1000 --channel-timeout=60 --no-clear-untrusted-proxy-headers app:app
 ```
+
+waitress removes the `X-Forwarded-For` and `X-Forwarded-Host` headers by default. The `--no-clear-untrusted-proxy-headers` option keeps both headers, and the application reads them only from an address in `DIGITERRA_TRUSTED_PROXIES`. Without the option, a proxy that replaces the `Host` header gets a 403 answer for each write, and the rate limit counts the proxy as one client.
 
 Rate limits and part of the run coordination are in process memory, and waitress runs one process. In the server profile the application writes one access line for each request, with the identity, to the `digiterra.access` logger. The `desktop` profile also keeps session data in process memory, and the `server` profile writes session data to disk.
 

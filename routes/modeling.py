@@ -152,6 +152,17 @@ def stop_session_run(storage_session_id: str) -> dict:
     The run's thread ends at its next progress update and writes nothing into the
     session. The session's slot is free at once, so a new run can start.
     """
+    # A run that waits in the queue has no thread yet. Without this step the page was
+    # told that nothing ran, and the waiting run started later.
+    waiting = queue.cancel_waiting(storage_session_id) if queue.queue_enabled() else 0
+    answer = _stop_run_in_flight(storage_session_id)
+    if waiting:
+        answer["stopped"] = True
+        answer["waiting_cancelled"] = waiting
+    return answer
+
+
+def _stop_run_in_flight(storage_session_id: str) -> dict:
     run_id = jobs.active_training(storage_session_id)
     if run_id is None:
         return {"stopped": False, "running": False}

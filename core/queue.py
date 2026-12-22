@@ -182,6 +182,15 @@ def cancel(job_id: str) -> bool:
     return cur.rowcount == 1
 
 
+def cancel_waiting(session_id: str) -> int:
+    """Cancel the waiting jobs of one session. Returns the count."""
+    cur = _connect().execute(
+        "UPDATE jobs SET state = ?, finished_at = ? WHERE session_id = ? AND state = ?",
+        (CANCELLED, time.time(), session_id, QUEUED),
+    )
+    return int(cur.rowcount or 0)
+
+
 def get(job_id: str) -> dict | None:
     row = _connect().execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
     return _as_dict(row) if row else None

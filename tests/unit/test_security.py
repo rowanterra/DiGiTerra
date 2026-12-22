@@ -359,3 +359,38 @@ def test_the_rate_limit_counts_the_client_that_a_listed_proxy_names(client, monk
     assert client.get("/models", headers={**token, "X-Forwarded-For": "10.0.0.2"}).status_code == 200
     # The entry the proxy wrote is the last one; an earlier entry comes from the client.
     assert client.get("/models", headers={**token, "X-Forwarded-For": "10.0.0.9, 10.0.0.1"}).status_code == 429
+
+
+def test_the_container_command_keeps_the_forwarded_headers_that_a_listed_proxy_sends():
+    """waitress removes X-Forwarded-For and X-Forwarded-Host by default.
+
+    Behind a proxy that replaces Host, each write then got a 403 answer.
+    """
+    import json
+    import re
+    from pathlib import Path
+
+    from waitress.adjustments import Adjustments
+
+    text = Path("deploy/docker/Dockerfile").read_text(encoding="utf-8")
+    command = json.loads(re.search(r"^CMD (\[.*\])$", text, re.M).group(1))
+    assert command[0] == "waitress-serve"
+    options, _ = Adjustments.parse_args(command[1:])
+    options = {key: value for key, value in options.items() if key not in ("help", "call")}
+    assert Adjustments(**options).clear_untrusted_proxy_headers is False
+    documented = Path("docs/CONFIGURATION.md").read_text(encoding="utf-8")
+    assert "--no-clear-untrusted-proxy-headers app:app" in documented
+
+
+def test_the_forwarded_host_counts_only_from_a_listed_proxy(client, monkeypatch):
+    monkeypatch.setenv("DIGITERRA_PROFILE", "desktop")
+    headers = {
+        "Host": "127.0.0.1:55307",
+        "Origin": "https://digiterra.example.com",
+        "X-Forwarded-Host": "digiterra.example.com",
+    }
+    forged = client.post("/upload", data={"file": (_csv(), "x.csv")}, headers=headers)
+    assert forged.status_code == 403
+    monkeypatch.setenv("DIGITERRA_TRUSTED_PROXIES", "127.0.0.1")
+    proxied = client.post("/upload", data={"file": (_csv(), "x.csv")}, headers=headers)
+    assert proxied.status_code == 200

@@ -65,7 +65,7 @@ helm upgrade --install digiterra deploy/helm/digiterra \
 
 `DIGITERRA_ALLOWED_HOSTS` lists the host names of the deployment, for example `--set env.DIGITERRA_ALLOWED_HOSTS=digiterra.example.com`. Without it the server answers to every `Host` header, and a redirect takes its host from that header.
 
-For the rate limit to count each client behind the proxy, the proxy address must be in `DIGITERRA_TRUSTED_PROXIES`. The server then reads the client address from the last entry of `X-Forwarded-For`.
+For the rate limit to count each client behind the proxy, the proxy address must be in `DIGITERRA_TRUSTED_PROXIES`. The server then reads the client address from the last entry of `X-Forwarded-For`. The Dockerfile `CMD` starts waitress with `--no-clear-untrusted-proxy-headers`, because waitress removes that header and `X-Forwarded-Host` by default. A start command written by hand needs the same option.
 
 ### Reverse proxy
 
