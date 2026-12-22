@@ -73,7 +73,7 @@ def download_predictions_xlsx():
     if requested and not _PREDICTION_COPY.match(requested):
         return jsonify({"error": "File not found."}), HTTP_NOT_FOUND
     csv_path = vis_dir / (requested or "predictions.csv")
-    if not csv_path.is_file():
+    if not csv_path.is_file() or _is_stale(vis_dir, csv_path.name):
         message = "File not found." if requested else "No predictions have been written for this session."
         return jsonify({"error": message}), HTTP_NOT_FOUND
     buffer = io.BytesIO()

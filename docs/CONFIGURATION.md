@@ -51,6 +51,7 @@ Server and profile
 | `DIGITERRA_SESSION_KEY` | a key file in the application support directory | not used | Key that signs the session cookie and the CSRF token where an identity is required. |
 | `DIGITERRA_SESSION_BACKEND` | `memory` (`disk` under `server`) | `memory` | Where session data is stored. Disk sessions are for one server process. A process keeps a session in memory after the first read and does not read a save of another process. |
 | `DIGITERRA_STALE_SESSION_HOURS` | `24` | same | Age after which a session folder is removed. |
+| `DIGITERRA_HELD_FILE_WAIT_SECONDS` | `5` | same | Longest wait, in seconds, for a file of the earlier run that another program has open when a finished run moves its files into the session folder. After the wait the run ends with a message that names the file. |
 | `DIGITERRA_USE_JS_BUNDLE` | off | same | Serve `static/js/app.bundle.js` in place of the separate scripts. |
 
 Upload and memory limits

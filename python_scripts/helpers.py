@@ -29,6 +29,20 @@ from python_scripts.preprocessing.utilities import _get_scaler, make_preprocesso
 
 logger = logging.getLogger(__name__)
 
+# The file that the last prediction of this thread wrote, such as predictions_<16 hex>.csv.
+_LAST_PREDICTIONS_FILE: ContextVar = ContextVar("last_predictions_file", default=None)
+
+
+def last_predictions_file() -> str | None:
+    return _LAST_PREDICTIONS_FILE.get()
+
+
+def _update_shared_predictions(own, shared) -> None:
+    """Copy the predictions of one request over predictions.csv."""
+    import shutil
+
+    shutil.copyfile(own, shared)
+
 
 def unpack_classification_result(result_tuple):
     """
@@ -1328,6 +1342,22 @@ def prediction(
         df_clean["capped_columns"] = capped_names
 
     # --- 10. Save ---
-    text_cells_as_text(df_clean).to_csv(VIS_DIR / "predictions.csv", index=False)
+    # The rows go into a file of this request first. predictions.csv is the shared copy
+    # of the newest prediction. Another program can have the shared copy open, and the
+    # prediction then still succeeds and the routes stop serving the older shared copy.
+    import secrets
+
+    from python_scripts import config as _config
+
+    own = VIS_DIR / f"predictions_{secrets.token_hex(8)}.csv"
+    text_cells_as_text(df_clean).to_csv(own, index=False)
+    _LAST_PREDICTIONS_FILE.set(own.name)
+    session_dir = VIS_DIR.session_dir()
+    try:
+        _update_shared_predictions(own, VIS_DIR / "predictions.csv")
+        _config.set_stale(session_dir, "predictions.csv", False)
+    except OSError as e:
+        logger.warning("predictions.csv was not updated (%s). The prediction has its own file.", e)
+        _config.set_stale(session_dir, "predictions.csv", True)
 
     logger.info("Predictions complete. Saved to predictions.csv")

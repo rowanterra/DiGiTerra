@@ -48,8 +48,12 @@ def _own_predictions_file(user_vis_dir: Path) -> str:
     request of the session replaces it, so the download link of a response names a
     copy that no later request writes. The oldest copies are deleted.
     """
-    name = f"predictions_{secrets.token_hex(8)}.csv"
-    shutil.copyfile(user_vis_dir / "predictions.csv", user_vis_dir / name)
+    from python_scripts.helpers import last_predictions_file
+
+    name = last_predictions_file()
+    if not name or not (user_vis_dir / name).is_file():
+        name = f"predictions_{secrets.token_hex(8)}.csv"
+        shutil.copyfile(user_vis_dir / "predictions.csv", user_vis_dir / name)
     copies = sorted(user_vis_dir.glob("predictions_*.csv"), key=lambda path: path.stat().st_mtime)
     for old in copies[:-KEPT_PREDICTION_FILES]:
         if old.name != name:
@@ -65,6 +69,9 @@ def run_predict(store: dict, request, upload_folder: str, user_vis_dir: Path, *a
     could both answer with the rows of the request that wrote last.
     """
     with _session_predict_lock(getattr(store, "session_id", None) or get_session_id()):
+        from python_scripts import helpers as _helpers
+
+        _helpers._LAST_PREDICTIONS_FILE.set(None)
         result, status = _run_predict(store, request, upload_folder, user_vis_dir, *args, **kwargs)
         if status == 200 and isinstance(result, dict) and "results" in result:
             try:
@@ -286,7 +293,11 @@ def _run_predict(
             if capped_cells
             else None
         )
-        pred_path = user_vis_dir / "predictions.csv"
+        from python_scripts.helpers import last_predictions_file
+
+        # The file of this request. predictions.csv is not read, because another program
+        # can have it open, and it then has the rows of an earlier request.
+        pred_path = user_vis_dir / (last_predictions_file() or "predictions.csv")
         applicability_summary = None
         uncertainty_summary = None
         summary = []

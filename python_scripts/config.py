@@ -191,6 +191,89 @@ def _restore_earlier_file(kept: Path, target: Path) -> None:
     move_file_over(kept, target)
 
 
+HELD_FILE_WAIT_SECONDS = float(os.environ.get("DIGITERRA_HELD_FILE_WAIT_SECONDS", "5") or 0)
+
+
+class OutputFileHeld(ValueError):
+    """Another program has a file of the session open, so a run cannot replace the file."""
+
+
+def held_file_message(name: str) -> str:
+    return (
+        f"The file {name} of the earlier run is open in another program. "
+        "The run cannot replace an open file. Close the file, then run again."
+    )
+
+
+def file_is_held(path) -> bool:
+    """True when the file exists and the operating system refuses to open it for writing.
+
+    On Windows a program such as a spreadsheet or a PDF reader keeps an open file locked,
+    and a write to the file then fails with "Permission denied".
+    """
+    try:
+        with open(path, "r+b"):
+            return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _first_held_file(session_dir: Path, names) -> str | None:
+    root = Path(session_dir).resolve()
+    for name in sorted(set(names)):
+        target = (Path(session_dir) / name).resolve()
+        if root in target.parents and target.is_file() and file_is_held(target):
+            return name
+    return None
+
+
+def _wait_for_held_files(session_dir: Path, names, seconds: float | None = None) -> str | None:
+    """The name of a file that is still held after the wait, or None.
+
+    Antivirus and sync programs hold a new file for a moment, so the check repeats.
+    """
+    limit = time.monotonic() + (HELD_FILE_WAIT_SECONDS if seconds is None else seconds)
+    while True:
+        held = _first_held_file(session_dir, names)
+        if held is None or time.monotonic() >= limit:
+            return held
+        time.sleep(0.25)
+
+
+def refuse_held_outputs() -> None:
+    """Stop a run before the fit when a file of the earlier run is open in another program.
+
+    The files that the earlier run wrote are the files that this run is likely to write.
+    Before 2026-12-22 the run trained first and failed at the end with "[Errno 13]
+    Permission denied", so the new model was lost.
+    """
+    session_dir = VIS_DIR.session_dir()
+    try:
+        names = json.loads((session_dir / RUN_OUTPUTS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return
+    held = _first_held_file(session_dir, [name for name in names if isinstance(name, str)])
+    if held is not None:
+        raise OutputFileHeld(held_file_message(held))
+
+
+def set_stale(session_dir: Path, name: str, stale: bool) -> None:
+    """Put one file name on the list of files that the routes do not serve, or take it off."""
+    names = set(stale_outputs(session_dir))
+    if (name in names) == stale:
+        return
+    names = names | {name} if stale else names - {name}
+    try:
+        if names:
+            (Path(session_dir) / STALE_OUTPUTS_FILE).write_text(json.dumps(sorted(names)), encoding="utf-8")
+        else:
+            (Path(session_dir) / STALE_OUTPUTS_FILE).unlink(missing_ok=True)
+    except OSError:
+        logger.warning("The list of files that are not served was not written.")
+
+
 RUN_ID_FILE = ".last_run_id"
 
 
@@ -235,6 +318,18 @@ def commit_output_staging(run_id: str | None = None) -> int:
         # set of the earlier run and not a mix (2026-12-22).
         earlier = session_dir / f"{name}_earlier"
         done: list[tuple[Path, Path | None]] = []
+        # A target that another program has open cannot be replaced. The check waits a few
+        # seconds and then ends the run before a file moves, so no file is put back.
+        staged = [path.relative_to(staging).as_posix() for path in staging.rglob("*") if path.is_file()]
+        held = _wait_for_held_files(session_dir, staged)
+        if held is not None:
+            shutil.rmtree(staging, ignore_errors=True)
+            if run_id:
+                try:
+                    write_run_id(session_dir, earlier_run_id)
+                except OSError:
+                    logger.warning("The name of the earlier run was not put back.")
+            raise OutputFileHeld(held_file_message(held))
         try:
             for source in sorted(staging.rglob("*")):
                 if not source.is_file():
@@ -251,7 +346,7 @@ def commit_output_staging(run_id: str | None = None) -> int:
                 _move_staged_file(source, target)
                 written.append(relative.as_posix())
                 moved += 1
-        except BaseException:
+        except BaseException as failed:
             for target, kept in reversed(done):
                 try:
                     target.unlink(missing_ok=True)
@@ -266,6 +361,9 @@ def commit_output_staging(run_id: str | None = None) -> int:
                     write_run_id(session_dir, earlier_run_id)
                 except OSError:
                     logger.warning("The name of the earlier run was not put back.")
+            if isinstance(failed, PermissionError):
+                name_of_file = Path(getattr(failed, "filename", "") or "").name or "of the earlier run"
+                raise OutputFileHeld(held_file_message(name_of_file)) from failed
             raise
         shutil.rmtree(earlier, ignore_errors=True)
         shutil.rmtree(staging, ignore_errors=True)

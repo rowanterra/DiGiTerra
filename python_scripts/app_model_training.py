@@ -394,6 +394,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
     try:
         # The plots and files of the run go into a staging folder until the run commits.
         _config.begin_output_staging()
+        # A file of the earlier run that is open in another program ends the run here,
+        # before the fit, with a message that names the file.
+        _config.refuse_held_outputs()
         # Input validation
         missing_fields = [field for field in REQUIRED_TRAINING_FIELDS if field not in data]
         if missing_fields:
@@ -1637,7 +1640,11 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             manifest["run_id"] = run_id
             write_run_record(_config.VIS_DIR.current(), manifest)
             result["model_card_url"] = "/user-visualizations/model_card.html"
-            result["graphics_pdf"] = (_config.VIS_DIR.current() / "visualizations.pdf").is_file()
+            # A PDF of an earlier run that could not be deleted is on the list of files that
+            # the routes do not serve, so the page shows no button for it.
+            result["graphics_pdf"] = (
+                _config.VIS_DIR.current() / "visualizations.pdf"
+            ).is_file() and "visualizations.pdf" not in _config.stale_outputs(_config.VIS_DIR.session_dir())
             result["bundle_url"] = "/export-bundle"
         except Exception as record_err:
             logger.warning("Run record not written (model results unchanged): %s", record_err)
