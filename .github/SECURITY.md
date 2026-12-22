@@ -17,7 +17,7 @@ DiGiTerra runs on a desktop computer or on a server that an operator controls. `
 
 The `server` profile runs upload parsing in a child process with a memory limit set through `RLIMIT_AS`. Linux and the BSDs enforce that limit, and macOS and Windows do not, so the `server` profile refuses uploads on macOS and Windows.
 
-DiGiTerra has no account system. The session cookie identifies a browser, so two people who reach the app through one proxy identity share a session's data. A deployment for untrusted users needs per-person accounts first.
+DiGiTerra has no account system. Session data is stored under the session cookie of a browser, and the cookie is bound to the proxy identity where authentication is required. Two browsers with one proxy identity have separate sessions. A deployment for untrusted users needs per-person accounts first.
 
 `docs/SECURITY_REVIEW.md` describes each control and lists the open items. `docs/CONFIGURATION.md` lists the environment variables, and `tests/unit/test_docs.py` fails when the code reads a `DIGITERRA_*` variable that neither file names.
 

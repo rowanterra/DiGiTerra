@@ -177,7 +177,7 @@
                     </ul>
 
                     <h4>Data checks</h4>
-                    <p>Data checks stop a run that contains a misleading result, for example when a column is a copy of the target. The message identifies the column. The desktop build can override a check under <strong>Advanced</strong>, <strong>Data Checks</strong>, with a written reason, and the run is then recorded as less valid for conclusion making.</p>
+                    <p>Data checks stop a run with a recognized blocking problem, such as a feature that is a copy of the target. The message identifies the column. The desktop build can override a check under <strong>Advanced</strong>, <strong>Data Checks</strong>, with a written reason, and the run is then recorded as less valid for conclusion making.</p>
                     <p>Other checks display a warning and do not stop the run. One warning appears when the test R² is 0.95 or more, or the test accuracy is 0.99 or more. Such a score is uncommon for measured data, and the warning lists the columns and the split as items to check. A good model can also produce the score. A second warning appears when a column looks like the site or sample name of repeated rows, and the warning names the <strong>Group Column</strong> under <strong>Train/Test Split</strong>.</p>
                 </div>
             </details>
@@ -334,7 +334,7 @@
                     <h3>Advanced Options</h3>
                 </summary>
                 <div class="doc-section-body">
-            <p class="doc-intro-text">Advanced mode adds cross-validation, feature selection, outlier handling, and SHAP, and all of these options increase run time.</p>
+            <p class="doc-intro-text">Advanced mode adds cross-validation, feature selection, and outlier handling, and these options increase run time. Simple runs of supported models also draw a SHAP summary.</p>
             
             <div class="doc-advanced-features">
                 <div class="doc-feature-card">
@@ -464,7 +464,7 @@
                     </div>
                     <div class="doc-method-card">
                         <strong>Bayesian Optimization</strong>
-                        <p>Selects the next combination from a probabilistic model of the earlier scores and usually needs fewer fits than grid search. Requires an extra dependency.</p>
+                        <p>Selects the next combination from a probabilistic model of the earlier scores and usually needs fewer fits than grid search. Uses scikit-optimize, which is in <code>requirements.txt</code>.</p>
                     </div>
                 </div>
                 <div class="doc-warning-box">
@@ -783,7 +783,7 @@
                             </div>
                         </div>
                         <div class="scaling-container">
-                            <label for="groupSplitColumn" data-help="Use this field when several rows come from one site, well or sample. All rows of one group go to the same side of the split, so repeated measurements do not raise the test score.">Group Column (optional)</label>
+                            <label for="groupSplitColumn" data-help="The column that names the site, well or sample of a row. The rows of one group go to the same side of the split.">Group Column (optional)</label>
                             <input type="text" id="groupSplitColumn" name="groupSplitColumn" placeholder="Ex: B" maxlength="3" autocomplete="off">
                         </div>
                         <p class="field-note">Type the column letter of the site or sample id. Leave the field empty for a random split.</p>
@@ -5694,7 +5694,7 @@
 
                                 <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: #000000;">Train/Test Split</h4>
                                                                 <div class="scaling-container">
-                                    <label for="advancedSplitMethod" data-help="A random split leaks when rows are ordered in time or when several rows come from one site or sample.">Split Method</label>
+                                    <label for="advancedSplitMethod" data-help="A grouped or time-ordered split fits rows that share a site or sample, or that are ordered in time.">Split Method</label>
                                     <select name="advancedSplitMethod" id="advancedSplitMethod">
                                         <option value="random">Random</option>
                                         <option value="time">Time-ordered holdout</option>

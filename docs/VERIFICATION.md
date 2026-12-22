@@ -5,7 +5,7 @@
 | Check | Command | Record | Result |
 | --- | --- | --- | --- |
 | Each registered estimator trains from an empty hyperparameter form through the function that the `/process` route calls | `python scripts/train_every_model.py --workers 2` | `docs/every_model_sweep_2026-09-25c.json` | 69 of 69 trained (Linux, scikit-learn 1.9.0) |
-| Bundle round trip: predictions for the first eight rows before and after writing and reading the bundle | `python scripts/check_artifact_roundtrip.py` | `docs/artifact_roundtrip_2026-09-25c.json` | 69 of 69 equal, Birch through its centroid artifact |
+| Bundle round trip: predictions for the first eight rows before and after writing and reading the bundle, or the fitted labels for the five clustering models with no prediction method | `python scripts/check_artifact_roundtrip.py` | `docs/artifact_roundtrip_2026-09-25c.json` | 69 of 69 equal, Birch through its centroid artifact |
 | Black-box comparison of DiGiTerra, Orange, RapidMiner AI Studio, and R on fixed splits, with a scikit-learn script as the reference | `docs/differential_test_E1/README.md` | `docs/differential_test_E1/RESULT_2026-09-25.txt` | Results for ordinary least squares, k-nearest neighbors, and logistic regression are in the paper |
 | Probes for crafted artifacts, path traversal, foreign sessions, formula cells, markup in CSV headers, cleared fields, a model-change race, tooltip keyboard handling, and figures in a 720 px window | `python scripts/adversarial_check.py` | `docs/adversarial_check_2026-09-25b.json` (commit b0589ff) | 10 of 10 passed |
 | Values typed into Advanced-mode controls are sent in the training request | `pytest tests/integration/test_browser_advanced.py` | test output | Skips when Playwright or Chromium is absent |

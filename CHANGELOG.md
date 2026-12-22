@@ -55,6 +55,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `scripts/score_bundle.py` reads a missing-value code such as `--` in a column of numbers as a blank, as the app does. The script raised an error for a row that the app predicted.
 - A move of the staged files of a run that fails partway puts the earlier files back. The folder had new and earlier files together after such a failure.
 - `docs/CONFIGURATION.md` states that disk sessions are for one server process.
+- Help texts and documents corrected where a statement was false: target field, clustering group count, nearest neighbors, out-of-bag score, gamma, epsilon, warm start, damping, the Guided default model, the grouped and time-ordered split notes, Bayesian search dependency, SHAP in Simple runs, the access log, the session id check, the artifact size measure, the development packages, and the round-trip row of `docs/VERIFICATION.md`.
 - The number of alphas typed for ElasticNetCV and LassoCV reaches the estimator.
 - A finished run removes each file that the earlier run wrote and the new run did not write. The Graphics PDF button and the exported ZIP gave the PDF of an earlier model, and the cluster pages showed pictures of an earlier cluster model. One test trains each classifier and each cluster model in one session and checks the files after each run. Version 0.2.2 has the same defect.
 - The Graphics PDF button is hidden after a run that wrote no PDF.
