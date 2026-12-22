@@ -13,11 +13,19 @@ DiGiTerra is written for researchers who would like to produce predictive models
 
 DiGiTerra runs on Python 3.11 and 3.12. Python 3.13 and later are not supported yet, because the pinned NumPy and SHAP versions do not install on them.
 
-From the project root (the directory with `app.py` and `requirements.txt`), on macOS, Windows, or a Linux system that has Python 3.11 or 3.12 with pip:
+From the project root (the directory with `app.py` and `requirements.txt`), on macOS or a Linux system that has Python 3.11 or 3.12 with pip:
 
 ```bash
 python3.12 -m venv .venv
-source .venv/bin/activate    # Windows: .venv\Scripts\activate
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+On Windows, where a newer Python can be the default, the `py` launcher selects the version. With Python 3.14 as the default, `pip install` fails while it builds NumPy.
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
@@ -40,7 +48,7 @@ The desktop window uses the web view of the operating system (pywebview). Window
 
 The guided page has four steps: upload a table, choose the target, train a model, and read the result. Full mode shows additional model and preprocessing options.
 
-Tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`, or with `make test`. `make check` runs lint, tests, bundle check, and requirements check.
+Tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`, or with `make test`. `make check` runs lint, tests, bundle check, and requirements check. In Windows PowerShell, which has no `make`, the test command is `$env:MPLBACKEND = "Agg"; pytest tests/ -q`.
 
 ## First run
 
