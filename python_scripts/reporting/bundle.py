@@ -469,8 +469,8 @@ def render_model_card(manifest: dict) -> str:
     baseline_html = ""
     if baseline.get("metric"):
         verdict = {
-            True: "The model beats the baseline.",
-            False: "The model does not beat the baseline.",
+            True: "The model scores higher than the baseline.",
+            False: "The model does not score higher than the baseline.",
             None: "",
         }[baseline.get("model_beats_baseline")]
         if baseline.get("verdict") and baseline.get("model_beats_baseline") is False:

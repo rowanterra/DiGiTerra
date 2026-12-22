@@ -436,7 +436,7 @@ def test_a_baseline_below_a_random_guess_is_not_the_reference():
     assert "no more than chance gives on 40 test rows" in info["verdict"]
 
 
-def test_a_model_well_above_the_baseline_still_beats_it():
+def test_a_model_well_above_the_baseline_still_scores_higher():
     from python_scripts.preprocessing.baseline import classification_baseline, regression_baseline
 
     info = classification_baseline(["a"] * 80 + ["b"] * 80, ["a"] * 20 + ["b"] * 20, 0.9)
@@ -545,7 +545,7 @@ def test_the_baseline_claim_uses_the_largest_class_share_of_the_test_rows():
     found = classification_baseline(train, test, 16 / 30)
     assert found["reference_value"] == round(13 / 30, 4)
     assert found["model_beats_baseline"] is False
-    assert "not shown to beat the baseline" in found["verdict"]
+    assert "the difference could be chance" in found["verdict"]
     assert classification_baseline(train, test, 27 / 30)["model_beats_baseline"] is True
 
 

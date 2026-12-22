@@ -2,10 +2,11 @@
 
 A regression baseline predicts the training mean of each target for every
 validation row. A classification baseline predicts the most common training
-class. A model that does not beat these has learned nothing beyond the target
-distribution, and the report says so next to the score. A classification model beats
-the baseline only when its accuracy is above the baseline and above a random guess by
-more than chance gives on the test rows.
+class. A model that does not score higher than these has learned nothing beyond the
+target distribution, and the report says so next to the score. The report states that
+the model scores higher only when the difference is more than chance gives on the test
+rows. Classification uses an exact binomial test of the accuracy. Regression uses a
+one-sided paired t test of the squared errors of the model and of the training mean.
 """
 
 from __future__ import annotations
@@ -14,11 +15,11 @@ from collections import Counter
 
 import numpy as np
 import pandas as pd
-from scipy.stats import binomtest
+from scipy.stats import binomtest, ttest_1samp
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, mean_squared_error, r2_score
 
-# The model beats the classification baseline when chance gives its test accuracy with a
-# probability below this value.
+# The report states that the model scores higher than the baseline when chance gives the
+# difference on the test rows with a probability below this value.
 BEATS_BASELINE_ALPHA = 0.05
 
 
@@ -27,8 +28,35 @@ def _as_2d(values) -> np.ndarray:
     return arr.reshape(-1, 1) if arr.ndim == 1 else arr
 
 
-def regression_baseline(y_train, y_test, model_r2: float | None) -> dict:
-    """Score a predict-the-training-mean baseline on the validation rows."""
+def _error_gain_p_value(yte: np.ndarray, base_pred: np.ndarray, y_pred) -> float | None:
+    """One-sided p value that the model's squared error on the test rows is below the baseline's.
+
+    For each test row the squared error of the training mean minus the squared error of
+    the model is taken, each target divided by its baseline error so that targets count
+    equally. A paired t test asks whether the mean of these differences is above 0.
+    None when there are fewer than 3 test rows or the differences have no spread.
+    """
+    pred = _as_2d(y_pred)
+    if pred.shape != yte.shape or yte.shape[0] < 3:
+        return None
+    base_error = (yte - base_pred) ** 2
+    scale = base_error.sum(axis=0)
+    scale[scale == 0] = 1.0
+    gain = ((base_error - (yte - pred) ** 2) / scale).sum(axis=1)
+    gain = gain[np.isfinite(gain)]
+    if gain.size < 3 or float(np.std(gain)) == 0.0:
+        return None
+    return float(ttest_1samp(gain, 0.0, alternative="greater").pvalue)
+
+
+def regression_baseline(y_train, y_test, model_r2: float | None, y_pred=None) -> dict:
+    """Score a predict-the-training-mean baseline on the validation rows.
+
+    With ``y_pred``, the model scores higher than the baseline only when its R² is above
+    the baseline and above 0 and the paired test of the squared errors gives p below 0.05.
+    On random targets a model has an R² above 0 in a share of the runs by chance, and
+    R² above 0 alone reported a gain in 6 of 20 such runs (2026-12-22).
+    """
     ytr = _as_2d(y_train)
     yte = _as_2d(y_test)
     means = np.nanmean(ytr, axis=0)
@@ -37,6 +65,8 @@ def regression_baseline(y_train, y_test, model_r2: float | None) -> dict:
     rmse = float(np.sqrt(mean_squared_error(yte, pred)))
     beats = None
     verdict = None
+    p_value = None
+    n_test = int(yte.shape[0])
     if model_r2 is not None and np.isfinite(model_r2) and np.isfinite(r2):
         # The training mean scores at or below 0 on the test rows. A model at or below 0
         # is no better than the mean of the test rows, so a higher negative score is not a gain.
@@ -46,8 +76,19 @@ def regression_baseline(y_train, y_test, model_r2: float | None) -> dict:
                 "The model scores above the baseline and at or below 0, "
                 "so the model is not shown to predict better than a mean."
             )
+        elif beats and y_pred is not None:
+            p_value = _error_gain_p_value(yte, pred, y_pred)
+            if p_value is None or p_value >= BEATS_BASELINE_ALPHA:
+                beats = False
+                rows = "1 test row" if n_test == 1 else f"{n_test:,} test rows"
+                verdict = (
+                    f"The model scores higher than the baseline by no more than chance gives on {rows}, "
+                    "so the difference could be chance."
+                )
     return {
         "verdict": verdict,
+        "p_value": round(p_value, 4) if p_value is not None else None,
+        "test_rows": n_test,
         "kind": "regression",
         "description": "Predicting the training mean",
         "metric": "R²",
@@ -94,8 +135,8 @@ def classification_baseline(y_train, y_test, model_accuracy: float | None) -> di
         if not beats and model_accuracy > acc:
             rows = "1 test row" if n_test == 1 else f"{n_test:,} test rows"
             verdict = (
-                f"The model scores above the baseline by no more than chance gives on {rows}, "
-                "so the model is not shown to beat the baseline."
+                f"The model scores higher than the baseline by no more than chance gives on {rows}, "
+                "so the difference could be chance."
             )
     return {
         "verdict": verdict,
