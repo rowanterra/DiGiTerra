@@ -724,6 +724,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             fill_values_out=impute_fills,
             fill_plan_out=fill_plan,
         )
+        rows_after_cleaning = int(len(df))
         if len(df) == 0:
             raise ValueError(
                 _no_rows_message(
@@ -1530,6 +1531,23 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     "categories. GaussianNB is the model for measurements.",
                     columns=[str(c) for c in fractional[:20]],
                 )
+        # The rows that the cleaning settings removed, stated with the results.
+        rows_removed_note = None
+        removed_rows = int(rows_before_cleaning) - rows_after_cleaning
+        if removed_rows > 0:
+            scope = {
+                "all": "in any column of the file",
+                "indicator": "in a feature column",
+                "target": "in a target column",
+                "indicatorAndTarget": "in a feature or target column",
+            }.get(str(drop_missing), "in the columns of the cleaning settings")
+            rows_removed_note = Finding(
+                "rows_removed",
+                "warn",
+                f"The cleaning settings removed {removed_rows} of {int(rows_before_cleaning)} rows. "
+                f"The run used {rows_after_cleaning} rows. Rows with a blank {scope} are removed "
+                "when no fill is selected, and rows with a zero are removed when that setting is selected.",
+            )
         left_out_note = None
         if problem_type != "cluster":
             encoded = set(transformer_names or []) if useTransformer == "Yes" else set()
@@ -1558,6 +1576,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             fallback_note,
             category_note,
             left_out_note,
+            rows_removed_note,
         ):
             if finding is not None:
                 guardrail_report.findings.append(finding)

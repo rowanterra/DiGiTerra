@@ -1759,7 +1759,8 @@ function applyExamplePrefill(key = 'penguins') {
 
     if (key === 'penguins') {
         // Remove the rows with a blank: the scope first, then the action.
-        setExampleField('missScopeAll', true);
+        setExampleField('missScopeInd', true);
+        setExampleField('missScopeTgt', true);
         setExampleField('imputeStrategy', prefill.imputeStrategy);
 
         // island and sex are text, so the transformer section has to open first.

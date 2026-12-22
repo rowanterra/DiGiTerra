@@ -7,6 +7,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.3.0] - 2026-12-22
 
+### Changed
+
+- The default for rows with a blank covers the selected feature and target columns. The default covered all columns of the file, so a blank in a column that the model does not use removed the row. A file with partly empty columns outside the selection can give other row counts and other scores than version 0.2.2. The box for all columns is labeled "All columns of the file".
+
 ### Added
 
 - A warning when the test R² is 0.95 or more, or the test accuracy is 0.99 or more. The warning lists the features and the split as items to check, and the run finishes. In the test of 2026-12-22 (`scripts/oat/oat_e6_score_warnings.py`) the warning appeared in 12 of 75 runs on five example files, where no leak is known. The 12 runs are classification runs on the iris, penguins, and wine files.
@@ -27,6 +31,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The results list a data check with the number of rows that the cleaning settings removed and the number of rows that the run used.
+- Model Preprocessing keeps the settings of the last visit. Each visit set the defaults for blanks, stratification, and text columns again, so a second run with no change dropped the rows with a blank and did not stratify. The defaults are set when the file, the columns, or the task change. Version 0.2.2 has the same defect for blanks.
+- The sentence on rows with a blank states the selected setting. With a median fill selected, the sentence stated that the rows are removed.
 - In Advanced mode, a value typed for a model reaches the estimator with the More options switch off. Twelve regression models trained with the scikit-learn defaults in that case: AdaBoost, Bagging, ElasticNetCV, HistGradientBoosting, Huber, LinearSVR, NuSVR, PassiveAggressive, Quantile, RadiusNeighbors, RANSAC, and SGD. A quantile of 0.75 gave a model with a quantile of 0.5. The run record listed the values of the fitted model under `model.params`. Versions up to 0.2.2 have the same defect. One test sends each form value alone for each model.
 - The number of alphas typed for ElasticNetCV and LassoCV reaches the estimator.
 - A finished run removes each file that the earlier run wrote and the new run did not write. The Graphics PDF button and the exported ZIP gave the PDF of an earlier model, and the cluster pages showed pictures of an earlier cluster model. One test trains each classifier and each cluster model in one session and checks the files after each run. Version 0.2.2 has the same defect.

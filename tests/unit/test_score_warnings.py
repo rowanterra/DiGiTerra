@@ -182,3 +182,60 @@ def test_the_decimal_places_of_the_page_do_not_change_the_warnings():
         codes[places] = sorted(w["code"] for w in result["data_checks"]["warnings"])
     assert "train_test_gap" not in codes[0]
     assert codes[0] == codes[3]
+
+
+def test_the_results_state_the_rows_that_the_cleaning_settings_removed():
+    import uuid
+
+    import numpy as np
+    import pandas as pd
+
+    from core import state
+    from python_scripts.app_model_training import run_model_training
+    from python_scripts.preprocessing.progress_tracker import get_result, get_tracker
+
+    frame = pd.read_csv("examples/diabetes.csv")
+    frame.loc[frame.index[:20], frame.columns[2]] = np.nan
+    frame["notes"] = np.nan
+    frame.loc[frame.index[-90:], "notes"] = 1.0
+    used = {}
+    for scope in ("indicatorAndTarget", "all"):
+        sid = uuid.uuid4().hex
+        store = state.get_session_storage(sid)
+        store["data"] = frame
+        indicators, predictors = list(range(10)), [10]
+        store["last_preprocess_request"] = {"indicators": indicators, "predictors": predictors}
+        request = {
+            "filename": "diabetes.csv",
+            "indicators": indicators,
+            "predictors": predictors,
+            "models": "Ridge",
+            "hyperparameters": {},
+            "nonreq": False,
+            "scaler": "standard",
+            "units": "",
+            "sigfig": 3,
+            "seedValue": 42,
+            "testSize": "0.20",
+            "stratifyBool": False,
+            "dropMissing": scope,
+            "imputeStrategy": "none",
+            "dropZero": "none",
+            "quantileBinDict": {"quantile": 0, "bin": 0, "binsLabel": ""},
+            "useTransformer": "No",
+            "transformerCols": [],
+            "crossValidationType": "None",
+            "crossValidationFolds": 5,
+        }
+        run_id = uuid.uuid4().hex
+        get_tracker(run_id, sid)
+        run_model_training(run_id, request, sid, state.get_session_storage)
+        result = get_result(run_id)
+        assert "error" not in result, result
+        notes = [w["message"] for w in result["data_checks"]["warnings"] if w["code"] == "rows_removed"]
+        assert len(notes) == 1
+        used[scope] = notes[0]
+    assert "removed 20 of 442 rows" in used["indicatorAndTarget"]
+    assert "The run used 422 rows" in used["indicatorAndTarget"]
+    assert "removed 352 of 442 rows" in used["all"]
+    assert "in any column of the file" in used["all"]
