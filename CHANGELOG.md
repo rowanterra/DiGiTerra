@@ -27,6 +27,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A finished run removes each file that the earlier run wrote and the new run did not write. The Graphics PDF button and the exported ZIP gave the PDF of an earlier model, and the cluster pages showed pictures of an earlier cluster model. One test trains each classifier and each cluster model in one session and checks the files after each run. Version 0.2.2 has the same defect.
+- The Graphics PDF button is hidden after a run that wrote no PDF.
+- The calibration curve is drawn when the classes are text. The plot compared class names with class numbers and drew no picture.
+- The security review states the current handling of upload file names, the web server, and the seven DiGiTerra types that a model file may name.
 - The overfitting warning, the near-perfect score warning, and the log-target warning read the scores before rounding. With 0 decimal places, Ridge on the diabetes example warned that the training R² is 1.000 and the test R² is 0.000, where the values are 0.53 and 0.45.
 - A Parquet file with repeated row labels is read with one label per row. The split selects rows by label, so copies of a row were in the training rows and in the test rows, and the scores were too high. Shuffled species in the Penguins example scored 0.85 with a random forest and score under 0.6 now. Version 0.2.2 has the same defect for classification.
 - The run record states the file that the model was trained on when another file is uploaded during the run.

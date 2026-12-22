@@ -22,7 +22,7 @@ The rate limit is a token bucket per user name, or per IP address when there is 
 
 ## Uploads
 
-The accepted file types are `.csv`, `.tsv`, `.txt`, `.xlsx`, `.xlsm`, and `.parquet`. `allowed_file` in `core/helpers.py` checks the extension, and `routes/upload.py` answers any other type with a 400. File names pass through `werkzeug.utils.secure_filename` before the file is written under `UPLOAD_DIR`.
+The accepted file types are `.csv`, `.tsv`, `.txt`, `.xlsx`, `.xlsm`, and `.parquet`. `allowed_file` in `core/helpers.py` checks the extension, and `routes/upload.py` answers any other type with a 400. The file is written under `UPLOAD_DIR` with a generated name of ASCII characters (`upload_disk_name` in `core/helpers.py`). The name that the page shows comes from `clean_upload_name`, which keeps letters and digits, removes markup, quotes, and path parts, and cuts the name at 100 characters.
 
 Three limits apply in order.
 
@@ -38,7 +38,7 @@ Three limits apply in order.
 
 `routes/upload.py` shows a note for files larger than `FILE_SIZE_WARNING_MB` (`DIGITERRA_WARN_UPLOAD_MB`, default 1 MB) and for high cell counts. The note does not stop the upload. When `DIGITERRA_ENFORCE_UPLOAD_LIMIT` is on, a second size check against `DIGITERRA_MAX_UPLOAD_MB` runs in the application (`core/constants.py`).
 
-The upload response returns the file name after `secure_filename`, so the name contains no markup. Column names are returned as data, because the page sends them back when columns are selected. `escapeHtml` in `static/js/core.js` escapes `& < > " '`, and the page passes column names and server strings through `escapeHtml` before writing them with `innerHTML`. `tests/unit/test_limits.py` checks the file name, and `tests/integration/test_browser_advanced.py` loads the page in Chromium and checks for uncaught errors.
+The upload response returns the file name after `clean_upload_name`, so the name contains no markup. Column names are returned as data, because the page sends them back when columns are selected. `escapeHtml` in `static/js/core.js` escapes `& < > " '`, and the page passes column names and server strings through `escapeHtml` before writing them with `innerHTML`. `tests/unit/test_limits.py` checks the file name, and `tests/integration/test_browser_advanced.py` loads the page in Chromium and checks for uncaught errors.
 
 ## Downloads
 
@@ -50,7 +50,7 @@ Each browser session has a cookie named `digiterra_session` (`core/state.py`) wh
 
 Generated files are written to a subdirectory per session. `config.set_session_scope` in `python_scripts/config.py` sets a context variable that the request and the training thread both read, so one session's `predictions.csv` does not overwrite another session's file.
 
-The desktop profile keeps session state in process memory, and the server profile writes session state to disk (`core/session_store.py`). `core/state.py` limits the store to `DIGITERRA_MAX_SESSIONS` entries (default 32), protects the store with a lock, and keeps a byte total, described under Session memory. Rate limits and part of the run coordination are in process memory, so gunicorn runs with one worker.
+The desktop profile keeps session state in process memory, and the server profile writes session state to disk (`core/session_store.py`). `core/state.py` limits the store to `DIGITERRA_MAX_SESSIONS` entries (default 32), protects the store with a lock, and keeps a byte total, described under Session memory. Rate limits and part of the run coordination are in process memory, so waitress runs as one process.
 
 `config.sweep_stale_outputs` deletes session output directories and leftover upload files older than `DIGITERRA_STALE_SESSION_HOURS` (default 24; 0 turns the sweep off). A directory is marked as in use when a path is built from the directory, and a session with a run in progress is skipped regardless of age, so a run longer than the age limit keeps its output. The sweep runs on a timer started in `core/flask_app.py` and when a new session cookie is issued.
 
@@ -133,7 +133,7 @@ Each run writes `manifest.json`, `model_card.json`, and `model_card.html` into t
 
 The signature can be checked only after the model file is read, so the zip is checked first. `core.helpers.preflight_zip` reads the central directory and refuses more than 32 members, any file name outside the six that a bundle may contain, a member over `DIGITERRA_MAX_BUNDLE_MEMBER_MB` (512), a total over `DIGITERRA_MAX_BUNDLE_TOTAL_MB` (1024), or a compression ratio over 200. The central directory can be falsified, so `read_zip_member_bounded` stops reading each member at the same limit. The manifest is read the same way with a 4 MB limit. The workbook reader uses the same preflight.
 
-`python_scripts/reporting/artifact.py` writes the fitted objects with skops, which stores objects as data with their type names and rebuilds only allowed types. The allowed types are those in the scikit-learn, NumPy, SciPy, and pandas packages, together with two DiGiTerra names: `apply_group_map`, which a fitted preprocessor references, and the RadiusNeighbors fallback estimator. A file that names any other type is refused before any object is built, and the message names the type.
+`python_scripts/reporting/artifact.py` writes the fitted objects with skops, which stores objects as data with their type names and rebuilds only allowed types. The allowed types are those in the scikit-learn, NumPy, SciPy, and pandas packages, together with the seven DiGiTerra names in `OWN_TRUSTED_TYPES`. The names are `apply_group_map`, which a fitted preprocessor references, the RadiusNeighbors fallback estimator, the polynomial regression estimator, the Birch centroid record, the log target transform, and the records of the novelty score and the prediction interval. A file that names any other type is refused before any object is built, and the message names the type.
 
 `scripts/check_artifact_roundtrip.py` trains each registered estimator, writes and reads the fitted objects, and compares the predictions, or the labels for clustering models without `predict`. Each row of the record names the dataset and its SHA-256, the seed, the estimator class, the SHA-256 of the artifact, and the first eight predictions before and after the round trip at full precision, compared for equality. `docs/artifact_roundtrip_2026-09-25c.json` records 69 of 69 estimators with equal predictions. skops cannot write a fitted `Birch` model, so a Birch run is written as `BirchCentroids` (`python_scripts/reporting/birch_centroids.py`), which contains the arrays that `Birch.predict` uses and predicts the same labels.
 

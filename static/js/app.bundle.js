@@ -7761,6 +7761,8 @@ function renderRunNotes(data) {
 
 // The model card and model bundle sit with the other downloads, as matching buttons.
 function runFileButtons(data) {
+    // A run of some models writes no graphics PDF. The button is hidden for such a run.
+    document.body.classList.toggle('no-graphics-pdf', !!data && data.graphics_pdf === false);
     if (!data || !data.model_card_url) return '';
     return `<a href="${escapeHtml(data.model_card_url)}" target="_blank" rel="noopener"><button type="button" class="export-button">Model Card</button></a>`
         + (data.bundle_url ? `<a href="${escapeHtml(data.bundle_url)}"><button type="button" class="export-button">Model ZIP</button></a>` : '');

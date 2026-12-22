@@ -1594,6 +1594,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             manifest = build_manifest(store, data, result, store["model_type"], modelName, data=trained_on)
             write_run_record(_config.VIS_DIR.current(), manifest)
             result["model_card_url"] = "/user-visualizations/model_card.html"
+            result["graphics_pdf"] = (_config.VIS_DIR.current() / "visualizations.pdf").is_file()
             result["bundle_url"] = "/export-bundle"
         except Exception as record_err:
             logger.warning("Run record not written (model results unchanged): %s", record_err)

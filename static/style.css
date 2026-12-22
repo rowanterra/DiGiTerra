@@ -6719,3 +6719,8 @@ body.dark-mode .save-notice {
     background: #2a2a2e;
     color: #f0f0f0;
 }
+
+/* A run that wrote no graphics PDF shows no button for the file. */
+.no-graphics-pdf a[href*="visualizations.pdf"] {
+    display: none;
+}
