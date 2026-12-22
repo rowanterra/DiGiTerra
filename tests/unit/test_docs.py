@@ -43,3 +43,14 @@ def test_the_security_review_matches_the_desktop_limits():
             continue  # documented in words as "no total across sessions"
         assert value in review, f"{var}={value} in desktop_app.py is not stated in SECURITY_REVIEW.md"
     assert "no longer disables" in review
+
+
+def test_the_model_card_and_the_documentation_tab_agree_on_the_novelty_score():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    card = " ".join((root / "python_scripts" / "reporting" / "bundle.py").read_text(encoding="utf-8").split())
+    tab = (root / "templates" / "index.html").read_text(encoding="utf-8")
+    assert "A novelty score cannot verify that assumption" in tab
+    assert "is the check on that" not in card
+    assert "cannot verify that assumption" in card.replace('" "', "")

@@ -162,6 +162,13 @@ def _apply_limits(memory_mb: float) -> tuple[bool, str]:
     return True, ""
 
 
+_MEMORY_PAYLOAD = {"ok": False, "kind": "memory", "detail": "The step asked for more memory than its limit allows."}
+
+
+def _is_parser_out_of_memory(error: BaseException) -> bool:
+    return type(error).__name__ == "ParserError" and "out of memory" in str(error).lower()
+
+
 def _child(func, args, kwargs, out_path: str, memory_mb: float) -> None:
     """Entry point of the child: apply the limits, run, write the outcome."""
     applied, reason = _apply_limits(memory_mb)
@@ -176,7 +183,7 @@ def _child(func, args, kwargs, out_path: str, memory_mb: float) -> None:
     try:
         payload = {"ok": True, "value": func(*args, **(kwargs or {}))}
     except MemoryError:
-        payload = {"ok": False, "kind": "memory", "detail": "The step asked for more memory than its limit allows."}
+        payload = dict(_MEMORY_PAYLOAD)
     except BaseException as e:  # noqa: BLE001 - the outcome is reported, not swallowed
         payload = {
             "ok": False,
@@ -186,6 +193,10 @@ def _child(func, args, kwargs, out_path: str, memory_mb: float) -> None:
             "detail": f"{type(e).__name__}: {e}",
             "traceback": traceback.format_exc()[-2000:],
         }
+        if _is_parser_out_of_memory(e):
+            # The C tokenizer of pandas reports a failed allocation as a ParserError.
+            # The file is not at fault, so the outcome is the memory limit.
+            payload = dict(_MEMORY_PAYLOAD)
     try:
         with open(out_path, "wb") as fh:
             pickle.dump(payload, fh, protocol=pickle.HIGHEST_PROTOCOL)

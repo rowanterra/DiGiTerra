@@ -11,10 +11,23 @@ DiGiTerra is written for researchers who would like to produce predictive models
 
 ## Install and run
 
-From the project root (the directory with `app.py` and `requirements.txt`):
+DiGiTerra runs on Python 3.11 and 3.12. Python 3.13 and later are not supported yet, because the pinned NumPy and SHAP versions do not install on them.
+
+From the project root (the directory with `app.py` and `requirements.txt`), on macOS, Windows, or a Linux system that has Python 3.11 or 3.12 with pip:
 
 ```bash
+python3.12 -m venv .venv
+source .venv/bin/activate    # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+```
+
+Ubuntu 26.04 includes Python 3.14 and no pip, so the commands above fail there. [uv](https://docs.astral.sh/uv/) installs Python 3.12 and the packages beside the system Python:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+uv venv --python 3.12 .venv
+source .venv/bin/activate
+uv pip install -r requirements.txt
 ```
 
 | Goal | Command |

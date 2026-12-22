@@ -25,6 +25,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The model card of a regression run states that the novelty score cannot verify the assumption of the prediction interval, as the Documentation tab does. The card stated the opposite.
+- A table parse that reaches the memory limit of the worker process is reported as the memory limit. On Linux the parser of pandas reported the failed allocation as a parser error, and the upload answered with a message about the file.
+- The README states the supported Python versions and the install steps for Ubuntu 26.04, which includes Python 3.14 and no pip.
+- The check for known vulnerabilities in the pinned packages is a separate CI job, so the tests run when an advisory has no fixed release.
 - Gradient boosting regression trains. Since 2026-12-21 the run stopped after the fit with a NumPy truth-value error, in versions 0.2.0 to 0.2.2.
 - A bundle of an Advanced run with a hyperparameter search loads. The bundle now contains the fitted best estimator in place of the search object. The loader's list of allowed types is unchanged. The export of a Bayesian search no longer fails.
 - The classification baseline comparison reports that the model beats the baseline only when the accuracy is above the baseline and above one divided by the class count, and an exact binomial test on the test rows gives p below 0.05. A regression model with an R² at or below 0 is not reported as beating the baseline.

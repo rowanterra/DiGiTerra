@@ -407,10 +407,10 @@ def render_model_card(manifest: dict) -> str:
         uncertainty_html = (
             f"<p>Each prediction carries a {uncertainty['coverage'] * 100:.0f} percent interval from split "
             f"conformal, with alpha {uncertainty['alpha']:.2f}. {measure}</p>"
-            "<p>Split conformal assumes the new rows are exchangeable with the test rows. Where they are "
-            "not, the interval does not hold. The novelty score under Applicability is the check on that "
-            "assumption: a row reported as unlike the training data is a row whose interval should not be "
-            "relied on.</p>"
+            "<p>Split conformal assumes that new rows are exchangeable with the test rows. Where the rows "
+            "are not exchangeable, the stated coverage does not apply. The novelty score under Applicability "
+            "cannot verify that assumption. A row that the score marks as unlike the training rows is outside "
+            "the data on which the interval was measured.</p>"
         )
     elif uncertainty.get("method") == "class probabilities":
         uncertainty_html = (
