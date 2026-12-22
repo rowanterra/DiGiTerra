@@ -35,7 +35,7 @@ bibliography: paper.bib
 
 # Summary
 
-DiGiTerra is a graphical interface for data exploration and machine learning using tabular data, written for researchers who would like to produce predictive models but do not have coding experience. Users upload a `.csv`, `.tsv`, `.txt`, `.xlsx`, `.xlsm`, or `.parquet` file, examine the data through descriptive statistics and figures, select predictors, targets, and preprocessing, train a model, and make predictions for new data. The application has 69 estimators from scikit-learn (33 regression, 24 classification, and 12 clustering), and all hyperparameters for a model type can be edited. Simple, Advanced, and AutoML modeling modes are available. Each model created records the input hash, random seed, settings, metrics, and package versions, so a computational collaborator can reproduce or audit a result. DiGiTerra can be run in a browser or as a desktop application on macOS, Windows, and Linux, with the source released under an MIT license.
+DiGiTerra is a graphical interface for data exploration and machine learning using tabular data, written for researchers who would like to produce predictive models but do not have coding experience. Users upload a `.csv`, `.tsv`, `.txt`, `.xlsx`, `.xlsm`, or `.parquet` file, examine the data through descriptive statistics and figures, select predictors, targets, and preprocessing, train a model, and make predictions for new data. The application has 69 estimators from scikit-learn (33 regression, 24 classification, and 12 clustering), and hyperparameters for a model type can be edited. Simple, Advanced, and AutoML modeling modes are available. Each model created records the input hash, random seed, settings, metrics, and package versions, so a computational collaborator can reproduce or audit a result. DiGiTerra can be run in a browser or as a desktop application on macOS, Windows, and Linux, with the source released under an MIT license.
 
 ![DiGiTerra workflow. The left lane shows the user's actions, and the right lane shows the application's backend steps. N (no) or Y (yes) is the condition required for the result to its right.](DiGiTerra_Figure1.png)
 
@@ -67,7 +67,7 @@ Each model has a manifest and model card [@mitchell2019modelcards], and the mani
 
 # Verification
 
-`scripts/train_every_model.py` trains each registered estimator on a matching example dataset and 69 of 69 train. `scripts/check_artifact_roundtrip.py` writes and reloads each estimator through the bundle format, and for 69 of 69 the predictions for the first eight rows are equal.
+`scripts/train_every_model.py` trains each registered estimator on a matching example dataset and 69 of 69 train. `scripts/check_artifact_roundtrip.py` writes and reloads each estimator through the bundle format, and for 69 of 69 the predictions or cluster labels for the first eight rows are equal.
 
 In a black-box differential test, fixed training and test splits of the iris [@fisher1936iris] and diabetes [@efron2004lars] example files were run with the same predictors and settings in DiGiTerra, Orange 3.39.0, RapidMiner AI Studio 2026.0.1, and R 4.5.1, with a scikit-learn script as the reference. For ordinary least squares the ten coefficients and all 89 test predictions agree across the four programs at six significant figures, and the intercept agrees in the three programs that export it. For k-nearest neighbors, all 30 predicted classes agree. For logistic regression, DiGiTerra reproduces the class probabilities of scikit-learn to within 3e-16.
 
