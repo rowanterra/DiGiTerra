@@ -602,7 +602,15 @@ def test_try_an_example_fills_the_run_in(session):
     for field, expected in EXAMPLE_FIELDS.items():
         actual = p.evaluate("(id) => { const e = document.getElementById(id); return e ? e.value : 'MISSING'; }", field)
         assert actual == expected, f"{field} is {actual!r}, expected {expected!r}"
-    assert p.evaluate("() => document.getElementById('missScopeAll').checked"), "the blank scope is not set"
+    # The blank scope covers the selected columns. The box for all columns of the file also
+    # removes rows with a blank in a column that the model does not use, so it stays off.
+    scope = p.evaluate(
+        """() => ({ind: document.getElementById('missScopeInd').checked,
+                   tgt: document.getElementById('missScopeTgt').checked,
+                   all: document.getElementById('missScopeAll').checked,
+                   value: document.getElementById('dropMissing').value})"""
+    )
+    assert scope == {"ind": True, "tgt": True, "all": False, "value": "indicatorAndTarget"}, scope
 
     # Stratify is open, because the run uses it. The cleaning
     # and transform controls stay behind their sentences until a reader asks: the
