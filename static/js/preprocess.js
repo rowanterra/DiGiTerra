@@ -1966,11 +1966,11 @@ async function runPreprocessDetection() {
         found = true;
         host.appendChild(detectionLimitLine());
     }
-    // The defaults are set when the file, the columns or the task change. A person who
+    // The defaults are set when the upload, the columns or the task change. A person who
     // opens this page again finds the settings of the last visit. Before 2026-12-22 each
     // visit set the defaults again, and the next run dropped the rows with a blank.
     const defaultsKey = JSON.stringify([
-        window.uploadedColumnNames || [], window.uploadDetectionLimitCount || 0, indicators, target,
+        window.uploadSerial || 0, window.uploadedColumnNames || [], window.uploadDetectionLimitCount || 0, indicators, target,
         (document.getElementById('outputType1') || {}).value || '',
     ]);
     const setDefaults = defaultsKey !== lastPreprocessDefaultsKey;

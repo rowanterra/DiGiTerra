@@ -164,3 +164,31 @@ def test_the_page_has_no_field_for_a_setting_that_the_estimator_does_not_have(br
         assert gone == []
     finally:
         session.close()
+
+
+def test_a_corrected_file_with_the_same_columns_sets_the_defaults_again(browser, base_url, tmp_path):  # noqa: F811
+    """The settings of the first file stayed, because the column names and the task were the same."""
+    path, frame = _file(tmp_path)
+    corrected = frame.copy()
+    column = corrected.columns[2]
+    blank = corrected.index[corrected[column].isna()]
+    corrected.loc[blank[30:], column] = 0.01
+    second_path = tmp_path / "corrected.csv"
+    corrected.to_csv(second_path, index=False)
+    session = Session(browser, base_url)
+    try:
+        page = session.page
+        _open_preprocess(page, path)
+        _set(page, "imputeStrategy", "median")
+        _set(page, "scalingYesNo", "Yes")
+        assert _values(page)["sentence"].startswith("120 rows have a blank. DiGiTerra will fill each blank")
+
+        page.evaluate("() => { if (window.moveToUpload) moveToUpload(); }")
+        _open_preprocess(page, second_path)
+        after = _values(page)
+        assert after["sentence"].startswith("30 rows have a blank. DiGiTerra will remove the rows.")
+        assert after["strategy"] == "none"
+        assert after["scope"] == "indicatorAndTarget"
+        assert page.evaluate("() => document.getElementById('imputeStrategy').disabled") is False
+    finally:
+        session.close()

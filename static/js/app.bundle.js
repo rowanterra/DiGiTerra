@@ -2278,6 +2278,10 @@ uploadForm.addEventListener('submit', async (e) => {
         uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
         // The rail names the column behind a letter, so it needs the header row.
         window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
+        // Each upload has a number. Model Preprocessing sets its defaults again for a new
+        // upload, so a corrected file with the same column names does not keep the settings
+        // of the earlier file.
+        window.uploadSerial = (window.uploadSerial || 0) + 1;
         // Model Preprocessing repeats this note, because the page leaves Upload after the file is read.
         window.uploadDetectionLimitNote = data.detection_limits_note || '';
         // Cells such as <0.5 wait for a rule chosen on Model Preprocessing.
@@ -4664,11 +4668,11 @@ async function runPreprocessDetection() {
         found = true;
         host.appendChild(detectionLimitLine());
     }
-    // The defaults are set when the file, the columns or the task change. A person who
+    // The defaults are set when the upload, the columns or the task change. A person who
     // opens this page again finds the settings of the last visit. Before 2026-12-22 each
     // visit set the defaults again, and the next run dropped the rows with a blank.
     const defaultsKey = JSON.stringify([
-        window.uploadedColumnNames || [], window.uploadDetectionLimitCount || 0, indicators, target,
+        window.uploadSerial || 0, window.uploadedColumnNames || [], window.uploadDetectionLimitCount || 0, indicators, target,
         (document.getElementById('outputType1') || {}).value || '',
     ]);
     const setDefaults = defaultsKey !== lastPreprocessDefaultsKey;
