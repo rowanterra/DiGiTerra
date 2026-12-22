@@ -160,7 +160,7 @@
 
                     <h4>4. Train the model</h4>
                     <p class="doc-step">Click <strong>Continue to Modeling</strong>, then <strong>Run This Model</strong>.</p>
-                    <p class="doc-note">Random Forest reaches an accuracy near 0.99, compared with 0.44 for a baseline that predicts Adelie for all rows. The values change with the seed.</p>
+                    <p class="doc-note">Random Forest reaches an accuracy near 0.99, compared with 0.43 for a baseline that predicts Adelie for all rows. The values change with the seed.</p>
 
                     <h4>5. Predict on new rows</h4>
                     <p class="doc-step">Click <strong>Continue to Inference on New Data</strong>, then <strong>Use the Example Rows</strong>.</p>
@@ -254,7 +254,7 @@
                     </tr>
                     <tr>
                         <td>Reports</td>
-                        <td>R&sup2;, MSE, RMSE, MAE, plus predicted-vs-actual and residual plots</td>
+                        <td>R&sup2;, RMSE, MAE, plus predicted-vs-actual and residual plots</td>
                         <td>Accuracy, precision, recall, F1, plus ROC curves and confusion matrix</td>
                         <td>Silhouette, Calinski-Harabasz, Davies-Bouldin, plus clusters on PCA axes and in CSV</td>
                     </tr>
@@ -5706,7 +5706,7 @@
                                     <input type="text" id="advancedSplitColumn" name="advancedSplitColumn" placeholder="Ex: A">
                                 </div>
 
-                                <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: #000000;"><span data-help="Before training, the columns are checked for a feature that duplicates the target, constant or identifier columns, heavy missingness, duplicate rows, class imbalance, and too few rows for the requested split. A blocking finding stops the run.">Data Checks</span></h4>
+                                <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: #000000;"><span data-help="Before training, the columns are checked for a feature that duplicates the target, constant or identifier columns, heavy missingness, duplicate rows, class imbalance, numbers stored as text, and too few rows for the requested split. A blocking finding stops the run. After training, the scores are checked for a near-perfect value and for a large difference between training rows and test rows.">Data Checks</span></h4>
                                 {% if allow_unsafe_override %}
                                 <div class="scaling-container">
                                     <label for="advancedAllowUnsafe">Run Despite Blocking Findings</label>

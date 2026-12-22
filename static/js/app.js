@@ -674,7 +674,7 @@ window.addEventListener('beforeunload', () => {
         specificVariableSelect: 'The column whose mix the split preserves.',
         quantileBins: 'A numeric column is stratified by binning it first: equal-count quantiles, or thresholds typed in the box.',
         scaler: 'Rescales the features before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, quantile maps the values to a uniform distribution, and robust uses the median and quartiles.',
-        seedValue: 'The seed for random steps, written to the run record. The same seed, settings, data and package versions give the same split.',
+        seedValue: 'The seed for random steps, written to the run record. The same seed, settings, data and package versions give the same split. A blank field draws a random seed, and the run record states the seed.',
         trainSize: 'The fraction of rows the model is fitted on. The rest is held out as the test set. 0.80 keeps one row in five for testing.',
         testSize: 'The fraction held out for the test score. It follows the train size.',
         simpleClassModels: 'The estimator to fit, from scikit-learn. Every model in the list is trained through the same route.',

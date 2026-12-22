@@ -34,7 +34,7 @@
     scaler: 'Rescales the features before fitting. Tree models do not need scaling, and distance and linear models often do. Standard centers to mean zero and unit variance, and min-max maps to 0 to 1. Robust uses the median and quartiles, and quantile maps to a uniform distribution.',
     dropMissing: 'Rows with a blank in a modeling column are removed, or the blank is filled with the column mean, median, or mode. Fill values are computed on the training rows only.',
     zeroHandle: 'Treatment of zeros in the modeling columns, for data where zero means "not measured". The zeros are kept, the rows are removed, or the zeros are filled with the column mean or median.',
-    seed: 'The seed controls the split and the other randomized steps, and is written to the run record. A refit reproduces a result only with the same data, package versions, and processor type.',
+    seed: 'The seed controls the split and the other randomized steps, and is written to the run record. A refit reproduces a result only with the same data, package versions, and processor type. A blank field draws a random seed, and the run record states the seed.',
     sigfig: 'Decimal places shown for the metrics. The predictions file is written at full precision.',
     featureSelection: 'Keeps a subset of features before fitting: the k with the strongest univariate score, recursive elimination, or the ones a model weights. The chosen columns are named in the result.',
     featureK: 'How many features to keep when feature selection is on.',

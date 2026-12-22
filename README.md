@@ -21,6 +21,8 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+On Ubuntu and Debian the `venv` module is a separate package. `sudo apt install python3.12-venv` installs the package before the first command.
+
 On Windows, where a newer Python can be the default, the `py` launcher selects the version. With Python 3.14 as the default, `pip install` fails while it builds NumPy.
 
 ```powershell
