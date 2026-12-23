@@ -1691,7 +1691,9 @@ const SETTING_GROUPS = [
         const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'No seed is set. One is drawn for the run.';
         const group = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
         const groupText = group ? ` All rows of one group in column ${group} stay on one side.` : '';
-        return `${train} percent of the rows train the model and ${100 - train} percent form the test set.${groupText} ${seedText}`;
+        const by = ((document.getElementById('scoreByColumn') || {}).value || '').trim().toUpperCase();
+        const byText = by ? ` The results state the test scores of each value of column ${by}.` : '';
+        return `${train} percent of the rows train the model and ${100 - train} percent form the test set.${groupText}${byText} ${seedText}`;
     } },
 ];
 

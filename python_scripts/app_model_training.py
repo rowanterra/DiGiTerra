@@ -702,6 +702,27 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 raise ValueError(f"splitColumn {split_column_raw!r} is not a column of the uploaded file")
         split_plan = SplitPlan(method=split_method, column=split_column)
 
+        # The column whose values get their own test scores. The column changes no
+        # other part of the run.
+        score_by_raw = data.get("scoreByColumn", "")
+        score_by_column = None
+        if score_by_raw not in ("", None):
+            if isinstance(score_by_raw, (int, np.integer)) and not isinstance(score_by_raw, bool):
+                position = int(score_by_raw)
+            elif isinstance(score_by_raw, str) and score_by_raw.isdigit():
+                position = int(score_by_raw)
+            else:
+                position = None
+            if position is not None and 0 <= position < len(df.columns):
+                score_by_column = df.columns[position]
+            elif position is None and score_by_raw in df.columns:
+                score_by_column = str(score_by_raw)
+            else:
+                raise ValueError(
+                    f"scoreByColumn {score_by_raw!r} is not a column of the uploaded file. "
+                    "Correct the column of Scores by Group, or leave the field empty, then train again."
+                )
+
         if seed is not None:  # if user gives seed add to storage
             store["seed"] = seed
         else:  # no seed given
@@ -1496,7 +1517,12 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         set_holdout_rows(None)
         if problem_type != "cluster" and holdout is not None:
             summary = summarize_holdout(
-                holdout, seed, table=df, split_method=split_plan.method, split_column=split_plan.column
+                holdout,
+                seed,
+                table=df,
+                split_method=split_plan.method,
+                split_column=split_plan.column,
+                by_column=score_by_column,
             )
             # The page shows the numbers with the decimal places of the run.
             for part in summary.values():
@@ -1506,7 +1532,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 summary["score_ranges"]["text"] = score_range_text(summary["score_ranges"], sigfig)
             result.update(summary)
             try:
-                write_holdout_file(holdout, _config.VIS_DIR / TEST_ROWS_FILE, table=df, columns=[split_plan.column])
+                write_holdout_file(
+                    holdout, _config.VIS_DIR / TEST_ROWS_FILE, table=df, columns=[split_plan.column, score_by_column]
+                )
                 result["test_rows_file"] = TEST_ROWS_FILE
             except Exception as rows_err:
                 logger.warning("Test row file not written (model results unchanged): %s", rows_err)

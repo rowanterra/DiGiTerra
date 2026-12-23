@@ -2183,6 +2183,7 @@ processForm.addEventListener('submit', async (e) => {
         stratifyColumn: stratifyColumnNumber,
         splitMethod: splitMethod,
         splitColumn: splitColumn,
+        scoreByColumn: readColumnLetter('scoreByColumn'),
         allowUnsafe: allowUnsafe,
         allowUnsafeReason: allowUnsafeReason,
         stratifyBool: stratifyBool,
@@ -2744,7 +2745,12 @@ document.addEventListener('DOMContentLoaded', function() {
 // The Group Column field of the Train/Test Split card, as a 0-based column index.
 // An empty field gives '' and the split stays random.
 function readGroupSplitColumn() {
-    const el = document.getElementById('groupSplitColumn');
+    return readColumnLetter('groupSplitColumn');
+}
+
+// The 0-based column index for the letter typed in the field with this id, or '' for an empty field.
+function readColumnLetter(id) {
+    const el = document.getElementById(id);
     const letter = el ? el.value.trim().toUpperCase() : '';
     return /^[A-Z]{1,3}$/.test(letter) ? columnToIndex(letter) : '';
 }
@@ -2823,9 +2829,39 @@ function renderRunNotes(data) {
         row('Score ranges', scoreRangesHtml(ranges));
     }
     const list = rows.length ? `<dl class="run-summary">${rows.join('')}</dl>` : '';
-    const details = largestErrorsHtml(data && data.largest_errors, data && data.test_rows_file)
+    const details = scoresByGroupHtml(data && data.scores_by_group)
+        + largestErrorsHtml(data && data.largest_errors, data && data.test_rows_file)
         + runHistoryHtml(data && data.run_history, data && data.run_history_file);
     return (boxes.length || list || details) ? `<div class="run-notes">${boxes.join('')}${list}${details}</div>` : '';
+}
+
+// The test scores of each value of one column, in a table that opens on a click.
+function scoresByGroupHtml(byGroup) {
+    if (!byGroup || !Array.isArray(byGroup.groups) || byGroup.groups.length === 0) return '';
+    const column = escapeHtml(String(byGroup.column || 'group'));
+    if (byGroup.reason) {
+        return `<div class="run-rows"><p class="run-rows__file">${escapeHtml(String(byGroup.reason))}</p></div>`;
+    }
+    // A class score of a few rows of one group is the share of correct rows.
+    const keys = byGroup.kind === 'classification' ? ['accuracy'] : Object.keys(byGroup.labels || {});
+    const head = `<th scope="col">${column}</th><th scope="col">Test rows</th>`
+        + keys.map(k => `<th scope="col">${escapeHtml(String(byGroup.labels[k]))}</th>`).join('');
+    const body = byGroup.groups.map((g) => {
+        const scores = g.scores
+            ? keys.map(k => `<td>${escapeHtml(fixedDigits(g.scores[k], byGroup.digits))}</td>`).join('')
+            : `<td colspan="${keys.length}">fewer than ${escapeHtml(String(byGroup.min_rows))} test rows</td>`;
+        return `<tr><td>${escapeHtml(String(g.group))}</td><td>${escapeHtml(String(g.rows))}</td>${scores}</tr>`;
+    }).join('');
+    const more = byGroup.groups_total > byGroup.groups.length
+        ? ` The table has the ${byGroup.groups.length} values with the most test rows of ${escapeHtml(String(byGroup.groups_total))}.`
+        : '';
+    const blank = byGroup.rows_without_group > 0
+        ? ` ${escapeHtml(String(byGroup.rows_without_group))} test rows have a blank in the column.`
+        : '';
+    const r2 = byGroup.kind === 'regression' ? ' R² of a group is not available when the measured values of the group do not differ.' : '';
+    return `<div class="run-rows"><details class="app-details"><summary>Test scores by ${column} (${escapeHtml(String(byGroup.groups_total))} values)</summary>`
+        + `<p class="run-rows__note">The scores of the test rows of each value. A score of a few rows changes much with each row.${r2}${more}${blank}</p>`
+        + `<table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></details></div>`;
 }
 
 // The finished runs of the session in one table, newest first, for a comparison of

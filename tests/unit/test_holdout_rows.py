@@ -221,6 +221,42 @@ def test_a_time_ordered_split_gets_the_note_on_dependent_rows():
     assert hr.summarize_holdout(_regression(n=30), seed=0)["score_ranges"]["note"] is None
 
 
+def test_scores_by_group_are_the_scores_of_the_rows_of_each_value():
+    rows = _regression(n=40, seed=7)
+    names = np.array(["north"] * 20 + ["south"] * 15 + ["east"] * 2 + ["west"] * 3)
+    groups = pd.Series(names, index=rows.measured.index)
+    by_group = hr.scores_by_group(rows, groups, "area")
+    assert by_group["column"] == "area" and by_group["reason"] is None and by_group["groups_total"] == 4
+    assert [(g["group"], g["rows"]) for g in by_group["groups"]] == [
+        ("north", 20),
+        ("south", 15),
+        ("west", 3),
+        ("east", 2),
+    ]
+    truth, pred = rows.measured["y0"].to_numpy(), rows.predicted["y0"].to_numpy()
+    for group in by_group["groups"][:3]:
+        pick = names == group["group"]
+        assert group["scores"]["r2"] == pytest.approx(r2_score(truth[pick], pred[pick]))
+        assert group["scores"]["mae"] == pytest.approx(mean_absolute_error(truth[pick], pred[pick]))
+    # A value with fewer than 3 test rows is counted and not scored.
+    assert by_group["groups"][3]["scores"] is None
+    sheet = hr.holdout_sheets({"scores_by_group": by_group})["Scores by Group"]
+    assert list(sheet.columns) == ["area", "Test rows", "R²", "RMSE", "MAE"]
+    assert sheet["Test rows"].tolist() == [20, 15, 3, 2] and np.isnan(sheet["MAE"].iloc[3])
+
+
+def test_scores_by_group_count_blank_rows_and_state_when_no_value_has_three_rows():
+    rows = _classification(n=30, seed=2)
+    groups = pd.Series(["a"] * 10 + ["b"] * 10 + [None] * 10, index=rows.measured.index)
+    by_group = hr.scores_by_group(rows, groups, "site")
+    assert by_group["rows_without_group"] == 10 and by_group["groups_total"] == 2
+    truth, pred = rows.measured.iloc[:10, 0], rows.predicted.iloc[:10, 0]
+    assert by_group["groups"][0]["scores"]["accuracy"] == pytest.approx(accuracy_score(truth, pred))
+    each = hr.scores_by_group(rows, pd.Series(np.arange(30), index=rows.measured.index), "id")
+    assert "No value of 'id' has 3 test rows" in each["reason"]
+    assert hr.scores_by_group(rows, None, "site") is None
+
+
 # --- through the routes -------------------------------------------------------
 
 
@@ -317,3 +353,43 @@ def test_a_cluster_run_has_no_test_row_results_and_removes_the_earlier_file(clie
     result = _run(client, frame, [0, 1, 2], [3], "kmeans", seedValue=4)
     assert result.get("score_ranges") is None and result.get("test_rows_file") is None
     assert client.get(f"/download/{hr.TEST_ROWS_FILE}").status_code == 404
+
+
+def test_a_run_states_the_scores_of_each_value_of_the_named_column(client):
+    frame = _frame(n=200, seed=5)
+    frame["season"] = np.tile(["dry", "wet", "wet", "dry", "wet"], 40)
+    result = _run(client, frame, [0, 1, 2], [3], "Linear", seedValue=4, scoreByColumn=4)
+    by_group = result["scores_by_group"]
+    assert by_group["column"] == "season" and by_group["digits"] == 3
+    import io
+
+    rows = pd.read_csv(io.BytesIO(client.get(f"/download/{hr.TEST_ROWS_FILE}").data))
+    assert list(rows.columns[:2]) == ["File row", "season"]
+    for group in by_group["groups"]:
+        part = rows[rows["season"] == group["group"]]
+        assert group["rows"] == len(part)
+        assert group["scores"]["rmse"] == pytest.approx(
+            np.sqrt(mean_squared_error(part["Measured y"], part["Predicted y"]))
+        )
+    from openpyxl import load_workbook
+
+    book = load_workbook(io.BytesIO(client.get("/download/model_performance.xlsx").data))
+    assert [c.value for c in book["Scores by Group"][1]] == ["season", "Test rows", "R²", "RMSE", "MAE"]
+    # The column changes no score of the run.
+    plain = _run(client, frame, [0, 1, 2], [3], "Linear", seedValue=4)
+    assert plain["scores_by_group"] is None
+    assert (plain["valscore"], plain["valrmse"]) == (result["valscore"], result["valrmse"])
+
+
+def test_a_grouped_split_states_the_scores_of_the_groups_without_a_named_column(client):
+    frame = _frame(n=200, seed=3)
+    frame.insert(0, "site", np.repeat([f"S{i:02d}" for i in range(40)], 5))
+    result = _run(client, frame, [1, 2, 3], [4], "Linear", seedValue=2, splitMethod="group", splitColumn=0)
+    by_group = result["scores_by_group"]
+    assert by_group["column"] == "site"
+    assert all(g["rows"] == 5 for g in by_group["groups"])
+
+
+def test_a_column_that_the_file_does_not_have_ends_the_run_with_a_message(client):
+    result = _run(client, _frame(), [0, 1, 2], [3], "Linear", seedValue=4, scoreByColumn=40, expect_error=True)
+    assert "scoreByColumn 40 is not a column of the uploaded file" in result["error"]

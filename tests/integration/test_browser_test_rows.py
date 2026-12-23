@@ -83,3 +83,30 @@ def test_the_runs_of_the_session_are_listed_and_the_list_can_be_cleared(browser,
         assert session.errors == []
     finally:
         session.close()
+
+
+def test_a_letter_in_scores_by_group_column_gives_the_table_of_group_scores(browser, base_url):  # noqa: F811
+    session = Session(browser, base_url, intercept=False)
+    try:
+        page = session.page
+        session.upload_and_preprocess("diabetes.csv", "Numeric", "A-J", "K")
+        # The field is in the Train/Test Split panel of Model Preprocessing, behind its change link.
+        page.evaluate("() => { document.getElementById('scoreByColumn').value = 'b'; }")
+        _mode(page, "simple")
+        page.select_option("#simpleNModels", "Ridge")
+        _run(page, "#processButton", "NumericResultDiv")
+        first = "[...document.querySelectorAll('#NumericResultDiv .run-rows')][0]"
+        assert page.evaluate(f"() => {first}.querySelector('summary').textContent") == "Test scores by sex (2 values)"
+        head = page.evaluate(f"() => [...{first}.querySelectorAll('th')].map(c => c.textContent)")
+        assert head == ["sex", "Test rows", "R²", "RMSE", "MAE"]
+        rows = page.evaluate(
+            f"() => [...{first}.querySelectorAll('tbody tr')].map(r => [...r.cells].map(c => c.textContent))"
+        )
+        assert len(rows) == 2 and sum(int(r[1]) for r in rows) == 89
+        shot = os.environ.get("DIGITERRA_SCREENSHOT_DIR")
+        if shot:
+            page.evaluate(f"() => {{ {first}.querySelector('details').open = true; }}")
+            page.locator("#NumericResultDiv .run-notes").screenshot(path=os.path.join(shot, "by_group.png"))
+        assert session.errors == []
+    finally:
+        session.close()

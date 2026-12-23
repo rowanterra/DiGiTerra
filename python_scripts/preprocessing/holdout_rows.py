@@ -1,11 +1,12 @@
 """The test rows of a run: the measured value and the prediction of each row.
 
 The pipelines score a model on the test rows and return the scores. This module keeps
-the rows themselves for the length of one run, so that the run can state three more
+the rows themselves for the length of one run, so that the run can state four more
 results from them:
 
 - a range for each test score, from resampling the test rows (``score_ranges``),
 - the test rows with the largest errors (``largest_errors``),
+- the test scores of each value of one column, such as a site (``scores_by_group``),
 - a file with one line for each test row (``write_holdout_file``).
 
 A pipeline calls ``record_holdout_rows`` beside its own scoring. The training function
@@ -39,6 +40,10 @@ MIN_GROUPS_FOR_RANGE = 5
 # A resample in which a score has no value (one measured value only) is left out. A
 # range is stated when at least this share of the resamples gave a value.
 MIN_VALID_SHARE = 0.9
+# The fewest test rows of one group for which the scores of the group are stated.
+MIN_ROWS_PER_GROUP = 3
+# The most groups in the table of scores by group.
+MAX_GROUPS = 50
 # The header line of a file is row 1, and the labels count from 0.
 FILE_ROW_OFFSET = 2
 
@@ -322,6 +327,49 @@ def _sortable(column: pd.Series) -> bool:
     return all(isinstance(v, (int, np.integer)) for v in column)
 
 
+def scores_by_group(rows: HoldoutRows | None, groups: pd.Series | None, column: str | None = None) -> dict | None:
+    """The test scores of each value of one column.
+
+    A group with fewer than ``MIN_ROWS_PER_GROUP`` test rows is counted and not scored.
+    R² needs two different measured values in the group. The groups are in the order
+    of the count of test rows, largest first, and at most ``MAX_GROUPS`` are listed.
+    """
+    if rows is None or rows.n == 0 or groups is None:
+        return None
+    truth, pred, keep, n_classes = _arrays(rows)
+    names = groups.reindex(rows.measured.index)
+    blank = names.isna().to_numpy()
+    names = names.astype(str).to_numpy()
+    counts = pd.Series(names[keep & ~blank]).value_counts(sort=True)
+    listed = []
+    for name, count in counts.items():
+        entry = {"group": str(name), "rows": int(count), "scores": None}
+        if count >= MIN_ROWS_PER_GROUP:
+            pick = keep & ~blank & (names == name)
+            values = _score(rows.kind, truth[pick], pred[pick], n_classes)
+            entry["scores"] = {
+                key: (float(v) if np.isfinite(v) else None)
+                for (key, _label), v in zip(_LABELS[rows.kind], values, strict=True)
+            }
+        listed.append(entry)
+    reason = None
+    if not any(entry["scores"] for entry in listed):
+        reason = (
+            f"No value of '{column}' has {MIN_ROWS_PER_GROUP} test rows or more, so no scores by group are stated. "
+            "A column with a few different values, such as a site or a season, gives groups."
+        )
+    return {
+        "column": str(column) if column is not None else None,
+        "reason": reason,
+        "kind": rows.kind,
+        "labels": {key: label for key, label in _LABELS[rows.kind]},
+        "min_rows": MIN_ROWS_PER_GROUP,
+        "groups": listed[:MAX_GROUPS],
+        "groups_total": int(len(listed)),
+        "rows_without_group": int((keep & blank).sum()),
+    }
+
+
 TEST_ROWS_FILE = "test_row_predictions.csv"
 TIME_SPLIT_NOTE = "The rows of a time-ordered test set can depend on each other. The range is then too narrow."
 
@@ -362,13 +410,16 @@ def summarize_holdout(
     table: pd.DataFrame | None = None,
     split_method: str = "random",
     split_column: str | None = None,
+    by_column: str | None = None,
 ) -> dict:
     """The results that a run states from its test rows, as JSON values.
 
-    ``table`` is the cleaned table of the run, for the column of a grouped split.
-    Keys: ``score_ranges``, ``largest_errors``. A part that fails is None, and the run goes on.
+    ``table`` is the cleaned table of the run, for the column of a grouped split and
+    the column of the scores by group. ``by_column`` names that column. Without it the
+    column of a grouped split is used. Keys: ``score_ranges``, ``largest_errors``,
+    ``scores_by_group``. A part that fails is None, and the run goes on.
     """
-    out = {"score_ranges": None, "largest_errors": None}
+    out = {"score_ranges": None, "largest_errors": None, "scores_by_group": None}
     if rows is None:
         return out
 
@@ -390,6 +441,11 @@ def summarize_holdout(
         out["largest_errors"] = largest_errors(rows)
     except Exception as e:
         logger.warning("Largest errors not listed: %s", e)
+    try:
+        name = by_column or (split_column if split_method == "group" else None)
+        out["scores_by_group"] = scores_by_group(rows, column(name), name)
+    except Exception as e:
+        logger.warning("Scores by group not computed: %s", e)
     return out
 
 
@@ -444,6 +500,17 @@ def holdout_sheets(summary: dict, digits: int = 3) -> dict[str, pd.DataFrame]:
             sheets["Wrong Rows"] = pd.DataFrame(errors["items"]).rename(
                 columns={"file_row": "File row", "measured": "Measured class", "predicted": "Predicted class"}
             )
+    by_group = summary.get("scores_by_group")
+    if by_group and by_group.get("groups"):
+        keys = list(by_group["labels"])
+        lines = []
+        for g in by_group["groups"]:
+            line = {str(by_group.get("column") or "Group"): g["group"], "Test rows": g["rows"]}
+            for key in keys:
+                value = (g["scores"] or {}).get(key)
+                line[by_group["labels"][key]] = round(value, digits) if value is not None else None
+            lines.append(line)
+        sheets["Scores by Group"] = pd.DataFrame(lines)
     return sheets
 
 
