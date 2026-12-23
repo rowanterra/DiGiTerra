@@ -135,16 +135,28 @@ function showRunCode() {
         .find((el) => el && !el.classList.contains('hidden') && !el.closest('.hidden'));
     document.querySelectorAll('.run-code-region').forEach((old) => old.remove());
     if (!panel) return;
+    // The closed region is on the page as soon as the results are, so the text of the results
+    // does not change when the code arrives.
+    const shell = document.createElement('details');
+    shell.className = 'run-code-region';
+    const title = document.createElement('summary');
+    title.textContent = 'Code for this run';
+    shell.appendChild(title);
+    // The button that leads to Inference stays the last item of the results.
+    const forward = panel.querySelector('.results-forward');
+    if (forward) panel.insertBefore(shell, forward);
+    else panel.appendChild(shell);
     fetch(withApiRoot('/run-code'), { credentials: 'same-origin' })
         .then((response) => (response.ok ? response.json() : null))
         .then((data) => {
-            if (!data || !document.body.contains(panel)) return;
-            document.querySelectorAll('.run-code-region').forEach((old) => old.remove());
+            if (!document.body.contains(shell)) return;
+            if (!data) { shell.remove(); return; }
             const region = runCodeRegion(data);
-            // The button that leads to Inference stays the last item of the results.
-            const forward = panel.querySelector('.results-forward');
-            if (forward) panel.insertBefore(region, forward);
-            else panel.appendChild(region);
+            region.open = shell.open;
+            shell.replaceWith(region);
         })
-        .catch((error) => { console.error('Run code not loaded:', error); });
+        .catch((error) => {
+            shell.remove();
+            console.error('Run code not loaded:', error);
+        });
 }

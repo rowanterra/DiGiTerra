@@ -61,7 +61,10 @@ def test_a_failed_run_leaves_the_earlier_results_on_the_page(browser, base_url):
         _mode(page, "simple")
         page.select_option("#simpleNModels", "Linear")
         _run(page, "#processButton", "NumericResultDiv")
+        page.wait_for_selector("#NumericResultDiv .run-code-text", state="attached", timeout=30000)
         before = page.evaluate("() => document.getElementById('NumericResultDiv').innerText")
+        code = page.evaluate("() => document.querySelector('.run-code-text').textContent")
+        assert "LinearRegression(" in code
 
         page.route(
             "**/process",
@@ -73,5 +76,8 @@ def test_a_failed_run_leaves_the_earlier_results_on_the_page(browser, base_url):
         assert page.evaluate("() => document.getElementById('NumericResultDiv').innerText") == before
         assert session.visible("NumericResultDiv") == "visible"
         assert page.request.get(base_url + "/download/model_performance.xlsx").status == 200
+        # The code on the page and the file of the code are those of the earlier run.
+        assert page.evaluate("() => document.querySelector('.run-code-text').textContent") == code
+        assert page.request.get(base_url + "/download/run_code.py").text().strip() == code.strip()
     finally:
         session.close()
