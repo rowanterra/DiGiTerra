@@ -26,6 +26,24 @@ MAP_FILE = "training_feature_map.json"
 MAX_TRAINING_POINTS = 3000
 
 
+def principal_axes(Z: np.ndarray, n: int = 2) -> tuple[np.ndarray, list[float]]:
+    """First n principal axes of the standardized rows Z, and the share of variance of each axis.
+
+    The sign of an axis is set so that its largest weight is positive, so a second
+    computation on the same rows draws the same map.
+    """
+    _, s, vt = np.linalg.svd(Z, full_matrices=False)
+    components = vt[:n].copy()
+    for k in range(components.shape[0]):
+        j = int(np.argmax(np.abs(components[k])))
+        if components[k, j] < 0:
+            components[k] = -components[k]
+    variance = s**2
+    total = variance.sum()
+    ratio = (variance[:n] / total).tolist() if total > 0 else [0.0] * components.shape[0]
+    return components, ratio
+
+
 def write_training_map(X_train_raw: pd.DataFrame, y_train=None, out_dir: Path | str = ".") -> None:
     """Record a two-component PCA of the numeric training features."""
     try:
@@ -44,15 +62,7 @@ def write_training_map(X_train_raw: pd.DataFrame, y_train=None, out_dir: Path | 
         mean = X.mean()
         std = X.std(ddof=0)
         Z = ((X - mean) / std).to_numpy(dtype=float)
-        _, s, vt = np.linalg.svd(Z, full_matrices=False)
-        components = vt[:2]
-        # A fixed sign per component, so a rerun on the same data draws the same map.
-        for k in range(components.shape[0]):
-            j = int(np.argmax(np.abs(components[k])))
-            if components[k, j] < 0:
-                components[k] = -components[k]
-        variance = s**2
-        ratio = (variance[:2] / variance.sum()).tolist() if variance.sum() > 0 else [0.0, 0.0]
+        components, ratio = principal_axes(Z)
         coords = Z @ components.T
 
         target_name = None

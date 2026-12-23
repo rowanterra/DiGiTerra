@@ -1,6 +1,6 @@
 """Data exploration handlers for DiGiTerra.
 
-Auto-detect transformers, auto-detect NaN/zeros, correlation matrices, and pairplot.
+Auto-detect transformers, auto-detect NaN/zeros, correlation matrices, pairplot, and sample map.
 Invoked by app.py route handlers. Receives store and request data to avoid circular imports.
 """
 
@@ -355,3 +355,271 @@ def handle_pairplot(
         {"pairplot_image": with_prefix_fn(f"/user-visualizations/pairplot_{safe_x}_{safe_y}.png")},
         200,
     )
+
+
+SAMPLE_MAP_METHODS = ("pca", "tsne")
+SAMPLE_MAP_LOADING_ROWS = 8
+
+
+def _percent(value: float) -> str:
+    return f"{100 * value:.1f}%"
+
+
+def _count(n: int, one: str, many: str) -> str:
+    return f"{n:,} {one if n == 1 else many}"
+
+
+def handle_sample_map(
+    store: dict,
+    data: dict,
+    user_vis_dir: Path,
+    with_prefix_fn,
+):
+    """Draw the rows of the file as a PCA or t-SNE map. Return (response_dict, status_code)."""
+    from python_scripts.plotting.plot_sample_map import (
+        MAX_DRAWN_ROWS,
+        MAX_TSNE_ROWS,
+        MIN_ROWS,
+        color_values,
+        default_perplexity,
+        draw_sample_map,
+        pca_coordinates,
+        sample_map_table,
+        tsne_coordinates,
+    )
+    from python_scripts.preprocessing.holdout_rows import file_row
+
+    if not data:
+        return ({"error": "No data provided"}, 400)
+    if "data" not in store:
+        return ({"error": "No data uploaded. Upload a file first."}, 400)
+    if "colsIgnore" not in data:
+        return ({"error": "Missing required field: colsIgnore"}, 400)
+    method = str(data.get("method", "pca")).lower()
+    if method not in SAMPLE_MAP_METHODS:
+        return ({"error": "The map type must be pca or tsne."}, 400)
+    df = store["data"]
+    if data["colsIgnore"] == "all":
+        cols_names = df.columns
+    else:
+        try:
+            cols_names = df.columns[data["colsIgnore"]]
+        except (KeyError, IndexError, TypeError):
+            return ({"error": "Invalid column indices provided."}, 400)
+    color_by = data.get("colorBy")
+    color_by = None if color_by in (None, "") else str(color_by)
+    names = {str(c): c for c in df.columns}
+    if color_by is not None and color_by not in names:
+        return ({"error": f"The color column {color_by} is not in the file."}, 400)
+    # No seed: t-SNE starts from the PCA coordinates. A seed: t-SNE starts from random positions.
+    seed = None
+    if method == "tsne" and data.get("seed") not in (None, ""):
+        raw_seed = data.get("seed")
+        try:
+            if isinstance(raw_seed, bool) or float(raw_seed) != int(float(raw_seed)):
+                raise ValueError
+            seed = int(float(raw_seed))
+        except (TypeError, ValueError, OverflowError):
+            return ({"error": "The seed must be a whole number."}, 400)
+        if not 0 <= seed <= 2**32 - 1:
+            return ({"error": "The seed must be between 0 and 4294967295."}, 400)
+
+    drop_missing = data.get("dropMissing", "none")
+    impute_strategy = data.get("imputeStrategy", "none")
+    drop_zero = data.get("dropZero", "none")
+    zero_handle = data.get("zeroHandle", "drop")
+    if impute_strategy in {"0", "0.01"}:
+        impute_strategy = float(impute_strategy)
+    if isinstance(zero_handle, str) and zero_handle in {"0", "0.01"}:
+        zero_handle = float(zero_handle)
+    numeric = df[cols_names].select_dtypes(include="number")
+    # The color column does not enter the map, so the map shows whether the other
+    # columns separate the values of the color column.
+    map_columns = [c for c in numeric.columns if color_by is None or str(c) != color_by]
+    if len(map_columns) < 2:
+        return ({"error": "The map needs 2 or more numeric columns. The color column is not a map column."}, 400)
+    # No target columns: preprocess_data does not fill a target, and the map has none.
+    cleaned = preprocess_data(
+        df=numeric[map_columns],
+        target_cols=[],
+        indicator_cols=map_columns,
+        drop_missing=drop_missing,
+        impute_strategy=impute_strategy,
+        drop_zero=drop_zero,
+        zero_handle=zero_handle,
+    )
+    Z, info = sample_map_table(cleaned, map_columns)
+    if Z.shape[1] < 2:
+        return ({"error": "The map needs 2 or more numeric columns with more than one value."}, 400)
+    if len(Z) < MIN_ROWS:
+        return ({"error": f"The map needs {MIN_ROWS} or more rows without a blank in the map columns."}, 400)
+
+    n_complete = len(Z)
+    sampled = False
+    text = []
+    user_vis_dir.mkdir(parents=True, exist_ok=True)
+    result = {"method": method, "seed": seed}
+    if method == "pca":
+        coords, ratio, components = pca_coordinates(Z)
+        x_label = f"PC1 ({_percent(ratio[0])} of variance)"
+        y_label = f"PC2 ({_percent(ratio[1])} of variance)"
+        title = (
+            f"PCA map of {_count(len(Z), 'sample', 'samples')}\n"
+            f"Principal components of {Z.shape[1]} standardized numeric columns"
+        )
+        together = ratio[0] + ratio[1]
+        loadings = pd.DataFrame({"column": info["columns"], "PC1": components[0], "PC2": components[1]})
+        order = loadings[["PC1", "PC2"]].abs().max(axis=1).sort_values(ascending=False, kind="stable").index
+        loadings = loadings.loc[order].reset_index(drop=True)
+        text_cells_as_text(loadings).to_csv(user_vis_dir / "sample_map_pca_weights.csv", index=False)
+        shown = loadings.head(SAMPLE_MAP_LOADING_ROWS)
+        result["pca"] = {
+            "explained": [float(ratio[0]), float(ratio[1])],
+            "together": float(together),
+            "weights": [
+                {"column": str(r.column), "pc1": round(float(r.PC1), 3), "pc2": round(float(r.PC2), 3)}
+                for r in shown.itertuples()
+            ],
+            "weights_total": int(len(loadings)),
+            "weights_file": "sample_map_pca_weights.csv",
+        }
+        text.append(
+            f"The map shows {_count(len(Z), 'sample', 'samples')} on the first two principal components "
+            f"of {Z.shape[1]} standardized numeric columns."
+        )
+        text.append(
+            f"PC1 has {_percent(ratio[0])} of the variance and PC2 has {_percent(ratio[1])}. "
+            f"The two axes together have {_percent(together)}."
+        )
+        if together < 0.5:
+            text.append(
+                "The two axes show less than half of the variance. "
+                "Samples that are close on the map can differ in the other directions."
+            )
+        text.append(
+            "The table lists the weight of each column on each axis. "
+            "A column with a large positive or negative weight moves a sample far along that axis."
+        )
+        perplexity = None
+    else:
+        if len(Z) > MAX_TSNE_ROWS:
+            pick = np.sort(np.random.default_rng(seed or 0).choice(len(Z), MAX_TSNE_ROWS, replace=False))
+            Z = Z.iloc[pick]
+            sampled = True
+        raw = data.get("perplexity")
+        if raw in (None, ""):
+            perplexity = default_perplexity(len(Z))
+        else:
+            try:
+                perplexity = float(raw)
+            except (TypeError, ValueError):
+                return ({"error": "The perplexity must be a number."}, 400)
+            if not np.isfinite(perplexity) or perplexity < 1 or perplexity >= len(Z):
+                return (
+                    {
+                        "error": f"The perplexity must be 1 or more and less than the number of samples "
+                        f"on the map ({len(Z):,})."
+                    },
+                    400,
+                )
+        try:
+            coords, kl = tsne_coordinates(Z, perplexity, seed)
+        except Exception as e:
+            logger.error("t-SNE map failed: %s", e, exc_info=True)
+            return ({"error": f"The t-SNE map was not computed: {e}"}, 500)
+        x_label, y_label = "t-SNE 1", "t-SNE 2"
+        start = "start from PCA" if seed is None else f"random start with seed {seed}"
+        title = (
+            f"t-SNE map of {_count(len(Z), 'sample', 'samples')} from {Z.shape[1]} standardized numeric columns\n"
+            f"Perplexity {perplexity:g}, {start}"
+        )
+        result["tsne"] = {
+            "perplexity": float(perplexity),
+            "start": "pca" if seed is None else "random",
+            "kl_divergence": kl,
+            "rows": int(len(Z)),
+        }
+        text.append(
+            f"The map shows {_count(len(Z), 'sample', 'samples')} from {Z.shape[1]} standardized numeric columns, "
+            f"with perplexity {perplexity:g}."
+        )
+        if seed is None:
+            text.append("t-SNE started from the PCA map, so the same data and perplexity draw the same map.")
+        else:
+            text.append(f"t-SNE started from random positions with seed {seed}.")
+        if sampled:
+            text.append(f"The map uses {MAX_TSNE_ROWS:,} of {n_complete:,} samples, selected at random.")
+        text.append("Samples that are close on the map have similar values in the map columns.")
+        text.append("The distance between two groups and the size of a group have no meaning on a t-SNE map.")
+        text.append(
+            "The map changes with the perplexity and with a seed. "
+            "A group that stays together for several values is more likely a property of the data."
+        )
+        text.append("The axes have no units, so the map has no tick values.")
+
+    color_kind, color, color_note = "none", None, ""
+    if color_by is not None:
+        color_kind, color, reason = color_values(df[names[color_by]].reindex(Z.index))
+        if color_kind == "none":
+            color = None
+            color_note = f"The column {color_by} {reason}. The map has no color."
+        else:
+            text.append(f"The color column {color_by} is not a map column.")
+            blank = int(color.isna().sum())
+            if blank:
+                text.append(f"{_count(blank, 'sample has', 'samples have')} no value in {color_by} and are gray.")
+    if color_note:
+        text.append(color_note)
+    left_out = int(len(df) - n_complete)
+    if left_out:
+        text.append(
+            f"{_count(left_out, 'row is', 'rows are')} not on the map because of a blank in a map column "
+            f"or the settings under Blanks and zeros."
+        )
+    if info["constant_columns"]:
+        text.append(
+            f"{_count(len(info['constant_columns']), 'column has', 'columns have')} one value and "
+            f"{'is' if len(info['constant_columns']) == 1 else 'are'} not on the map: "
+            f"{', '.join(info['constant_columns'][:10])}."
+        )
+    if len(Z) > MAX_DRAWN_ROWS:
+        text.append(f"The figure draws {MAX_DRAWN_ROWS:,} samples selected at random. The file of coordinates has all.")
+
+    image_name = f"sample_map_{method}.png"
+    draw_sample_map(
+        coords,
+        user_vis_dir / image_name,
+        title,
+        x_label,
+        y_label,
+        color_kind=color_kind,
+        color=color,
+        color_name=color_by or "",
+        hide_ticks=method == "tsne",
+        seed=seed or 0,
+    )
+    axis = ("PC1", "PC2") if method == "pca" else ("tSNE1", "tSNE2")
+    table = pd.DataFrame({"File row": [file_row(label) for label in Z.index]})
+    table[axis[0]] = coords[:, 0]
+    table[axis[1]] = coords[:, 1]
+    if color_by is not None:
+        table[color_by] = df[names[color_by]].reindex(Z.index).to_numpy()
+    coordinates_name = f"sample_map_{method}_coordinates.csv"
+    text_cells_as_text(table).to_csv(user_vis_dir / coordinates_name, index=False)
+
+    result.update(
+        {
+            "image": with_prefix_fn(f"/user-visualizations/{image_name}"),
+            "image_file": image_name,
+            "coordinates_file": coordinates_name,
+            "rows": int(len(Z)),
+            "rows_complete": int(n_complete),
+            "rows_left_out": left_out,
+            "columns": info["columns"],
+            "constant_columns": info["constant_columns"],
+            "color_by": color_by if color_kind != "none" else None,
+            "color_kind": color_kind,
+            "text": text,
+        }
+    )
+    return (result, 200)

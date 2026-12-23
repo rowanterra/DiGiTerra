@@ -13,6 +13,7 @@ const FILES = [
   'init.js',
   'core.js',
   'upload.js',
+  'sample_map.js',
   'preprocess.js',
   'modeling.js',
   'narrative.js',

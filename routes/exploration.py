@@ -1,4 +1,4 @@
-"""Data exploration: auto-detect, correlation matrices, pairplot."""
+"""Data exploration: auto-detect, correlation matrices, pairplot, sample map."""
 
 from flask import Blueprint, jsonify, request
 
@@ -9,6 +9,7 @@ from python_scripts.app_exploration import (
     handle_auto_detect_transformers,
     handle_corr,
     handle_pairplot,
+    handle_sample_map,
 )
 
 bp = Blueprint("exploration", __name__)
@@ -47,4 +48,13 @@ def pairplot():
     store = get_session_storage()
     data = request.json or {}
     result, status = handle_pairplot(store, data, ensure_user_vis_dir(), with_prefix)
+    return jsonify(result), status
+
+
+@bp.route("/sample-map", methods=["POST"])
+def sample_map():
+    """Draw the rows of the file as a PCA or t-SNE map."""
+    store = get_session_storage()
+    data = request.json or {}
+    result, status = handle_sample_map(store, data, ensure_user_vis_dir(), with_prefix)
     return jsonify(result), status

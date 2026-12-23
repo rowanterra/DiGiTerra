@@ -38,6 +38,7 @@ STE_JS = (
     "static/js/app.js",
     "static/js/core.js",
     "static/js/upload.js",
+    "static/js/sample_map.js",
     "static/js/preprocess.js",
     "static/js/modeling.js",
     "static/js/narrative.js",

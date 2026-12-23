@@ -277,6 +277,7 @@ corrForm.addEventListener('submit', async(e) => {
                     <img id="pairplotImage" src="${withCacheBust(pairplotImage)}" alt="Pairplot preview">
                 </div>
             </div>
+            ${sampleMapPanelHtml()}
             <div class="exploration-table">
                 <h3 style="display: inline-block; margin-right: 12px; margin-bottom: 8px;">Descriptive Statistics</h3>
                 ${statsRows.length > 5 ? '<span style="color: #666; font-size: 0.9rem; font-weight: normal;">Scroll to see more rows</span>' : ''}
@@ -292,6 +293,8 @@ corrForm.addEventListener('submit', async(e) => {
                 matrixImage.src = withCacheBust(correlationImages[selectedKey])
             })
         }
+
+        initSampleMap(requestData)
 
         const pairplotXSelect = document.getElementById('pairplotXSelect')
         const pairplotYSelect = document.getElementById('pairplotYSelect')

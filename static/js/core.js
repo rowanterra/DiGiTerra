@@ -2090,7 +2090,7 @@ document.addEventListener('DOMContentLoaded', () => {
 // Graphics open large inside the app window. Each result, exploration and inference
 // graphic gets a corner button; the viewer shows the graphic's current image at up
 // to 90 percent of the window and closes on Esc, the close button or a click outside.
-const EXPANDABLE_GRAPHIC_SELECTOR = 'img.result-graphic, #correlationMatrixImage, #pairplotImage, #inferenceGraphic';
+const EXPANDABLE_GRAPHIC_SELECTOR = 'img.result-graphic, #correlationMatrixImage, #pairplotImage, #sampleMapImage, #inferenceGraphic';
 function graphicViewer() {
     let viewer = document.getElementById('graphicViewer');
     if (viewer) return viewer;

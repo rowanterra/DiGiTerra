@@ -155,7 +155,7 @@
 
                     <h4>2. Explore the data</h4>
                     <p class="doc-step">Click <strong>Data Exploration</strong> in the rail, then <strong>Evaluate</strong>.</p>
-                    <p class="doc-note">A correlation heat map and summary statistics appear for the four measurements.</p>
+                    <p class="doc-note">A correlation heat map and summary statistics appear for the four measurements. The sample map below the two figures draws each penguin as a point. With <strong>Color by</strong> set to species, the Gentoo penguins are a separate group.</p>
 
                     <h4>3. Review preprocessing</h4>
                     <p class="doc-step">Click <strong>Model Preprocessing</strong> in the rail.</p>
@@ -168,6 +168,18 @@
                     <h4>5. Predict on new rows</h4>
                     <p class="doc-step">Click <strong>Continue to Inference on New Data</strong>, then <strong>Use the Example Rows</strong>.</p>
                     <p class="doc-note">DiGiTerra predicts a species for 22 synthetic rows and reports how many rows the novelty detector marks as unusual.</p>
+
+                    <h4>Sample map</h4>
+                    <p class="doc-note">The sample map of Data Exploration draws the rows of the file as points in two dimensions, from the numeric columns in <strong>Columns to explore</strong>. Each column is standardized first. Rows with a blank in a map column are left out, and the map states the count.</p>
+                    <ul class="doc-list">
+                        <li><strong>PCA</strong> draws the two directions with the largest variance. The axis labels state the share of variance of each axis. The table states the weight of each column on each axis.</li>
+                        <li><strong>t-SNE</strong> keeps similar samples together. The distance between two groups and the size of a group have no meaning on a t-SNE map.</li>
+                        <li>A t-SNE map changes with the <strong>Perplexity</strong>. With an empty <strong>Seed</strong>, t-SNE starts from the PCA map and the same data draws the same map. A seed starts t-SNE from random positions.</li>
+                        <li>A group that stays together for several perplexity values and seeds is more likely a property of the data.</li>
+                        <li><strong>Color by</strong> colors the points by one column of the file. The color column is left out of the map columns. A text column with more than 20 values draws no color.</li>
+                        <li>t-SNE uses at most 5,000 rows, selected at random from a larger file.</li>
+                        <li><strong>Map PNG</strong>, <strong>Coordinates CSV</strong>, and <strong>Weights CSV</strong> save the figure, the coordinates by file row, and the PCA weights.</li>
+                    </ul>
 
                     <h4>Share a model</h4>
                     <p class="doc-note">A trained model goes to another person as one file. The person opens the file in a copy of DiGiTerra and predicts on new rows. The model development data is not needed and is not in the file.</p>
@@ -545,7 +557,7 @@
                             </div>
                             <details class="app-details">
                                 <summary>Blanks and zeros</summary>
-                                <p class="field-note">Cleaned before the correlation or pairplot.</p>
+                                <p class="field-note">Cleaned before the correlation, pairplot, or sample map.</p>
                                 <div class="scaling-container">
                                     <label for="exploreDropMissing">Handle missing values in:</label>
                                     <select name="exploreDropMissing" id="exploreDropMissing">
@@ -6147,10 +6159,11 @@
         window.STATIC_ROOT = "{{ static_root }}";
     </script>
     {% if use_js_bundle %}
-    <script src="{{ static_root }}/js/app.bundle.js?v=9"></script>
+    <script src="{{ static_root }}/js/app.bundle.js?v=10"></script>
     {% else %}
     <script src="{{ static_root }}/js/core.js?v=6"></script>
-    <script src="{{ static_root }}/js/upload.js?v=6"></script>
+    <script src="{{ static_root }}/js/upload.js?v=7"></script>
+    <script src="{{ static_root }}/js/sample_map.js?v=1"></script>
     <script src="{{ static_root }}/js/preprocess.js?v=6"></script>
     <script src="{{ static_root }}/js/modeling.js?v=6"></script>
     <script src="{{ static_root }}/js/narrative.js?v=5"></script>
