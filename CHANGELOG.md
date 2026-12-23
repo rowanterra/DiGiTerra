@@ -18,6 +18,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Scores by Group Column on Model Preprocessing. With a column letter in the field, the result states the test scores of each value of that column, such as each site. A value with fewer than 3 test rows is counted and not scored. With a Group Column and an empty field, the scores are stated for the groups. The request field is `scoreByColumn`, and the workbook has the table on the Scores by Group sheet.
 - A table of the finished runs of the session on the results page, with the model, the scores, the range of the first score, the seed, and the main settings. `run_history.csv` has one line for each run with every setting. `GET /run-history` returns the list, and `POST /run-history/clear` empties the list.
 - `test_row_predictions.csv`, a file with the measured value, the prediction, and the error of every test row. The results page and the guided page link the file.
+- Learning Curve on Model Preprocessing draws the cross-validated score against the number of training rows, from the training rows of the run alone. The result states the values of the last sizes and the number of folds in which the score rose. The values are on the Learning Curve sheet of the workbook.
 
 ### Fixed
 

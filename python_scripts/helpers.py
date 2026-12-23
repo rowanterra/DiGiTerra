@@ -910,6 +910,48 @@ def write_cross_validation_results(
     return file_path
 
 
+def cross_validation_pipeline(
+    X_raw: pd.DataFrame,
+    model,
+    scaler: str,
+    useTransformer: str,
+    transformer_cols,
+    problem_type: str,
+    y_scaler_type: str = "none",
+    nan_strategy=None,
+) -> Pipeline:
+    """An unfitted pipeline with the choices of the run: text columns, fill, scaler, model, target transform.
+
+    Cross-validation and the learning curve fit this pipeline inside each fold, so
+    the fill and the scaler are fitted on the training part of the fold alone.
+    """
+    numeric_cols = X_raw.select_dtypes(include=np.number).columns.tolist()
+    categorical_cols = []
+    if useTransformer == "Yes" and transformer_cols is not None:
+        categorical_cols = [c for c in transformer_cols if c in X_raw.columns]
+        numeric_cols = [c for c in numeric_cols if c not in categorical_cols]
+
+    preprocessor = make_preprocessor(numeric_cols=numeric_cols, categorical_cols=categorical_cols, cat_mode="onehot")
+    steps = [("preprocess", preprocessor)]
+    if nan_strategy:
+        from sklearn.impute import SimpleImputer
+
+        steps.append(("impute", SimpleImputer(strategy="most_frequent" if nan_strategy == "mode" else nan_strategy)))
+    scaler_obj = _get_scaler(scaler)
+    if scaler_obj is not None:
+        steps.append(("scaler", scaler_obj))
+
+    estimator = clone(model)
+    # Every regression run gets the target transform of the run, with one target or several.
+    if problem_type == "regression" and y_scaler_type and y_scaler_type.lower() != "none":
+        y_scaler = _get_scaler(y_scaler_type)
+        if y_scaler is not None:
+            estimator = TransformedTargetRegressor(regressor=estimator, transformer=y_scaler)
+
+    steps.append(("model", estimator))
+    return Pipeline(steps)
+
+
 def run_cross_validation(
     df: pd.DataFrame,
     indicator_names,
@@ -964,31 +1006,9 @@ def run_cross_validation(
     if problem_type == "classification" and y_raw.shape[1] != 1:
         return None, None
 
-    numeric_cols = X_raw.select_dtypes(include=np.number).columns.tolist()
-    categorical_cols = []
-    if useTransformer == "Yes" and transformer_cols is not None:
-        categorical_cols = [c for c in transformer_cols if c in X_raw.columns]
-        numeric_cols = [c for c in numeric_cols if c not in categorical_cols]
-
-    preprocessor = make_preprocessor(numeric_cols=numeric_cols, categorical_cols=categorical_cols, cat_mode="onehot")
-    steps = [("preprocess", preprocessor)]
-    if nan_strategy:
-        from sklearn.impute import SimpleImputer
-
-        steps.append(("impute", SimpleImputer(strategy="most_frequent" if nan_strategy == "mode" else nan_strategy)))
-    scaler_obj = _get_scaler(scaler)
-    if scaler_obj is not None:
-        steps.append(("scaler", scaler_obj))
-
-    estimator = clone(model)
-    # Every regression run gets the target transform of the run, with one target or several.
-    if problem_type == "regression" and y_scaler_type and y_scaler_type.lower() != "none":
-        y_scaler = _get_scaler(y_scaler_type)
-        if y_scaler is not None:
-            estimator = TransformedTargetRegressor(regressor=estimator, transformer=y_scaler)
-
-    steps.append(("model", estimator))
-    pipeline = Pipeline(steps)
+    pipeline = cross_validation_pipeline(
+        X_raw, model, scaler, useTransformer, transformer_cols, problem_type, y_scaler_type, nan_strategy
+    )
 
     folds = cv_folds if cv_folds and cv_folds >= 2 else 5
     groups = None

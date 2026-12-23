@@ -1693,7 +1693,8 @@ const SETTING_GROUPS = [
         const groupText = group ? ` All rows of one group in column ${group} stay on one side.` : '';
         const by = ((document.getElementById('scoreByColumn') || {}).value || '').trim().toUpperCase();
         const byText = by ? ` The results state the test scores of each value of column ${by}.` : '';
-        return `${train} percent of the rows train the model and ${100 - train} percent form the test set.${groupText}${byText} ${seedText}`;
+        const curveText = (document.getElementById('learningCurve') || {}).checked ? ' The run draws a learning curve.' : '';
+        return `${train} percent of the rows train the model and ${100 - train} percent form the test set.${groupText}${byText}${curveText} ${seedText}`;
     } },
 ];
 

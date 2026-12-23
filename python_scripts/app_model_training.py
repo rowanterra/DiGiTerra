@@ -47,6 +47,14 @@ from python_scripts.preprocessing.holdout_rows import (
     summarize_holdout,
     write_holdout_file,
 )
+from python_scripts.preprocessing.learning_curve import (
+    CURVE_FILE,
+    curve_sheet,
+    curve_text,
+    learning_curve_values,
+    plot_curve,
+)
+from python_scripts.preprocessing.learning_curve import wanted as curve_wanted
 from python_scripts.preprocessing.progress_tracker import STOPPED_MESSAGE, RunCancelled, get_tracker, set_result
 from python_scripts.preprocessing.repairs import start_repairs
 from python_scripts.preprocessing.split_fill import FillPlan, reset_fill_plan, set_fill_plan
@@ -722,6 +730,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     f"scoreByColumn {score_by_raw!r} is not a column of the uploaded file. "
                     "Correct the column of Scores by Group, or leave the field empty, then train again."
                 )
+
+        # A learning curve is drawn when the request asks for one. The curve changes no other part of the run.
+        draw_learning_curve = curve_wanted(data.get("learningCurve", False))
 
         if seed is not None:  # if user gives seed add to storage
             store["seed"] = seed
@@ -1538,9 +1549,52 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 result["test_rows_file"] = TEST_ROWS_FILE
             except Exception as rows_err:
                 logger.warning("Test row file not written (model results unchanged): %s", rows_err)
+            curve = None
+            if draw_learning_curve:
+                try:
+
+                    def _curve_step(done, total):
+                        tracker.update_stage(
+                            "visualization", "in_progress", 90, f"Learning curve: size {done + 1} of {total}"
+                        )
+
+                    curve = learning_curve_values(
+                        df=df,
+                        train_labels=df.index.difference(holdout.measured.index),
+                        indicator_names=indicator_names,
+                        predictor_names=predictor_names,
+                        model=storedModel,
+                        scaler="minmax_clip"
+                        if modelName == "CategoricalNB_classifier" and scaler != "none"
+                        else scaler,
+                        useTransformer=useTransformer,
+                        transformer_cols=transformer_names,
+                        seed=seed,
+                        problem_type=problem_type,
+                        y_scaler_type=y_scaler_kind if problem_type == "regression" else "none",
+                        fill_plan=fill_plan,
+                        split_plan=split_plan,
+                        on_step=_curve_step,
+                    )
+                    curve["digits"] = sigfig
+                    curve["text"] = curve_text(curve, sigfig)
+                    if curve["points"]:
+                        from python_scripts.preprocessing.model_comparison import label as _model_label
+
+                        plot_curve(curve, _config.VIS_DIR / CURVE_FILE, _model_label(modelName))
+                        curve["file"] = CURVE_FILE
+                    result["learning_curve"] = curve
+                except Exception as curve_err:
+                    logger.warning("Learning curve not drawn (model results unchanged): %s", curve_err, exc_info=True)
+                    curve = {
+                        "points": [],
+                        "reason": "The learning curve was not drawn, because one fit of the curve failed.",
+                    }
+                    curve["text"] = curve["reason"]
+                    result["learning_curve"] = curve
             workbook_path = _config.VIS_DIR / "model_performance.xlsx"
             if workbook_path.is_file():
-                add_sheets(workbook_path, holdout_sheets(summary, sigfig))
+                add_sheets(workbook_path, {**holdout_sheets(summary, sigfig), **curve_sheet(curve, sigfig)})
                 fit_xlsx_column_widths(workbook_path)
 
         result["split_note"] = split_plan.note

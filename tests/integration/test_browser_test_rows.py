@@ -110,3 +110,38 @@ def test_a_letter_in_scores_by_group_column_gives_the_table_of_group_scores(brow
         assert session.errors == []
     finally:
         session.close()
+
+
+def test_the_learning_curve_field_draws_the_figure_on_the_results_page(browser, base_url):  # noqa: F811
+    session = Session(browser, base_url, intercept=False)
+    try:
+        page = session.page
+        session.upload_and_preprocess("diabetes.csv", "Numeric", "A-J", "K")
+        # The field sits behind the "change" link of the split, so the test sets the value directly.
+        page.evaluate("() => { document.getElementById('learningCurve').checked = true; }")
+        _mode(page, "simple")
+        page.select_option("#simpleNModels", "Ridge")
+        with page.expect_request(lambda r: r.url.endswith("/process")) as sent:
+            _run(page, "#processButton", "NumericResultDiv")
+        assert sent.value.post_data_json["learningCurve"] is True
+        summary = page.evaluate("() => document.querySelector('#NumericResultDiv .run-summary').innerText")
+        assert "Learning curve" in summary
+        # 353 training rows of the run, and four of five folds of them at the largest size.
+        assert "With 282 training rows the cross-validated R² is" in summary
+        rows = page.evaluate(
+            "() => [...document.querySelectorAll('#NumericResultDiv .learning-curve tbody tr')]"
+            ".map(r => [...r.cells].map(c => c.textContent))"
+        )
+        assert [r[0] for r in rows] == ["56", "112", "169", "225", "282"]
+        page.evaluate("() => { document.querySelector('#NumericResultDiv .learning-curve details').open = true; }")
+        page.wait_for_function(
+            "() => { const i = document.querySelector('#NumericResultDiv .learning-curve__figure');"
+            " return i && i.complete && i.naturalWidth > 300; }",
+            timeout=30000,
+        )
+        shot = os.environ.get("DIGITERRA_SCREENSHOT_DIR")
+        if shot:
+            page.locator("#NumericResultDiv .learning-curve").screenshot(path=os.path.join(shot, "learning_curve.png"))
+        assert session.errors == []
+    finally:
+        session.close()

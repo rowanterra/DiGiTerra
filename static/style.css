@@ -6121,6 +6121,8 @@ body.dark-mode .run-note.check-fail { border-left-color: #e07a68; }
 .run-rows__table--text td { text-align: left; vertical-align: top; }
 .run-rows__current td { font-weight: 600; }
 .run-rows__nowrap { white-space: nowrap; }
+.learning-curve__figure { display: block; max-width: min(100%, 640px); height: auto; margin: 6px 0; }
+.learning-curve-check { margin: 0; font-weight: 400; }
 .run-history__clear {
     margin-left: 12px; padding: 2px 10px; font-size: 0.9em; cursor: pointer;
     background: transparent; color: var(--app-muted); border: 1px solid var(--app-border); border-radius: 4px;

@@ -2184,6 +2184,7 @@ processForm.addEventListener('submit', async (e) => {
         splitMethod: splitMethod,
         splitColumn: splitColumn,
         scoreByColumn: readColumnLetter('scoreByColumn'),
+        learningCurve: !!(document.getElementById('learningCurve') || {}).checked,
         allowUnsafe: allowUnsafe,
         allowUnsafeReason: allowUnsafeReason,
         stratifyBool: stratifyBool,
@@ -2828,11 +2829,35 @@ function renderRunNotes(data) {
     if (ranges) {
         row('Score ranges', scoreRangesHtml(ranges));
     }
+    const curve = data && data.learning_curve;
+    if (curve && curve.text) {
+        row('Learning curve', escapeHtml(String(curve.text)));
+    }
     const list = rows.length ? `<dl class="run-summary">${rows.join('')}</dl>` : '';
-    const details = scoresByGroupHtml(data && data.scores_by_group)
+    const details = learningCurveHtml(curve)
+        + scoresByGroupHtml(data && data.scores_by_group)
         + largestErrorsHtml(data && data.largest_errors, data && data.test_rows_file)
         + runHistoryHtml(data && data.run_history, data && data.run_history_file);
     return (boxes.length || list || details) ? `<div class="run-notes">${boxes.join('')}${list}${details}</div>` : '';
+}
+
+// The learning curve of the run: the figure and the value at each size, in a block that opens on a click.
+function learningCurveHtml(curve) {
+    const points = curve && Array.isArray(curve.points) ? curve.points : [];
+    if (!curve || !curve.file || points.length === 0) return '';
+    const label = escapeHtml(String(curve.score_label || 'score'));
+    const num = (v) => `<td>${escapeHtml(fixedDigits(v, curve.digits))}</td>`;
+    const body = points.map(p => `<tr><td>${escapeHtml(String(p.rows))}</td>${num(p.validation)}${num(p.low)}${num(p.high)}${num(p.training)}</tr>`).join('');
+    const head = ['Training rows', `Validation ${label} (mean of ${escapeHtml(String(curve.folds))} folds)`, 'Lowest fold', 'Highest fold', `Training ${label}`]
+        .map(h => `<th scope="col">${h}</th>`).join('');
+    const grouped = curve.unit === 'groups' ? ` Each group of column ${escapeHtml(String(curve.group_column))} stays in one fold.` : '';
+    const skipped = curve.skipped > 0 ? ` ${escapeHtml(String(curve.skipped))} of the smaller sizes are left out, because the model did not fit there.` : '';
+    const src = withApiRoot(`/user-visualizations/${encodeURIComponent(curve.file)}?t=${Date.now()}`);
+    return `<div class="run-rows learning-curve"><details class="app-details"><summary>Learning curve (figure and values)</summary>`
+        + `<p class="run-rows__note">The curve uses the training rows of the run alone. Each fold leaves out the same rows at every size.${grouped}${skipped} Feature selection, outlier handling, and a hyperparameter search are not repeated inside the folds.</p>`
+        + `<img class="learning-curve__figure" src="${src}" alt="Learning curve: ${label} against the number of training rows">`
+        + `<table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`
+        + `<p class="run-rows__file">${sessionFileLink(curve.file, 'Download the figure (PNG)')}</p></details></div>`;
 }
 
 // The test scores of each value of one column, in a table that opens on a click.
