@@ -151,6 +151,28 @@ The key of an installation is a secret, so a second installation cannot check th
 
 `POST /inspect-bundle` answers with the summary of the run record. The route checks the zip directory against the limits above and reads `manifest.json` as JSON. The route does not read `model.skops`. The page writes each value of the record as text.
 
+#### The sender signature
+
+The secret key of an installation proves nothing to a second installation. A shared file therefore also contains a sender block: an Ed25519 public key, a name, and a signature of the run record (`python_scripts/reporting/sender_identity.py`, with the `cryptography` package). The record contains the SHA-256 hash of the model, so the signature covers the model. The private key is `sender_identity.key` in the application support folder, with owner-only permissions. The sender code is 20 hexadecimal characters of the SHA-256 hash of the public key.
+
+The check reports one of these states in the summary of a file:
+
+- `trusted`: the signature verifies, and the key is on the trusted list of this installation (`trusted_senders.json`). The summary states the name from the list.
+- `unknown`: the signature verifies, and the key is not on the list. The record and the model are unchanged since the holder of the key wrote the file. The name in the file is a statement of the file.
+- `own`: the signature verifies with the key of this installation.
+- `invalid`: the file has a sender block, and the signature does not verify. `POST /import-bundle` refuses the file.
+- `none`: the file has no sender block. A Model ZIP and a file of version 0.3.0 have none.
+- `unavailable`: the `cryptography` package is not installed. A file is then written with no sender block.
+
+`POST /trust-sender` adds the key of an uploaded file to the list after the signature verifies. The person compares the sender code with the sender by phone or in person before the request. The route cannot check that step.
+
+Limits of the check:
+
+- The signature does not make the load safer. The allowed-types list and the check of the index arrays protect the load, for each state.
+- A file with the state `unknown` or `none` still opens after the person clicks Open This Model. A person who removes the sender block can change the file, and the summary then reports `none`, not `invalid`.
+- The check does not show who has a key. A person who trusts a key without the comparison of the codes can trust the wrong sender.
+- The private key and the trusted list belong to the installation, not to a session. On a server, each user shares the two files, and the routes for the list answer only where `DIGITERRA_ALLOW_OTHER_BUNDLES` is set.
+
 A bundle of another installation is read under these rules:
 
 - The format is `digiterra-bundle/3` and the model file is `model.skops`. A bundle with `model.joblib` is refused, also where `DIGITERRA_ALLOW_LEGACY_PICKLE` is set.

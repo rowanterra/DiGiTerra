@@ -27,7 +27,10 @@ The handlers in `core/errors.py` produce this shape for `ApiError`, `RequestEnti
 | `POST /inspect-bundle` | `{ "summary": {...}, "other_allowed": bool }` from the run record of the uploaded model file | `{ "error": "..." }` |
 | `POST /import-bundle` | `{ "model", "data", "created_at", "package_drift", "origin", "summary", "note" }` | `{ "error": "..." }` |
 | `GET /loaded-model` | `{ "has_model": bool, "loaded": bool, "summary": {...} }` | none |
-| `GET /share-info` | `{ "model", "file_name", "training_rows_in_model", "training_rows", "reveals", "plots_available" }` | `{ "error": "..." }` |
+| `GET /share-info` | `{ "model", "file_name", "training_rows_in_model", "training_rows", "reveals", "plots_available", "sender_code" }` | `{ "error": "..." }` |
+| `POST /trust-sender` (form: `bundle`, `name`) | `{ "summary", "other_allowed" }`, with `summary.sender.state` equal to `trusted` | `{ "error": "..." }` |
+| `GET /trusted-senders` | `{ "senders": [{ "code", "name", "added" }] }` | none |
+| `POST /forget-sender` (JSON: `code`) | `{ "removed": true }` | `{ "error": "..." }` |
 | `GET /model-template.csv` | CSV with the feature names as the header row | `{ "error": "..." }` |
 
 The request and response fields are defined in the handlers under `routes/` (`upload.py`, `preprocess.py`, `modeling.py`, `prediction.py`).

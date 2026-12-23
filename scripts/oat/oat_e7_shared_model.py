@@ -3,7 +3,7 @@
 Purpose: show that a shared model predicts in a second installation as it predicts for its sender,
 which items of the share step leave the predictions unchanged, and which files are refused.
 Input: none. The script writes the base file from the E3 table (numpy seed 20261221).
-Test: the plan is scripts/oat/E7_PLAN.txt. Three base runs, ten cases, four refusals, one negative control.
+Test: the plan is scripts/oat/E7_PLAN.txt. Three base runs, twelve cases, five refusals, one negative control.
 Output: <out>/cases/<case>/ with every response and file, design.csv, values.csv, comparison.csv,
 env.json, NOTEBOOK.txt, RESULT_<date>.txt.
 Run: python scripts/oat/oat_e7_shared_model.py --out <folder>   (about 5 minutes)
@@ -45,7 +45,17 @@ DESIGN = [
     ("c031_extra_column", "same", "columns of the new rows", "a, b, c", "a, b, c, extra", {"rows": "extra"}),
     ("c040_random_forest", "model", "model", "Linear", "RF", {"model": "RF"}),
     ("c041_svm", "model", "model", "Linear", "SVM", {"model": "SVM"}),
+    ("c013_sender_name", "same", "sender name in the share request", "none", "Field lab", {"sender_name": "Field lab"}),
+    ("c021_sender_trusted", "same", "trusted list of the recipient", "empty", "sender added", {"trust": True}),
     ("c050_byte_changed", "refuse", "model.skops in the zip", "as written", "one byte appended", {"file": "byte"}),
+    (
+        "c054_record_changed",
+        "refuse",
+        "metrics.valscore in the record",
+        "as written",
+        "0.99",
+        {"file": "record"},
+    ),
     ("c051_no_accept", "refuse", "accept_other in the import", "sent", "not sent", {"accept": False}),
     ("c052_column_missing", "refuse", "columns of the new rows", "a, b, c", "a, c", {"rows": "missing"}),
     ("c053_text_cell", "refuse", "cell a of new row 2", "1.5", "heavy", {"rows": "text"}),
@@ -79,6 +89,29 @@ def change_model_member(data: bytes) -> bytes:
             payload = src.read(name)
             z.writestr(name, payload + b"\x00" if name == "model.skops" else payload)
     return out.getvalue()
+
+
+def change_record(data: bytes) -> bytes:
+    """The zip with metrics.valscore of manifest.json set to 0.99. Every other member is copied."""
+    src = zipfile.ZipFile(io.BytesIO(data))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for name in src.namelist():
+            payload = src.read(name)
+            if name == "manifest.json":
+                record = json.loads(payload)
+                record["metrics"]["valscore"] = 0.99
+                payload = json.dumps(record).encode("utf-8")
+            z.writestr(name, payload)
+    return out.getvalue()
+
+
+def use_identity(folder: Path) -> None:
+    """Keep the sender key and the trusted list in `folder`, as one installation does."""
+    from python_scripts.reporting import sender_identity
+
+    folder.mkdir(parents=True, exist_ok=True)
+    sender_identity._support_file = lambda name: folder / name
 
 
 def prediction_cells(data: bytes) -> dict:
@@ -115,6 +148,7 @@ def run_case(app, get_result, case_dir: Path, train_text: str, options: dict):
 
     # Sender: the first installation.
     os.environ["DIGITERRA_BUNDLE_KEY"] = SENDER_KEY
+    use_identity(case_dir.parent.parent / "identity_sender")
     with app.test_client() as client:
         client.set_cookie("digiterra_session", uuid.uuid4().hex)
         r = client.post(
@@ -157,12 +191,16 @@ def run_case(app, get_result, case_dir: Path, train_text: str, options: dict):
                 query.append("note=" + options["note"].replace(" ", "+"))
             if options.get("plots"):
                 query.append("plots=1")
+            if options.get("sender_name"):
+                query.append("sender=" + options["sender_name"].replace(" ", "+"))
         r = client.get("/export-bundle" + ("?" + "&".join(query) if query else ""))
         if r.status_code != 200:
             return dict(outcome, failed_step="export", error=str(r.get_json(silent=True)))
         model_file = r.data
     if options.get("file") == "byte":
         model_file = change_model_member(model_file)
+    if options.get("file") == "record":
+        model_file = change_record(model_file)
     e1.save(case_dir, "model_file.zip", model_file)
     members = zipfile.ZipFile(io.BytesIO(model_file))
     e1.save(case_dir, "manifest.json", members.read("manifest.json"))
@@ -171,6 +209,9 @@ def run_case(app, get_result, case_dir: Path, train_text: str, options: dict):
 
     # Recipient: the second installation. No training file is uploaded.
     os.environ["DIGITERRA_BUNDLE_KEY"] = SENDER_KEY if options.get("same_key") else RECIPIENT_KEY
+    # Each case starts with an empty trusted list for the recipient.
+    recipient_identity = case_dir / "identity_recipient"
+    use_identity(case_dir.parent.parent / "identity_sender" if options.get("same_key") else recipient_identity)
     with app.test_client() as client:
         client.set_cookie("digiterra_session", uuid.uuid4().hex)
 
@@ -190,7 +231,12 @@ def run_case(app, get_result, case_dir: Path, train_text: str, options: dict):
             "targets": summary.get("targets"),
             "note": summary.get("note"),
             "training_rows_in_model": summary.get("training_rows_in_model"),
+            "sender": summary.get("sender"),
         }
+        if options.get("trust"):
+            r = send("/trust-sender", name="E7 sender")
+            e1.dump(case_dir, "trust_response.json", {"status": r.status_code, "body": r.get_json(silent=True)})
+            outcome["sender_after_trust"] = ((r.get_json(silent=True) or {}).get("summary") or {}).get("sender")
         accept = options.get("accept", True) and not options.get("same_key")
         r = send("/import-bundle", **({"accept_other": "1"} if accept else {}))
         e1.dump(case_dir, "import_response.json", {"status": r.status_code, "body": r.get_json(silent=True)})
@@ -389,6 +435,43 @@ def main():
     )
     held = outcomes["c041_svm"]["summary"].get("training_rows_in_model") or {}
     check("c041_svm: the summary states a count of training rows in the model", (held.get("rows") or 0) > 0, str(held))
+    states = {name: ((outcomes[name].get("summary") or {}).get("sender") or {}) for name, *_ in DESIGN}
+    code = states["c000_base_a"].get("code")
+    check(
+        "base: the summary states a sender code, and the sender is not on the trusted list",
+        states["c000_base_a"].get("state") == "unknown" and bool(code),
+        str(states["c000_base_a"]),
+    )
+    check(
+        "every shared file of the sender states the same sender code",
+        all(states[n].get("code") == code for n, k, *_ in DESIGN if n != "c012_model_zip"),
+        str({n: states[n].get("code") for n in states}),
+    )
+    check(
+        "c012_model_zip: the Model ZIP has no sender block",
+        states["c012_model_zip"].get("state") == "none",
+        str(states["c012_model_zip"]),
+    )
+    check(
+        "c013_sender_name: the summary states the name",
+        states["c013_sender_name"].get("name") == "Field lab",
+        str(states["c013_sender_name"]),
+    )
+    check(
+        "c020_same_key: the summary states the key of this installation", states["c020_same_key"].get("state") == "own"
+    )
+    after = outcomes["c021_sender_trusted"].get("sender_after_trust") or {}
+    check(
+        "c021_sender_trusted: unknown before the request, trusted after, same code",
+        states["c021_sender_trusted"].get("state") == "unknown"
+        and after == {"state": "trusted", "code": code, "name": "E7 sender"},
+        str(after),
+    )
+    check(
+        "c054_record_changed: the summary reports that the sender signature does not verify",
+        states["c054_record_changed"].get("state") == "invalid",
+        str(states["c054_record_changed"]),
+    )
     with open(out / "comparison.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(

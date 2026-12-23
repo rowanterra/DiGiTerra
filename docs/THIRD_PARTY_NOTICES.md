@@ -25,6 +25,7 @@ gave no expression; the full license text of each package is in its own distribu
 | pyarrow | 25.0.1 | Apache-2.0 | https://arrow.apache.org/ |
 | prettytable | 3.18.0 | BSD-3-Clause | https://github.com/prettytable/prettytable |
 | skops | 0.14.0 | MIT | https://github.com/skops-dev/skops |
+| cryptography | 51.0.1 | Apache-2.0 OR BSD-3-Clause | https://github.com/pyca/cryptography |
 
 The frontend has no runtime JavaScript dependency. ESLint is a development
 dependency only (see `package.json`).

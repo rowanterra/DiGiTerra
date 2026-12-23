@@ -72,3 +72,18 @@ Saved outputs
   its manifest.json, the template, predictions of the sender and of the recipient. Size limit
   50 MB per file; a larger file is listed in not_saved.txt.
   Per run: design.csv, values.csv, comparison.csv, env.json, NOTEBOOK.txt, RESULT_<date>.txt.
+
+Addition of 2026-12-23 (UTC), written before the first run that has these cases
+  The shared file now contains a sender block: an Ed25519 public key, a name, and a signature
+  of the run record. The recipient keeps a trusted list of sender keys. In this experiment the
+  two installations also have two folders for the sender key and the trusted list
+  (<out>/identity_sender, and cases/<case>/identity_recipient, which starts empty).
+  c013_sender_name      sender=Field lab in the share request. Predictions must equal the base.
+  c021_sender_trusted   the recipient sends /trust-sender before the import. Predictions must
+                        equal the base. The sender state is unknown before the request and
+                        trusted after it, with the same sender code.
+  c054_record_changed   metrics.valscore of manifest.json set to 0.99 in the zip. The summary
+                        must report the state invalid, and the import must answer HTTP 400.
+  Further pass rules: the base summary states a sender code with the state unknown. Every
+  shared file of the run states the same code. The Model ZIP of c012 has no sender block.
+  The summary of c020 states the state own.
