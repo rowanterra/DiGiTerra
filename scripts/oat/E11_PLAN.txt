@@ -1,0 +1,72 @@
+E11 PLAN. One-at-a-time test of the code that the Results page shows for a run.
+Written 2026-12-23 (UTC), before the first run. Changes after the first run go to NOTEBOOK.txt.
+
+Question
+  Does the code of a run change when a setting that the run reads changes, and stay equal
+  when a setting that the code does not read changes? Does the code give the scores of the
+  application in every case that gets code? Does a setting without tested code get no code?
+
+Data
+  Program: DiGiTerra working tree (env.json records the commit). Engine: scikit-learn and
+  Python versions in env.json.
+  Base file examples/diabetes.csv, 442 rows, 10 feature columns and the column target.
+  md5 in env.json.
+
+Method
+  The program runs through its routes with the Flask test client, one session per case:
+  /upload, /preprocess, /process, then /run-code and /download/run_code.py. The code of the
+  case is then run by the Python of the test in the folder of the file, and the scores that
+  the code prints are read.
+  Base case: Simple mode, model SVM (SVR), C 1.0, features the 10 columns, target the column
+  target, scaler standard, random split, test size 0.20, seed 33, decimals 10.
+  Each case changes one item. A number is multiplied by 1.10.
+
+  c010_test_size      test size 0.20 to 0.22
+  c011_seed           seed 33 to 36.3 (not a whole number; the case tests the refusal)
+  c012_seed_whole     seed 33 to 36
+  c013_C              C 1.0 to 1.1
+  c020_scaler_minmax  scaler standard to minmax
+  c021_scaler_robust  scaler standard to robust
+  c022_scaler_none    scaler standard to none
+  c030_model_ridge    model SVM to Ridge
+  c040_drop_feature   feature list without the column s6
+  c050_decimals       decimals 10 to 11
+  c051_units          units blank to mg/L
+  c060_outliers       outlier handling none to IQR, action remove
+  c061_search         hyperparameter search none to grid
+
+  Inputs with a value of zero or no number (kernel rbf, gamma scale) are listed in
+  design.csv and left unchanged.
+
+Controls
+  c000_base_a, c001_base_b at the start and c999_base_c at the end. Pass rule: the text of
+  the code and the three test scores of the application are equal in the three.
+  Negative control: the code of c000_base_a with random_state=33 changed to random_state=34
+  in the split line is run, and the comparison with the scores of the application must
+  report a difference. If the comparison reports no difference, the run is void.
+  A void run is kept as results_void_runN with VOID_README.txt.
+
+Measure
+  Per case: whether code is shown; the count of code lines that differ from the base code;
+  the test R2, RMSE and MAE of the application and of the code; the largest absolute
+  difference between the two.
+  Pass rule for a case with code: the largest absolute difference is 1e-8 or less.
+  Expected:
+  c010, c012, c013, c020, c021, c022, c030, c040   code shown, code differs from the base,
+                                                   scores of the code equal the application.
+  c050, c051                                       code shown and equal to the base code,
+                                                   scores equal the base scores.
+  c011                                             the run is refused with a message about
+                                                   the seed; no code.
+  c060, c061                                       the run finishes; no code; the reasons
+                                                   name the setting; no file run_code.py.
+
+Checkpoint
+  cases/<case>/ holds the files of one case. done.txt is written last. A restart skips a
+  case that has done.txt.
+
+Saved outputs
+  Per case: request.json, result.json (scores, data checks, model settings), run_code.json
+  (the answer of /run-code), run_code.py when code is shown, code_stdout.txt, compare.json,
+  done.txt. Run level: design.csv, values.csv, env.json, NOTEBOOK.txt, RESULT_<date>.txt.
+  Size limit 50 MB per file.
