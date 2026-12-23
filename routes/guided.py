@@ -21,7 +21,9 @@ from core.helpers import with_prefix
 from core.state import get_session_storage
 from python_scripts import config
 from python_scripts.estimator_params import RUN_SEED, built_estimator
-from python_scripts.model_registry import _PASSTHROUGH_CLASSIFIERS, MODEL_REGISTRY
+from python_scripts.model_registry import _PASSTHROUGH_CLASSIFIERS, MODEL_REGISTRY, NN_MODELS
+from python_scripts.nn import INSTALL_COMMAND
+from python_scripts.nn.trainers import NN_MODEL_INFO, SMALL_TABLE_ROWS
 
 bp = Blueprint("guided", __name__)
 
@@ -100,6 +102,25 @@ _SKLEARN_CLASS = {
     "Polynomial": ("python_scripts.models.regression_models.train_polynomial", "PolynomialRegression"),
     "Perceptron": ("sklearn.linear_model", "Perceptron"),
 }
+# The optional networks are DiGiTerra classes with the scikit-learn interface.
+_SKLEARN_CLASS.update({name: ("python_scripts.nn.estimators", info[1]) for name, info in NN_MODEL_INFO.items()})
+
+# Explanations of the network settings for the Advanced form.
+_NN_PARAM_HELP = {
+    "n_layers": "Number of hidden layers of the dense network, or of residual blocks of the residual network.",
+    "layer_width": "Number of units in each hidden layer.",
+    "dropout": "Share of units set to zero at random in each training step, from 0 to below 1. "
+    "A larger value reduces overfitting.",
+    "learning_rate": "Step size of the AdamW optimizer.",
+    "weight_decay": "Penalty on large weights in the AdamW optimizer. A larger value reduces overfitting.",
+    "batch_size": "Rows in one training step. With auto the size is one tenth of the fitting rows, "
+    "at least 16 and at most 256.",
+    "max_epochs": "Largest number of passes over the fitting rows.",
+    "patience": "The fit stops when the validation loss has not improved for this number of passes, "
+    "and keeps the weights of the best pass.",
+    "validation_fraction": "Share of the training rows kept out of the fit and used to choose the stopping pass. "
+    "The test rows are not used for this.",
+}
 
 
 @bp.route("/guided")
@@ -118,10 +139,29 @@ def models():
     """Every trainable model, grouped by task, in registry order."""
     out = {"regression": [], "classification": [], "cluster": []}
     for name, (train_fn, task) in MODEL_REGISTRY.items():
-        if train_fn is None:
+        # The networks are offered on the Advanced form of the full page only.
+        if train_fn is None or name in NN_MODELS:
             continue
         out[task].append({"name": name, "editable": name in _SKLEARN_CLASS})
     return jsonify(out)
+
+
+@bp.route("/nn-models")
+def nn_models():
+    """The optional network models that this installation offers, for the Advanced model lists."""
+    models = [
+        {"name": name, "task": NN_MODEL_INFO[name][0], "label": NN_MODEL_INFO[name][2]}
+        for name in NN_MODEL_INFO
+        if name in NN_MODELS
+    ]
+    return jsonify(
+        {
+            "installed": bool(models),
+            "install_command": INSTALL_COMMAND,
+            "small_table_rows": SMALL_TABLE_ROWS,
+            "models": models,
+        }
+    )
 
 
 @bp.route("/column-types")
@@ -205,12 +245,17 @@ def model_defaults(name: str):
             kind = "int"
         elif isinstance(probe, (float, np.floating)):
             kind = "float"
-        params.append({"name": p.name, "default": _display(p.name, value), "kind": kind})
+        entry = {"name": p.name, "default": _display(p.name, value), "kind": kind}
+        if name in NN_MODELS and p.name in _NN_PARAM_HELP:
+            entry["help"] = _NN_PARAM_HELP[p.name]
+        params.append(entry)
     return jsonify(
         {
             "name": name,
             "editable": True,
             "estimator": cls,
+            # The package that defines the parameters, for the note above the fields.
+            "library": "DiGiTerra" if name in NN_MODELS else "scikit-learn",
             "params": params,
             # The Advanced-form path reads these names for the pass-through classifiers;
             # every model also takes them by scikit-learn name as estimatorParams.
