@@ -1,0 +1,107 @@
+E14 PLAN. One-at-a-time test of Join a Second File.
+Written 2026-12-23 (UTC), before the first run. Changes after the first run go to NOTEBOOK.txt.
+
+Question
+  Does a join of two files give the table that an independent pandas merge gives? Does each
+  setting that the join reads change the joined table when the files give the setting
+  something to act on, and leave the table equal to the base when the files do not? Do the
+  counts that the page shows before the join equal counts made by another method? Does a
+  run on the joined table give the scores of a run on the same table uploaded as one file?
+
+Data
+  Program: DiGiTerra working tree (env.json records the commit). Engine: pandas,
+  scikit-learn and Python versions in env.json.
+  Source: examples/diabetes.csv, 442 rows, 10 feature columns and the column target. md5 in
+  env.json. The script writes three files from the text of the cells of the source, so no
+  number is printed again:
+    reference.csv  sample, age, sex, bmi, bp, s1, s2, s3, target, s4, s5, s6   (442 rows)
+    first.csv      sample, age, sex, bmi, bp, s1, s2, s3, target               (442 rows)
+    second.csv     sample, s4, s5, s6, rows in the order of a fixed permutation (seed 14)
+  sample is S0001 to S0442 in the row order of the source. md5 of each file in env.json.
+
+Method
+  The program runs through its routes with the Flask test client, one session per case:
+  /upload (first.csv), /join/check, /join/apply, /download/joined_table.csv, /preprocess,
+  /process, /download/manifest.json.
+  Base case: matching column sample in both files, Rows to keep = all, rule for repeated
+  values = stop, case option off. Run: Simple mode, Ridge, features age to s3 and s4 to s6
+  (columns B-H and J-L), target the column target (I), scaler standard, random split, test
+  size 0.20, seed 33, rows with a blank removed, decimals 10.
+  Each case changes one item of the base case, or one item of the case that the list names.
+  The settings of a join have no numbers. The one number case multiplies a cell by 1.10.
+
+  r000_reference        reference.csv uploaded as one file, no join, same run
+  c010_second_reversed  rows of second.csv in reverse order
+  c011_key_renamed      matching column of second.csv named "Sample ID"
+  c012_key_spaces       one space before and after each sample cell of second.csv
+  c013_keep_matching    Rows to keep all to matching
+  c014_repeated_first   rule for repeated values stop to first
+  c015_ignore_case      case option off to on
+  c016_extra_column     second.csv with a fifth column named age (a name of first.csv)
+  c020_second_minus_44  second.csv without its last 44 rows
+  c021_minus_44_matching   c020 with Rows to keep all to matching
+  c030_second_repeats   second.csv with 44 more rows: its first 44 sample values again,
+                        with s5 multiplied by 1.10
+  c031_repeats_first    c030 with rule for repeated values stop to first
+  c032_repeats_all      c030 with rule for repeated values stop to all
+  c040_keys_lower       sample cells of second.csv in lower case (s0001)
+  c041_lower_ignore_case   c040 with the case option on
+  c050_first_blank_keys every tenth sample cell of first.csv blank (44 cells)
+  c060_one_cell         one s5 cell of second.csv multiplied by 1.10 (10 significant digits)
+
+  Inputs with no number and one allowed value (the two routes, the form field names) are
+  listed in design.csv and left unchanged.
+
+Controls
+  c000_base_a and c001_base_b at the start, c999_base_c at the end. Pass rule: the text of
+  joined_table.csv, the counts of the check, and the three test scores are equal in the
+  three, and the scores equal the scores of r000_reference. The time of the join and the
+  upload in the run record are expected to differ.
+  Negative control: c060_one_cell. The comparison of its joined table with reference.csv
+  must report one cell that differs, in the column s5. If the comparison reports no
+  difference, the comparison is broken and the run is void.
+  A void run is kept as results_void_runN with VOID_README.txt.
+
+Measure
+  Per case:
+  a. Counts of /join/check (rows of the first file with a match, with no match, with a
+     blank; rows of the second file with no match; matching values that repeat in the
+     second file) compared with counts from pandas.merge(indicator=True) and value_counts
+     on the text of the cells, made by the script.
+  b. Status of /join/apply and its message.
+  c. joined_table.csv compared cell by cell, as numbers to 1e-12 and as text for text
+     cells, with the table that the script makes with pandas.merge from the files of the
+     case (the expected table), and with the joined table of c000_base_a.
+  d. Test R2, RMSE and MAE of the run, compared with c000_base_a.
+  e. The join in the run record (data.joins): second file name, SHA-256 of the second
+     file, rows after the join.
+  Expected:
+  c010, c011, c012, c013, c014, c015, c031, c041
+        join made; table equals the base table; scores equal the base scores.
+  c016  join made; the table has the column "age (file 2)" after s6; the other columns
+        equal the base table; scores equal the base scores (the run does not read the
+        added column).
+  c020  join made; 398 rows with a match and 44 with none; 442 rows; s4, s5, s6 blank in
+        44 rows; scores differ from the base.
+  c021  join made; 398 rows; scores equal the scores of c020, because the run of c020
+        removes the 44 rows with a blank.
+  c030  join refused with status 400; the message states the repeated values; the table of
+        the session still has the 9 columns of first.csv.
+  c032  join made; 486 rows; table equals the expected table; scores differ from the base.
+  c040  join refused with status 400; the message states that no row matches.
+  c050  join made; 44 rows with a blank in the matching column; 442 rows; scores differ.
+  c060  join made; one cell differs from the base table.
+  Every case with a join: the table equals the expected table, the counts of the check
+  equal the counts of the script, and the run record names the second file with the
+  SHA-256 of the bytes that the script sent.
+
+Checkpoint
+  cases/<case>/ holds the files of one case. done.txt is written last. A restart skips a
+  case that has done.txt.
+
+Saved outputs
+  Per case: first.csv and second.csv as sent, settings.json, check.json (answer of
+  /join/check), apply.json (answer of /join/apply), joined_table.csv, expected_table.csv,
+  request.json, result.json (scores, data checks, join note), manifest_data.json (the data
+  part of the run record), compare.json, done.txt. Run level: reference.csv, design.csv,
+  values.csv, env.json, NOTEBOOK.txt, RESULT_<date>.txt. Size limit 50 MB per file.
