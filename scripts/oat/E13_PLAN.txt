@@ -1,0 +1,107 @@
+E13 PLAN. One-at-a-time test of the LightGBM and CatBoost models of the boosting add-on.
+Written 2026-12-23 (UTC), before the first run. Changes after the first run go to NOTEBOOK.txt.
+
+Question
+  Does each setting of a LightGBM or CatBoost model reach the model and change the
+  predictions when the setting is read, and do the predictions stay equal when the changed
+  item is not read (core count, a leaf limit above the leaf count that the rows allow,
+  subsample with subsample_freq 0)? Does the model file of a run give the predictions of
+  the run, also on an installation without the library?
+
+Data
+  Program: DiGiTerra working tree (env.json records the commit). Versions of Python,
+  scikit-learn, LightGBM and CatBoost in env.json.
+  Base file E13_base.csv, numpy seed 20261224, 300 rows. Columns a, b, c, d (standard
+  normal), y = 2a + 2 sin(2b) + c d + 0.5 e with e standard normal, and cls, three classes
+  cut from y at the terciles. md5 in env.json.
+
+Method
+  The program runs through its routes with the Flask test client, one session per case.
+  Base case of each library: Advanced mode, features a b c d, target y, random split, test
+  size 0.20, seed 33, standard scaler, every model setting blank. A model setting goes in
+  estimatorParams under the parameter name, as the Advanced form sends the value. Each case
+  changes one item unless the line states two. A setting at 0 or blank takes a stated
+  value, since 1.10 times the base is the base. A whole-number setting takes the nearest
+  whole number above 1.10 times the base.
+
+  LightGBM (prefix L)
+  L010_n_estimators     100 to 110
+  L011_learning_rate    0.1 to 0.11
+  L012_num_leaves_up    31 to 34
+  L013_num_leaves_down  31 to 7
+  L014_min_child        min_child_samples 20 to 22
+  L015_reg_lambda       0 to 1
+  L016_subsample        subsample 1.0 to 0.9, subsample_freq stays 0
+  L017_subsample_freq   subsample 0.9 and subsample_freq 1 (two items)
+  L018_colsample        colsample_bytree 1.0 to 0.7
+  L019_max_depth        -1 to 3
+  L020_objective        regression to huber
+  L030_cores            n_jobs 1 to 2
+  L040_seed             seed 33 to 34
+  L041_scaler           standard scaler to no scaling
+  L050_low_noise        y with 0.05 e
+  L060_class            target cls, model LightGBM_classifier
+  L070_unknown_name     estimatorParams {"leaves": 5}
+  L071_objective_other  objective poisson
+
+  CatBoost (prefix C)
+  C010_iterations       1000 to 1100
+  C011_learning_rate    blank to 0.05
+  C012_depth            6 to 7
+  C013_l2_leaf_reg      blank to 3
+  C014_l2_leaf_reg_up   3 to 3.3 (compared with C013)
+  C015_random_strength  1 to 1.1
+  C016_border_count     254 to 280
+  C017_loss             RMSE to MAE
+  C030_cores            n_jobs 1 to 2
+  C040_seed             seed 33 to 34
+  C041_scaler           standard scaler to no scaling
+  C050_low_noise        y with 0.05 e
+  C060_class            target cls, model CatBoost_classifier
+  C070_unknown_name     estimatorParams {"trees": 5}
+  C071_loss_other       loss_function Poisson
+
+  Model file, for the base case of each library and for L060 and C060: the session exports
+  the model file (/export-bundle) and predicts the first 12 rows of the base file
+  (/predict). A second session opens the file (/import-bundle) and predicts the same rows.
+  A third session does the same while an import of lightgbm or catboost fails (the entry of
+  each library in sys.modules is None), as on an installation without the add-on.
+
+Controls
+  For each library: base_a and base_b at the start and base_c at the end (L000, L001, L999
+  and C000, C001, C999). Pass rule: the test score and the md5 of test_row_predictions.csv
+  are equal in the three.
+  Negative control: L050 and C050 must differ from the base case in the test score. If the
+  comparison reports no difference, the run is void.
+  A void run is kept as results_void_runN with VOID_README.txt.
+
+Measure
+  Input check: the model settings in the result of the run (model_params) contain the
+  changed setting at the case value, and every other setting at the base value.
+  Checked on each base case with a calculation that does not use the program's code: R2 of
+  the measured and predicted columns of test_row_predictions.csv equals the test score
+  within 0.0005 (the score is shown with three decimals).
+  Expected to differ from the base case in the md5 of test_row_predictions.csv: L010, L011,
+  L013, L014, L015, L017, L018, L019, L020, L040, L050, C010, C011, C012, C013, C015, C016,
+  C017, C040, C050. C014 must differ from C013.
+  Expected to equal the base case in the md5: L012 (240 training rows and a leaf minimum
+  of 20 rows allow at most 12 leaves), L016, L030, C030.
+  L041, C041: no pass rule. The largest difference of a prediction from the base case is
+  recorded.
+  C013: learning_rate_ of the model is 0.03, and learning_rate_ of the base case is above
+  0.03.
+  L060, C060: the test accuracy is recorded, and above 0.5.
+  L070, L071, C070, C071: the run ends with a message that names the setting, and the
+  session has no model.
+  Model file: the predictions of the second and third session equal the predictions of
+  the first session, and the model file names no type of lightgbm or catboost.
+
+Checkpoint
+  Each case is written to <out>/cases/<case>/ when it finishes, with done.txt last. A
+  restart skips a case that has done.txt.
+
+Saved outputs
+  Per case: request.json, result.json, values.json, test_row_predictions.csv and
+  model_performance.xlsx when the run wrote them. Model file cases also keep model.zip and
+  predictions.json. The base file is kept once, and L050 and C050 keep input.csv. Size limit
+  50 MB per file.

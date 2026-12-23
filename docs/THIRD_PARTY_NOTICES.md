@@ -34,5 +34,14 @@ install does not include.
 |---------|---------|---------|----------|
 | torch | 2.16.0 | BSD-3-Clause for PyTorch. The package states other licenses for the libraries inside it. | https://pytorch.org |
 
+The optional boosting add-on (`requirements-boost.txt`) is not part of the base install
+and is not copied into a PyInstaller build. License read from the package metadata on
+2026-12-23.
+
+| Package | Version | License | Source |
+| --- | --- | --- | --- |
+| lightgbm | 4.7.0 | MIT | https://github.com/lightgbm-org/LightGBM |
+| catboost | 1.2.10 | Apache-2.0 | https://catboost.ai |
+
 The frontend has no runtime JavaScript dependency. ESLint is a development
 dependency only (see `package.json`).

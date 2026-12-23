@@ -1,0 +1,6 @@
+# Optional boosting add-on: LightGBM and CatBoost.
+# Install after requirements.txt:  pip install -r requirements-boost.txt
+# macOS also needs the OpenMP library for LightGBM:  brew install libomp
+# The base install does not need these packages.
+lightgbm==4.7.0
+catboost==1.2.10

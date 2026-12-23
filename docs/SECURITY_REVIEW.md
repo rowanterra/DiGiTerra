@@ -231,9 +231,17 @@ A reverse proxy in front of the container is recommended. Under gunicorn with th
 
 `core/security.py` adds Content-Security-Policy, X-Content-Type-Options `nosniff`, X-Frame-Options `SAMEORIGIN`, Referrer-Policy `same-origin`, and a Permissions-Policy that turns off camera, microphone, and location. The policy allows scripts, styles, connections, and frames from the app's own origin only. `script-src` allows `'unsafe-inline'`, because `templates/index.html` has inline scripts and `onclick` attributes.
 
+### Models of the optional boosting add-on
+
+LightGBM and CatBoost each have a model file format and a reader for the format in compiled code. LightGBM through 4.7.0 has the advisory GHSA-fhjh-xqqj-cjf5 (CVE-2026-92786, no fixed version on 2026-12-23): a crafted text model writes outside its memory during a SHAP prediction. A model file in DiGiTerra can come from another person, so DiGiTerra does not store the model of either library.
+
+After the fit, `python_scripts/models/addon_boosting.py` copies the trees into NumPy arrays (split feature, threshold, child index, leaf value, and the rule for a blank) inside a DiGiTerra class. Predictions are computed from the arrays with NumPy. The fit compares the predictions from the arrays with the predictions of the library on the training rows and stops the run when the largest difference is above 1e-9 times (1 + the largest absolute prediction). `model.skops` names one of four DiGiTerra classes and arrays of numbers, and no type of LightGBM or CatBoost is on the list of allowed types. A model file of an add-on model opens on an installation without the add-on.
+
+`check_structure` calls `tree_problem` of the loaded object, which refuses a missing array, an array of another length, a feature index outside the features, a child index that points backward or outside the node array, a leaf index outside the leaf values, a CatBoost tree deeper than 16 or with a leaf count other than 2 to the power of the depth, and a value that is not finite. The same check runs before each prediction. `tests/unit/test_addon_boosting.py` builds one malformed object of each kind. The training call into LightGBM and CatBoost reads only the table of the run.
+
 ## Dependency monitoring
 
-CI runs `pip-audit -r requirements.txt` on each push, and `.github/dependabot.yml` opens weekly update pull requests for pip, npm, GitHub Actions, and the Docker base image.
+CI runs `pip-audit -r requirements.txt` on each push (`requirements-boost.txt` is not audited there, and the LightGBM advisory above has no fixed version), and `.github/dependabot.yml` opens weekly update pull requests for pip, npm, GitHub Actions, and the Docker base image.
 
 ## Open items
 

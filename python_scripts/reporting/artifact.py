@@ -46,6 +46,12 @@ OWN_TRUSTED_TYPES = (
     "python_scripts.reporting.birch_centroids.BirchCentroids",
     "python_scripts.models.regression_models.train_polynomial.PolynomialRegression",
     "python_scripts.preprocessing.target_transform.LogTarget",
+    # Models of the boosting add-on. The file contains the trees as number arrays, and
+    # the file is read without LightGBM or CatBoost (python_scripts.models.addon_boosting).
+    "python_scripts.models.addon_boosting.LightGBMRegressorModel",
+    "python_scripts.models.addon_boosting.LightGBMClassifierModel",
+    "python_scripts.models.addon_boosting.CatBoostRegressorModel",
+    "python_scripts.models.addon_boosting.CatBoostClassifierModel",
 )
 
 # The optional networks (requirements-nn.txt). Their state is settings and NumPy arrays;
@@ -500,13 +506,16 @@ def structure_problem(objects) -> str | None:
     decision trees (alone or in a forest, a boosting model or the novelty detector),
     histogram gradient boosting trees, KD and ball trees of the neighbor models and
     their stored rows, support vector models, the centers of the k-means family, and
-    sparse matrices.
+    sparse matrices. The tree arrays of a LightGBM or CatBoost model of the boosting
+    add-on are read with the same rules.
 
     The check is a list of known cases. It is not a proof that no array of a file
     can end the process: a compiled reader that this list does not name is not
     checked.
     """
     import numpy as np
+
+    from python_scripts.models.addon_boosting import ADDON_CLASSES
 
     try:
         from sklearn.tree._tree import Tree
@@ -578,6 +587,8 @@ def structure_problem(objects) -> str | None:
         if Tree and isinstance(obj, Tree):
             owner = owner_of.get(id(obj))
             problem = _tree_problem(obj, owner, parents_of.get(id(owner), ()) if owner is not None else ())
+        elif isinstance(obj, ADDON_CLASSES):
+            problem = obj.tree_problem()
         elif neighbor_trees and isinstance(obj, neighbor_trees):
             problem = _neighbor_tree_problem(obj)
         elif issparse(obj):

@@ -24,6 +24,16 @@ pip install -r requirements.txt -r requirements-dev.txt
 
 The tests have been run only with the pinned versions. NumPy 2.4.6 is the newest NumPy that installs on Python 3.11. With NumPy 2.4.6 on Python 3.11 and 3.13 under Linux, the test suite passed, 69 of 69 models trained and reloaded, and the first eight predictions of each model agreed with the NumPy 1.26.4 values within a relative difference of 1.4e-13. A model file saved under NumPy 1.26.4 loaded under NumPy 2.4.6 for the twelve models tried. scikit-learn 1.10.0 removed the two Passive Aggressive estimators, so the scikit-learn pin stays at 1.9.0. Before a pin is raised, `pytest tests/` and one training run per problem type are run with the new version.
 
+## Optional boosting add-on
+
+`requirements-boost.txt` pins lightgbm 4.7.0 and catboost 1.2.10. `pip install -r requirements-boost.txt` adds the packages to an environment that has `requirements.txt`. The base install does not import either package, and the 69 models of the base install do not change.
+
+Install record of 2026-12-23 on Linux x86_64, where both packages were installed and each fitted a model: Python 3.11 with NumPy 1.26.4 and with NumPy 2.4.6, Python 3.12 with NumPy 1.26.4 and with NumPy 2.4.6, and Python 3.13 with NumPy 2.4.6. NumPy 1.26.4 has no package for Python 3.13. For Windows x64, macOS arm64, macOS Intel, and Linux arm64, `uv pip compile` found a binary package of both libraries for the same five pairs. No install or fit was run on Windows or macOS for this record.
+
+LightGBM on macOS loads `libomp.dylib` from Homebrew (`brew install libomp`). LightGBM on Windows loads `VCOMP140.DLL` from the Microsoft Visual C++ Redistributable. The catboost package is about 100 MB on Linux and Windows and installs plotly, graphviz, matplotlib, pandas, and six. LightGBM 4.7.0 has the open advisory GHSA-fhjh-xqqj-cjf5, which concerns a model file read by LightGBM. DiGiTerra does not read a model file with LightGBM (`docs/SECURITY_REVIEW.md`).
+
+`pip-audit` in CI and `scripts/check_requirements.py` read `requirements.txt` only. The CI job `boosting-addon` installs the add-on on Ubuntu, macOS, and Windows and runs `tests/unit/test_addon_boosting.py`.
+
 ## Install check
 
 ```bash

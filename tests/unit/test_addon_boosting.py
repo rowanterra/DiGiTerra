@@ -1,0 +1,444 @@
+"""LightGBM and CatBoost models of the boosting add-on.
+
+The first part needs neither library: the trees are written by hand as arrays, so the
+prediction rules, the checks of a model file and the registry of a base install are
+tested on every installation. The second part trains with each library and is skipped
+when the library is absent.
+"""
+
+import importlib
+import importlib.util
+import sys
+import types
+
+import numpy as np
+import pytest
+
+from python_scripts.models import addon_boosting as ab
+from python_scripts.reporting import artifact
+
+HAS_LIGHTGBM = importlib.util.find_spec("lightgbm") is not None
+HAS_CATBOOST = importlib.util.find_spec("catboost") is not None
+needs_lightgbm = pytest.mark.skipif(not HAS_LIGHTGBM, reason="LightGBM is not installed (requirements-boost.txt)")
+needs_catboost = pytest.mark.skipif(not HAS_CATBOOST, reason="CatBoost is not installed (requirements-boost.txt)")
+
+
+# ---------------------------------------------------------------------------
+# Hand-written trees
+
+
+def _lightgbm_trees() -> dict:
+    """Two trees. Tree 0: x0 <= 0.5 -> leaf 0 (10), else x1 <= 2 -> leaf 1 (20), else leaf 2 (30).
+    Tree 1: one leaf (1.5)."""
+    return {
+        "node_start": np.array([0, 2, 2], dtype=np.int64),
+        "leaf_start": np.array([0, 3, 4], dtype=np.int64),
+        "feature": np.array([0, 1], dtype=np.int32),
+        "threshold": np.array([0.5, 2.0], dtype=np.float64),
+        "left": np.array([-1, -2], dtype=np.int32),
+        "right": np.array([1, -3], dtype=np.int32),
+        "default_left": np.array([False, True]),
+        "missing": np.array([0, 2], dtype=np.int8),
+        "leaf_value": np.array([10.0, 20.0, 30.0, 1.5]),
+    }
+
+
+def _lightgbm_model(trees=None) -> ab.LightGBMRegressorModel:
+    model = ab.LightGBMRegressorModel()
+    model.trees_ = _lightgbm_trees() if trees is None else trees
+    model.n_features_in_ = 2
+    model.n_outputs_ = 1
+    model.link_ = "identity"
+    model.link_scale_ = 1.0
+    return model
+
+
+def _catboost_trees() -> dict:
+    """One tree of depth 2: bit 0 is x0 > 0.5, bit 1 is x1 > 2. Leaf values 1, 2, 3, 4."""
+    return {
+        "split_start": np.array([0, 2], dtype=np.int64),
+        "leaf_start": np.array([0, 4], dtype=np.int64),
+        "feature": np.array([0, 1], dtype=np.int32),
+        "border": np.array([0.5, 2.0], dtype=np.float32),
+        "nan_true": np.array([False, True]),
+        "leaf_value": np.array([[1.0], [2.0], [3.0], [4.0]]),
+        "scale": np.array([2.0]),
+        "bias": np.array([100.0]),
+    }
+
+
+def _catboost_model(trees=None) -> ab.CatBoostRegressorModel:
+    model = ab.CatBoostRegressorModel()
+    model.trees_ = _catboost_trees() if trees is None else trees
+    model.n_features_in_ = 2
+    model.n_outputs_ = 1
+    model.link_ = "identity"
+    model.link_scale_ = 1.0
+    return model
+
+
+def test_lightgbm_arrays_follow_the_split_rules():
+    X = np.array([[0.5, 9.0], [0.6, 2.0], [0.6, 2.1], [np.nan, 0.0], [1.0, np.nan]])
+    # Row 3: a blank under the rule "none" is read as 0, and 0 <= 0.5 goes left.
+    # Row 4: a blank under the rule "NaN" takes the default side, which is left here.
+    assert _lightgbm_model().predict(X).tolist() == [11.5, 21.5, 31.5, 11.5, 21.5]
+
+
+def test_catboost_arrays_follow_the_split_rules():
+    X = np.array([[0.5, 2.0], [0.6, 2.0], [0.5, 2.1], [0.6, 2.1], [np.nan, np.nan]])
+    # Leaf index = bit 0 + 2 * bit 1. A blank in x0 is below every border, and a blank
+    # in x1 is above every border (nan_true).
+    assert _catboost_model().predict(X).tolist() == [102.0, 104.0, 106.0, 108.0, 106.0]
+
+
+def test_catboost_compares_features_as_32_bit_numbers():
+    trees = _catboost_trees()
+    trees["border"] = np.array([np.float32(0.1), 2.0], dtype=np.float32)
+    # 0.1 as a 64-bit number is below float32(0.1). As a 32-bit number it equals the border.
+    assert float(np.float32(0.1)) > 0.1
+    assert _catboost_model(trees).predict(np.array([[float(np.float32(0.1)), 0.0], [0.1, 0.0]])).tolist() == [102, 102]
+
+
+def test_wrong_feature_count_is_refused_with_a_message():
+    with pytest.raises(ValueError, match="2"):
+        _lightgbm_model().predict(np.zeros((1, 3)))
+
+
+def _changed(trees: dict, name: str, value) -> dict:
+    out = {key: array.copy() for key, array in trees.items()}
+    out[name] = value
+    return out
+
+
+LIGHTGBM_FAULTS = {
+    "child index beyond the nodes": ("right", np.array([7, -3], dtype=np.int32), "child index outside"),
+    "child index that makes a loop": ("right", np.array([0, -3], dtype=np.int32), "child index outside"),
+    "leaf index beyond the leaves": ("left", np.array([-9, -2], dtype=np.int32), "leaf index outside"),
+    "feature beyond the columns": ("feature", np.array([0, 5], dtype=np.int32), "feature the model does not have"),
+    "negative feature": ("feature", np.array([-1, 1], dtype=np.int32), "feature the model does not have"),
+    "leaf value that is not finite": ("leaf_value", np.array([10.0, np.nan, 30.0, 1.5]), "not a finite number"),
+    "threshold array of another length": ("threshold", np.array([0.5]), "differ in length"),
+    "offsets beyond the arrays": ("node_start", np.array([0, 2, 9], dtype=np.int64), "offsets"),
+    "unknown missing rule": ("missing", np.array([0, 7], dtype=np.int8), "missing values"),
+    "text in place of numbers": ("leaf_value", np.array(["a", "b", "c", "d"]), "not number arrays"),
+}
+
+
+@pytest.mark.parametrize("fault", sorted(LIGHTGBM_FAULTS))
+def test_a_faulty_lightgbm_array_is_named_and_gives_no_prediction(fault):
+    name, value, words = LIGHTGBM_FAULTS[fault]
+    model = _lightgbm_model(_changed(_lightgbm_trees(), name, value))
+    assert words in (model.tree_problem() or "")
+    with pytest.raises(ValueError, match="did not compute predictions"):
+        model.predict(np.zeros((2, 2)))
+    with pytest.raises(artifact.ArtifactError, match="did not load the model"):
+        artifact.check_structure({"model": model})
+
+
+CATBOOST_FAULTS = {
+    "feature beyond the columns": ("feature", np.array([0, 9], dtype=np.int32), "feature the model does not have"),
+    "leaf count that does not match the depth": ("leaf_start", np.array([0, 3], dtype=np.int64), "offsets"),
+    "leaf values of another width": ("leaf_value", np.ones((4, 2)), "leaf values do not match"),
+    "border that is not finite": ("border", np.array([np.inf, 2.0], dtype=np.float32), "not a finite number"),
+    "bias of another length": ("bias", np.array([1.0, 2.0]), "scale and bias"),
+}
+
+
+@pytest.mark.parametrize("fault", sorted(CATBOOST_FAULTS))
+def test_a_faulty_catboost_array_is_named_and_gives_no_prediction(fault):
+    name, value, words = CATBOOST_FAULTS[fault]
+    model = _catboost_model(_changed(_catboost_trees(), name, value))
+    assert words in (model.tree_problem() or "")
+    with pytest.raises(ValueError, match="did not compute predictions"):
+        model.predict(np.zeros((2, 2)))
+
+
+def test_a_catboost_tree_deeper_than_the_library_builds_is_refused():
+    depth = 17
+    trees = {
+        "split_start": np.array([0, depth], dtype=np.int64),
+        "leaf_start": np.array([0, 2**depth], dtype=np.int64),
+        "feature": np.zeros(depth, dtype=np.int32),
+        "border": np.zeros(depth, dtype=np.float32),
+        "nan_true": np.array([False, False]),
+        "leaf_value": np.zeros((2**depth, 1)),
+        "scale": np.array([1.0]),
+        "bias": np.array([0.0]),
+    }
+    assert "deeper" in _catboost_model(trees).tree_problem()
+
+
+def test_a_missing_array_or_an_unknown_output_rule_is_refused():
+    trees = _lightgbm_trees()
+    del trees["left"]
+    assert "without its tree arrays" in _lightgbm_model(trees).tree_problem()
+    model = _lightgbm_model()
+    model.link_ = "exec"
+    assert "unknown output rule" in model.tree_problem()
+    model = _lightgbm_model()
+    del model.trees_
+    assert "without its fitted values" in model.tree_problem()
+
+
+@pytest.mark.parametrize("build", [_lightgbm_model, _catboost_model], ids=["lightgbm", "catboost"])
+def test_a_model_file_names_one_digiterra_type_and_predicts_the_same(build):
+    model = build()
+    X = np.array([[0.1, 1.0], [0.9, 1.0], [0.9, 3.0]])
+    data = artifact.dumps({"model": model})
+    assert artifact.untrusted_types(data) == []
+    import skops.io as sio
+
+    asked = set(sio.get_untrusted_types(data=data))
+    assert not [name for name in asked if name.startswith(("lightgbm", "catboost"))], asked
+    loaded = artifact.loads(data)
+    artifact.check_structure(loaded)
+    assert loaded["model"].predict(X).tolist() == model.predict(X).tolist()
+
+
+def test_a_classifier_whose_labels_do_not_match_its_outputs_is_refused():
+    model = ab.LightGBMClassifierModel()
+    model.trees_ = _lightgbm_trees()
+    model.n_features_in_, model.n_outputs_, model.link_, model.link_scale_ = 2, 1, "sigmoid", 1.0
+    model.classes_ = np.array(["a", "b"])
+    proba = model.predict_proba(np.array([[0.0, 0.0]]))
+    assert proba.shape == (1, 2) and abs(proba.sum() - 1) < 1e-12
+    assert model.predict(np.array([[0.0, 0.0]])).tolist() == ["b"]
+    model.classes_ = np.array(["a", "b", "c"])
+    with pytest.raises(ValueError, match="class labels"):
+        model.predict_proba(np.array([[0.0, 0.0]]))
+
+
+# ---------------------------------------------------------------------------
+# Registry and routes
+
+
+def test_the_base_install_has_69_models_and_the_add_on_models_follow_the_libraries():
+    from python_scripts.model_registry import ADDON_MODELS_INSTALLED, BASE_MODELS, MODEL_REGISTRY
+
+    assert len(BASE_MODELS) == 69
+    assert not BASE_MODELS & set(ab.ADDON_MODELS)
+    expected = {name for name, (package, *_rest) in ab.ADDON_MODELS.items() if importlib.util.find_spec(package)}
+    assert set(ADDON_MODELS_INSTALLED) == expected
+    assert set(MODEL_REGISTRY) == BASE_MODELS | expected
+
+
+def test_the_add_on_route_states_what_is_installed():
+    from app import app
+
+    app.config["TESTING"] = True
+    with app.test_client() as client:
+        answer = client.get("/addon-models").get_json()
+    assert answer["install"] == "pip install -r requirements-boost.txt"
+    by_name = {m["name"]: m for m in answer["models"]}
+    assert set(by_name) == {"LightGBM", "CatBoost", "LightGBM_classifier", "CatBoost_classifier"}
+    assert by_name["LightGBM"]["installed"] is HAS_LIGHTGBM
+    assert by_name["CatBoost_classifier"]["installed"] is HAS_CATBOOST
+    assert by_name["CatBoost"]["task"] == "regression" and by_name["LightGBM_classifier"]["task"] == "classification"
+
+
+def test_training_without_the_library_gives_the_install_command(monkeypatch):
+    # None in sys.modules makes the import fail, as on a base install.
+    monkeypatch.setitem(sys.modules, "lightgbm", None)
+    monkeypatch.setitem(sys.modules, "catboost", None)
+    X, y = np.random.default_rng(0).normal(size=(40, 2)), np.arange(40.0)
+    for model in (ab.LightGBMRegressorModel(), ab.CatBoostRegressorModel()):
+        with pytest.raises(ab.AddonNotInstalled, match="pip install -r requirements-boost.txt"):
+            model.fit(X, y)
+
+
+def test_a_library_that_does_not_load_gives_a_message_with_the_cause(monkeypatch):
+    def broken(name):
+        raise OSError("libomp.dylib not found")
+
+    monkeypatch.setattr(ab, "importlib", types.SimpleNamespace(import_module=broken))
+    with pytest.raises(ab.AddonNotInstalled, match="libomp.dylib not found"):
+        ab.LightGBMRegressorModel().fit(np.zeros((30, 2)), np.zeros(30))
+
+
+def test_an_add_on_regression_model_takes_one_target_column():
+    from python_scripts.model_registry import check_target_count
+
+    with pytest.raises(ValueError, match="one target column"):
+        check_target_count("regression", "CatBoost", 2)
+    check_target_count("regression", "LightGBM", 1)
+
+
+# ---------------------------------------------------------------------------
+# With the libraries
+
+
+def _regression_rows():
+    rng = np.random.default_rng(7)
+    X = rng.normal(size=(400, 6))
+    y = 3 * X[:, 0] + np.sin(2 * X[:, 1]) * 4 + X[:, 2] * X[:, 3] + rng.normal(scale=0.3, size=400)
+    return X, y
+
+
+def _with_blanks(X):
+    out = X.copy()
+    out[np.random.default_rng(8).random(X.shape) < 0.08] = np.nan
+    return out
+
+
+@needs_lightgbm
+@pytest.mark.parametrize("blanks_in_training", [False, True])
+def test_lightgbm_regression_gives_the_predictions_of_the_library(blanks_in_training):
+    import lightgbm
+
+    X, y = _regression_rows()
+    train = _with_blanks(X[:300]) if blanks_in_training else X[:300]
+    new = np.vstack([X[300:], _with_blanks(X[300:])])
+    model = ab.LightGBMRegressorModel(random_state=3).fit(train, y[:300])
+    library = lightgbm.LGBMRegressor(random_state=3, n_jobs=1, deterministic=True, force_row_wise=True, verbose=-1).fit(
+        train, y[:300]
+    )
+    assert model.agreement_ <= 1e-9
+    np.testing.assert_allclose(model.predict(new), library.predict(new), rtol=0, atol=1e-9)
+    assert model.library_ == f"lightgbm {lightgbm.__version__}"
+    assert abs(model.feature_importances_.sum() - 1) < 1e-9 and model.feature_importances_.argmax() == 0
+    assert not hasattr(model, "booster_") and not any("lightgbm" in type(v).__module__ for v in vars(model).values())
+
+
+@needs_catboost
+@pytest.mark.parametrize("blanks_in_training", [False, True])
+def test_catboost_regression_gives_the_predictions_of_the_library(blanks_in_training):
+    import catboost
+
+    X, y = _regression_rows()
+    train = _with_blanks(X[:300]) if blanks_in_training else X[:300]
+    new = np.vstack([X[300:], _with_blanks(X[300:])])
+    model = ab.CatBoostRegressorModel(iterations=150, random_state=3).fit(train, y[:300])
+    library = catboost.CatBoostRegressor(
+        iterations=150, depth=6, random_seed=3, thread_count=1, verbose=0, allow_writing_files=False
+    ).fit(train, y[:300])
+    assert model.agreement_ <= 1e-9
+    np.testing.assert_allclose(model.predict(new), library.predict(new), rtol=0, atol=1e-9)
+    assert not any("catboost" in type(v).__module__ for v in vars(model).values())
+
+
+def _class_rows(n_classes: int):
+    rng = np.random.default_rng(11)
+    X = rng.normal(size=(360, 5))
+    score = X[:, 0] + 0.8 * X[:, 1] * X[:, 2]
+    edges = np.quantile(score, np.linspace(0, 1, n_classes + 1)[1:-1])
+    labels = np.array(["low", "mid", "top"][:n_classes] if n_classes == 3 else ["no", "yes"])
+    return X, labels[np.digitize(score, edges)]
+
+
+@needs_lightgbm
+@pytest.mark.parametrize("n_classes", [2, 3])
+def test_lightgbm_classification_gives_the_probabilities_of_the_library(n_classes):
+    import lightgbm
+
+    X, y = _class_rows(n_classes)
+    model = ab.LightGBMClassifierModel(random_state=3).fit(X[:270], y[:270])
+    library = lightgbm.LGBMClassifier(
+        random_state=3, n_jobs=1, deterministic=True, force_row_wise=True, verbose=-1
+    ).fit(X[:270], y[:270])
+    assert list(model.classes_) == list(library.classes_)
+    np.testing.assert_allclose(model.predict_proba(X[270:]), library.predict_proba(X[270:]), rtol=0, atol=1e-12)
+    assert list(model.predict(X[270:])) == list(library.predict(X[270:]))
+
+
+@needs_catboost
+@pytest.mark.parametrize("n_classes", [2, 3])
+def test_catboost_classification_gives_the_probabilities_of_the_library(n_classes):
+    import catboost
+
+    X, y = _class_rows(n_classes)
+    model = ab.CatBoostClassifierModel(iterations=120, random_state=3).fit(X[:270], y[:270])
+    library = catboost.CatBoostClassifier(
+        iterations=120, depth=6, random_seed=3, thread_count=1, verbose=0, allow_writing_files=False
+    ).fit(X[:270], y[:270])
+    np.testing.assert_allclose(model.predict_proba(X[270:]), library.predict_proba(X[270:]), rtol=0, atol=1e-12)
+    assert list(model.predict(X[270:])) == [str(v) for v in np.ravel(library.predict(X[270:]))]
+
+
+def _fitted(kind: str):
+    X, y = _regression_rows()
+    if kind == "lightgbm":
+        return ab.LightGBMRegressorModel(random_state=5).fit(X[:300], y[:300]), X[300:]
+    return ab.CatBoostRegressorModel(iterations=100, random_state=5).fit(X[:300], y[:300]), X[300:]
+
+
+@pytest.mark.parametrize(
+    "kind", [pytest.param("lightgbm", marks=needs_lightgbm), pytest.param("catboost", marks=needs_catboost)]
+)
+def test_a_trained_model_file_opens_without_the_library(kind, monkeypatch):
+    model, new = _fitted(kind)
+    expected = model.predict(new)
+    data = artifact.dumps({"model": model})
+    assert artifact.untrusted_types(data) == []
+
+    # Any import of either library after this line fails, as on a base install.
+    monkeypatch.setitem(sys.modules, "lightgbm", None)
+    monkeypatch.setitem(sys.modules, "catboost", None)
+    with pytest.raises(ImportError):
+        importlib.import_module(kind)
+    loaded = artifact.loads(data)
+    artifact.check_structure(loaded)
+    assert loaded["model"].predict(new).tolist() == expected.tolist()
+
+
+@pytest.mark.parametrize(
+    "kind", [pytest.param("lightgbm", marks=needs_lightgbm), pytest.param("catboost", marks=needs_catboost)]
+)
+def test_a_changed_tree_in_a_trained_model_file_is_refused(kind):
+    model, new = _fitted(kind)
+    loaded = artifact.loads(artifact.dumps({"model": model}))["model"]
+    loaded.trees_["feature"][0] = 10_000
+    with pytest.raises(artifact.ArtifactError, match="feature the model does not have"):
+        artifact.check_structure({"model": loaded})
+    with pytest.raises(ValueError, match="did not compute predictions"):
+        loaded.predict(new)
+
+
+@pytest.mark.parametrize(
+    "kind", [pytest.param("lightgbm", marks=needs_lightgbm), pytest.param("catboost", marks=needs_catboost)]
+)
+def test_the_seed_repeats_the_model_and_the_core_count_does_not_change_it(kind):
+    X, y = _regression_rows()
+    build = (
+        (lambda **kw: ab.LightGBMRegressorModel(subsample=0.7, subsample_freq=1, colsample_bytree=0.7, **kw))
+        if kind == "lightgbm"
+        else (lambda **kw: ab.CatBoostRegressorModel(iterations=80, **kw))
+    )
+    first = build(random_state=1).fit(X[:300], y[:300]).predict(X[300:])
+    again = build(random_state=1).fit(X[:300], y[:300]).predict(X[300:])
+    two_cores = build(random_state=1, n_jobs=2).fit(X[:300], y[:300]).predict(X[300:])
+    other_seed = build(random_state=2).fit(X[:300], y[:300]).predict(X[300:])
+    assert first.tolist() == again.tolist() == two_cores.tolist()
+    assert first.tolist() != other_seed.tolist()
+
+
+@needs_catboost
+def test_a_typed_l2_leaf_reg_turns_off_the_automatic_learning_rate():
+    X, y = _regression_rows()
+    blank = ab.CatBoostRegressorModel(iterations=50, random_state=0).fit(X, y)
+    typed = ab.CatBoostRegressorModel(iterations=50, l2_leaf_reg=3.0, random_state=0).fit(X, y)
+    assert blank.learning_rate_ > 0.05
+    assert abs(typed.learning_rate_ - 0.03) < 1e-6
+
+
+@needs_lightgbm
+def test_lightgbm_with_too_few_rows_predicts_one_value():
+    # The page explains this under min_child_samples. The test keeps the explanation true.
+    X, y = _regression_rows()
+    model = ab.LightGBMRegressorModel(random_state=0).fit(X[:30], y[:30])
+    assert len(set(model.predict(X[300:]).tolist())) == 1
+    smaller_leaves = ab.LightGBMRegressorModel(min_child_samples=3, random_state=0).fit(X[:30], y[:30])
+    assert len(set(smaller_leaves.predict(X[300:]).tolist())) > 1
+
+
+@needs_lightgbm
+def test_an_unsupported_objective_is_refused():
+    X, y = _regression_rows()
+    with pytest.raises(ValueError, match="not supported"):
+        ab.LightGBMRegressorModel(objective="poisson").fit(X, np.abs(y))
+
+
+@needs_catboost
+def test_an_unsupported_loss_function_is_refused():
+    X, y = _regression_rows()
+    with pytest.raises(ValueError, match="RMSE or MAE"):
+        ab.CatBoostRegressorModel(loss_function="Poisson").fit(X, np.abs(y))

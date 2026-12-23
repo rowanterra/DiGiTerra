@@ -146,6 +146,17 @@ def get_param_grid(model_name: str, problem_type: str = "regression") -> dict[st
                 "learning_rate": ["constant", "optimal", "invscaling", "adaptive"],
             }
 
+    # Models of the boosting add-on. Regression and classification take the same grid.
+    if model_name == "LightGBM":
+        grids = {
+            "n_estimators": [100, 300],
+            "learning_rate": [0.03, 0.1],
+            "num_leaves": [7, 15, 31],
+            "min_child_samples": [5, 20],
+        }
+    elif model_name == "CatBoost":
+        grids = {"iterations": [300, 1000], "depth": [4, 6, 8], "learning_rate": [0.03, 0.1]}
+
     # Default grid if model not found - use safe defaults that work for most models
     if not grids:
         # Don't use 'alpha' as default for regression - it doesn't work for tree-based models

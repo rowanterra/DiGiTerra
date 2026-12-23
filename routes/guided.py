@@ -22,6 +22,8 @@ from core.state import get_session_storage
 from python_scripts import config
 from python_scripts.estimator_params import RUN_SEED, built_estimator
 from python_scripts.model_registry import _PASSTHROUGH_CLASSIFIERS, MODEL_REGISTRY, NN_MODELS
+from python_scripts.models.addon_boosting import ADDON_MODELS, addon_status
+from python_scripts.models.addon_boosting import INSTALL_COMMAND as BOOST_INSTALL_COMMAND
 from python_scripts.nn import INSTALL_COMMAND
 from python_scripts.nn.trainers import NN_MODEL_INFO, SMALL_TABLE_ROWS
 
@@ -101,6 +103,11 @@ _SKLEARN_CLASS = {
     "optics": ("sklearn.cluster", "OPTICS"),
     "Polynomial": ("python_scripts.models.regression_models.train_polynomial", "PolynomialRegression"),
     "Perceptron": ("sklearn.linear_model", "Perceptron"),
+    # Models of the boosting add-on. The classes are DiGiTerra's, with the parameter names of the library.
+    "LightGBM": ("python_scripts.models.addon_boosting", "LightGBMRegressorModel"),
+    "CatBoost": ("python_scripts.models.addon_boosting", "CatBoostRegressorModel"),
+    "LightGBM_classifier": ("python_scripts.models.addon_boosting", "LightGBMClassifierModel"),
+    "CatBoost_classifier": ("python_scripts.models.addon_boosting", "CatBoostClassifierModel"),
 }
 # The optional networks are DiGiTerra classes with the scikit-learn interface.
 _SKLEARN_CLASS.update({name: ("python_scripts.nn.estimators", info[1]) for name, info in NN_MODEL_INFO.items()})
@@ -162,6 +169,24 @@ def nn_models():
             "models": models,
         }
     )
+
+
+@bp.route("/addon-models")
+def addon_models():
+    """Models of the boosting add-on, and whether the library of each is installed."""
+    status = addon_status()
+    listed = [
+        {
+            "name": name,
+            "label": label,
+            "task": task,
+            "library": package,
+            "installed": name in MODEL_REGISTRY,
+            "version": status[package]["version"],
+        }
+        for name, (package, label, task, _) in ADDON_MODELS.items()
+    ]
+    return jsonify({"models": listed, "install": BOOST_INSTALL_COMMAND})
 
 
 @bp.route("/column-types")
@@ -255,7 +280,11 @@ def model_defaults(name: str):
             "editable": True,
             "estimator": cls,
             # The package that defines the parameters, for the note above the fields.
-            "library": "DiGiTerra" if name in NN_MODELS else "scikit-learn",
+            "library": ADDON_MODELS[name][1]
+            if name in ADDON_MODELS
+            else "DiGiTerra"
+            if name in NN_MODELS
+            else "scikit-learn",
             "params": params,
             # The Advanced-form path reads these names for the pass-through classifiers;
             # every model also takes them by scikit-learn name as estimatorParams.

@@ -330,7 +330,7 @@
                     <h3>Modeling Approaches</h3>
                 </summary>
                 <div class="doc-section-body">
-                    <p>DiGiTerra includes 69 trainable estimators, with 33 for regression, 24 for classification, and 12 for clustering.</p>
+                    <p>DiGiTerra includes 69 trainable estimators, with 33 for regression, 24 for classification, and 12 for clustering. The optional boosting add-on (<code>pip install -r requirements-boost.txt</code>) adds LightGBM and CatBoost for regression and for classification to the Advanced model lists as the group Boosting Add-on.</p>
             <p>For regression and classification, the Modeling page offers three modes. Clustering has one interface and no mode selection.</p>
             <p><strong>AutoML</strong> selects and tunes the model. The intensity is the one setting. AutoML chooses an estimator or uses the selected one. At Medium and Long, AutoML selects features by recursive feature elimination and removes outliers with Isolation Forest. At every intensity, AutoML tunes hyperparameters by a randomized or grid search and scores the model by cross-validation.</p>
             <p><strong>Simple Modeling</strong> fits one selected estimator with its main hyperparameters and compares the score with a baseline.</p>

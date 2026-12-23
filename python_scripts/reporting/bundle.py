@@ -484,6 +484,15 @@ def _rows(pairs) -> str:
     return "\n".join(out)
 
 
+def _addon_library_text(model: dict, env: dict) -> str:
+    """ " LightGBM 4.7.0," for a model of the boosting add-on, for the first line of the model card."""
+    estimator = str((model or {}).get("estimator") or "")
+    for label, package in (("LightGBM", "lightgbm"), ("CatBoost", "catboost")):
+        if estimator.startswith(label) and (env or {}).get(package):
+            return f" {label} {env[package]},"
+    return ""
+
+
 def render_model_card(manifest: dict) -> str:
     """A single-file HTML page from the manifest. No script, no external assets."""
     m = manifest
@@ -672,7 +681,8 @@ td {{ font-family: Menlo, Consolas, monospace; font-size: 0.9em; word-break: bre
 <main>
 <h1>{html.escape(title)}</h1>
 <p class="meta">Created {html.escape(str(m.get("created_at")))} UTC. DiGiTerra {html.escape(str(env.get("digiterra")))},
-scikit-learn {html.escape(str(env.get("scikit-learn")))}, Python {html.escape(str(env.get("python")))}.</p>
+scikit-learn {html.escape(str(env.get("scikit-learn")))},{html.escape(_addon_library_text(model, env))}
+Python {html.escape(str(env.get("python")))}.</p>
 
 <h2>Data</h2>
 <table>
@@ -1415,7 +1425,7 @@ def load_bundle(
 
 _MACHINE_ALIASES = {"aarch64": "arm64", "amd64": "x86_64", "x64": "x86_64"}
 _SYSTEM_ALIASES = {"macos": "Darwin", "darwin": "Darwin", "linux": "Linux", "windows": "Windows"}
-TREE_FAMILY = ("Tree", "Forest", "Bagging", "Boost")
+TREE_FAMILY = ("Tree", "Forest", "Bagging", "Boost", "LightGBM")
 
 
 def _norm_machine(value: str | None) -> str | None:

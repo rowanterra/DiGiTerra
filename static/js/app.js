@@ -755,6 +755,20 @@ window.addEventListener('beforeunload', () => {
         quantile: 'Quantile the estimator targets or uses for its bandwidth.',
         nu: 'Upper bound on the fraction of margin errors and lower bound on the fraction of support vectors.',
         cv: 'Number of cross-validation folds the estimator uses internally.',
+        num_leaves: 'Most leaves one LightGBM tree may have. Smaller values fit less closely to the training rows.',
+        min_child_samples: 'Fewest training rows a LightGBM leaf may hold. With fewer than about twice this number of training rows, LightGBM does not split and predicts one value.',
+        subsample_freq: 'How often LightGBM draws a new part of the rows, in rounds. With 0, subsample is not used.',
+        colsample_bytree: 'Fraction of the feature columns that each LightGBM tree may use.',
+        reg_alpha: 'L1 penalty on the leaf values. Larger values make the leaf values smaller.',
+        reg_lambda: 'L2 penalty on the leaf values. Larger values make the leaf values smaller.',
+        min_split_gain: 'Smallest loss reduction for which LightGBM makes a split.',
+        objective: 'The loss that LightGBM minimizes: regression (squared error), regression_l1 (absolute error) or huber.',
+        iterations: 'Number of CatBoost trees. More trees take longer.',
+        depth: 'Depth of every CatBoost tree, from 1 to 16. Smaller values fit less closely to the training rows.',
+        l2_leaf_reg: 'L2 penalty on the leaf values. Blank is 3. A typed value turns off the automatic learning rate, and a blank learning_rate is then 0.03.',
+        random_strength: 'Amount of randomness that CatBoost adds to the scores of candidate splits.',
+        border_count: 'Number of thresholds that CatBoost tries for each feature column.',
+        loss_function: 'The loss that CatBoost minimizes: RMSE (squared error) or MAE (absolute error).',
     };
     let tipCounter = 0;
     // Chrome marks a text field :focus-visible after a mouse click too, so the

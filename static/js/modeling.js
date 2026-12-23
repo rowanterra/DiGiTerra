@@ -4038,6 +4038,7 @@ const ESTIMATOR_FIELD_MODELS = [
     'ARDRegression', 'BayesianRidge', 'ExtraTrees', 'LassoLars',
     'ExtraTrees_classifier', 'GaussianNB_classifier', 'SGD_classifier',
     'dbscan', 'birch', 'spectral',
+    'LightGBM', 'CatBoost', 'LightGBM_classifier', 'CatBoost_classifier',
 ];
 const ESTIMATOR_FIELD_SKIP = ['random_state', 'n_jobs', 'verbose'];
 let estimatorFieldModel = '';
@@ -4080,9 +4081,14 @@ async function drawEstimatorFields() {
     if (model !== estimatorFieldModel || !info || !info.editable) return;
     const note = document.createElement('p');
     note.className = 'field-note';
-    note.textContent = info.library === 'DiGiTerra'
-        ? `${info.estimator} settings. The network trains on the CPU. A blank field keeps the default shown.`
-        : `${info.estimator} parameters, from scikit-learn. A blank field keeps the default shown.`;
+    const library = info.library || 'scikit-learn';
+    if (library === 'DiGiTerra') {
+        note.textContent = `${info.estimator} settings. The network trains on the CPU. A blank field keeps the default shown.`;
+    } else if (library === 'scikit-learn') {
+        note.textContent = `${info.estimator} parameters, from scikit-learn. A blank field keeps the default shown.`;
+    } else {
+        note.textContent = `${library} parameters, under the names that ${library} uses. A blank field keeps the default shown.`;
+    }
     host.appendChild(note);
     const grid = document.createElement('div');
     grid.className = 'estimator-field-grid';
@@ -4128,6 +4134,38 @@ async function drawEstimatorFields() {
     host.appendChild(grid);
     host.classList.remove('hidden');
 }
+
+// --- Models of the boosting add-on ---------------------------------------------
+// LightGBM and CatBoost are in the Advanced lists only when the library is installed
+// (requirements-boost.txt). The server states which are, and the page adds one group
+// to the regression list and one to the classification list.
+async function addAddonModels() {
+    let listed = [];
+    try {
+        const response = await fetch(`${API_ROOT}/addon-models`);
+        listed = response.ok ? ((await response.json()).models || []) : [];
+    } catch (e) {
+        listed = [];
+    }
+    const selects = { regression: 'advancedNModels', classification: 'advancedClassModels' };
+    Object.entries(selects).forEach(([task, selectId]) => {
+        const select = document.getElementById(selectId);
+        const models = listed.filter((m) => m.installed && m.task === task);
+        if (!select || !models.length || select.querySelector('optgroup[data-addon="boosting"]')) return;
+        const group = document.createElement('optgroup');
+        group.label = 'Boosting Add-on';
+        group.dataset.addon = 'boosting';
+        models.forEach((m) => {
+            const option = document.createElement('option');
+            option.value = m.name;
+            option.textContent = m.label;
+            group.appendChild(option);
+        });
+        select.appendChild(group);
+    });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addAddonModels);
+else addAddonModels();
 
 // A change of the model, the task or the mode can change the selected model, so one
 // listener on the page covers them. The draw returns at once when the model is the same.

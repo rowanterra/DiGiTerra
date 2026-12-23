@@ -55,6 +55,23 @@ The desktop window uses the web view of the operating system (pywebview). Window
 
 The guided page has four steps: upload a table, choose the target, train a model, and read the result. Full mode shows additional model and preprocessing options.
 
+### Optional boosting add-on (LightGBM and CatBoost)
+
+The base install has 69 models and does not include LightGBM or CatBoost. A second requirements file adds both libraries to the same environment:
+
+```bash
+pip install -r requirements-boost.txt
+```
+
+After a restart of the application, the model lists of Advanced mode have a group "Boosting Add-on" with LightGBM and CatBoost for regression and for classification. Without the add-on the group is absent and every other part of the application is unchanged. The add-on models are not on the Simple page, on the guided page, or in the AutoML comparison, and the "Code for this run" region has no code for the add-on models.
+
+- macOS: LightGBM needs the OpenMP library, which the LightGBM package does not contain. `brew install libomp` installs the library. Without the library, a LightGBM run stops with a message that states this command.
+- Windows: LightGBM needs the Microsoft Visual C++ Redistributable (2015 or later), which most Windows computers have.
+- Size: the CatBoost package is about 100 MB on Windows and Linux and about 30 MB on macOS, and installs plotly and graphviz with it. The LightGBM package is 1.5 to 3.5 MB.
+- The desktop applications that the build scripts write do not contain the add-on.
+
+LightGBM and CatBoost fit the model. DiGiTerra then copies the fitted trees into number arrays, computes every prediction from the arrays with NumPy, and stops the run if the predictions from the arrays differ from the predictions of the library on the training rows. A model file of an add-on model therefore opens on a copy of DiGiTerra without the add-on, and no file from another person is read by LightGBM or CatBoost. `docs/SECURITY_REVIEW.md` has the reason, and `docs/boosting_addon_comparison_2026-12-23/REPORT.txt` compares the add-on models with the boosting models of the base install on the tables of that record.
+
 Tests need the packages in `requirements-dev.txt`, which include pytest. On macOS and Linux, tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`, or with `make test`. `make check` runs lint, tests, bundle check, and requirements check.
 
 In Windows PowerShell, which has no `make`:

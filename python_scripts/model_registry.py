@@ -8,9 +8,11 @@ import ast
 from collections.abc import Callable
 from typing import Any
 
+from python_scripts.models.addon_boosting import ADDON_MODELS, installed_addon_models
 from python_scripts.models.classify_models.train_adaboost_classifier import train_adaboost_classifier
 from python_scripts.models.classify_models.train_bagging_classifier import train_bagging_classifier
 from python_scripts.models.classify_models.train_bernoulli_nb import train_bernoulli_nb
+from python_scripts.models.classify_models.train_catboost_classifier import train_catboost_classifier
 from python_scripts.models.classify_models.train_categorical_nb import train_categorical_nb
 from python_scripts.models.classify_models.train_complement_nb import train_complement_nb
 from python_scripts.models.classify_models.train_decision_tree_classifier import train_decision_tree_classifier
@@ -21,6 +23,7 @@ from python_scripts.models.classify_models.train_hist_gradient_boosting_classifi
     train_hist_gradient_boosting_classifier,
 )
 from python_scripts.models.classify_models.train_kneighbors_classifier import train_kneighbors_classifier
+from python_scripts.models.classify_models.train_lightgbm_classifier import train_lightgbm_classifier
 from python_scripts.models.classify_models.train_linear_discriminant_analysis import train_linear_discriminant_analysis
 from python_scripts.models.classify_models.train_linearsvc import train_linearsvc
 
@@ -58,6 +61,7 @@ from python_scripts.models.regression_models.train_adaboost_regressor import tra
 from python_scripts.models.regression_models.train_ard_regression import train_ard_regression
 from python_scripts.models.regression_models.train_bagging_regressor import train_bagging_regressor
 from python_scripts.models.regression_models.train_bayesian_ridge import train_bayesian_ridge
+from python_scripts.models.regression_models.train_catboost_regressor import train_catboost_regressor
 from python_scripts.models.regression_models.train_decision_tree_regressor import train_decision_tree_regressor
 from python_scripts.models.regression_models.train_elasticnet import train_elasticnet
 from python_scripts.models.regression_models.train_elasticnet_cv import train_elasticnet_cv
@@ -73,6 +77,7 @@ from python_scripts.models.regression_models.train_lars_cv import train_lars_cv
 from python_scripts.models.regression_models.train_lasso import train_lasso
 from python_scripts.models.regression_models.train_lasso_cv import train_lasso_cv
 from python_scripts.models.regression_models.train_lassolars import train_lassolars
+from python_scripts.models.regression_models.train_lightgbm_regressor import train_lightgbm_regressor
 
 # Regression
 from python_scripts.models.regression_models.train_linear import train_linear
@@ -163,7 +168,8 @@ def check_target_count(problem_type: str, model_name: str, n_targets: int) -> No
             f"Classification takes one target column, and the request has {n_targets}. "
             "Select one target column, then train again."
         )
-    if problem_type == "regression" and model_name in ONE_TARGET_REGRESSION:
+    one_target = model_name in ONE_TARGET_REGRESSION or model_name in ADDON_MODELS
+    if problem_type == "regression" and one_target:
         raise ValueError(
             f"{model_name} takes one target column, and the request has {n_targets}. Select one target "
             "column, or select a model that takes several, such as Linear or Random Forest, then train again."
@@ -252,6 +258,20 @@ NN_MODELS: frozenset = frozenset(_NN_ENTRIES)
 MODEL_REGISTRY.update(_NN_ENTRIES)
 
 CLUSTER_MODELS: frozenset = frozenset(name for name, (_, pt) in MODEL_REGISTRY.items() if pt == "cluster")
+
+# The names above are the base install. A model of the boosting add-on
+# (requirements-boost.txt) is added when its library is present, so an installation
+# without the add-on has the same registry as before the add-on existed.
+BASE_MODELS: frozenset = frozenset(MODEL_REGISTRY)
+_ADDON_TRAINERS = {
+    "LightGBM": train_lightgbm_regressor,
+    "CatBoost": train_catboost_regressor,
+    "LightGBM_classifier": train_lightgbm_classifier,
+    "CatBoost_classifier": train_catboost_classifier,
+}
+for _name, (_label, _task, _library) in installed_addon_models().items():
+    MODEL_REGISTRY[_name] = (_ADDON_TRAINERS[_name], _task)
+ADDON_MODELS_INSTALLED: frozenset = frozenset(MODEL_REGISTRY) - BASE_MODELS
 
 
 def _hidden_layer_sizes_tuple(h: dict[str, Any]) -> str:
@@ -345,6 +365,9 @@ def _model_kwargs(
     """Return model-specific kwargs (no feature_selection_method/outlier_method/progress_tracker/modeling_mode)."""
     h, n = hyperparameters, nonreq
 
+    if modelName in ADDON_MODELS:
+        # The settings go to the estimator by its own parameter names (estimator_params).
+        return {}
     if modelName in _PASSTHROUGH_CLASSIFIERS:
         return _passthrough(h or {})
     if modelName in NN_MODELS:
