@@ -131,7 +131,11 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     assert page.is_hidden("#shareRowsWarning")
     page.fill("#shareNote", "Progression score. For teaching.")
     page.fill("#shareSender", "Field lab")
-    code = page.inner_text("#shareSenderCode").split("Sender code of this copy: ")[1][:24]
+    stated = page.inner_text("#shareSenderCode")
+    assert "Sender code of this copy: " in stated, (
+        f"the dialog states no sender code ({stated!r}); the cryptography package of requirements.txt signs the file"
+    )
+    code = stated.split("Sender code of this copy: ")[1][:24]
     assert len(code.replace("-", "")) == 20
     with page.expect_download() as download:
         page.click("#shareDownloadLink button")

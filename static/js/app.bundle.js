@@ -10521,7 +10521,7 @@ function sharedModelSummaryHtml(summary, loaded) {
                 if (senderCode) {
                     senderCode.textContent = info.sender_code
                         ? `Sender code of this copy: ${info.sender_code}. The file is signed with this code. A person who receives the file compares this code with the code in the summary of the file.`
-                        : '';
+                        : 'This copy does not sign the file, because the cryptography package is not installed or the sender key file cannot be written. The file opens in another copy as a file with no sender signature.';
                 }
                 reveals.innerHTML = (info.reveals || []).map((line) => `<li>${escapeHtml(line)}</li>`).join('');
                 plotsLabel.classList.toggle('hidden', !info.plots_available);
