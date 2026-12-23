@@ -1,0 +1,92 @@
+E8 PLAN. One-at-a-time test of the results from the test rows, the list of runs, the
+learning curve, and the Elastic Net settings.
+Written 2026-12-23 (UTC), before the first run. Changes after the first run go to NOTEBOOK.txt.
+
+Question
+  Do the score ranges, the table of largest errors, the file of test rows, the scores by
+  group, the list of runs, and the learning curve respond to the one input that each of
+  them reads, and stay equal when another input changes? Does an optional result change
+  the model or the test scores? How often does the learning curve state a gain from more
+  rows on a target without signal?
+
+Data
+  Program: DiGiTerra working tree (env.json records the commit). Engine: scikit-learn and
+  Python versions in env.json.
+  Base file E8_base.csv, numpy seed 20261223, 240 rows. Columns: site (12 text values, 20
+  rows each), a, b, c (standard normal), y = 2a + b + 0.8 e, e standard normal. md5 in
+  env.json.
+  Example files for the rate: examples/diabetes.csv (regression, last column as target) and
+  examples/breast_cancer.csv (classification, last column as target).
+
+Method
+  The program runs through its routes with the Flask test client, one session per case.
+  Base case: Simple mode, Linear, features a b c, target y, random split, test size 0.20,
+  seed 33, no optional result. Each case changes one item unless the line states two.
+
+  c010_low_noise        y = 2a + b + 0.08 e
+  c020_test_size        test size 0.40
+  c030_seed             seed 34
+  c040_score_by         Scores by Group Column = site
+  c041_group_split      group split on site
+  c050_curve            learning curve requested
+  c051_curve_features   c050 and 40 more features x1 to x40 (standard normal), with
+                        y = 2a + b + sum of x_i + 12 e (two items, compared with c050)
+  c060_one_error        the target of one test row of the base case + 50
+  c070_class            target cls, three classes cut from y, model Logistic_classifier
+  c079_elastic          model ElasticNet, alpha 1, l1_ratio 0.5
+  c080_elastic_alpha    c079 with alpha 1.1
+  c081_elastic_l1       c079 with l1_ratio 0.55
+  h_history             one session: base case, base case, c030. Then the list is cleared.
+
+  Rate: diabetes.csv with its target, diabetes.csv with the target in a random order (numpy
+  seed 20261223), and breast_cancer.csv. Models Linear and RF (regression),
+  Logistic_classifier and RF_classifier (classification), seeds 1 to 5, learning curve
+  requested, 30 runs. The count of runs whose text states a gain from more rows is
+  reported per file.
+
+Controls
+  c000_base_a, c001_base_b at the start and c999_base_c at the end. Pass rule: the test
+  score, the score ranges, the largest errors and the md5 of test_row_predictions.csv are
+  equal in the three.
+  Negative control: c010_low_noise must differ from the base case in the test score and in
+  the range of R2. If the comparison reports no difference, the run is void.
+  A void run is kept as results_void_runN with VOID_README.txt.
+
+Measure
+  Checked on the base case against a calculation that does not use the program's code:
+    R2, RMSE and MAE of test_row_predictions.csv equal the values of the score ranges.
+    The range of R2 is within 0.02 of the 2.5 and 97.5 percentiles of 20,000 resamples of
+    the file rows (numpy seed 1).
+    The largest errors are the 10 file rows with the largest absolute error, in order.
+  c010  the range of R2 is narrower than the base range.
+  c020  the range states 96 test rows, and the file has 96 rows.
+  c030  the file rows of the test set differ from the base case.
+  c040  12 values of site are listed, the test rows of the values sum to 48, and the test
+        score, the ranges, the largest errors and the measured and predicted columns of
+        the file equal the base case.
+  c041  the range resamples groups, and the scores by group list the test sites alone.
+  c050  the curve has 5 points with 153 rows at the largest size (192 training rows, four
+        of five folds), learning_curve.png is written, and the test score, the ranges, the
+        largest errors and the file equal the base case. The base case has no curve and
+        no figure.
+  c051  the validation score at the largest size is above the value at the smallest size.
+        The last sentence of the text is recorded.
+  c060  the first line of the largest errors is the changed file row, with an error of
+        -50 within 1. The other 9 lines are recorded.
+  c070  the ranges are for accuracy, weighted F1 and macro F1, and the count of wrong rows
+        equals the rows of the file where the two classes differ.
+  c080, c081  the test score differs from c079.
+  h_history  the list has runs 1, 2, 3. Runs 1 and 2 have equal scores and run 3 differs.
+        run_history.csv has 3 lines. After the clear request the list is empty.
+  Rate: no pass rule. The counts are the result.
+
+Checkpoint
+  Each case is written to <out>/cases/<case>/ when it finishes, with done.txt last. A restart
+  skips a case that has done.txt. Each rate run is one line of rate.csv, and a restart skips
+  a line that exists.
+
+Saved outputs
+  Per case: input.csv, request.json, result.json, values.json, test_row_predictions.csv,
+  model_performance.xlsx, run_history.csv, and learning_curve.png when the run wrote one.
+  Per run: design.csv, values.csv, rate.csv, rate_summary.csv, env.json, NOTEBOOK.txt,
+  RESULT_<date>.txt. Size limit 50 MB per file.
