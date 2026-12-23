@@ -9,6 +9,7 @@ from .main import bp as main_bp
 from .modeling import bp as modeling_bp
 from .prediction import bp as prediction_bp
 from .preprocess import bp as preprocess_bp
+from .run_code import bp as run_code_bp
 from .system import bp as system_bp
 from .upload import bp as upload_bp
 
@@ -30,6 +31,7 @@ def register_blueprints(app):
         assets_bp,
         guided_bp,
         system_bp,
+        run_code_bp,
     ]
     for bp in blueprints:
         app.register_blueprint(bp, url_prefix=None)
