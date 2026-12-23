@@ -97,7 +97,10 @@ def test_a_name_the_estimator_does_not_have_stops_the_run():
 def test_every_trainable_model_has_an_editable_table(client):
     listed = client.get("/models").get_json()
     names = [m["name"] for group in listed.values() for m in group]
-    trainable = [n for n, (fn, _) in MODEL_REGISTRY.items() if fn is not None]
+    # /nn-models lists the models of the optional PyTorch install.
+    from python_scripts.model_registry import NN_MODELS
+
+    trainable = [n for n, (fn, _) in MODEL_REGISTRY.items() if fn is not None and n not in NN_MODELS]
     assert sorted(names) == sorted(trainable)
     assert all(m["editable"] for group in listed.values() for m in group)
     for name in trainable:
