@@ -36,7 +36,7 @@ from pathlib import Path
 
 import numpy as np
 
-from python_scripts.reporting.artifact import ArtifactError
+from python_scripts.reporting.artifact import ArtifactError, check_structure
 from python_scripts.reporting.artifact import dumps as artifact_dumps
 from python_scripts.reporting.artifact import loads as artifact_loads
 from python_scripts.reporting.artifact import loads_legacy as artifact_loads_legacy
@@ -70,6 +70,21 @@ _REQUEST_SKIP = {"filename"}
 
 def import_allowed() -> bool:
     return os.environ.get("DIGITERRA_ALLOW_BUNDLE_IMPORT", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def other_installations_allowed() -> bool:
+    """Whether a bundle that another installation wrote may be opened on request.
+
+    Off unless DIGITERRA_ALLOW_OTHER_BUNDLES is set. The desktop launcher sets it. A
+    server that accepts bundles keeps the rule of one shared signing key unless its
+    operator sets the variable.
+    """
+    return import_allowed() and os.environ.get("DIGITERRA_ALLOW_OTHER_BUNDLES", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
 
 
 def sha256_file(path: str | Path) -> str:
@@ -304,6 +319,82 @@ def data_record(store: dict) -> dict:
     }
 
 
+MAX_LISTED_LEVELS = 30
+
+
+def _column_record(name: str, column) -> dict:
+    """Kind of a column and its range or categories in the units of the file."""
+    import pandas as pd
+
+    values = column.dropna()
+    numbers = values if pd.api.types.is_numeric_dtype(values) else pd.to_numeric(values, errors="coerce")
+    if pd.api.types.is_bool_dtype(values):
+        numbers = values.astype(float)
+    finite = numbers[np.isfinite(numbers.astype(float))] if len(numbers) else numbers
+    # A column of numbers with a few text cells (detection limits, codes) is a number column.
+    if len(values) and len(finite) >= 0.5 * len(values):
+        return {"name": name, "kind": "number", "min": float(finite.min()), "max": float(finite.max())}
+    levels = sorted({str(v) for v in values})
+    record = {"name": name, "kind": "category", "levels": levels[:MAX_LISTED_LEVELS], "level_count": len(levels)}
+    if not levels:
+        record = {"name": name, "kind": "empty"}
+    return record
+
+
+def input_record(store: dict) -> list[dict] | None:
+    """One entry per feature column: number with its range in the file, or category with its values.
+
+    The ranges are those of the whole model development file, in the units of the
+    file. The applicability record has the ranges of the training rows on the scale
+    that the model reads. A person who receives the model needs the first kind.
+    """
+    frame, names = store.get("data"), store.get("feature_order")
+    if frame is None or not names or not hasattr(frame, "columns"):
+        return None
+    out = []
+    for name in names:
+        if name not in frame.columns:
+            out.append({"name": str(name), "kind": "unknown"})
+            continue
+        try:
+            out.append(_column_record(str(name), frame[name]))
+        except Exception as e:
+            logger.debug("No input record for %s: %s", name, e)
+            out.append({"name": str(name), "kind": "unknown"})
+    return out
+
+
+def output_record(store: dict, problem_type: str) -> list[dict] | None:
+    """One entry per target: its range in the file (regression) or its classes."""
+    frame, names = store.get("data"), store.get("predictor_names")
+    if hasattr(names, "tolist"):
+        names = names.tolist()
+    if frame is None or not names or problem_type == "cluster" or not hasattr(frame, "columns"):
+        return None
+    out = []
+    for name in names:
+        if name not in frame.columns:
+            out.append({"name": str(name), "kind": "unknown"})
+            continue
+        try:
+            if problem_type == "classification":
+                levels = sorted({str(v) for v in frame[name].dropna()})
+                out.append(
+                    {
+                        "name": str(name),
+                        "kind": "category",
+                        "levels": levels[:MAX_LISTED_LEVELS],
+                        "level_count": len(levels),
+                    }
+                )
+            else:
+                out.append(_column_record(str(name), frame[name]))
+        except Exception as e:
+            logger.debug("No output record for %s: %s", name, e)
+            out.append({"name": str(name), "kind": "unknown"})
+    return out
+
+
 def build_manifest(
     store: dict, request: dict, result: dict, problem_type: str, model_name: str, data: dict | None = None
 ) -> dict:
@@ -335,6 +426,8 @@ def build_manifest(
             "feature_selection": result.get("feature_selection_info"),
             "outliers": result.get("outlier_info"),
         },
+        "inputs": input_record(store),
+        "outputs": output_record(store, problem_type),
         "applicability": _applicability_record(store),
         "uncertainty": _uncertainty_record(store),
         "metrics": metrics,
@@ -698,8 +791,25 @@ def _check_one_run(store: dict, vis_dir: Path, manifest: dict) -> None:
         raise ValueError(MIXED_RUN_MESSAGE)
 
 
-def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = None) -> Path:
-    """Zip manifest, model card, fitted objects, and any listed session files."""
+MAX_SHARE_NOTE = 600
+# What a shared model file gives the person who receives it, as the page lists it.
+SHARE_REVEALS = [
+    "The name of the model development file, its row and column counts, and its SHA-256 hash.",
+    "The names of the feature and target columns.",
+    "The lowest and highest value of each number column, and the values of each category column.",
+    "The mean and spread of each feature, which the scaler keeps.",
+    "The scores of the run, the baseline, and the data check messages.",
+    "The settings of the run, the seed, the package versions, and the operating system of this computer.",
+]
+
+
+def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = None, share: dict | None = None) -> Path:
+    """Zip manifest, model card, fitted objects, and any listed session files.
+
+    `share` marks a file written for another person: {"note": text of the sender}.
+    The record then states the note and whether the model keeps training rows. The
+    caller decides which session files go in; a shared file has none by default.
+    """
     vis_dir = Path(vis_dir)
     manifest_path = vis_dir / MANIFEST_NAME
     if not manifest_path.is_file():
@@ -725,6 +835,18 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
         "key_id": key_id(key) if key else None,
     }
     manifest["format"] = BUNDLE_FORMAT
+    manifest.pop("share", None)
+    manifest.pop("received", None)
+    if share is not None:
+        from python_scripts.reporting.artifact import training_rows_held
+
+        manifest["share"] = {
+            "note": str(share.get("note") or "").strip()[:MAX_SHARE_NOTE],
+            "training_rows_in_model": training_rows_held(fitted_objects(store)),
+            "files": sorted(n for n in (extra_files or []) if (vis_dir / n).is_file()),
+        }
+    if store.get("received"):
+        manifest["received"] = store["received"]
     # The record is signed after it is complete, so a change to any field of it
     # (seed, data hash, metrics, versions) fails the check on import.
     manifest = json.loads(json.dumps(manifest, default=str))
@@ -836,7 +958,101 @@ def _unsigned_record_advice() -> str:
     return " A trusted file can still be scored from the command line with --trust-unsigned."
 
 
-def load_bundle(bundle_path: str | Path, *, force: bool = False, trust_unsigned: bool = False) -> tuple[dict, dict]:
+def _recorded_inputs(manifest: dict) -> list[dict]:
+    """The feature columns of a record. A record from before 0.4 has names only."""
+    inputs = manifest.get("inputs")
+    if isinstance(inputs, list) and inputs:
+        return [i for i in inputs if isinstance(i, dict) and i.get("name") is not None]
+    return [{"name": str(n), "kind": "unknown"} for n in (manifest.get("model") or {}).get("features") or []]
+
+
+def model_summary(manifest: dict) -> dict:
+    """What a person who receives a model reads before the model is used.
+
+    Every value comes from the run record. The record of a bundle from another
+    installation is a statement of whoever wrote the file, and the page says so.
+    """
+    model = manifest.get("model") or {}
+    data = manifest.get("data") or {}
+    checks = manifest.get("data_checks") or {}
+    env = (manifest.get("environment") or {}).get("packages") or {}
+    config_ = (manifest.get("preprocessing") or {}).get("inference_config") or {}
+    share = manifest.get("share") if isinstance(manifest.get("share"), dict) else {}
+    held = share.get("training_rows_in_model") if isinstance(share.get("training_rows_in_model"), dict) else None
+    metrics = manifest.get("metrics") or {}
+    return _json_safe(
+        {
+            "name": model.get("name"),
+            "estimator": model.get("estimator"),
+            "problem_type": model.get("problem_type"),
+            "targets": model.get("targets") or [],
+            "outputs": manifest.get("outputs"),
+            "units": str(config_.get("units") or ""),
+            "inputs": _recorded_inputs(manifest),
+            "target_transform": (manifest.get("preprocessing") or {}).get("target_transform") or "none",
+            "blanks": config_.get("drop_missing"),
+            "detection_limit_rule": config_.get("detection_limit_rule"),
+            "metrics": [
+                {"label": _METRIC_LABELS.get(k, k).replace("(validation)", "(test set)"), "key": k, "value": v}
+                for k, v in metrics.items()
+            ],
+            "baseline": manifest.get("baseline"),
+            "uncertainty": manifest.get("uncertainty"),
+            "training_rows": (manifest.get("applicability") or {}).get("n_train"),
+            "file_rows": data.get("rows"),
+            "file_name": data.get("filename"),
+            "forced": bool(checks.get("forced")),
+            "blocking": [str(f.get("message")) for f in checks.get("blocking") or [] if isinstance(f, dict)],
+            "warnings": [str(f.get("message")) for f in checks.get("warnings") or [] if isinstance(f, dict)],
+            "created_at": manifest.get("created_at"),
+            "digiterra": env.get("digiterra"),
+            "note": str(share.get("note") or "")[:MAX_SHARE_NOTE],
+            "shared": bool(share),
+            "training_rows_in_model": held,
+            "files": [n for n in share.get("files") or [] if isinstance(n, str)],
+            "package_drift": package_drift(manifest),
+            "platform_note": platform_change(manifest),
+            "origin": bundle_origin(manifest),
+            "key_id": (manifest.get("artifact") or {}).get("key_id"),
+        }
+    )
+
+
+OTHER_INSTALLATION = "other"
+THIS_INSTALLATION = "this"
+
+
+def bundle_origin(manifest: dict) -> str:
+    """Whether the record names this installation's key. A hint for the page; load_bundle verifies."""
+    key = signing_key(create=False)
+    theirs = (manifest.get("artifact") or {}).get("key_id")
+    return THIS_INSTALLATION if key and theirs and theirs == key_id(key) else OTHER_INSTALLATION
+
+
+def load_shared_bundle(bundle_path: str | Path, *, accept_other: bool = False) -> tuple[dict, dict, str]:
+    """Return (manifest, fitted objects, origin) for the web import.
+
+    A bundle of this installation is verified as load_bundle verifies it. With
+    accept_other, a bundle that another installation signed is read too: its
+    signature cannot be checked here, because the key is a secret of that
+    installation. Such a file is read only in the current format, through the type
+    allowlist, with the hash of the model file checked and the structure of the
+    fitted objects checked. The older pickle format is never read from another
+    installation.
+    """
+    result: dict = {}
+    manifest, objects = load_bundle(bundle_path, _accept_other=accept_other, _result=result)
+    return manifest, objects, result.get("origin", THIS_INSTALLATION)
+
+
+def load_bundle(
+    bundle_path: str | Path,
+    *,
+    force: bool = False,
+    trust_unsigned: bool = False,
+    _accept_other: bool = False,
+    _result: dict | None = None,
+) -> tuple[dict, dict]:
     """Return (manifest, fitted objects) after checking the signature.
 
     The artifact is unpickled only when its HMAC-SHA256 signature verifies under
@@ -871,9 +1087,21 @@ def load_bundle(bundle_path: str | Path, *, force: bool = False, trust_unsigned:
     actual = sha256_bytes(model_bytes)
     if expected and expected != actual:
         raise BundleError(f"{member} does not match the hash in the manifest. The bundle was altered.")
+    other = False
     if not trust_unsigned:
         key = signing_key(create=False)
-        if not signature_valid(model_bytes, artifact_meta.get("signature"), key):
+        theirs = artifact_meta.get("key_id") or "none"
+        mine = key_id(key) if key else "none"
+        if (
+            _accept_other
+            and (theirs != mine or theirs == "none")
+            and member == MODEL_NAME
+            and manifest.get("format") == BUNDLE_FORMAT
+            and expected
+        ):
+            # Another installation wrote the file. The person chose to open it.
+            other = True
+        elif not signature_valid(model_bytes, artifact_meta.get("signature"), key):
             theirs = artifact_meta.get("key_id") or "none"
             mine = key_id(key) if key else "none"
             # The signature is checked here, before artifact_loads reads the member,
@@ -894,7 +1122,9 @@ def load_bundle(bundle_path: str | Path, *, force: bool = False, trust_unsigned:
                 f"the artifact.{risk} " + _other_installation_advice()
             )
         fmt = manifest.get("format")
-        if fmt == LEGACY_BUNDLE_FORMAT and member == LEGACY_MODEL_NAME:
+        if other:
+            pass
+        elif fmt == LEGACY_BUNDLE_FORMAT and member == LEGACY_MODEL_NAME:
             # Format 1 is a pickle, refused below unless DIGITERRA_ALLOW_LEGACY_PICKLE
             # is set; an operator who sets it has chosen to trust those files whole.
             pass
@@ -911,8 +1141,12 @@ def load_bundle(bundle_path: str | Path, *, force: bool = False, trust_unsigned:
             )
     try:
         objects = artifact_loads(model_bytes) if member == MODEL_NAME else artifact_loads_legacy(model_bytes)
+        if member == MODEL_NAME:
+            check_structure(objects)
     except ArtifactError as e:
         raise BundleError(str(e)) from e
+    if _result is not None:
+        _result["origin"] = OTHER_INSTALLATION if other else THIS_INSTALLATION
     return manifest, objects
 
 

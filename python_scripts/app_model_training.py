@@ -1632,6 +1632,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         try:
             store["seed"] = seed
             store["model_name"] = modelName
+            # The model of this run replaces a model that was loaded from a file.
+            for key in ("imported_manifest", "input_kinds", "received"):
+                store[key] = None
             # The record keeps the request as sent and states the scaler that the run used. A run of
             # a model that takes no negative value uses MinMax in place of a standard or robust scaler.
             store["last_training_request"] = dict(data)

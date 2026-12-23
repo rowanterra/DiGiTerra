@@ -16,10 +16,14 @@ os.environ.setdefault("DIGITERRA_MAX_UPLOAD_MB", "1024")
 os.environ.setdefault("DIGITERRA_MAX_CELLS", "10000000")
 os.environ.setdefault("DIGITERRA_MAX_FRAME_MB", "4096")
 os.environ.setdefault("DIGITERRA_MAX_TOTAL_FRAME_MB", "0")
-# Bundle import unpickles fitted objects, which runs code from the file. It is on
-# here because every import is checked against this installation's signing key
-# first: a bundle from elsewhere is refused unless its key is shared deliberately.
+# Bundle import reads fitted objects from a file. It is on here because one person
+# uses this computer and chooses the files.
 os.environ.setdefault("DIGITERRA_ALLOW_BUNDLE_IMPORT", "1")
+# A model file that another copy of DiGiTerra wrote opens after the person reads its
+# run record and clicks Open This Model. Its signature cannot be checked here, so it
+# is read through the type allowlist, in the current format only, with the hash of
+# the model file and the index arrays of the model checked.
+os.environ.setdefault("DIGITERRA_ALLOW_OTHER_BUNDLES", "1")
 # The data-check override is a desktop-only control; the served build has none.
 os.environ.setdefault("DIGITERRA_ALLOW_UNSAFE_OVERRIDE", "1")
 

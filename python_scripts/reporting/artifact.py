@@ -235,3 +235,239 @@ def serialized_size(objects: dict) -> int:
         sink = _CountingSink()
         joblib.dump(objects, sink)
         return sink.n
+
+
+# ---------------------------------------------------------------------------
+# Structure of the fitted objects. The allowlist decides which types are built. It
+# does not decide what the arrays inside them say. Compiled prediction code follows
+# the index arrays of a tree without a bounds check, so a tree whose child index is
+# outside the node array ends the process at prediction (probe of 2026-12-23, exit
+# by SIGSEGV). check_structure reads those arrays after the load and before a
+# prediction, and refuses a file whose indexes point outside their arrays.
+
+_MAX_WALK_OBJECTS = 2_000_000
+
+
+def _tree_problem(tree) -> str | None:
+    import numpy as np
+
+    n = int(tree.node_count)
+    left, right, feature = np.asarray(tree.children_left), np.asarray(tree.children_right), np.asarray(tree.feature)
+    if n < 1 or len(left) != n or len(right) != n or len(feature) != n:
+        return "a tree whose node arrays differ in length"
+    index = np.arange(n)
+    leaf = left == -1
+    if not np.array_equal(leaf, right == -1):
+        return "a tree with a node that has one child"
+    inner = ~leaf
+    # A child is written after its parent, so its index is larger. The rule also
+    # excludes a loop of nodes, which would never end.
+    for child in (left, right):
+        if np.any((child[inner] <= index[inner]) | (child[inner] >= n)):
+            return "a tree with a child index outside the node array"
+    if np.any((feature[inner] < 0) | (feature[inner] >= int(tree.n_features))):
+        return "a tree that reads a feature the model does not have"
+    if np.asarray(tree.value).shape[0] != n:
+        return "a tree whose value array does not match its nodes"
+    return None
+
+
+def _hist_nodes_problem(nodes, n_features: int | None) -> str | None:
+    import numpy as np
+
+    names = nodes.dtype.names or ()
+    if not {"left", "right", "is_leaf", "feature_idx"} <= set(names):
+        return "a gradient boosting tree without its node fields"
+    n = len(nodes)
+    index = np.arange(n)
+    inner = nodes["is_leaf"] == 0
+    for field in ("left", "right"):
+        child = nodes[field].astype(np.int64)
+        if np.any((child[inner] <= index[inner]) | (child[inner] >= n)):
+            return "a gradient boosting tree with a child index outside the node array"
+    if n_features is not None and np.any(nodes["feature_idx"][inner].astype(np.int64) >= n_features):
+        return "a gradient boosting tree that reads a feature the model does not have"
+    return None
+
+
+def _neighbor_tree_problem(tree) -> str | None:
+    import numpy as np
+
+    data, idx_array, node_data, node_bounds = tree.get_arrays()
+    n = int(np.asarray(data).shape[0])
+    idx_array = np.asarray(idx_array)
+    if len(idx_array) != n or (n and (idx_array.min() < 0 or idx_array.max() >= n)):
+        return "a neighbor tree whose row index points outside its rows"
+    node_data = np.asarray(node_data)
+    start, end = node_data["idx_start"].astype(np.int64), node_data["idx_end"].astype(np.int64)
+    if np.any((start < 0) | (end > n) | (start > end)):
+        return "a neighbor tree whose node points outside its rows"
+    if np.asarray(node_bounds).shape[1] != len(node_data):
+        return "a neighbor tree whose bounds do not match its nodes"
+    return None
+
+
+def _libsvm_problem(model) -> str | None:
+    import numpy as np
+
+    vectors = getattr(model, "support_vectors_", None)
+    dual = getattr(model, "_dual_coef_", getattr(model, "dual_coef_", None))
+    counts = getattr(model, "_n_support", None)
+    if vectors is None or dual is None or counts is None:
+        return None
+    rows = int(vectors.shape[0])
+    # A classifier counts the vectors of each class. A regressor and the one-class
+    # model have one count, in the first place of the array.
+    classes = getattr(model, "_impl", "") in ("c_svc", "nu_svc")
+    counted = int(np.sum(counts)) if classes else int(np.asarray(counts).ravel()[0])
+    if counted != rows or int(dual.shape[1]) != rows:
+        return "a support vector model whose vector counts do not agree"
+    width = getattr(model, "n_features_in_", None)
+    if width is not None and int(vectors.shape[1]) != int(width):
+        return "a support vector model whose vectors do not match its features"
+    return None
+
+
+def _centers_problem(model) -> str | None:
+    centers = getattr(model, "cluster_centers_", None)
+    width = getattr(model, "n_features_in_", None)
+    if centers is None or width is None or getattr(centers, "ndim", 0) != 2:
+        return None
+    if int(centers.shape[1]) != int(width):
+        return "a cluster model whose centers do not match its features"
+    return None
+
+
+def structure_problem(objects) -> str | None:
+    """Name the first fitted object whose index arrays point outside themselves, or None.
+
+    The walk covers every object that the fitted objects refer to. The checks apply
+    to the five kinds of object whose prediction code is compiled and reads by index:
+    decision trees (alone or in a forest, a boosting model or the novelty detector),
+    histogram gradient boosting trees, KD and ball trees of the neighbor models,
+    support vector models, and the centers of the k-means family.
+    """
+    import numpy as np
+
+    try:
+        from sklearn.tree._tree import Tree
+    except Exception:  # pragma: no cover - scikit-learn is a requirement
+        Tree = ()
+    try:
+        from sklearn.neighbors import BallTree, KDTree
+
+        neighbor_trees = (KDTree, BallTree)
+    except Exception:  # pragma: no cover
+        neighbor_trees = ()
+    try:
+        from sklearn.svm._base import BaseLibSVM
+    except Exception:  # pragma: no cover
+        BaseLibSVM = ()
+
+    seen: set[int] = set()
+    stack = [objects]
+    while stack:
+        obj = stack.pop()
+        if obj is None or isinstance(obj, (str, bytes, int, float, bool, complex, np.generic)):
+            continue
+        if id(obj) in seen:
+            continue
+        seen.add(id(obj))
+        if len(seen) > _MAX_WALK_OBJECTS:
+            return "more objects than a fitted model holds"
+        if isinstance(obj, np.ndarray):
+            if obj.dtype == object:
+                stack.extend(obj.ravel().tolist())
+            continue
+        problem = None
+        if Tree and isinstance(obj, Tree):
+            problem = _tree_problem(obj)
+        elif neighbor_trees and isinstance(obj, neighbor_trees):
+            problem = _neighbor_tree_problem(obj)
+        else:
+            if BaseLibSVM and isinstance(obj, BaseLibSVM):
+                problem = _libsvm_problem(obj)
+            problem = problem or _centers_problem(obj)
+            predictors = getattr(obj, "_predictors", None)
+            if problem is None and isinstance(predictors, list):
+                width = getattr(obj, "n_features_in_", None)
+                for stage in predictors:
+                    for predictor in stage if isinstance(stage, (list, tuple)) else [stage]:
+                        nodes = getattr(predictor, "nodes", None)
+                        if isinstance(nodes, np.ndarray) and nodes.dtype.names:
+                            problem = problem or _hist_nodes_problem(nodes, width)
+        if problem:
+            return problem
+        if isinstance(obj, dict):
+            stack.extend(obj.values())
+        elif isinstance(obj, (list, tuple, set, frozenset)):
+            stack.extend(obj)
+        else:
+            attributes = getattr(obj, "__dict__", None)
+            if isinstance(attributes, dict):
+                stack.extend(attributes.values())
+    return None
+
+
+def check_structure(objects) -> None:
+    """Raise ArtifactError when the fitted objects hold an index outside its array."""
+    try:
+        problem = structure_problem(objects)
+    except Exception as e:
+        raise ArtifactError(f"The structure of the fitted objects could not be checked: {e}") from e
+    if problem:
+        raise ArtifactError(
+            f"The model file holds {problem}. A model that DiGiTerra trained does not. "
+            "DiGiTerra did not load the model."
+        )
+
+
+# ---------------------------------------------------------------------------
+# Training rows inside a fitted model. Some estimators predict from the rows they
+# were fitted on and keep those rows, so a file of such a model gives the rows to
+# whoever receives it. Measured on 2026-12-23 with the diabetes example: every one
+# of 422 rows was read back from a K-Nearest, SVM and Kernel Ridge artifact after
+# the scaler was inverted, and none from a Linear, Ridge or Random Forest artifact.
+
+_ROW_ATTRIBUTES = ("_fit_X", "support_vectors_", "X_fit_", "X_train_", "_raw_data")
+_ROW_CLASS_ATTRIBUTES = {"DBSCAN": ("components_",), "AffinityPropagation": ("cluster_centers_",)}
+
+
+def training_rows_held(objects) -> dict | None:
+    """Rows of the training data that the fitted model keeps, as {"rows", "of", "where"}, or None.
+
+    "rows" is the largest row count of an array that holds training rows. For a
+    support vector model the array holds the support vectors, a part of the rows.
+    The novelty detector and the scalers keep no rows and are not read.
+    """
+    import numpy as np
+
+    model = objects.get("model") if isinstance(objects, dict) else objects
+    best: dict | None = None
+    seen: set[int] = set()
+    stack = [model]
+    while stack:
+        obj = stack.pop()
+        if obj is None or id(obj) in seen or isinstance(obj, (str, bytes, int, float, bool, np.ndarray, np.generic)):
+            continue
+        seen.add(id(obj))
+        if len(seen) > 200_000:
+            break
+        if isinstance(obj, dict):
+            stack.extend(obj.values())
+            continue
+        if isinstance(obj, (list, tuple)):
+            stack.extend(obj)
+            continue
+        attributes = getattr(obj, "__dict__", None)
+        if not isinstance(attributes, dict):
+            continue
+        names = _ROW_ATTRIBUTES + _ROW_CLASS_ATTRIBUTES.get(type(obj).__name__, ())
+        for name in names:
+            value = attributes.get(name)
+            shape = getattr(value, "shape", None)
+            if shape is not None and len(shape) == 2 and shape[0] > 0:
+                if best is None or shape[0] > best["rows"]:
+                    best = {"rows": int(shape[0]), "where": f"{type(obj).__name__}.{name}"}
+        stack.extend(attributes.values())
+    return best

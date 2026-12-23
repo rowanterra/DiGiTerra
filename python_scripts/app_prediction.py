@@ -245,7 +245,12 @@ def _run_predict(
                 },
                 400,
             )
-        problem = _feature_value_problem(df, required_features, store.get("data"))
+        # A model loaded from a file was trained on a table that this session does not
+        # have, so the kinds of its columns come from the record in the file.
+        loaded = store.get("imported_manifest") is not None
+        problem = _feature_value_problem(
+            df, required_features, None if loaded else store.get("data"), kinds=store.get("input_kinds")
+        )
         if problem:
             return ({"error": problem}, 400)
         y_scaler = store.get("y_scaler", None)
@@ -505,6 +510,16 @@ def _run_predict(
                 },
                 400,
             )
+        if "could not convert string to float" in str(e):
+            # A record from before 0.4 does not state which columns are numbers.
+            cell = str(e).split("float:", 1)[-1].strip()[:40]
+            return (
+                {
+                    "error": f"The prediction file has text where the model expects a number: {cell}. "
+                    "Fix the cell, then upload the file again."
+                },
+                400,
+            )
         logger.error("Error in predict: %s", e, exc_info=True)
         return ({"error": str(e) or "An error occurred during prediction."}, 500)
     except Exception as e:
@@ -513,7 +528,7 @@ def _run_predict(
         return ({"error": err_msg}, 500)
 
 
-def _feature_value_problem(df, required_features, training_frame) -> str | None:
+def _feature_value_problem(df, required_features, training_frame, kinds: dict | None = None) -> str | None:
     """Describe values in the prediction file the model cannot take, or return None.
 
     A column that was numeric in the training file must be numeric here, and a
@@ -527,6 +542,8 @@ def _feature_value_problem(df, required_features, training_frame) -> str | None:
             for c in required_features
             if c in training_frame.columns and pd.api.types.is_numeric_dtype(training_frame[c])
         }
+    if kinds:
+        numeric_in_training |= {c for c in required_features if kinds.get(str(c)) == "number"}
     text_cells = []
     for col in required_features:
         if col not in numeric_in_training or col not in df.columns:

@@ -1,6 +1,8 @@
 """User visualizations, download, and additional info."""
 
+import datetime
 import io
+import json
 import re
 import uuid
 import zipfile
@@ -123,30 +125,159 @@ def download_additional_info():
         return jsonify({"error": "The workbook could not be written."}), HTTP_INTERNAL_SERVER_ERROR
 
 
+# Session files that a shared model file may carry when the sender asks for them.
+SHARE_PLOT_FILES = ["visualizations.pdf"]
+
+
+def _flag_arg(name: str) -> bool:
+    return str(request.args.get(name, "")).strip().lower() in {"1", "true", "yes", "on"}
+
+
 @bp.route("/export-bundle")
 def export_bundle():
-    """Zip the run manifest, model card, and fitted objects for this session."""
+    """Zip the run manifest, model card, and fitted objects for this session.
+
+    With share=1 the file is written for another person: the record carries the
+    sender's note and states whether the model keeps training rows, and the results
+    workbook and the graphics PDF stay out unless plots=1 asks for the PDF.
+    """
     from python_scripts.reporting.bundle import write_bundle
 
     store = get_session_storage()
     vis_dir = ensure_user_vis_dir()
+    share = None
+    extra = ["model_results.xlsx", "visualizations.pdf"]
+    if _flag_arg("share"):
+        share = {"note": request.args.get("note", "")}
+        extra = list(SHARE_PLOT_FILES) if _flag_arg("plots") else []
     try:
-        path = write_bundle(store, vis_dir, extra_files=["model_results.xlsx", "visualizations.pdf"])
+        path = write_bundle(store, vis_dir, extra_files=extra, share=share)
     except (FileNotFoundError, ValueError) as e:
         return jsonify({"error": str(e)}), HTTP_NOT_FOUND
     except Exception as e:
         logger.error("Bundle export failed: %s", e, exc_info=True)
         return jsonify({"error": "The bundle could not be written."}), HTTP_INTERNAL_SERVER_ERROR
     model_name = secure_filename(str(store.get("model_name") or "model")) or "model"
-    return send_file(path, as_attachment=True, download_name=f"digiterra_{model_name}_bundle.zip")
+    kind = "shared_model" if share is not None else "bundle"
+    return send_file(path, as_attachment=True, download_name=f"digiterra_{model_name}_{kind}.zip")
+
+
+@bp.route("/share-info")
+def share_info():
+    """What a shared file of this session's model gives the person who receives it."""
+    from python_scripts.reporting.artifact import training_rows_held
+    from python_scripts.reporting.bundle import MANIFEST_NAME, SHARE_REVEALS, fitted_objects
+
+    store = get_session_storage()
+    vis_dir = ensure_user_vis_dir()
+    if store.get("model") is None or not (vis_dir / MANIFEST_NAME).is_file():
+        return jsonify({"error": "No trained model in this session."}), HTTP_NOT_FOUND
+    held = training_rows_held(fitted_objects(store))
+    manifest = json.loads((vis_dir / MANIFEST_NAME).read_text(encoding="utf-8"))
+    return jsonify(
+        {
+            "model": (manifest.get("model") or {}).get("name"),
+            "file_name": (manifest.get("data") or {}).get("filename"),
+            "training_rows_in_model": held,
+            "training_rows": (manifest.get("applicability") or {}).get("n_train"),
+            "reveals": SHARE_REVEALS,
+            "plots_available": (vis_dir / "visualizations.pdf").is_file(),
+        }
+    )
+
+
+def _saved_upload(field: str = "bundle"):
+    """Save the uploaded zip into the session folder. Returns (path, error response)."""
+    if field not in request.files or request.files[field].filename == "":
+        return None, (jsonify({"error": "No model file was uploaded."}), HTTP_BAD_REQUEST)
+    upload = request.files[field]
+    if not upload.filename.lower().endswith(".zip"):
+        return None, (jsonify({"error": "A model file is a .zip file."}), HTTP_BAD_REQUEST)
+    tmp = ensure_user_vis_dir() / f"import_{uuid.uuid4().hex[:8]}.zip"
+    upload.save(tmp)
+    return tmp, None
+
+
+@bp.route("/inspect-bundle", methods=["POST"])
+def inspect_bundle():
+    """Read the run record of a model file and answer with its summary. The model is not read.
+
+    The zip directory is checked against the size limits and the seven file names a
+    bundle may hold, then manifest.json alone is read as JSON.
+    """
+    from python_scripts.reporting.bundle import (
+        BundleError,
+        import_allowed,
+        model_summary,
+        other_installations_allowed,
+        read_manifest,
+    )
+
+    if not import_allowed():
+        return jsonify({"error": "Bundle import is disabled on this deployment."}), HTTP_FORBIDDEN
+    tmp, error = _saved_upload()
+    if error:
+        return error
+    try:
+        manifest = read_manifest(tmp)
+        if not isinstance(manifest.get("model"), dict):
+            raise BundleError("The run record names no model. The zip is not a DiGiTerra model file.")
+        return jsonify({"summary": model_summary(manifest), "other_allowed": other_installations_allowed()})
+    except (BundleError, zipfile.BadZipFile) as e:
+        return jsonify({"error": str(e)}), HTTP_BAD_REQUEST
+    except Exception as e:
+        logger.error("Bundle inspection failed: %s", e, exc_info=True)
+        return jsonify({"error": "The model file could not be read."}), HTTP_BAD_REQUEST
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
+@bp.route("/loaded-model")
+def loaded_model():
+    """Summary of the model that this session loaded from a file, for a page that was reloaded."""
+    from python_scripts.reporting.bundle import model_summary
+
+    store = get_session_storage()
+    manifest = store.get("imported_manifest")
+    has_model = store.get("model") is not None
+    if not has_model or not isinstance(manifest, dict):
+        return jsonify({"has_model": has_model, "loaded": False})
+    summary = model_summary(manifest)
+    summary["origin"] = (store.get("received") or {}).get("origin") or summary["origin"]
+    return jsonify({"has_model": True, "loaded": True, "summary": summary})
+
+
+@bp.route("/model-template.csv")
+def model_template():
+    """A CSV with the feature columns of the session's model as its header row and no data rows."""
+    import csv
+    import io
+
+    store = get_session_storage()
+    names = store.get("feature_order")
+    if store.get("model") is None or not names:
+        return jsonify({"error": "No model in this session."}), HTTP_NOT_FOUND
+    buffer = io.StringIO()
+    # A name that starts with = + - @ would be a formula in a spreadsheet program.
+    csv.writer(buffer).writerow([_as_text_cell(str(n)) for n in names])
+    model_name = secure_filename(str(store.get("model_name") or "model")) or "model"
+    return send_file(
+        io.BytesIO(buffer.getvalue().encode("utf-8-sig")),
+        as_attachment=True,
+        download_name=f"digiterra_{model_name}_template.csv",
+        mimetype="text/csv",
+    )
 
 
 @bp.route("/import-bundle", methods=["GET"])
 def import_bundle_allowed():
     """Whether this deployment accepts a bundle, so the page can show or hide the form."""
-    from python_scripts.reporting.bundle import import_allowed
+    from python_scripts.reporting.bundle import import_allowed, other_installations_allowed
 
-    return jsonify({"allowed": bool(import_allowed())})
+    return jsonify({"allowed": bool(import_allowed()), "other_allowed": bool(other_installations_allowed())})
 
 
 @bp.route("/import-bundle", methods=["POST"])
@@ -159,20 +290,31 @@ def import_bundle():
     runs code when it is read, and opens only where DIGITERRA_ALLOW_LEGACY_PICKLE
     says so. The desktop launcher sets the import flag.
     """
-    from python_scripts.reporting.bundle import STORE_KEYS, BundleError, import_allowed, load_bundle, package_drift
+    from python_scripts.reporting.bundle import (
+        OTHER_INSTALLATION,
+        STORE_KEYS,
+        BundleError,
+        import_allowed,
+        load_shared_bundle,
+        model_summary,
+        other_installations_allowed,
+        package_drift,
+    )
 
     if not import_allowed():
         return jsonify({"error": "Bundle import is disabled on this deployment."}), HTTP_FORBIDDEN
-    if "bundle" not in request.files or request.files["bundle"].filename == "":
-        return jsonify({"error": "No bundle uploaded."}), HTTP_BAD_REQUEST
-    upload = request.files["bundle"]
-    if not upload.filename.lower().endswith(".zip"):
-        return jsonify({"error": "A bundle is a .zip file."}), HTTP_BAD_REQUEST
-    vis_dir = ensure_user_vis_dir()
-    tmp = vis_dir / f"import_{uuid.uuid4().hex[:8]}.zip"
-    upload.save(tmp)
+    tmp, error = _saved_upload()
+    if error:
+        return error
+    # A file of another installation opens only when the person asked for that on the page.
+    accept_other = other_installations_allowed() and str(request.form.get("accept_other", "")).strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
     try:
-        manifest, objects = load_bundle(tmp)
+        manifest, objects, origin = load_shared_bundle(tmp, accept_other=accept_other)
     except (BundleError, zipfile.BadZipFile) as e:
         return jsonify({"error": str(e)}), HTTP_BAD_REQUEST
     except Exception as e:
@@ -183,11 +325,26 @@ def import_bundle():
             tmp.unlink()
         except OSError:
             pass
+    vis_dir = ensure_user_vis_dir()
     store = get_session_storage()
     for key in STORE_KEYS:
         store[key] = objects.get(key)
     store["model_name"] = (manifest.get("model") or {}).get("name")
     store["imported_manifest"] = manifest
+    # The model was trained on a table that this session does not have. A table of an
+    # earlier upload stays for its own pages. Prediction reads the column kinds of the record.
+    store["input_kinds"] = {
+        str(i.get("name")): i.get("kind") for i in manifest.get("inputs") or [] if isinstance(i, dict)
+    } or None
+    store["received"] = (
+        {
+            "origin": OTHER_INSTALLATION,
+            "key_id": (manifest.get("artifact") or {}).get("key_id"),
+            "opened_at": datetime.datetime.now(datetime.UTC).replace(microsecond=0).isoformat(),
+        }
+        if origin == OTHER_INSTALLATION
+        else None
+    )
     # The files of the earlier run describe another model. The page drew the plots of
     # that run beside the loaded model's predictions, and an export wrote the earlier
     # run's record around the loaded model. The folder now has the loaded model's record.
@@ -206,6 +363,8 @@ def import_bundle():
             "data": manifest.get("data"),
             "created_at": manifest.get("created_at"),
             "package_drift": drift,
+            "origin": origin,
+            "summary": {**model_summary(manifest), "origin": origin},
             "note": (
                 "Installed package versions differ from the bundle for: " + ", ".join(drift) + "."
                 if drift

@@ -119,6 +119,7 @@ Bundles
 | Variable | Default | Description |
 | --- | --- | --- |
 | `DIGITERRA_ALLOW_BUNDLE_IMPORT` | off (on in the desktop app) | Allow `POST /import-bundle`. |
+| `DIGITERRA_ALLOW_OTHER_BUNDLES` | off (on in the desktop app) | Allow `POST /import-bundle` to read a bundle that another installation signed, when the request has `accept_other=1`. Needs `DIGITERRA_ALLOW_BUNDLE_IMPORT`. |
 | `DIGITERRA_BUNDLE_KEY` | a key file created in the support directory | Signing key. Installations with the same key can exchange bundles. |
 | `DIGITERRA_MAX_BUNDLE_MEMBER_MB` | `512` | Largest file inside an imported bundle, in MB. |
 | `DIGITERRA_MAX_BUNDLE_TOTAL_MB` | `1024` | Largest unpacked bundle, in MB. |
