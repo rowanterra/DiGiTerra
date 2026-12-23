@@ -8,6 +8,34 @@ from python_scripts.preprocessing.run_classification_pipeline import run_classif
 logger = logging.getLogger(__name__)
 
 
+MOST_CATEGORY_CODES = 100_000
+
+
+def no_scaling_message(detail: str) -> str:
+    return (
+        "Categorical Naive Bayes with scaling set to None reads each feature value as a category code, "
+        f"a whole number of 0 or more. {detail} Select a scaler in Model Preprocessing, "
+        "or select Gaussian Naive Bayes for measured values."
+    )
+
+
+def _categories_in(X) -> int:
+    """The number of category codes that covers each numeric feature value of the file."""
+    numbers = X.select_dtypes(include="number") if hasattr(X, "select_dtypes") else None
+    if numbers is None or numbers.empty:
+        return 2
+    lowest, highest = numbers.min().min(), numbers.max().max()
+    if lowest < 0:
+        column = str(numbers.min().idxmin())
+        raise ValueError(no_scaling_message(f"Column {column} has a value below 0."))
+    if highest >= MOST_CATEGORY_CODES:
+        column = str(numbers.max().idxmax())
+        raise ValueError(
+            no_scaling_message(f"Column {column} has the value {highest:g}, above the limit of {MOST_CATEGORY_CODES}.")
+        )
+    return max(2, int(highest) + 1)
+
+
 def train_categorical_nb(
     train_data,
     target_variables,
@@ -41,6 +69,13 @@ def train_categorical_nb(
     if X_scaler_type != "none":
         effective_scaler = "minmax_clip"
         min_categories = max(2, int(min_categories or 0))
+    else:
+        # With no scaling the values are the category codes themselves. The model counts
+        # the codes of the training rows, and a test row with a larger code raised
+        # "index 1680 is out of bounds for axis 1 with size 1548" (wine.csv, 2026-12-23).
+        # The number of categories is set from the largest code in the file, so each row
+        # of the file has a place in the table of counts.
+        min_categories = max(int(min_categories or 0), _categories_in(X))
 
     base = CategoricalNB(
         alpha=kwargs.get("alpha", 1.0),

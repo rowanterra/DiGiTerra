@@ -496,6 +496,22 @@ def _run_predict(
             },
             200,
         )
+    except IndexError as e:
+        # Categorical Naive Bayes with no scaling looks each value up as a category code.
+        # A code above the codes of the training file has no place in the table of counts.
+        model = store.get("model")
+        inner = getattr(model, "estimator", model)
+        if type(inner).__name__ == "CategoricalNB":
+            return (
+                {
+                    "error": "The prediction file has a category code above the largest code of the training "
+                    "file in a feature column. Categorical Naive Bayes with scaling set to None predicts only "
+                    "for the codes that the training file has. Fix the value, or train the model with a scaler."
+                },
+                400,
+            )
+        logger.error("Error in prediction: %s", e, exc_info=True)
+        return ({"error": "The prediction failed. The log has the detail."}, 500)
     except ValueError as e:
         # The estimator refuses blank or infinite input with a ValueError; that is the
         # file's fault, so it is a 400 that names the columns, not a server error.
