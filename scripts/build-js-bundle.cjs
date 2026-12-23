@@ -17,6 +17,7 @@ const FILES = [
   'modeling.js',
   'narrative.js',
   'inference.js',
+  'run_code.js',
   'system_check.js',
   'app.js',
 ];

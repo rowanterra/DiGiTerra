@@ -6778,3 +6778,21 @@ body.dark-mode .shared-model-columns thead th { background: #3a3a3a; }
 body.dark-mode .shared-model-note, body.dark-mode .shared-model-origin { background: #24372c; }
 body.dark-mode .shared-model .shared-model-warn, body.dark-mode .share-warning { background: #3d3520; color: #ecd9a0; }
 body.dark-mode .shared-model .shared-model-block { background: #452525; color: #f0c8c8; }
+/* Code of the run: a closed region at the end of the results. */
+.run-code-region { margin: 16px 0; border: 1px solid var(--app-border); border-radius: var(--app-radius); background: var(--app-panel); text-align: left; }
+.run-code-region > summary { cursor: pointer; padding: 12px 14px; font-weight: 700; color: var(--app-heading); background: var(--app-panel-head); border-radius: var(--app-radius); }
+.run-code-region > summary:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+.run-code-body { padding: 14px; border-top: 1px solid var(--app-border); }
+.run-code-body > p { margin: 0 0 12px; line-height: 1.5; }
+.run-code-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.run-code-source { color: var(--app-plum); font-size: 0.93em; }
+.run-code-actions .run-code-source { margin-left: auto; }
+.run-code-text { margin: 0 0 12px; padding: 12px 14px; background: var(--app-sunken); border: 1px solid var(--app-hairline); border-radius: var(--app-radius); overflow-x: auto; font-family: var(--doc-mono, Consolas, "Liberation Mono", Menlo, Courier, monospace); font-size: 13px; line-height: 20px; color: var(--app-ink); white-space: pre; text-align: left; }
+.run-code-text code { font-family: inherit; background: none; padding: 0; }
+.run-code-comment { color: var(--app-heading); font-weight: 700; }
+.run-code-scope { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 0.93em; color: var(--app-soft); }
+.run-code-scope dt { font-weight: 700; color: var(--app-ink); }
+.run-code-scope dd { margin: 0; }
+.run-code-none { background: var(--app-caution-bg); border: 1px solid var(--app-caution-rule); border-radius: var(--app-radius); padding: 12px 14px; color: var(--app-caution-ink); line-height: 1.5; margin-bottom: 12px; }
+.run-code-none ul { margin: 8px 0 0; padding-left: 20px; }
+.dark-mode .run-code-source { color: var(--app-plum-light); }

@@ -2869,6 +2869,8 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
     // Queued rather than called: the panel this appends to is revealed by the render
     // that is still running, so a direct call finds every panel hidden.
     if (typeof showInferenceForward === 'function') window.setTimeout(showInferenceForward, 0);
+    // The code of the run, in a closed region at the end of the results.
+    if (typeof showRunCode === 'function') window.setTimeout(showRunCode, 0);
     console.log('processModelResult called with data:', data);
     try {
         const errorDiv = getCachedElement('errorDiv');
