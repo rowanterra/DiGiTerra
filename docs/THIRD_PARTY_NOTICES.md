@@ -27,5 +27,12 @@ gave no expression; the full license text of each package is in its own distribu
 | skops | 0.14.0 | MIT | https://github.com/skops-dev/skops |
 | cryptography | 51.0.1 | Apache-2.0 OR BSD-3-Clause | https://github.com/pyca/cryptography |
 
+The optional network models (`requirements-nn.txt`, `docs/NEURAL_NETWORKS.md`) use one more package, which the base
+install does not include.
+
+| Package | Version | License | Source |
+|---------|---------|---------|----------|
+| torch | 2.16.0 | BSD-3-Clause for PyTorch. The package states other licenses for the libraries inside it. | https://pytorch.org |
+
 The frontend has no runtime JavaScript dependency. ESLint is a development
 dependency only (see `package.json`).

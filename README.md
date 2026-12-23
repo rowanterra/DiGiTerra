@@ -65,6 +65,16 @@ $env:MPLBACKEND = "Agg"
 .venv\Scripts\python -m pytest tests/ -q
 ```
 
+## Optional neural network models
+
+Two neural network models, a dense network and a residual network, are an optional install, because they need PyTorch. After the command below, Advanced mode lists the two models for regression and for classification under Neural Networks.
+
+```bash
+pip install -r requirements-nn.txt
+```
+
+Without this install DiGiTerra has its 69 scikit-learn models and does not use PyTorch. The desktop builds do not include the network models. `docs/NEURAL_NETWORKS.md` has a smaller CPU-only install for Linux, the settings, and a comparison of the networks with the other models.
+
 ## First run
 
 1. Start the application with `python app.py` and open http://127.0.0.1:5000.
@@ -101,6 +111,7 @@ A built desktop application includes Python and the packages that DiGiTerra uses
 | Desktop build | `docs/BUILD_INSTRUCTIONS.md` |
 | Docker and Helm | `deploy/README.md` |
 | Version pins and the install check | `docs/DEPENDENCIES.md` |
+| Optional neural network models | `docs/NEURAL_NETWORKS.md` |
 | Accessibility | `docs/ACCESSIBILITY.md` |
 | Software and datasets that DiGiTerra uses, with references | `docs/ACKNOWLEDGEMENTS.md` and `docs/THIRD_PARTY_NOTICES.md` |
 | Contributions, conduct, and security reports | `.github/CONTRIBUTING.md`, `.github/CODE_OF_CONDUCT.md`, and `.github/SECURITY.md` |
