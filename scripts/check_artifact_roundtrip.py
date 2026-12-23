@@ -35,7 +35,7 @@ import pandas as pd  # noqa: E402
 
 from python_scripts import config  # noqa: E402
 from python_scripts.app_model_training import run_model_training  # noqa: E402
-from python_scripts.model_registry import _PASSTHROUGH_CLASSIFIERS, MODEL_REGISTRY  # noqa: E402
+from python_scripts.model_registry import MODEL_REGISTRY  # noqa: E402
 from python_scripts.preprocessing.progress_tracker import get_result, remove_tracker  # noqa: E402
 from python_scripts.reporting import artifact  # noqa: E402
 from python_scripts.reporting.bundle import fitted_objects, platform_record  # noqa: E402
@@ -50,30 +50,12 @@ DATASETS = {
 # the iris file, so it is trained on a discretized copy rather than reported as a
 # failure of the format.
 DISCRETE_CLASSIFIERS = ("CategoricalNB_classifier",)
-# The defaults an empty form would leave as None, matching train_every_model.py.
-FILLS = {
-    "n_estimators": 20,
-    "n_clusters": 3,
-    "n_components": 3,
-    "alpha": 1.0,
-    "C": 1.0,
-    "max_iter": 200,
-    "n_neighbors": 5,
-    "max_depth": 5,
-    "learning_rate": 0.1,
-    "eps": 0.5,
-    "min_samples": 5,
-    "min_cluster_size": 5,
-    "radius": 1.0,
-    "threshold": 0.5,
-    "l1_ratio": 0.5,
-    "epsilon": 1.35,
-    "quantile": 0.5,
-    "nu": 0.5,
-    "activation": "relu",
-    "hidden_layer_sizes": (100,),
-    "solver": "adam",
-}
+# The settings of each model come from the function that scripts/train_every_model.py
+# uses, so the two scripts train the same models. Before 2026-12-23 this script sent one
+# dictionary of values to every model. After typed settings began to reach the estimators,
+# seven models refused a value that belongs to another model, such as solver "adam" for
+# Ridge, and the script reported them as not trained.
+from scripts.train_every_model import hyperparameters_for  # noqa: E402
 
 BASE = {
     # The Excel export reads the file name from the request. A missing one is a
@@ -159,11 +141,7 @@ def check(name: str, task: str) -> dict:
     indicators = list(range(n - 1)) if task != "cluster" else list(range(n))
     predictors = [] if task == "cluster" else [n - 1]
     payload = dict(BASE, indicators=indicators, predictors=predictors, models=name)
-    # FILLS is a blanket dict that relied on get_model_kwargs dropping unknown
-    # keys. The classifiers that now pass form values through would receive
-    # solver="adam" and learning_rate=0.1, which their estimators reject, and a
-    # real form never sends another model's fields; they get an empty form.
-    payload["hyperparameters"] = {} if name in _PASSTHROUGH_CLASSIFIERS else dict(FILLS)
+    payload["hyperparameters"] = hyperparameters_for(name)[0]
     store = {"data": df}
     sid = f"artifact-{name}"
     token = config.set_session_scope(sid)
@@ -283,7 +261,9 @@ def main() -> int:
             "rows": rows,
         }
         Path(args.json).write_text(json.dumps(record, indent=2, default=str))
-    return 0 if not bad else 1
+    # A model that does not train is not a format failure, and it is not a pass. The
+    # exit code is 1, so a record of fewer models than the registry has cannot pass unseen.
+    return 0 if not bad and not untrainable else 1
 
 
 if __name__ == "__main__":

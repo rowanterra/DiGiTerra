@@ -17,6 +17,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A loaded model is checked before a prediction for an index that points outside its array. A decision tree with a child index outside its node array passed the list of allowed types and ended the process at prediction. The check covers decision trees, histogram gradient boosting trees, KD trees, support vector models, and the centers of the k-means models, for each bundle, also one of the same installation.
 - Text in a number column of a prediction file gives a message that names the column and the row when the model came from a file. The response was HTTP 500 with the text "could not convert string to float".
+- `scripts/check_artifact_roundtrip.py` trains each model with the settings that `scripts/train_every_model.py` uses, and the exit code is 1 when a model does not train. At version 0.3.0 the script sent one set of values to every model, seven models refused a value of another model, and the script counted 62 of 69 with exit code 0. The application trained and reloaded the seven models. The record of 2026-12-23 has 69 of 69 with equal predictions (`docs/artifact_roundtrip_2026-12-23.json`).
 
 ## [0.3.0] - 2026-12-23
 

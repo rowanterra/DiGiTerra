@@ -4,13 +4,13 @@
 
 | Check | Command | Record | Result |
 | --- | --- | --- | --- |
-| Each registered estimator trains from an empty hyperparameter form through the function that the `/process` route calls | `python scripts/train_every_model.py --workers 2` | `docs/every_model_sweep_2026-09-25c.json` | 69 of 69 trained (Linux, scikit-learn 1.9.0) |
-| Bundle round trip: predictions for the first eight rows before and after writing and reading the bundle, or the fitted labels for the five clustering models with no prediction method | `python scripts/check_artifact_roundtrip.py` | `docs/artifact_roundtrip_2026-09-25c.json` | 69 of 69 equal, Birch through its centroid artifact |
+| Each registered estimator trains from an empty hyperparameter form through the function that the `/process` route calls | `python scripts/train_every_model.py --workers 2` | `docs/every_model_sweep_2026-12-23.json` | 69 of 69 trained (Linux, scikit-learn 1.9.0, files of version 0.3.0) |
+| Bundle round trip: predictions for the first eight rows before and after writing and reading the bundle, or the fitted labels for the five clustering models with no prediction method | `python scripts/check_artifact_roundtrip.py` | `docs/artifact_roundtrip_2026-12-23.json` | 69 of 69 equal, Birch through its centroid artifact (Linux, scikit-learn 1.9.0, with the script as corrected on 2026-12-23) |
 | Black-box comparison of DiGiTerra, Orange, RapidMiner AI Studio, and R on fixed splits, with a scikit-learn script as the reference | `docs/differential_test_E1/README.md` | `docs/differential_test_E1/RESULT_2026-09-25.txt` | Results for ordinary least squares, k-nearest neighbors, and logistic regression are in the paper |
 | Probes for crafted artifacts, path traversal, foreign sessions, formula cells, markup in CSV headers, cleared fields, a model-change race, tooltip keyboard handling, and figures in a 720 px window | `python scripts/adversarial_check.py` | `docs/adversarial_check_2026-09-25b.json` (commit b0589ff) | 10 of 10 passed |
 | Values typed into Advanced-mode controls are sent in the training request | `pytest tests/integration/test_browser_advanced.py` | test output | Skips when Playwright or Chromium is absent |
 
-The sweep and round-trip records with earlier dates are kept for comparison, and `scripts/compare_roundtrip_records.py` compares a new round-trip record with a stored one. The differential test covers three estimators on two datasets. `CHANGELOG.md` lists the defects that these checks found and the fixes.
+The round-trip script of version 0.3.0 trained 62 of the 69 estimators, and the 62 gave equal predictions. The script sent one set of values to every model, and seven models refused a value of another model: Ridge, Quantile, MLP, MLP_classifier, SGD, Logistic_classifier, and gradient_boosting. The application trains the seven models, and the sweep record shows 69 of 69. Since 2026-12-23 the round-trip script uses the settings of the sweep script and exits with code 1 when a model does not train. The sweep and round-trip records with earlier dates are kept for comparison, and `scripts/compare_roundtrip_records.py` compares a new round-trip record with a stored one. The differential test covers three estimators on two datasets. `CHANGELOG.md` lists the defects that these checks found and the fixes.
 
 ## Run records and bundles
 
