@@ -1,0 +1,94 @@
+E9 PLAN. One-at-a-time test of past-value columns (forecast from earlier readings).
+Written 2026-12-23 (UTC), before the first run. Changes after the first run go to NOTEBOOK.txt.
+
+Question
+  Does each setting of the past-value request change the new columns and the run in the
+  way its help text states, and does no reading of the same time, of a later time or of
+  another site reach a past-value column or the training score?
+
+Data
+  Program: DiGiTerra working tree (env.json records the commit). Engine: scikit-learn and
+  Python versions in env.json.
+  Base file E9_base.csv, numpy seed 20261223, 2 sites (A, B) with 300 daily rows each from
+  2024-01-01. Columns: site, date, x (standard normal), y. y of a day is 0.5 * y of the day
+  before + 2 * x of the day before + 0.2 e, e standard normal. md5 in env.json.
+
+Method
+  The program runs through its routes (/upload, /past-values, /preprocess, /process,
+  /predict) with the Flask test client, one session per case.
+  Base case: time column date, site column site, columns x and y, steps back 1, no mean.
+  Model Linear, features "x [1 d before]" and "y [1 d before]", target y, time-ordered
+  split on date, test size 0.20, seed 33. After the run the last 10 rows of site A are
+  sent to /predict, and the added row of the next day is read.
+  Each case changes one item unless the line states two.
+
+  c010_steps_2          steps back 2 (the features are the 2 d columns)
+  c011_steps_1_2        steps back 1, 2 (four features)
+  c020_mean_7           mean over 7 added, features as base
+  c021_mean_7_feature   c020 with the two mean columns as features (two items, compared with c020)
+  c030_no_site          site column left blank
+  c040_time_number      the date column replaced by the day number 0, 1, 2, ...
+  c050_rows_shuffled    the rows of the file in a random order
+  c060_gap              20 days removed from the middle of site A
+  c070_random_split     random split
+  c080_same_time        feature x added
+  c090_later_changed    x and y of the latest 20% of the days multiplied by 1.10
+  c091_early_changed    y of site A on day 50 multiplied by 1.10
+  c100_site_b_changed   x and y of site B multiplied by 1.10, prediction file as base (site A)
+  c110_last_reading     the last reading of y in the prediction file multiplied by 1.10
+
+Controls
+  c000_base_a, c001_base_b at the start and c999_base_c at the end. Pass rule: every
+  recorded value is equal in the three.
+  Negative control: c091_early_changed changes one training reading and must change the
+  training score. If the comparison reports no difference, the run is void.
+  A void run is kept as results_void_runN with VOID_README.txt.
+
+Measure
+  Recorded for each case: the names of the new columns, the count of rows with a blank in a
+  new column, a hash of the new columns in the rows of the training period (date order),
+  train and test row counts, training R2, test R2, the RMSE of the model and of repeating
+  the last value, the data-check codes that begin with past_values, the date and the value
+  of the forecast row, and the error text when a request is refused.
+  base  2 new columns, 2 rows with a blank, model RMSE below the last-value RMSE, no
+        split or same-time warning, forecast for the day after the last row.
+  c010  columns named "2 d before", 4 rows with a blank, model RMSE above base.
+  c011  4 new columns, 4 rows with a blank.
+  c020  4 new columns. Scores and row counts equal to base, because the features are equal.
+  c021  the scores differ from c020, and 14 rows are removed (7 at the start of each site).
+  c030  refused, and the message names the site column.
+  c040  columns named "1 step before". Hash, scores and row counts equal to base.
+  c050  hash, scores and row counts equal to base.
+  c060  rows with a blank = 3 (2 starts and the day after the gap). The value of the day
+        after the gap is blank, and is not the reading from before the gap.
+  c070  warning past_values_split_not_by_time, and the test rows are not the latest rows.
+  c080  warning past_values_same_time_features names column x.
+  c090  hash of the training period, training R2 and training row count equal to base. The
+        test R2 differs. This is the test that later readings do not reach the training rows.
+  c091  the hash and the training R2 differ from base (negative control).
+  c100  the forecast for site A is not equal to base (the model changed), and the past
+        values of site A in the training period are equal to base (hash of site A rows).
+  c110  the forecast differs from base by 0.05 * the last reading of y times the fitted
+        coefficient ratio; the plan checks only that the forecast differs and that the
+        value of "y [1 d before]" in the forecast row is 1.10 * the base value.
+
+Checkpoint
+  Each case is written to <out>/cases/<case>/ when it finishes, with done.txt last. A
+  restart skips a case that has done.txt.
+
+Saved outputs
+  Per case: input.csv, past_values_request.json, past_values_response.json, table_new_columns.csv,
+  request.json, result.json, predict_input.csv, predict_response.json, predictions.csv,
+  values.json. Per run: E9_base.csv, design.csv, values.csv, env.json, NOTEBOOK.txt,
+  RESULT_<date>.txt. Size limit 50 MB per file.
+
+Corrections after run 1 (2026-12-23, UTC). The text above is as written before run 1.
+  Run 1 is void: the negative control did not report a difference. The scores were read
+  with 3 decimal places, and one changed reading of 478 does not move the third decimal
+  place of the training R2. The hash of the new columns did differ. From run 2 the request
+  asks for 6 decimal places (sigfig 6). The same rounding hid the change of the test R2 in c090.
+  c021: the plan stated 14 removed rows. A mean over 7 is given when 4 of its 7 readings are
+  present, so 4 rows at the start of each site have a blank, and 8 rows are removed. The
+  check reads 8 from run 2.
+
+Renumbered 2026-12-23: runs 1 and 2 used the number E7, which belongs to other work on the branch. The experiment is E9 from run 3.

@@ -2263,6 +2263,7 @@ function initColumnPicker() {
         writeColumnPicker();
     });
     document.addEventListener('digiterra:upload-complete', () => { if (!host.hidden) renderColumnPicker(); });
+    document.addEventListener('digiterra:columns-changed', () => { if (!host.hidden) renderColumnPicker(); });
     const task = document.getElementById('outputType1');
     if (task) task.addEventListener('change', () => { if (!host.hidden) renderColumnPicker(); });
 }

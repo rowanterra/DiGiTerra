@@ -214,6 +214,17 @@ def _run_predict(
         preprocess_indicator_cols = [c for c in indicator_names if c in data.columns]
     if not preprocess_indicator_cols:
         preprocess_indicator_cols = data.columns.tolist()
+    # A model with past-value features: the file gets the same columns from its own
+    # earlier rows, by the time column and the site column of the training table.
+    past_values_note = None
+    past_cfg = infer_cfg.get("past_values") or None
+    if past_cfg:
+        from python_scripts.preprocessing.past_values import prepare_prediction_table
+
+        try:
+            data, past_values_note = prepare_prediction_table(data, past_cfg, list(store["feature_order"]))
+        except ValueError as e:
+            return ({"error": str(e)}, 400)
     df = preprocess_data(
         data,
         target_cols=None,
@@ -484,6 +495,7 @@ def _run_predict(
                 "applicability_summary": applicability_summary,
                 "uncertainty_summary": uncertainty_summary,
                 "detection_limits_note": detection_limits_note,
+                "past_values_note": past_values_note,
                 "outlier_capping_note": outlier_capping_note,
                 "prediction_notes": prediction_notes,
                 "predictions_preview": predictions_preview,

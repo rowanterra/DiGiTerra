@@ -648,6 +648,41 @@
                         <p id="joinDone" class="field-note join-done hidden" role="status"></p>
                         <div id="joinDownload" class="corr-downloads join-download hidden"></div>
                     </div>
+                    <!-- Past values of a column as new columns, for a forecast -->
+                    <form id="pastValuesForm">
+                        <div class="exploration-card">
+                            <details class="app-details" id="pastValuesDetails">
+                                <summary>Forecast from past values (optional)</summary>
+                                <p class="field-note">For a table of repeated readings, such as a sensor record. DiGiTerra adds columns with the earlier readings of each row, so a model can predict the next reading. Select the new columns as features on Model Preprocessing.</p>
+                                <div class="selectcolumns">
+                                    <label for="pastTimeColumn" data-help="Column letter of the date or time of each row. A column of numbers that count time also works. The rows do not have to be in order.">Time column</label>
+                                    <input type="text" id="pastTimeColumn" name="pastTimeColumn" placeholder="Ex: A">
+                                </div>
+                                <div class="selectcolumns">
+                                    <label for="pastSiteColumn" data-help="Column letter of the site, well or sensor of each row. A past value comes from the same site only. Leave blank when the table has one site.">Site column (optional)</label>
+                                    <input type="text" id="pastSiteColumn" name="pastSiteColumn" placeholder="Ex: B">
+                                </div>
+                                <div class="selectcolumns">
+                                    <label for="pastColumns" data-help="Columns of numbers whose earlier readings become new columns. Include the target, so the model can use its last value.">Columns for past values</label>
+                                    <input type="text" id="pastColumns" name="pastColumns" placeholder="Ex: C-E">
+                                </div>
+                                <div class="selectcolumns">
+                                    <label for="pastStepsBack" data-help="How many readings back, as whole numbers. One step is the usual time between two readings, which DiGiTerra measures. The smallest number is how far ahead the model predicts: start at 7 to predict 7 readings ahead.">Steps back</label>
+                                    <input type="text" id="pastStepsBack" name="pastStepsBack" value="1, 2, 3">
+                                </div>
+                                <div class="selectcolumns">
+                                    <label for="pastMeanOver" data-help="Optional. The mean of this many earlier readings, such as 7 and 30 for daily readings. Each mean ends at the smallest number of steps back.">Mean over (steps, optional)</label>
+                                    <input type="text" id="pastMeanOver" name="pastMeanOver" placeholder="Ex: 7, 30">
+                                </div>
+                                <div class="corr-actions">
+                                    <button type="submit" id="pastValuesAdd">Add past-value columns</button>
+                                    <button type="button" id="pastValuesRemove" class="hidden">Remove them</button>
+                                </div>
+                                <p id="pastValuesError" class="error-message" role="alert"></p>
+                                <div id="pastValuesResult" class="field-note" aria-live="polite"></div>
+                            </details>
+                        </div>
+                    </form>
                 </div>
 
                 <div class="exploration-results">

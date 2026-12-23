@@ -209,7 +209,7 @@ def upload_file():
     else:
         store.pop(PENDING_KEY, None)
     # A new file invalidates the previous run's record.
-    for stale in ("manifest_written",):
+    for stale in ("manifest_written", "past_values"):
         store.pop(stale, None)
     columns = data.columns.tolist()
     firstcol = columns[0][:COLUMN_NAME_DISPLAY_LENGTH]

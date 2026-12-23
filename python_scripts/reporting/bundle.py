@@ -450,6 +450,7 @@ def build_manifest(
             "impute_fill_values": store.get("impute_fill_values"),
             "zero_fill_values": store.get("zero_fill_values"),
             "split_note": result.get("split_note"),
+            "past_values_note": result.get("past_values_note"),
             "target_transform": result.get("target_transform") or "none",
             "detection_limits": store.get("detection_limits"),
             "feature_selection": result.get("feature_selection_info"),
@@ -604,6 +605,12 @@ def render_model_card(manifest: dict) -> str:
             f"{html.escape(str(baseline.get('baseline_value')))} {html.escape(str(baseline.get('metric')))} on the "
             f"test set; the model scores {html.escape(str(baseline.get('model_value')))}. {verdict}</p>"
         )
+    last_value = baseline.get("last_value") or {}
+    if last_value.get("sentence"):
+        baseline_html += f"<p><strong>Repeating the last value.</strong> {html.escape(str(last_value['sentence']))}</p>"
+    past_note = (m.get("preprocessing") or {}).get("past_values_note")
+    if past_note:
+        baseline_html += f"<p><strong>Past values.</strong> {html.escape(str(past_note))}</p>"
 
     from python_scripts.preprocessing.holdout_rows import score_range_text
 

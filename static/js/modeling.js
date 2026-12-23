@@ -2165,6 +2165,11 @@ processForm.addEventListener('submit', async (e) => {
         if (group !== '') {
             splitMethod = 'group';
             splitColumn = group;
+        } else if (window.pastValuesTimeColumn !== null && window.pastValuesTimeColumn !== undefined) {
+            // A table with past-value columns is tested on its latest rows. A random
+            // test row would have a close copy, the reading next to it, in the training rows.
+            splitMethod = 'time';
+            splitColumn = window.pastValuesTimeColumn;
         }
     }
 
@@ -2818,6 +2823,17 @@ function renderRunNotes(data) {
     }
     if (data && data.split_note) {
         row('Split', escapeHtml(String(data.split_note)));
+    }
+    if (data && data.past_values_note) {
+        row('Past values', escapeHtml(String(data.past_values_note)));
+    }
+    if (data && data.last_value && data.last_value.sentence) {
+        const sentence = escapeHtml(String(data.last_value.sentence));
+        if (data.last_value.model_beats_last_value === false) {
+            boxes.push(`<p class="run-note run-note-warn"><strong>Repeating the last value.</strong> ${sentence}</p>`);
+        } else {
+            row('Repeating the last value', sentence);
+        }
     }
     if (base && base.metric) {
         const better = base.model_beats_baseline;

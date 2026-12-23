@@ -167,6 +167,7 @@ predictionForm.addEventListener('submit', async (e) => {
             showApplicabilityLine(data.applicability_summary)
             showUncertaintyLine(data.uncertainty_summary)
             showDetectionLimitLine(data.detection_limits_note)
+            showPastValuesLine(data.past_values_note)
             showCappingLine(data.outlier_capping_note)
             showPredictionNotes(data.prediction_notes)
             if (data.model_type !== 'cluster') showCheckBlock(data.check)
@@ -807,6 +808,17 @@ function showDetectionLimitLine(note) {
     if (!host) return
     const line = document.createElement('span')
     line.id = 'detectionLimitSummary'
+    line.textContent = String(note)
+    host.appendChild(line)
+}
+
+/** One line when the past-value columns of the model were made from the rows of the file. */
+function showPastValuesLine(note) {
+    if (!note) return
+    const host = inferenceNoteHost()
+    if (!host) return
+    const line = document.createElement('span')
+    line.id = 'pastValuesSummary'
     line.textContent = String(note)
     host.appendChild(line)
 }

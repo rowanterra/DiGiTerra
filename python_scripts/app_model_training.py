@@ -57,6 +57,9 @@ from python_scripts.preprocessing.learning_curve import (
     plot_curve,
 )
 from python_scripts.preprocessing.learning_curve import wanted as curve_wanted
+from python_scripts.preprocessing.past_values import STORE_KEY as PAST_VALUES_KEY
+from python_scripts.preprocessing.past_values import describe as describe_past_values
+from python_scripts.preprocessing.past_values import reset_last_value, set_last_value
 from python_scripts.preprocessing.progress_tracker import STOPPED_MESSAGE, RunCancelled, get_tracker, set_result
 from python_scripts.preprocessing.repairs import start_repairs
 from python_scripts.preprocessing.split_fill import FillPlan, reset_fill_plan, set_fill_plan
@@ -612,8 +615,23 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     f"Column selection failed: {e2}. Duplicate column names in the CSV are the usual cause."
                 ) from e2
 
+        # Past-value columns that this run uses as features. The prediction file gets the
+        # same columns from its own earlier rows.
+        past_summary = store.get(PAST_VALUES_KEY) or None
+        past_features = [c for c in indicator_names if past_summary and c in past_summary.get("new_columns", [])]
+        past_config = None
+        if past_features:
+            past_config = {
+                "spec": dict(past_summary["spec"]),
+                "new_columns": list(past_summary["new_columns"]),
+                "last_value_columns": dict(past_summary.get("last_value_columns") or {}),
+                "horizon_text": past_summary.get("horizon_text"),
+                "features": [str(c) for c in past_features],
+            }
+
         # Persist inference settings so /predict can apply the same preprocessing choices.
         store["inference_config"] = {
+            "past_values": past_config,
             "indicator_names": list(indicator_names),
             "predictor_names": list(predictor_names),
             "drop_missing": drop_missing,
@@ -766,6 +784,18 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             for _name in predictor_names:
                 if _name in df.columns and pd.api.types.is_numeric_dtype(df[_name]):
                     target_zeros_replaced += int((df[_name] == 0).sum())
+        # A row with a blank past value has no earlier reading. The row is removed before
+        # the cleaning settings, so no fill replaces the reading of a missing time.
+        past_rows_removed = 0
+        if past_features:
+            has_history = df[past_features].notna().all(axis=1)
+            past_rows_removed = int((~has_history).sum())
+            if past_rows_removed == len(df):
+                raise ValueError(
+                    "No row has a value in every past-value column, so no row is left to train on. "
+                    "Use fewer steps back or shorter means, or check the time column and the site column."
+                )
+            df = df.loc[has_history]
         rows_before_cleaning = int(len(df))
         blank_columns = {
             str(c): int(df[c].notna().sum())
@@ -795,6 +825,12 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             )
         fill_plan_token = set_fill_plan(fill_plan)
         split_plan_token = set_split_plan(split_plan)
+        # The newest past value of the target, for the score of repeating the last value.
+        last_value_token = None
+        if past_config and len(predictor_names) == 1:
+            last_column = past_config["last_value_columns"].get(str(predictor_names[0]))
+            if last_column and last_column in df.columns:
+                last_value_token = set_last_value(pd.to_numeric(df[last_column], errors="coerce"))
         reset_limited_count()
         interval_shortfall = None
         run_repairs = start_repairs()
@@ -880,6 +916,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 limits_note = describe_detection_limits(store.get("detection_limits"))
                 if limits_note:
                     rows.append(("Values below a detection limit", limits_note))
+                if past_config:
+                    rows.append(("Past values", describe_past_values(past_summary)))
                 return rows
 
             base = dict(
@@ -1073,6 +1111,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         fill_plan_token = None
         reset_split_plan(split_plan_token)
         split_plan_token = None
+        if last_value_token is not None:
+            reset_last_value(last_value_token)
+            last_value_token = None
 
         fmt = f".{sigfig}f"
 
@@ -1694,6 +1735,41 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 f"The run used {rows_after_cleaning} rows. Rows with a blank {scope} are removed "
                 "when no fill is selected, and rows with a zero are removed when that setting is selected.",
             )
+        # Checks of a run with past-value columns: the split, and features of the same time as the target.
+        past_split_note = None
+        past_same_time_note = None
+        past_rows_note = None
+        if past_config:
+            spec_p = past_config["spec"]
+            if past_rows_removed:
+                past_rows_note = Finding(
+                    "past_values_rows_removed",
+                    "warn",
+                    f"{past_rows_removed:,} rows were removed before the run, because a past-value column of the "
+                    "model has a blank there. These rows are at the start of a record or after a gap.",
+                )
+            if problem_type != "cluster" and not (
+                split_plan.method == "time" and split_plan.column == spec_p["time_column"]
+            ):
+                past_split_note = Finding(
+                    "past_values_split_not_by_time",
+                    "warn",
+                    "The model uses past-value columns, and the test rows are not the latest rows in time. "
+                    "A reading and the next reading are nearly the same, so a test row then has a close copy "
+                    "in the training rows and the test score is too high. Select the time-ordered split with "
+                    f"column '{spec_p['time_column']}', then train again.",
+                )
+            known = set(past_config["new_columns"]) | {spec_p["time_column"], spec_p.get("site_column")}
+            same_time = [str(c) for c in indicator_names if c not in known]
+            if problem_type != "cluster" and same_time:
+                past_same_time_note = Finding(
+                    "past_values_same_time_features",
+                    "warn",
+                    "These feature columns hold values of the same time as the target. A forecast can use such "
+                    "a column only when its value is known ahead of time, such as a date or a planned setting. "
+                    "For a measured column, use its past-value columns.",
+                    columns=same_time[:20],
+                )
         left_out_note = None
         if problem_type != "cluster":
             encoded = set(transformer_names or []) if useTransformer == "Yes" else set()
@@ -1730,6 +1806,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             scaler_note,
             left_out_note,
             rows_removed_note,
+            past_rows_note,
+            past_split_note,
+            past_same_time_note,
         ):
             if finding is not None:
                 guardrail_report.findings.append(finding)
@@ -1747,6 +1826,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         result["detection_limits_note"] = describe_detection_limits(store.get("detection_limits"))
         result["join_note"] = describe_joins((trained_on or {}).get("joins"))
         result["baseline"] = baseline_info
+        # The score of repeating the last value, when the target has a past-value column.
+        result["last_value"] = baseline_info.get("last_value") if isinstance(baseline_info, dict) else None
+        result["past_values_note"] = describe_past_values(past_summary) if past_config else None
         result["model_comparison"] = model_comparison if compare_models else None
         result["model_name"] = modelName
         result["session_id"] = session_id  # Include session ID in response
@@ -1859,6 +1941,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         set_result(session_id, result)
 
     except RunCancelled:
+        if locals().get("last_value_token") is not None:
+            reset_last_value(locals()["last_value_token"])
         if locals().get("split_plan_token") is not None:
             reset_split_plan(locals()["split_plan_token"])
         if locals().get("fill_plan_token") is not None:
@@ -1866,6 +1950,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         set_result(session_id, {"error": STOPPED_MESSAGE, "cancelled": True, "session_id": session_id})
         _log_without_raising(logging.INFO, f"Run {session_id} was stopped. The session keeps its earlier model.")
     except Exception as e:
+        if locals().get("last_value_token") is not None:
+            reset_last_value(locals()["last_value_token"])
         if locals().get("split_plan_token") is not None:
             reset_split_plan(locals()["split_plan_token"])
         if locals().get("fill_plan_token") is not None:

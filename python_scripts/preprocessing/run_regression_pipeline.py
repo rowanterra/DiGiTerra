@@ -743,6 +743,16 @@ def run_regression(
     except Exception as e:  # a baseline failure must not stop a run
         logger.debug("Could not score the mean baseline: %s", e)
         baseline_info = None
+    # With past-value columns, the forecast that repeats the newest past value of the
+    # target is scored on the same test rows.
+    try:
+        from python_scripts.preprocessing.past_values import get_last_value, last_value_score
+
+        _last = get_last_value()
+        if _last is not None and baseline_info is not None and y_test.shape[1] == 1:
+            baseline_info["last_value"] = last_value_score(y_test.iloc[:, 0], y_te_pred.iloc[:, 0], _last)
+    except Exception as e:  # this score must not stop a run
+        logger.debug("Could not score the last-value forecast: %s", e)
 
     if progress_tracker:
         progress_tracker.update_stage("model_training", "completed", 100, "Model training complete")

@@ -8,6 +8,7 @@ from .guided import bp as guided_bp
 from .join import bp as join_bp
 from .main import bp as main_bp
 from .modeling import bp as modeling_bp
+from .past_values import bp as past_values_bp
 from .prediction import bp as prediction_bp
 from .preprocess import bp as preprocess_bp
 from .run_code import bp as run_code_bp
@@ -26,6 +27,7 @@ def register_blueprints(app):
         main_bp,
         upload_bp,
         exploration_bp,
+        past_values_bp,
         preprocess_bp,
         modeling_bp,
         prediction_bp,

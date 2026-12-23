@@ -150,6 +150,8 @@ uploadForm.addEventListener('submit', async (e) => {
 
         // A new file has no join.
         uploadedJoinedFiles = [];
+        // A new file has no past-value columns.
+        resetPastValues();
         applyUploadedTable(data, formData.get('file').name);
 
     } catch (error) {
@@ -158,6 +160,112 @@ uploadForm.addEventListener('submit', async (e) => {
     }
     
 });
+
+/// Past values of a column as new columns, for a forecast.
+// The 0-based position of the time column while the table has past-value columns. Simple
+// and AutoML runs then hold out the latest rows instead of random rows.
+window.pastValuesTimeColumn = null;
+
+function resetPastValues() {
+    window.pastValuesTimeColumn = null;
+    const result = document.getElementById('pastValuesResult');
+    const error = document.getElementById('pastValuesError');
+    const remove = document.getElementById('pastValuesRemove');
+    if (result) result.textContent = '';
+    if (error) error.textContent = '';
+    if (remove) remove.classList.add('hidden');
+}
+
+/** The page state that follows the columns of the table, after columns are added or removed. */
+function applyTableColumns(data) {
+    uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
+    window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
+    // Model Preprocessing sets its defaults again, because the column letters changed.
+    window.uploadSerial = (window.uploadSerial || 0) + 1;
+    if (typeof narrativeRefreshData === 'function') narrativeRefreshData();
+    document.dispatchEvent(new CustomEvent('digiterra:columns-changed'));
+}
+
+async function sendPastValues(body) {
+    const error = document.getElementById('pastValuesError');
+    const result = document.getElementById('pastValuesResult');
+    const remove = document.getElementById('pastValuesRemove');
+    error.textContent = '';
+    let data;
+    try {
+        const response = await fetch('/past-values', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        data = await response.json();
+        if (!response.ok) {
+            error.textContent = data.error || `The server returned ${response.status}.`;
+            return;
+        }
+    } catch (e) {
+        console.error('Past values error:', e);
+        error.textContent = 'The request failed. Check that DiGiTerra is running, then try again.';
+        return;
+    }
+    applyTableColumns(data);
+    result.textContent = '';
+    if (!data.past_values) {
+        window.pastValuesTimeColumn = null;
+        remove.classList.add('hidden');
+        result.textContent = 'The past-value columns were removed.';
+        return;
+    }
+    window.pastValuesTimeColumn = body.timeColumn;
+    remove.classList.remove('hidden');
+    const added = data.past_values.new_columns || [];
+    const first = data.numcols - added.length;
+    const note = document.createElement('p');
+    note.textContent = data.past_values_note || '';
+    const where = document.createElement('p');
+    where.textContent = `The new columns are ${getColumnLetter(first)} to ${getColumnLetter(data.numcols - 1)}. `
+        + 'Simple and AutoML runs now test on the latest rows in time.';
+    const list = document.createElement('ul');
+    added.forEach((name, i) => {
+        const item = document.createElement('li');
+        item.textContent = `${getColumnLetter(first + i)}: ${name}`;
+        list.appendChild(item);
+    });
+    result.append(note, where, list);
+}
+
+const pastValuesForm = document.getElementById('pastValuesForm');
+if (pastValuesForm) {
+    pastValuesForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const error = document.getElementById('pastValuesError');
+        const letter = (id) => document.getElementById(id).value.toUpperCase().replace(/\s/g, '');
+        const time = letter('pastTimeColumn');
+        const site = letter('pastSiteColumn');
+        const columns = letter('pastColumns');
+        if (!/^[A-Z]+$/.test(time)) {
+            error.textContent = 'Enter the letter of the time column, such as A.';
+            return;
+        }
+        if (site && !/^[A-Z]+$/.test(site)) {
+            error.textContent = 'Enter one letter for the site column, such as B, or leave the field blank.';
+            return;
+        }
+        const indices = getColumnIndices(columns);
+        if (!indices.length) {
+            error.textContent = 'Enter the letters of the columns for past values, such as C-E.';
+            return;
+        }
+        await sendPastValues({
+            timeColumn: columnToIndex(time),
+            siteColumn: site ? columnToIndex(site) : '',
+            columns: indices,
+            stepsBack: document.getElementById('pastStepsBack').value,
+            meanOver: document.getElementById('pastMeanOver').value,
+        });
+    });
+    document.getElementById('pastValuesRemove').addEventListener('click', () => sendPastValues({ remove: true }));
+}
 
 /// Section 2: Correlation Matrices
 corrForm.addEventListener('submit', async(e) => {
