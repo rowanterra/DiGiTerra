@@ -1,0 +1,6 @@
+# Optional neural network models for DiGiTerra (see docs/NEURAL_NETWORKS.md).
+# Install with: pip install -r requirements-nn.txt
+# On Linux this command also downloads the NVIDIA libraries, about 6 GB. The command for a
+# CPU-only PyTorch, which DiGiTerra uses, is in docs/NEURAL_NETWORKS.md.
+-r requirements.txt
+torch==2.16.0
