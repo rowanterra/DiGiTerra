@@ -685,3 +685,34 @@ def test_a_sender_name_is_one_line_of_at_most_eighty_characters():
 
     assert sender_identity.clean_name("  Rowan\n<b>\x00lab  ") == "Rowan <b> lab"
     assert len(sender_identity.clean_name("x" * 500)) == 80
+
+
+def test_the_model_zip_has_the_results_workbook_and_a_shared_file_does_not(client, monkeypatch):
+    from python_scripts.reporting.bundle import ALLOWED_BUNDLE_NAMES, RESULTS_WORKBOOK_NAME
+
+    # A session of its own: an import into the shared sender session removes the workbook.
+    monkeypatch.setenv("DIGITERRA_BUNDLE_KEY", SENDER_KEY)
+    sid = uuid.uuid4().hex
+    _train_in_session(sid)
+    client.set_cookie("digiterra_session", sid)
+    sender = _predict(client)
+    plain = client.get("/export-bundle").data
+    names = set(zipfile.ZipFile(io.BytesIO(plain)).namelist())
+    assert RESULTS_WORKBOOK_NAME == "model_performance.xlsx" and RESULTS_WORKBOOK_NAME in names
+    assert names <= ALLOWED_BUNDLE_NAMES
+    # The workbook in the zip is the workbook that the results page offers.
+    assert (
+        zipfile.ZipFile(io.BytesIO(plain)).read(RESULTS_WORKBOOK_NAME)
+        == client.get(f"/download/{RESULTS_WORKBOOK_NAME}").data
+    )
+
+    for query in ("share=1", "share=1&plots=1"):
+        shared = client.get(f"/export-bundle?{query}").data
+        assert RESULTS_WORKBOOK_NAME not in zipfile.ZipFile(io.BytesIO(shared)).namelist()
+
+    # A zip with the workbook opens on the same installation and on another one.
+    assert _post(client, "/import-bundle", plain).status_code == 200
+    assert _predict(client) == sender
+    _as_recipient(client, monkeypatch)
+    assert _post(client, "/import-bundle", plain, accept_other="1").status_code == 200
+    assert _predict(client) == sender

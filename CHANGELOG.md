@@ -22,6 +22,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The Model ZIP contains the results workbook `model_performance.xlsx`. The export asked for a file named `model_results.xlsx`, which no run writes, so the Model ZIP had no workbook. Version 0.3.0 has the same defect. A shared model file still has no workbook.
 - Categorical Naive Bayes with scaling set to None finishes when a test row has a larger value than each training row. The run failed with "index 1680 is out of bounds for axis 1 with size 1548" on `wine.csv`. The number of categories is set from the largest value of the file. A value below 0, or a value of 100,000 or more, gives a message that names the column and the two settings to change. A prediction row with a code above the training file gets a message with status 400.
 - A loaded model is checked before a prediction for an index that points outside its array. A decision tree with a child index outside its node array passed the list of allowed types and ended the process at prediction. The check covers decision trees, histogram gradient boosting trees, KD trees, support vector models, and the centers of the k-means models, for each bundle, also one of the same installation.
 - Text in a number column of a prediction file gives a message that names the column and the row when the model came from a file. The response was HTTP 500 with the text "could not convert string to float".

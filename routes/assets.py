@@ -141,12 +141,12 @@ def export_bundle():
     sender's note and states whether the model keeps training rows, and the results
     workbook and the graphics PDF stay out unless plots=1 asks for the PDF.
     """
-    from python_scripts.reporting.bundle import write_bundle
+    from python_scripts.reporting.bundle import RESULTS_WORKBOOK_NAME, write_bundle
 
     store = get_session_storage()
     vis_dir = ensure_user_vis_dir()
     share = None
-    extra = ["model_results.xlsx", "visualizations.pdf"]
+    extra = [RESULTS_WORKBOOK_NAME, "visualizations.pdf"]
     if _flag_arg("share"):
         share = {"note": request.args.get("note", ""), "sender_name": request.args.get("sender", "")}
         extra = list(SHARE_PLOT_FILES) if _flag_arg("plots") else []
@@ -205,7 +205,7 @@ def _saved_upload(field: str = "bundle"):
 def inspect_bundle():
     """Read the run record of a model file and answer with its summary. The model is not read.
 
-    The zip directory is checked against the size limits and the seven file names a
+    The zip directory is checked against the size limits and the eight file names a
     bundle may hold, then manifest.json alone is read as JSON.
     """
     from python_scripts.reporting.bundle import (

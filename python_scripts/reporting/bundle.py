@@ -901,6 +901,11 @@ class BundleError(ValueError):
     pass
 
 
+# The results workbook of a run, as the trainers write it. The export asked for
+# "model_results.xlsx" up to version 0.3.0, a name that no run writes, so those
+# Model ZIP files have no workbook. The old name stays allowed in a zip.
+RESULTS_WORKBOOK_NAME = "model_performance.xlsx"
+
 # Files a bundle may hold. write_bundle adds the run's workbook and plot pages;
 # anything outside this set means the zip was not written by DiGiTerra.
 ALLOWED_BUNDLE_NAMES = {
@@ -909,6 +914,7 @@ ALLOWED_BUNDLE_NAMES = {
     CARD_HTML_NAME,
     MODEL_NAME,
     LEGACY_MODEL_NAME,
+    RESULTS_WORKBOOK_NAME,
     "model_results.xlsx",
     "visualizations.pdf",
 }
