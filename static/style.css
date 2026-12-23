@@ -6829,3 +6829,6 @@ body.dark-mode .shared-model .shared-model-block { background: #452525; color: #
 .trusted-senders li { margin: 4px 0; }
 .trusted-sender-remove { margin-left: 8px; font-size: 0.85em; }
 #shareSender { width: 100%; box-sizing: border-box; margin-bottom: 4px; }
+/* A long line of the code continues on the next line of the page, indented, so that no text is cut at the edge of the region. */
+.run-code-line { display: block; white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 4ch; text-indent: -4ch; }
+.run-code-region { scroll-margin-top: 110px; }
