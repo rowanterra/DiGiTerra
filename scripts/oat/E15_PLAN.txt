@@ -1,0 +1,104 @@
+E15 PLAN. One-at-a-time test of the sample map of Data Exploration (PCA and t-SNE).
+Written 2026-12-23 (UTC), before the first run. Changes after the first run go to NOTEBOOK.txt.
+
+Question
+  Do the coordinates, the share of variance, the column weights, the figure and the
+  sentences of the sample map respond to each input that the map reads, and stay equal
+  when an input that the map does not read changes? Do the PCA values equal a calculation
+  with scikit-learn that does not use the program's code? How much does a t-SNE map of one
+  table change with the perplexity and the seed, and how does a table without groups look?
+
+Data
+  Program: DiGiTerra working tree (env.json records the commit). Engine: scikit-learn, numpy
+  and Python versions in env.json.
+  Base file E15_base.csv, numpy seed 20261223, 180 rows. Columns: site (3 text values, 60
+  rows each), a to f (standard normal, with the site mean added to a, b, d and e: site
+  S0 0, S1 3, S2 6, times 1, 0.5, -1 and 0.25), y = 2a + e, e standard normal. md5 in env.json.
+  Noise file for the rate: 180 rows, 6 standard normal columns, numpy seed 20261224.
+  Example file for the record: examples/penguins.csv.
+
+Method
+  The program runs through its routes with the Flask test client, one session per case:
+  POST /upload, POST /sample-map, GET /download for each file of the map.
+  PCA base case: map type pca, all columns, no color column, no setting for blanks or zeros.
+  t-SNE base case: map type tsne, all columns, no color, empty perplexity (30), empty seed.
+  Each case changes one item of its base case unless the line states two.
+
+  PCA
+  c010_one_value        column a of file row 2 + 25
+  c020_color_text       color column site
+  c021_color_numeric    color column y
+  c030_columns          columns a, b, c alone
+  c040_unit             column a times 1000
+  c041_shift            column b + 500
+  c050_row_order        rows in the reverse order
+  c051_column_order     columns in the reverse order
+  c060_blank            column c of file row 11 blank
+  c061_blank_fill       c060 with blanks filled with the column mean (two items, compared with c060)
+  c062_constant         a column k with the value 7 in each row
+  c070_seed             seed 5
+  c071_perplexity       perplexity 10
+  t-SNE
+  t110_perplexity       perplexity 33 (30 times 1.10)
+  t120_seed_1, t121_seed_1_again, t122_seed_2
+  t130_color_text       color column site
+  t140_unit             column a times 1000
+  t150_perplexity_high  perplexity 180 (the row count)
+
+  Rate: the base file and the noise file, perplexity 5, 15, 30 and 50, with an empty seed
+  and seeds 1, 2 and 3, 32 maps. For each map: trustworthiness with 10 neighbors
+  (sklearn.manifold.trustworthiness, standardized columns compared with the map), the share
+  of samples whose nearest neighbor on the map has the same site (base file), and the ratio of
+  the largest to the smallest mean distance between site centers (base file).
+
+Controls
+  c000_base_a, c001_base_b at the start and c999_base_c at the end. Pass rule: the
+  coordinates file (md5), the share of variance, the weights and the sentences are equal in
+  the three.
+  t100_tsne_a, t101_tsne_b at the start of the t-SNE cases and t999_tsne_c at the end. Pass
+  rule: the coordinates file (md5) and the sentences are equal in the three.
+  Negative control: c010_one_value must differ from the base case in the coordinates and in
+  the share of variance. If the comparison reports no difference, the run is void.
+  A void run is kept as results_void_runN with VOID_README.txt.
+
+Measure
+  Checked on the PCA base case with scikit-learn (StandardScaler and PCA, not the program's code):
+    the two shares of variance agree within 1e-10; the coordinates agree within 1e-8 after
+    the sign of each axis is matched; the weights agree within 1e-8 with the same sign rule;
+    the percent values in the sentences and on the axes of the figure title are the shares
+    rounded to one decimal.
+  Checked on the t-SNE base case: the coordinates equal sklearn.manifold.TSNE(perplexity=30,
+  init="pca", learning_rate="auto", random_state=0) on the StandardScaler output within 1e-3
+  of the map width, or the difference is recorded with the trustworthiness of both maps.
+  c020  coordinates equal the base case; the coordinates file has the column site; the figure
+        file differs from the base figure.
+  c021  y is not a map column (6 columns); the coordinates differ from the base case.
+  c030  3 map columns; coordinates differ from the base case.
+  c040, c041  coordinates and shares of variance equal the base case within 1e-9.
+  c050  each file row has the base coordinates of the same sample within 1e-9.
+  c051  coordinates equal the base case within 1e-9; the weight of each column is equal.
+  c060  179 samples; file row 11 is not in the coordinates file; a sentence states 1 row.
+  c061  180 samples.
+  c062  coordinates equal the base case within 1e-9; a sentence names k.
+  c070, c071  the coordinates file (md5) and the sentences equal the base case.
+  t110  coordinates differ from t100; the first sentence states perplexity 33.
+  t120 equals t121 (md5); t122 differs from t120; t120 differs from t100.
+  t130  coordinates equal t100; the figure differs.
+  t140  recorded: the largest coordinate difference from t100 as a share of the map width.
+        Pass rule: trustworthiness within 0.02 of t100.
+  t150  status 400, and the message names the perplexity.
+  Each t-SNE case with status 200 has the sentence on distance between groups and group
+  size, and no PCA case has that sentence.
+  Rate: no pass rule. The values are the result.
+
+Checkpoint
+  Each case is written to <out>/cases/<case>/ when it finishes, with done.txt last. A restart
+  skips a case that has done.txt. Each rate map is one line of rate.csv, and a restart skips
+  a line that exists.
+
+Saved outputs
+  Per case: input.csv, request.json, result.json, values.json, the figure (png), the
+  coordinates file, and the weights file of a PCA case.
+  Per run: E15_base.csv, design.csv, values.csv, rate.csv, rate_summary.csv, env.json,
+  NOTEBOOK.txt, RESULT_<date>.txt, and under examples/ the PCA and t-SNE figures of
+  penguins.csv colored by species. Size limit 50 MB per file.
