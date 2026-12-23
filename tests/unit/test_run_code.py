@@ -355,3 +355,21 @@ def test_the_code_has_no_blank_step_numbers_and_compiles(monkeypatch):
     steps = [line for line in answer["code"].splitlines() if line.startswith("# ") and line[2].isdigit()]
     assert [int(line[2]) for line in steps] == list(range(1, len(steps) + 1))
     compile(answer["code"], "run_code.py", "exec")
+
+
+@pytest.mark.parametrize(
+    "file, name, settings",
+    [
+        ("diabetes.csv", "Ridge", {"learningCurve": True}),
+        ("diabetes.csv", "Ridge", {"scoreByColumn": "sex"}),
+        ("penguins.csv", "RF_classifier", {"learningCurve": True, "scoreByColumn": "sex"}),
+    ],
+)
+def test_a_learning_curve_and_scores_by_group_column_leave_the_code_true(file, name, settings, monkeypatch):
+    """The two result options change no score, and the region states that the code leaves them out."""
+    extra = {"features": ["bill_length_mm", "bill_depth_mm"], "target": "species"} if file == "penguins.csv" else {}
+    plain = _check(EXAMPLES / file, name, monkeypatch, **extra)
+    answer = _check(EXAMPLES / file, name, monkeypatch, **extra, **settings)
+    assert answer["code"] == plain["code"]
+    assert "scores by group column" in answer["not_included"]
+    assert "learning curve" in answer["not_included"]

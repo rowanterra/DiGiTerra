@@ -96,7 +96,10 @@ TESTED_MODELS: frozenset[str] = frozenset(
 )
 
 INCLUDED = "Read the file, remove rows with a blank, split, scale, fit, score."
-NOT_INCLUDED = "Data checks, plots, SHAP values, prediction intervals, score ranges, the model file."
+NOT_INCLUDED = (
+    "Data checks, plots, SHAP values, prediction intervals, score ranges, scores by group column, "
+    "the learning curve, the model file."
+)
 
 _SIMPLE = (bool, int, float, str, type(None))
 
