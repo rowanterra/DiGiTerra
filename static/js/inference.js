@@ -362,6 +362,34 @@ function sharedModelColumnRow(input) {
     return `<tr><th scope="row">${escapeHtml(String(input.name))}</th><td>${escapeHtml(kind)}</td><td>${escapeHtml(values)}</td></tr>`;
 }
 
+/* The sender line of a summary. The state comes from the check of the sender
+   signature on the server; a name from the file is a claim of the file. */
+function sharedModelSenderHtml(summary, loaded) {
+    const sender = summary.sender || { state: 'none' };
+    const code = sender.code ? escapeHtml(String(sender.code)) : '';
+    const name = sender.name ? escapeHtml(String(sender.name)) : '';
+    if (sender.state === 'trusted') {
+        return `<strong>${name || 'Trusted sender'}</strong>, a sender on the trusted list of this copy (code ${code}). The file is unchanged since this sender wrote the file.`;
+    }
+    if (sender.state === 'own') return `This copy of DiGiTerra wrote the file (sender code ${code}). The file is unchanged.`;
+    if (sender.state === 'unknown') {
+        const stated = name ? ` The file states the name ${name}.` : '';
+        const trust = loaded ? '' : `
+            <span class="shared-model-trust">
+                <label for="trustSenderName">Name for the trusted list</label>
+                <input type="text" id="trustSenderName" maxlength="80" value="${name}">
+                <button type="button" id="trustSenderButton">Trust This Sender</button>
+                <span class="field-note">The sender reads the sender code from the Share This Model dialog. Trust applies after the two codes are compared by phone or in person.</span>
+            </span>`;
+        return `Sender code <strong>${code}</strong>.${stated} The file is unchanged since the holder of this code wrote the file. This copy cannot confirm who has the code.${trust}`;
+    }
+    if (sender.state === 'invalid') {
+        return 'The sender signature does not verify. The file was changed after the sender wrote the file, and DiGiTerra does not open the file.';
+    }
+    if (sender.state === 'unavailable') return 'This copy cannot check sender signatures, because the cryptography package is not installed.';
+    return 'The file has no sender signature. This copy cannot confirm who wrote the file or that the file is unchanged.';
+}
+
 /* The summary of a run record as HTML. Every value from the file is escaped. */
 function sharedModelSummaryHtml(summary, loaded) {
     const targets = (summary.targets || []).join(', ');
@@ -383,6 +411,7 @@ function sharedModelSummaryHtml(summary, loaded) {
         }
     });
     row('Model', `${escapeHtml(String(summary.estimator || summary.name || ''))}`);
+    if (summary.shared || (summary.sender && summary.sender.state !== 'none')) row('Sender', sharedModelSenderHtml(summary, loaded));
     const trained = [];
     if (summary.training_rows) trained.push(`${Number(summary.training_rows).toLocaleString()} training rows`);
     if (summary.file_name) trained.push(`file ${summary.file_name}`);
@@ -424,7 +453,7 @@ function sharedModelSummaryHtml(summary, loaded) {
         </table></div>
         <p class="field-note">${stated ? 'The column names must match. A row outside these ranges is predicted and is reported as outside the range.' : 'The column names must match. The file is from a version of DiGiTerra that does not state the kinds and ranges.'} Other columns in the file are kept and not read.</p>` : '';
     const origin = summary.origin === 'other'
-        ? `<p class="shared-model-origin"><strong>From another copy of DiGiTerra.</strong> DiGiTerra cannot confirm who wrote this file, and the text here is what the file states. DiGiTerra reads the model through the list of allowed model types and refuses a type outside the list. DiGiTerra then checks the index arrays of the model.</p>`
+        ? `<p class="shared-model-origin"><strong>From another copy of DiGiTerra.</strong> ${summary.sender && summary.sender.state === 'trusted' ? 'The text here is what the file states.' : 'DiGiTerra cannot confirm who wrote this file, and the text here is what the file states.'} DiGiTerra reads the model through the list of allowed model types and refuses a type outside the list. DiGiTerra then checks the index arrays of the model.</p>`
         : `<p class="shared-model-origin">This copy of DiGiTerra wrote the file, and the file is unchanged.</p>`;
     const title = loaded ? 'Model in use' : 'What the file states';
     return `
@@ -511,6 +540,47 @@ function sharedModelSummaryHtml(summary, loaded) {
         });
     }
 
+    // The summary of the chosen file, with the button that opens the model when
+    // this copy opens such a file.
+    const renderPreview = (data) => {
+        const invalid = data.summary.sender && data.summary.sender.state === 'invalid';
+        if (invalid || (data.summary.origin === 'other' && !data.other_allowed)) {
+            preview.innerHTML = sharedModelSummaryHtml(data.summary, false);
+            status.textContent = invalid
+                ? 'The sender signature does not verify, so this file is not opened.'
+                : 'This installation opens model files of its own signing key alone, so this file is not opened.';
+            return;
+        }
+        preview.innerHTML = sharedModelSummaryHtml(data.summary, false)
+            + '<div class="shared-model-actions"><button type="button" class="success-button" id="openSharedModelConfirm">Open This Model</button></div>';
+        const confirm = document.getElementById('openSharedModelConfirm');
+        confirm.dataset.origin = data.summary.origin || '';
+        confirm.focus();
+    };
+
+    const trustedDetails = document.getElementById('trustedSendersDetails');
+    const trustedList = document.getElementById('trustedSendersList');
+    const refreshTrusted = () => {
+        if (!trustedList) return;
+        fetch('/trusted-senders').then((r) => r.json()).then((answer) => {
+            const senders = (answer && answer.senders) || [];
+            trustedList.innerHTML = senders.length
+                ? senders.map((entry) => `<li><strong>${escapeHtml(String(entry.name || 'No name'))}</strong>, code ${escapeHtml(String(entry.code))}, added ${escapeHtml(String(entry.added || '').slice(0, 10))} <button type="button" class="trusted-sender-remove" data-code="${escapeHtml(String(entry.code))}">Remove</button></li>`).join('')
+                : '<li>The trusted list is empty.</li>';
+        }).catch(() => {});
+    };
+    if (trustedDetails) trustedDetails.addEventListener('toggle', () => { if (trustedDetails.open) refreshTrusted(); });
+    if (trustedList) {
+        trustedList.addEventListener('click', async (event) => {
+            const button = event.target.closest('.trusted-sender-remove');
+            if (!button) return;
+            const headers = { 'Content-Type': 'application/json' };
+            if (typeof csrfToken === 'function') headers['X-DiGiTerra-CSRF'] = csrfToken();
+            await fetch('/forget-sender', { method: 'POST', headers, body: JSON.stringify({ code: button.dataset.code }) }).catch(() => {});
+            refreshTrusted();
+        });
+    }
+
     input.addEventListener('change', async () => {
         preview.innerHTML = '';
         status.textContent = '';
@@ -524,22 +594,33 @@ function sharedModelSummaryHtml(summary, loaded) {
                 return;
             }
             status.textContent = '';
-            if (data.summary.origin === 'other' && !data.other_allowed) {
-                preview.innerHTML = sharedModelSummaryHtml(data.summary, false);
-                status.textContent = 'This installation opens model files of its own signing key alone, so this file is not opened.';
-                return;
-            }
-            preview.innerHTML = sharedModelSummaryHtml(data.summary, false)
-                + '<div class="shared-model-actions"><button type="button" class="success-button" id="openSharedModelConfirm">Open This Model</button></div>';
-            const confirm = document.getElementById('openSharedModelConfirm');
-            confirm.dataset.origin = data.summary.origin || '';
-            confirm.focus();
+            renderPreview(data);
         } catch (err) {
             status.textContent = 'DiGiTerra cannot read the model file.';
         }
     });
 
     preview.addEventListener('click', async (event) => {
+        const trustButton = event.target.closest('#trustSenderButton');
+        if (trustButton && input.files && input.files.length) {
+            trustButton.disabled = true;
+            try {
+                const nameField = document.getElementById('trustSenderName');
+                const response = await post('/trust-sender', { name: nameField ? nameField.value : '' });
+                const data = await response.json();
+                if (!response.ok) {
+                    status.textContent = data.error || 'DiGiTerra did not add the sender.';
+                    trustButton.disabled = false;
+                    return;
+                }
+                renderPreview(data);
+                if (trustedDetails && trustedDetails.open) refreshTrusted();
+            } catch (err) {
+                status.textContent = 'DiGiTerra did not add the sender.';
+                trustButton.disabled = false;
+            }
+            return;
+        }
         const button = event.target.closest('#openSharedModelConfirm');
         if (!button || !input.files || !input.files.length) return;
         button.disabled = true;
@@ -581,17 +662,27 @@ function sharedModelSummaryHtml(summary, loaded) {
     const plotsLabel = document.getElementById('sharePlotsLabel');
     const warning = document.getElementById('shareRowsWarning');
     const reveals = document.getElementById('shareReveals');
+    const senderName = document.getElementById('shareSender');
+    const senderCode = document.getElementById('shareSenderCode');
     let opener = null;
     const setLink = () => {
         const query = new URLSearchParams({ share: '1' });
         if (note.value.trim()) query.set('note', note.value.trim());
         if (plots.checked) query.set('plots', '1');
+        if (senderName && senderName.value.trim()) query.set('sender', senderName.value.trim());
         link.setAttribute('href', `/export-bundle?${query.toString()}`);
     };
     const close = () => {
         popup.style.display = 'none';
         if (opener && document.contains(opener)) opener.focus();
     };
+    if (senderName) {
+        try { senderName.value = window.localStorage.getItem('digiterra-sender-name') || ''; } catch (e) { /* storage blocked */ }
+        senderName.addEventListener('input', () => {
+            try { window.localStorage.setItem('digiterra-sender-name', senderName.value.trim()); } catch (e) { /* storage blocked */ }
+            setLink();
+        });
+    }
     note.addEventListener('input', setLink);
     plots.addEventListener('change', setLink);
     document.getElementById('shareCloseButton').addEventListener('click', close);
@@ -612,6 +703,11 @@ function sharedModelSummaryHtml(summary, loaded) {
             const response = await fetch('/share-info');
             const info = await response.json();
             if (response.ok) {
+                if (senderCode) {
+                    senderCode.textContent = info.sender_code
+                        ? `Sender code of this copy: ${info.sender_code}. The file is signed with this code. A person who receives the file compares this code with the code in the summary of the file.`
+                        : '';
+                }
                 reveals.innerHTML = (info.reveals || []).map((line) => `<li>${escapeHtml(line)}</li>`).join('');
                 plotsLabel.classList.toggle('hidden', !info.plots_available);
                 const held = info.training_rows_in_model;

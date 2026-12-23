@@ -682,6 +682,7 @@ window.addEventListener('beforeunload', () => {
         simpleClModels: 'The clustering method. Some methods take the number of groups as a setting, and other methods find the number.',
         unitName: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
         sigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
+        shareSender: 'A name for the sender block of the file. The person who receives the file sees the name beside the sender code. The name is a statement of the file, and the code is the part that the signature proves.',
         bundleFile: 'A model file (.zip) that DiGiTerra wrote with Share This Model or Model ZIP. The run record is shown first. The model is read after the click on Open This Model.',
         shareNote: 'Text for the person who receives the model, up to 600 characters. The note is written into the run record of the file and is shown before the model is opened.',
         predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',

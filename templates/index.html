@@ -178,7 +178,10 @@
                         <li>The summary lists each column that a prediction file needs, with the range of the column in the model development file. <strong>Download a blank template</strong> gives a CSV with the column names.</li>
                         <li>The file states the name of the model development file, its row count, and the column names. The file also states the range of each column and the mean and spread of each feature. The dialog lists these items before the file is written.</li>
                         <li>K-Nearest, Radius Neighbors, the SVM, NuSVR, SVC, and NuSVC models, DBSCAN, HDBSCAN, and Affinity Propagation keep rows of the training data inside the model. The dialog states the count for such a model. Linear, tree, and boosting models keep no rows.</li>
-                        <li>DiGiTerra cannot confirm who wrote a file from another computer, and the summary is what the file states. The model is read through a list of allowed model types, and a type outside the list is refused.</li>
+                        <li>The summary is what the file states. The model is read through a list of allowed model types, and a type outside the list is refused.</li>
+                        <li>A shared file is signed with the sender key of the copy that wrote the file. The dialog shows the sender code of that copy, and the summary shows the sender code of the file. The signature proves that the file is unchanged since the holder of the code wrote the file. The signature does not prove who has the code.</li>
+                        <li>After the sender and the recipient compare the two codes by phone or in person, <strong>Trust This Sender</strong> adds the sender to the trusted list. The summary of a later file from that sender states the name from the list. A file from a sender that is not on the list still opens.</li>
+                        <li>A file that was changed after the sender signed the file is not opened.</li>
                         <li>The Inference page draws no map of the training rows for a loaded model, because the file does not contain those rows.</li>
                     </ul>
 
@@ -6048,6 +6051,9 @@
             <ul id="shareReveals" class="share-reveals"></ul>
             <label for="shareNote">Note for the person who receives the model (optional)</label>
             <textarea id="shareNote" maxlength="600" rows="3" placeholder="What the model is for, the units of the columns, and the limits of its use."></textarea>
+            <label for="shareSender">Sender name (optional)</label>
+            <input type="text" id="shareSender" maxlength="80" autocomplete="off">
+            <p id="shareSenderCode" class="field-note"></p>
             <label class="share-check" id="sharePlotsLabel"><input type="checkbox" id="sharePlots"> Include the graphics PDF. The PDF has plots of training and test rows.</label>
             <div class="share-actions">
                 <a id="shareDownloadLink" href="/export-bundle?share=1" download><button type="button" class="export-button">Save the Model File</button></a>
@@ -6081,6 +6087,11 @@
                 </form>
                 <div id="importBundleStatus" class="field-note" role="status" aria-live="polite"></div>
                 <div id="sharedModelPreview"></div>
+                <details id="trustedSendersDetails" class="trusted-senders">
+                    <summary>Trusted senders</summary>
+                    <p class="field-note">A shared model file is signed with the sender key of the copy of DiGiTerra that wrote the file. For a sender on this list, the summary states the name. A file from a sender that is not on the list still opens after the summary is shown.</p>
+                    <ul id="trustedSendersList"></ul>
+                </details>
             </details>
             <div id="loadedModelCard" class="hidden"></div>
         </section>

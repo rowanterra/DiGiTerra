@@ -156,6 +156,9 @@ def record_bytes(manifest: dict) -> bytes:
     artifact = record.get("artifact")
     if isinstance(artifact, dict):
         artifact.pop("record_signature", None)
+    sender = record.get("sender")
+    if isinstance(sender, dict):
+        sender.pop("signature", None)
     return json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
 
 
@@ -837,6 +840,7 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
     manifest["format"] = BUNDLE_FORMAT
     manifest.pop("share", None)
     manifest.pop("received", None)
+    manifest.pop("sender", None)
     if share is not None:
         from python_scripts.reporting.artifact import training_rows_held
 
@@ -850,6 +854,21 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
     # The record is signed after it is complete, so a change to any field of it
     # (seed, data hash, metrics, versions) fails the check on import.
     manifest = json.loads(json.dumps(manifest, default=str))
+    if share is not None:
+        # The sender signature covers the same bytes as the record signature. Another
+        # installation can check it, because the key in the file is a public key.
+        from python_scripts.reporting import sender_identity
+
+        manifest["sender"] = {
+            "algorithm": sender_identity.ALGORITHM,
+            "public_key": (sender_identity.own_identity() or {}).get("public_key"),
+            "name": sender_identity.clean_name(share.get("sender_name")),
+        }
+        block = sender_identity.sender_block(record_bytes(manifest), manifest["sender"]["name"])
+        if block is None:
+            manifest.pop("sender")
+        else:
+            manifest["sender"] = block
     manifest["artifact"]["record_signature"] = sign_bytes(record_bytes(manifest), key) if key else None
     manifest_path.write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
     (vis_dir / CARD_JSON_NAME).write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
@@ -1014,12 +1033,20 @@ def model_summary(manifest: dict) -> dict:
             "platform_note": platform_change(manifest),
             "origin": bundle_origin(manifest),
             "key_id": (manifest.get("artifact") or {}).get("key_id"),
+            "sender": sender_check(manifest),
         }
     )
 
 
 OTHER_INSTALLATION = "other"
 THIS_INSTALLATION = "this"
+
+
+def sender_check(manifest: dict) -> dict:
+    """The sender check of a record: {"state", "code", "name"} (sender_identity.check)."""
+    from python_scripts.reporting import sender_identity
+
+    return sender_identity.check(manifest.get("sender"), record_bytes(manifest))
 
 
 def bundle_origin(manifest: dict) -> str:
@@ -1087,6 +1114,12 @@ def load_bundle(
     actual = sha256_bytes(model_bytes)
     if expected and expected != actual:
         raise BundleError(f"{member} does not match the hash in the manifest. The bundle was altered.")
+    sender = sender_check(manifest)
+    if sender["state"] == "invalid":
+        raise BundleError(
+            "The sender signature in the file does not verify, so the run record or the model was changed "
+            "after the sender wrote the file. DiGiTerra did not load the model."
+        )
     other = False
     if not trust_unsigned:
         key = signing_key(create=False)
@@ -1147,6 +1180,7 @@ def load_bundle(
         raise BundleError(str(e)) from e
     if _result is not None:
         _result["origin"] = OTHER_INSTALLATION if other else THIS_INSTALLATION
+        _result["sender"] = sender
     return manifest, objects
 
 

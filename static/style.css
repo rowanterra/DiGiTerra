@@ -6796,3 +6796,15 @@ body.dark-mode .shared-model .shared-model-block { background: #452525; color: #
 .run-code-none { background: var(--app-caution-bg); border: 1px solid var(--app-caution-rule); border-radius: var(--app-radius); padding: 12px 14px; color: var(--app-caution-ink); line-height: 1.5; margin-bottom: 12px; }
 .run-code-none ul { margin: 8px 0 0; padding-left: 20px; }
 .dark-mode .run-code-source { color: var(--app-plum-light); }
+
+
+/* Sender line of a shared model summary, and the trusted list. */
+.shared-model-trust { display: block; margin-top: 6px; }
+.shared-model-trust label { display: inline-block; margin-right: 6px; font-size: 0.9em; }
+.shared-model-trust input { width: 14em; margin-right: 6px; }
+.shared-model-trust .field-note { display: block; margin-top: 4px; }
+.trusted-senders { margin-top: 12px; }
+.trusted-senders summary { cursor: pointer; font-weight: 600; }
+.trusted-senders li { margin: 4px 0; }
+.trusted-sender-remove { margin-left: 8px; font-size: 0.85em; }
+#shareSender { width: 100%; box-sizing: border-box; margin-bottom: 4px; }

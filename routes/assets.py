@@ -148,7 +148,7 @@ def export_bundle():
     share = None
     extra = ["model_results.xlsx", "visualizations.pdf"]
     if _flag_arg("share"):
-        share = {"note": request.args.get("note", "")}
+        share = {"note": request.args.get("note", ""), "sender_name": request.args.get("sender", "")}
         extra = list(SHARE_PLOT_FILES) if _flag_arg("plots") else []
     try:
         path = write_bundle(store, vis_dir, extra_files=extra, share=share)
@@ -174,8 +174,11 @@ def share_info():
         return jsonify({"error": "No trained model in this session."}), HTTP_NOT_FOUND
     held = training_rows_held(fitted_objects(store))
     manifest = json.loads((vis_dir / MANIFEST_NAME).read_text(encoding="utf-8"))
+    from python_scripts.reporting import sender_identity
+
     return jsonify(
         {
+            "sender_code": (sender_identity.own_identity() or {}).get("code"),
             "model": (manifest.get("model") or {}).get("name"),
             "file_name": (manifest.get("data") or {}).get("filename"),
             "training_rows_in_model": held,
@@ -233,6 +236,81 @@ def inspect_bundle():
             tmp.unlink()
         except OSError:
             pass
+
+
+@bp.route("/trust-sender", methods=["POST"])
+def trust_sender():
+    """Put the sender of an uploaded model file on the trusted list of this installation.
+
+    The file is uploaded again, so the key comes from a record whose sender signature
+    verifies here. The person compares the sender code with the sender by another
+    route before this request; the request cannot check that.
+    """
+    from python_scripts.reporting import sender_identity
+    from python_scripts.reporting.bundle import (
+        BundleError,
+        model_summary,
+        other_installations_allowed,
+        read_manifest,
+        sender_check,
+    )
+
+    if not other_installations_allowed():
+        return jsonify({"error": "This deployment does not open model files of another installation."}), HTTP_FORBIDDEN
+    tmp, error = _saved_upload()
+    if error:
+        return error
+    try:
+        manifest = read_manifest(tmp)
+        state = sender_check(manifest)
+        if state["state"] not in (sender_identity.UNKNOWN, sender_identity.TRUSTED):
+            return jsonify({"error": "The file has no sender signature that verifies, so no sender was added."}), (
+                HTTP_BAD_REQUEST
+            )
+        name = sender_identity.clean_name(request.form.get("name")) or state["name"]
+        sender_identity.trust(str(manifest["sender"]["public_key"]), name)
+        return jsonify({"summary": model_summary(manifest), "other_allowed": True})
+    except (BundleError, zipfile.BadZipFile, ValueError) as e:
+        return jsonify({"error": str(e)}), HTTP_BAD_REQUEST
+    except Exception as e:
+        logger.error("Trust of a sender failed: %s", e, exc_info=True)
+        return jsonify({"error": "The model file could not be read."}), HTTP_BAD_REQUEST
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
+@bp.route("/trusted-senders")
+def trusted_senders():
+    """The trusted list of this installation: sender code, name, and date added."""
+    from python_scripts.reporting import sender_identity
+    from python_scripts.reporting.bundle import other_installations_allowed
+
+    if not other_installations_allowed():
+        return jsonify({"senders": []})
+    rows = [
+        {"code": sender_identity.sender_code(key), "name": entry.get("name") or "", "added": entry.get("added")}
+        for key, entry in sorted(sender_identity.trusted_senders().items())
+    ]
+    return jsonify({"senders": rows})
+
+
+@bp.route("/forget-sender", methods=["POST"])
+def forget_sender():
+    """Remove the sender with the given code from the trusted list."""
+    from python_scripts.reporting import sender_identity
+    from python_scripts.reporting.bundle import other_installations_allowed
+
+    if not other_installations_allowed():
+        return jsonify({"error": "This deployment does not open model files of another installation."}), HTTP_FORBIDDEN
+    code = str((request.get_json(silent=True) or {}).get("code") or "")
+    for key in sender_identity.trusted_senders():
+        if sender_identity.sender_code(key) == code:
+            sender_identity.forget(key)
+            return jsonify({"removed": True})
+    return jsonify({"error": "No sender with this code is on the trusted list."}), HTTP_NOT_FOUND
 
 
 @bp.route("/loaded-model")

@@ -130,6 +130,9 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     assert page.locator("#shareReveals li").count() == 6
     assert page.is_hidden("#shareRowsWarning")
     page.fill("#shareNote", "Progression score. For teaching.")
+    page.fill("#shareSender", "Field lab")
+    code = page.inner_text("#shareSenderCode").split("Sender code of this copy: ")[1][:24]
+    assert len(code.replace("-", "")) == 20
     with page.expect_download() as download:
         page.click("#shareDownloadLink button")
     path = tmp_path / "shared.zip"
@@ -156,6 +159,17 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     assert "R² (test set)" in text and "(validation)" not in text
     assert page.locator(".shared-model-columns tbody tr").count() == 10
     assert "18 to 42.2" in page.inner_text(".shared-model-columns")
+    # The sender code in the summary is the code that the sender's dialog showed.
+    assert f"Sender code {code}" in text and "The file states the name Field lab." in text
+    page.fill("#trustSenderName", "Rowan at the field lab")
+    page.click("#trustSenderButton")
+    page.wait_for_function(
+        "() => document.getElementById('sharedModelPreview').innerText.includes('a sender on the trusted list')"
+    )
+    assert "Rowan at the field lab" in page.inner_text("#sharedModelPreview")
+    page.click("#trustedSendersDetails > summary")
+    page.wait_for_selector(".trusted-sender-remove")
+    assert code in page.inner_text("#trustedSendersList")
     page.click("#openSharedModelConfirm")
     page.wait_for_selector("#loadedModelCard:not(.hidden)")
     assert page.is_visible("#uploadPredictDf")

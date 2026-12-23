@@ -531,3 +531,157 @@ def test_fitted_models_of_each_checked_kind_pass_the_structure_check():
     for model in models:
         back = artifact.loads(artifact.dumps({"model": model}))
         assert artifact.structure_problem(back) is None, type(model).__name__
+
+
+# --- sender identity ---------------------------------------------------------------------
+
+
+def _identity(monkeypatch, folder: Path) -> None:
+    """Use `folder` as the place of the sender key and the trusted list, as one installation has."""
+    from python_scripts.reporting import sender_identity
+
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(sender_identity, "_support_file", lambda name: folder / name)
+
+
+def _signed_file(client, monkeypatch, tmp_path, query="share=1") -> tuple[bytes, str]:
+    """A shared file written under the sender's identity, and the sender code."""
+    from python_scripts.reporting import sender_identity
+
+    _identity(monkeypatch, tmp_path / "sender")
+    data, _ = _shared_file(client, monkeypatch, query)
+    code = sender_identity.own_identity()["code"]
+    _identity(monkeypatch, tmp_path / "recipient")
+    _as_recipient(client, monkeypatch)
+    return data, code
+
+
+def _edit_manifest(data: bytes, edit) -> bytes:
+    def change(name, payload):
+        if name != "manifest.json":
+            return payload
+        manifest = json.loads(payload)
+        edit(manifest)
+        return json.dumps(manifest).encode()
+
+    return _rezip(data, change)
+
+
+def test_a_shared_file_states_a_sender_code_that_the_recipient_can_check(client, monkeypatch, tmp_path):
+    data, code = _signed_file(client, monkeypatch, tmp_path, "share=1&sender=Field+lab")
+    manifest = json.loads(zipfile.ZipFile(io.BytesIO(data)).read("manifest.json"))
+    assert manifest["sender"]["algorithm"] == "Ed25519" and manifest["sender"]["name"] == "Field lab"
+    assert len(code) == 24 and code.count("-") == 4
+
+    sender = _post(client, "/inspect-bundle", data).get_json()["summary"]["sender"]
+    assert sender == {"state": "unknown", "code": code, "name": "Field lab"}
+    opened = _post(client, "/import-bundle", data, accept_other="1")
+    assert opened.status_code == 200 and opened.get_json()["summary"]["sender"]["state"] == "unknown"
+
+
+def test_a_trusted_sender_is_named_from_the_list_and_can_be_removed(client, monkeypatch, tmp_path):
+    data, code = _signed_file(client, monkeypatch, tmp_path, "share=1&sender=Field+lab")
+    assert client.get("/trusted-senders").get_json() == {"senders": []}
+
+    trusted = _post(client, "/trust-sender", data, name="Rowan at the field lab")
+    assert trusted.status_code == 200, trusted.get_json()
+    assert trusted.get_json()["summary"]["sender"] == {
+        "state": "trusted",
+        "code": code,
+        "name": "Rowan at the field lab",
+    }
+    listed = client.get("/trusted-senders").get_json()["senders"]
+    assert [(s["code"], s["name"]) for s in listed] == [(code, "Rowan at the field lab")]
+    # A later file of the same sender is trusted with no further step.
+    assert _post(client, "/inspect-bundle", data).get_json()["summary"]["sender"]["state"] == "trusted"
+
+    assert client.post("/forget-sender", json={"code": "0000-0000-0000-0000-0000"}).status_code == 404
+    assert client.post("/forget-sender", json={"code": code}).get_json() == {"removed": True}
+    assert _post(client, "/inspect-bundle", data).get_json()["summary"]["sender"]["state"] == "unknown"
+
+
+def test_a_record_changed_after_the_sender_signed_is_reported_and_not_opened(client, monkeypatch, tmp_path):
+    data, _code = _signed_file(client, monkeypatch, tmp_path)
+    changed = _edit_manifest(data, lambda m: m["metrics"].update(valscore=0.99))
+
+    summary = _post(client, "/inspect-bundle", changed).get_json()["summary"]
+    assert summary["sender"]["state"] == "invalid"
+    refused = _post(client, "/import-bundle", changed, accept_other="1")
+    assert refused.status_code == 400 and "sender signature" in refused.get_json()["error"]
+    assert _post(client, "/trust-sender", changed).status_code == 400
+    assert client.get("/trusted-senders").get_json() == {"senders": []}
+
+
+def test_a_model_changed_after_the_sender_signed_is_not_opened(client, monkeypatch, tmp_path):
+    data, _code = _signed_file(client, monkeypatch, tmp_path)
+    changed = _rezip(data, lambda name, payload: payload + b"\x00" if name == "model.skops" else payload)
+    refused = _post(client, "/import-bundle", changed, accept_other="1")
+    assert refused.status_code == 400 and "does not match the hash" in refused.get_json()["error"]
+
+
+def test_a_file_signed_again_by_another_key_does_not_pass_as_the_trusted_sender(client, monkeypatch, tmp_path):
+    from python_scripts.reporting import sender_identity
+    from python_scripts.reporting.bundle import record_bytes
+
+    data, code = _signed_file(client, monkeypatch, tmp_path)
+    assert _post(client, "/trust-sender", data, name="Rowan").status_code == 200
+
+    def sign_again(manifest):
+        manifest["metrics"]["valscore"] = 0.99
+        _identity(monkeypatch, tmp_path / "third")
+        key = sender_identity.own_identity()["public_key"]
+        manifest["sender"] = {"algorithm": "Ed25519", "name": "Rowan", "public_key": key}
+        manifest["sender"] = sender_identity.sender_block(record_bytes(manifest), "Rowan")
+        _identity(monkeypatch, tmp_path / "recipient")
+
+    forged = _edit_manifest(data, sign_again)
+    sender = _post(client, "/inspect-bundle", forged).get_json()["summary"]["sender"]
+    assert sender["state"] == "unknown" and sender["code"] != code and sender["name"] == "Rowan"
+
+
+def test_a_file_with_no_sender_block_opens_and_is_reported_as_unsigned(client, monkeypatch, tmp_path):
+    data, _code = _signed_file(client, monkeypatch, tmp_path)
+    stripped = _edit_manifest(data, lambda m: m.pop("sender"))
+    summary = _post(client, "/inspect-bundle", stripped).get_json()["summary"]
+    assert summary["sender"] == {"state": "none", "code": None, "name": ""}
+    assert _post(client, "/import-bundle", stripped, accept_other="1").status_code == 200
+    assert _post(client, "/trust-sender", stripped).status_code == 400
+
+
+def test_a_model_zip_has_no_sender_block_and_the_writer_reads_its_own_shared_file(client, monkeypatch, tmp_path):
+    _identity(monkeypatch, tmp_path / "sender")
+    plain, _ = _shared_file(client, monkeypatch, "")
+    assert "sender" not in json.loads(zipfile.ZipFile(io.BytesIO(plain)).read("manifest.json"))
+    shared, _ = _shared_file(client, monkeypatch)
+    assert _post(client, "/inspect-bundle", shared).get_json()["summary"]["sender"]["state"] == "own"
+    assert _post(client, "/import-bundle", shared).status_code == 200
+
+
+def test_without_the_cryptography_package_files_are_written_and_opened_with_no_sender_check(
+    client, monkeypatch, tmp_path
+):
+    from python_scripts.reporting import sender_identity
+
+    signed, _code = _signed_file(client, monkeypatch, tmp_path)
+    monkeypatch.setattr(sender_identity, "_ed25519", lambda: None)
+    assert _post(client, "/inspect-bundle", signed).get_json()["summary"]["sender"]["state"] == "unavailable"
+    assert _post(client, "/import-bundle", signed, accept_other="1").status_code == 200
+
+    unsigned, _ = _shared_file(client, monkeypatch)
+    assert "sender" not in json.loads(zipfile.ZipFile(io.BytesIO(unsigned)).read("manifest.json"))
+    assert client.get("/share-info").get_json()["sender_code"] is None
+
+
+def test_the_trusted_list_is_closed_where_files_of_another_installation_are_closed(client, monkeypatch, tmp_path):
+    data, _code = _signed_file(client, monkeypatch, tmp_path)
+    monkeypatch.delenv("DIGITERRA_ALLOW_OTHER_BUNDLES")
+    assert _post(client, "/trust-sender", data).status_code == 403
+    assert client.post("/forget-sender", json={"code": "x"}).status_code == 403
+    assert client.get("/trusted-senders").get_json() == {"senders": []}
+
+
+def test_a_sender_name_is_one_line_of_at_most_eighty_characters():
+    from python_scripts.reporting import sender_identity
+
+    assert sender_identity.clean_name("  Rowan\n<b>\x00lab  ") == "Rowan <b> lab"
+    assert len(sender_identity.clean_name("x" * 500)) == 80
