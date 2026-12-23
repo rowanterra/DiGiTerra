@@ -23,6 +23,7 @@ from python_scripts.preprocessing.applicability import record_applicability, set
 from python_scripts.preprocessing.baseline import regression_baseline
 from python_scripts.preprocessing.evaluate_by_quantile import evaluate_by_quantile
 from python_scripts.preprocessing.feature_selection import apply_feature_selection
+from python_scripts.preprocessing.holdout_rows import record_holdout_rows, set_holdout_rows
 from python_scripts.preprocessing.hyperparameter_search import (
     _estimate_param_combinations,
     apply_hyperparameter_search,
@@ -82,6 +83,7 @@ def run_regression(
     # to inherit its interval.
     set_applicability(None)
     set_conformal(None)
+    set_holdout_rows(None)
     # Extract modeling_mode from kwargs if provided there (for backward compatibility with train functions)
     if "modeling_mode" in kwargs:
         modeling_mode = kwargs["modeling_mode"]
@@ -723,6 +725,8 @@ def run_regression(
     # validation rows and in the same units a reader sees.
     # A model fitted to the logarithm of the target gets its interval on the log scale.
     record_conformal(y_test, y_te_pred, scale="log10" if isinstance(y_scaler, LogTarget) else "linear")
+    # The test rows themselves, for the score ranges, the largest errors and the scores by group.
+    record_holdout_rows("regression", y_test, y_te_pred)
 
     # Metrics
     # The request's decimal setting reaches the metric table here. Without it the

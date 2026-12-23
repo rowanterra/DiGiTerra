@@ -37,6 +37,16 @@ from python_scripts.preprocessing.guardrails import (
     repeated_samples_finding,
     run_guardrails,
 )
+from python_scripts.preprocessing.holdout_rows import (
+    TEST_ROWS_FILE,
+    add_sheets,
+    get_holdout_rows,
+    holdout_sheets,
+    score_range_text,
+    set_holdout_rows,
+    summarize_holdout,
+    write_holdout_file,
+)
 from python_scripts.preprocessing.progress_tracker import STOPPED_MESSAGE, RunCancelled, get_tracker, set_result
 from python_scripts.preprocessing.repairs import start_repairs
 from python_scripts.preprocessing.split_fill import FillPlan, reset_fill_plan, set_fill_plan
@@ -397,6 +407,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # A file of the earlier run that is open in another program ends the run here,
         # before the fit, with a message that names the file.
         _config.refuse_held_outputs()
+        set_holdout_rows(None)
         # Input validation
         missing_fields = [field for field in REQUIRED_TRAINING_FIELDS if field not in data]
         if missing_fields:
@@ -1469,6 +1480,31 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                         "target_plot_1_advanced.png" if use_advanced else "target_plot_1.png"
                     )
             store["training_visualization_version"] = str(int(time.time() * 1000))
+
+        # Results from the test rows themselves: a range for each score, the rows with the
+        # largest errors, and a file with one line for each test row.
+        holdout = get_holdout_rows()
+        set_holdout_rows(None)
+        if problem_type != "cluster" and holdout is not None:
+            summary = summarize_holdout(
+                holdout, seed, table=df, split_method=split_plan.method, split_column=split_plan.column
+            )
+            # The page shows the numbers with the decimal places of the run.
+            for part in summary.values():
+                if isinstance(part, dict):
+                    part["digits"] = sigfig
+            if summary.get("score_ranges"):
+                summary["score_ranges"]["text"] = score_range_text(summary["score_ranges"], sigfig)
+            result.update(summary)
+            try:
+                write_holdout_file(holdout, _config.VIS_DIR / TEST_ROWS_FILE, table=df, columns=[split_plan.column])
+                result["test_rows_file"] = TEST_ROWS_FILE
+            except Exception as rows_err:
+                logger.warning("Test row file not written (model results unchanged): %s", rows_err)
+            workbook_path = _config.VIS_DIR / "model_performance.xlsx"
+            if workbook_path.is_file():
+                add_sheets(workbook_path, holdout_sheets(summary, sigfig))
+                fit_xlsx_column_widths(workbook_path)
 
         result["split_note"] = split_plan.note
         # A finding that needs the fitted model: the gap between the training and test scores.

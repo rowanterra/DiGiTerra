@@ -6106,6 +6106,16 @@ body.dark-mode .run-note.check-fail { border-left-color: #e07a68; }
 .run-summary__aside {
     color: var(--app-muted);
 }
+/* Test rows of a run: the table of the largest errors and the link to the file. */
+.run-rows { margin: 10px 0 0 0; font-size: 0.92rem; }
+.run-rows__file, .run-rows__note { margin: 6px 0; color: var(--app-muted); }
+.run-rows__file a { color: var(--app-export); }
+.run-rows__table { border-collapse: collapse; margin: 6px 0 10px 0; }
+.run-rows__table th,
+.run-rows__table td { padding: 4px 14px 4px 0; text-align: right; border-bottom: 1px solid var(--app-border); }
+.run-rows__table th { font-weight: 600; color: var(--app-muted); }
+.run-rows__table th:first-child,
+.run-rows__table td:first-child { text-align: left; }
 .run-summary a[href*="bundle"],
 .run-summary a[href*="model_card"],
 .run-summary a[href*="model-card"] { color: var(--app-export); }

@@ -279,6 +279,8 @@
                     </tr>
                 </tbody>
             </table>
+            <p><strong>Score ranges.</strong> A regression or classification result states a range for each test score. The range comes from 2,000 resamples of the test rows and contains 95 percent of the resampled scores. A wide range shows that the score depends on which rows are in the test set. The model is not fitted again, so the range does not include the effect of other training rows. With a Group Column, whole groups are resampled. No range is stated for a test set of fewer than 10 rows, or of fewer than 5 groups.</p>
+            <p><strong>Test rows.</strong> The result lists the test rows with the largest errors, or with a wrong class, by file row. The file row is the row in a spreadsheet program, where the header is row 1. A link downloads the measured and predicted value of every test row as a CSV file. The workbook has the same tables on the Score Ranges and Largest Errors sheets.</p>
             
             <!-- Types Not Supported -->
             <div class="doc-not-supported">

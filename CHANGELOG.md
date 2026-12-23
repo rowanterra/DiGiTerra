@@ -13,6 +13,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A shared model file is signed with a sender key (Ed25519, `cryptography` 51.0.1, a new dependency). The Share This Model dialog shows the sender code of the copy and takes a sender name. The summary of a file shows the sender code and states that the file is unchanged since the holder of the code wrote the file. Trust This Sender adds a sender to the trusted list of the copy, and the summary of a later file from that sender states the name from the list. A file with a sender signature that does not verify is not opened. A file with no signature, or from a sender that is not on the list, opens as before.
 - The run record lists each feature column with its kind and its range or categories (`inputs`), and each target with its range or classes (`outputs`).
 - `scripts/oat/oat_e7_shared_model.py` (plan `E7_PLAN.txt`) tests a shared model in a second installation, one item at a time.
+- A range for each test score of a regression or classification run. The test rows are resampled 2,000 times with replacement, and the range contains 95 percent of the resampled scores (R², RMSE, and MAE, or accuracy and F1). The model is not fitted again. With a Group Column, whole groups are resampled. No range is stated for fewer than 10 test rows or fewer than 5 groups. The range is on the results page, the guided page, the Score Ranges sheet of the workbook, the model card, and the run record (`score_ranges`).
+- A table of the test rows with the largest errors, or with a wrong class, by file row. The workbook has the table on the Largest Errors or Wrong Rows sheet.
+- `test_row_predictions.csv`, a file with the measured value, the prediction, and the error of every test row. The results page and the guided page link the file.
 
 ### Fixed
 

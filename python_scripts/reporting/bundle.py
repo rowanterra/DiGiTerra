@@ -436,6 +436,7 @@ def build_manifest(
         "metrics": metrics,
         "cross_validation": cv,
         "baseline": result.get("baseline"),
+        "score_ranges": result.get("score_ranges"),
         "data_checks": result.get("data_checks"),
         "environment": {
             "packages": package_versions(),
@@ -578,6 +579,11 @@ def render_model_card(manifest: dict) -> str:
             f"test set; the model scores {html.escape(str(baseline.get('model_value')))}. {verdict}</p>"
         )
 
+    from python_scripts.preprocessing.holdout_rows import score_range_text
+
+    ranges_text = score_range_text(m.get("score_ranges"))
+    ranges_html = f"<p>{html.escape(ranges_text)}</p>" if ranges_text else ""
+
     metric_rows = _rows((_METRIC_LABELS.get(k, k), v) for k, v in metrics.items())
     cv = m.get("cross_validation")
     cv_html = ""
@@ -681,6 +687,7 @@ scikit-learn {html.escape(str(env.get("scikit-learn")))}, Python {html.escape(st
 <table>
 {metric_rows}
 </table>
+{ranges_html}
 {baseline_html}
 {cv_html}
 

@@ -2818,8 +2818,66 @@ function renderRunNotes(data) {
             row('Baseline', `Predicting the ${what} scores ${escapeHtml(metric)} ${escapeHtml(fmt3(base.baseline_value))} on the test set. The model scores ${escapeHtml(fmt3(base.model_value))}.`);
         }
     }
+    const ranges = data && data.score_ranges;
+    if (ranges) {
+        row('Score ranges', scoreRangesHtml(ranges));
+    }
     const list = rows.length ? `<dl class="run-summary">${rows.join('')}</dl>` : '';
-    return (boxes.length || list) ? `<div class="run-notes">${boxes.join('')}${list}</div>` : '';
+    const details = largestErrorsHtml(data && data.largest_errors, data && data.test_rows_file);
+    return (boxes.length || list || details) ? `<div class="run-notes">${boxes.join('')}${list}${details}</div>` : '';
+}
+
+// A number of a result with the decimal places of the run.
+function fixedDigits(value, digits) {
+    const n = Number(value);
+    if (value === null || value === undefined || value === '' || !Number.isFinite(n)) return 'not available';
+    return n.toFixed(Number.isInteger(digits) && digits >= 0 && digits <= 15 ? digits : 3);
+}
+
+// One line that states the range of each test score, or the reason that none is stated.
+function scoreRangesHtml(ranges) {
+    if (ranges.reason) return escapeHtml(String(ranges.reason));
+    const scores = (Array.isArray(ranges.scores) ? ranges.scores : []).filter(s => s.low !== null && s.high !== null);
+    if (scores.length === 0) return 'Not available for this test set.';
+    const parts = scores.map(s => `${escapeHtml(String(s.label))} ${fixedDigits(s.low, ranges.digits)} to ${fixedDigits(s.high, ranges.digits)}`);
+    const drawn = ranges.unit === 'groups'
+        ? `the ${escapeHtml(String(ranges.groups))} groups of ${escapeHtml(String(ranges.group_column))} in the test set`
+        : `the ${escapeHtml(String(ranges.rows))} test rows`;
+    const note = ranges.note ? ` ${escapeHtml(String(ranges.note))}` : '';
+    return `${parts.join('; ')} <span class="run-summary__aside">${escapeHtml(String(Math.round(Number(ranges.level) * 100)))}% of the scores of ${escapeHtml(Number(ranges.resamples).toLocaleString('en-US'))} resamples of ${drawn}. The model was not fitted again.${note}</span>`;
+}
+
+// The test rows with the largest errors, in a table that opens on a click, and the
+// link to the file with every test row.
+function largestErrorsHtml(errors, file) {
+    const items = errors && Array.isArray(errors.items) ? errors.items : [];
+    const link = file
+        ? `<p class="run-rows__file"><a href="/download/${encodeURIComponent(file)}" download>Download the measured and predicted value of every test row (CSV)</a></p>`
+        : '';
+    if (!errors || (items.length === 0 && errors.kind !== 'classification')) {
+        return link ? `<div class="run-rows">${link}</div>` : '';
+    }
+    const cell = (v) => `<td>${escapeHtml(String(v))}</td>`;
+    let summary;
+    let head;
+    let body;
+    if (errors.kind === 'classification') {
+        if (errors.wrong === 0) {
+            return `<div class="run-rows"><p class="run-rows__file">The model predicted the class of each of the ${escapeHtml(String(errors.rows))} test rows correctly.</p>${link}</div>`;
+        }
+        const shown = items.length < errors.wrong ? `, the first ${items.length} shown` : '';
+        summary = `Test rows with a wrong class (${escapeHtml(String(errors.wrong))} of ${escapeHtml(String(errors.rows))}${shown})`;
+        head = '<th scope="col">File row</th><th scope="col">Measured class</th><th scope="col">Predicted class</th>';
+        body = items.map(i => `<tr>${cell(i.file_row)}${cell(i.measured)}${cell(i.predicted)}</tr>`).join('');
+    } else {
+        const several = new Set(items.map(i => i.target)).size > 1;
+        summary = `Test rows with the largest errors (${items.length} of ${escapeHtml(String(errors.rows))})`;
+        head = `<th scope="col">File row</th>${several ? '<th scope="col">Target</th>' : ''}<th scope="col">Measured</th><th scope="col">Predicted</th><th scope="col">Error (predicted − measured)</th>`;
+        body = items.map(i => `<tr>${cell(i.file_row)}${several ? cell(i.target) : ''}${cell(fixedDigits(i.measured, errors.digits))}${cell(fixedDigits(i.predicted, errors.digits))}${cell(fixedDigits(i.error, errors.digits))}</tr>`).join('');
+    }
+    return `<div class="run-rows"><details class="app-details"><summary>${summary}</summary>`
+        + '<p class="run-rows__note">The file row is the row in a spreadsheet program, where the header is row 1. A large error can be a sample unlike the others, or a typing error in the file.</p>'
+        + `<table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></details>${link}</div>`;
 }
 
 // The model card and model bundle sit with the other downloads, as matching buttons.

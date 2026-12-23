@@ -21,6 +21,7 @@ from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.preprocessing.applicability import record_applicability, set_applicability
 from python_scripts.preprocessing.baseline import classification_baseline
 from python_scripts.preprocessing.feature_selection import apply_feature_selection
+from python_scripts.preprocessing.holdout_rows import record_holdout_rows, set_holdout_rows
 from python_scripts.preprocessing.hyperparameter_search import apply_hyperparameter_search
 from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, get_cap_bounds
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
@@ -110,6 +111,7 @@ def run_classification(
     # to inherit its interval.
     set_applicability(None)
     set_conformal(None)
+    set_holdout_rows(None)
     # Extract modeling_mode from kwargs if provided there (for backward compatibility)
     if "modeling_mode" in kwargs:
         modeling_mode = kwargs["modeling_mode"]
@@ -374,6 +376,14 @@ def run_classification(
         y_test_1d = np.asarray(y_test).ravel()
         y_pred_1d = np.asarray(y_pred).ravel()
     report = classification_report(y_test_1d, y_pred_1d, output_dict=True)
+    # The test rows themselves, for the score ranges, the wrong rows and the scores by group.
+    record_holdout_rows(
+        "classification",
+        y_test_1d,
+        y_pred_1d,
+        index=getattr(y_test, "index", None),
+        target_names=[str(target_variables[0])] if target_variables else None,
+    )
     cm = confusion_matrix(y_test_1d, y_pred_1d, labels=classes)
     _stage("model_training", "running", 85, "Calculating performance metrics...")
     # The most common training class, scored on the same validation rows.
