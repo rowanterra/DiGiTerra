@@ -1,0 +1,75 @@
+E12 PLAN. One-at-a-time test of What If, the prediction of one typed row on the Inference page.
+Written 2026-12-23 (UTC), before the first run. Changes after the first run go to NOTEBOOK.txt.
+
+Question
+  Does the prediction of a typed row change when the value of one feature column changes?
+  Does the prediction stay equal when an item that the model does not read changes? Is the
+  prediction equal to the prediction of a file with the same row? Is a value outside the
+  range of the model development file marked, and a value inside the range not marked?
+
+Data
+  Program: DiGiTerra working tree (env.json records the commit). Engine: scikit-learn and
+  Python versions in env.json.
+  File examples/diabetes_example.csv, 10 feature columns and the column progression.
+  md5 in env.json.
+
+Method
+  The program runs through its routes with the Flask test client. One session: /upload,
+  /preprocess, /process (one run), then for each case GET or POST /what-if and POST /predict
+  with a file that has the row of the case.
+  Model of the run: Simple mode, Ridge, scaler standard, random split, test size 0.20,
+  seed 33, features the 10 columns, target progression.
+  Base row: the start values that GET /what-if returns (the median of each column).
+  Each case changes one item of the request. A number is multiplied by 1.10.
+
+  c010 to c019        one case per feature column: the base value x 1.10
+  c100_above_range    bmi set to the largest value of the file x 1.10
+  c101_below_range    age set to the smallest value of the file / 1.10
+  c102_at_maximum     bmi set to the largest value of the file
+  c110_curve_column   column of the curve bmi to bp
+  c120_unread_column  a value for a column that is not a feature of the model (weight 70 to 77)
+  c130_text           bmi set to the text high
+  c131_blank          bmi set to a blank
+  c140_file_row       start row: file row 5 to 5.5 (not a whole number)
+  c141_file_row_whole start row: file row 5 to 6
+
+  No feature column has a base value of zero. design.csv lists each item.
+
+Controls
+  c000_base_a, c001_base_b at the start and c999_base_c at the end. Pass rule: the answer
+  of /what-if (prediction, interval, marks, curve) is equal in the three.
+  Negative control: the prediction of the base row is compared with the prediction of a
+  file whose bmi is the base value x 1.10. The comparison must report a difference. If the
+  comparison reports no difference, the run is void.
+  A void run is kept as results_void_runN with VOID_README.txt.
+
+Measure
+  Per case: the prediction and the 90 percent interval of /what-if, the same values of the
+  predictions file of /predict, the largest absolute difference between the two, the list
+  of marked columns, and whether the prediction differs from the base prediction.
+  Pass rule for a predicted case: the largest absolute difference is 1e-9 or less.
+  Expected:
+  c010 to c019          predicted; differs from the base; equal to the file; no column marked.
+                        Ridge has a coefficient for each feature column.
+  c100, c101            predicted; equal to the file; the changed column is the one marked column.
+  c102                  predicted; equal to the file; no column marked.
+  c110                  prediction equal to the base; the curve has the column bp and differs
+                        from the base curve.
+  c120                  prediction equal to the base; no column marked.
+  c130, c131            refused with status 400; the message names bmi.
+  c140                  refused with status 400.
+  c141                  the values are the values of file row 6 of the file, and the measured
+                        value is the progression of that row.
+  Session folder: the list of files and their modification times is equal before the first
+  and after the last /what-if request of a case (the /predict request of the case is made
+  after the second listing).
+
+Checkpoint
+  cases/<case>/ holds the files of one case. done.txt is written last. A restart trains the
+  model again and skips a case that has done.txt.
+
+Saved outputs
+  Per case: request.json, what_if.json (status and answer), one_row.csv and
+  file_prediction.csv when the row is predicted, compare.json, done.txt. Run level:
+  fields.json (the answer of GET /what-if), run_result.json, design.csv, values.csv,
+  env.json, NOTEBOOK.txt, RESULT_<date>.txt. Size limit 50 MB per file.
