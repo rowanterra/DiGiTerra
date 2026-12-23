@@ -171,9 +171,11 @@ def handle_corr(
         impute_strategy = float(impute_strategy)
     if isinstance(zero_handle, str) and zero_handle in {"0", "0.01"}:
         zero_handle = float(zero_handle)
+    # No target columns: preprocess_data does not fill a blank in a target column,
+    # so a list of targets here left each blank in place for every fill setting.
     df_corr = preprocess_data(
         df=df_corr,
-        target_cols=df_corr.columns.tolist(),
+        target_cols=[],
         indicator_cols=df_corr.columns.tolist(),
         drop_missing=drop_missing,
         impute_strategy=impute_strategy,
@@ -329,7 +331,7 @@ def handle_pairplot(
         zero_handle = float(zero_handle)
     df_numeric = preprocess_data(
         df=df_numeric,
-        target_cols=df_numeric.columns.tolist(),
+        target_cols=[],
         indicator_cols=df_numeric.columns.tolist(),
         drop_missing=drop_missing,
         impute_strategy=impute_strategy,
