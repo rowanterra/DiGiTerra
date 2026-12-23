@@ -159,6 +159,12 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     page.click("#openSharedModelConfirm")
     page.wait_for_selector("#loadedModelCard:not(.hidden)")
     assert page.is_visible("#uploadPredictDf")
+    # The left rail names the model in use and keeps Inference open with no table.
+    page.wait_for_selector("#narrativeDataBody .narrative-item-model")
+    rail = page.inner_text("#narrativeDataBody")
+    assert "LinearRegression" in rail and "Predicts progression from 10 feature columns." in rail
+    assert page.is_enabled("#narrativeNav .tab-button[data-tab=historic]")
+    assert page.is_disabled("#narrativeNav .tab-button[data-tab=modeling]")
     with page.expect_download() as download:
         page.click(".shared-model-template a")
     template = tmp_path / "template.csv"
@@ -175,6 +181,7 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     page.wait_for_load_state("networkidle")
     page.click("#openSharedModelButton")
     page.wait_for_selector("#loadedModelCard:not(.hidden)")
+    page.wait_for_selector("#narrativeDataBody .narrative-item-model")
     assert not errors
 
 

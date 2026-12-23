@@ -473,6 +473,9 @@ function sharedModelSummaryHtml(summary, loaded) {
         }
         if (details && !hasModel) details.open = true;
         document.body.classList.toggle('model-from-file', loaded);
+        // The rail names the model in use.
+        window.loadedSharedModel = loaded ? state.summary : null;
+        if (typeof narrativeSync === 'function') narrativeSync();
     };
 
     const refresh = () => fetch('/loaded-model')

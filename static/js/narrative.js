@@ -298,7 +298,9 @@ function narrativeGateNav() {
     const ready = narrativeHasData();
     nav.querySelectorAll('.tab-button[data-tab]').forEach((btn) => {
         const tab = btn.dataset.tab;
-        const gated = tab !== 'upload' && tab !== 'documentation' && !ready;
+        // A model opened from a file needs no table, so Inference stays open for it.
+        const gated = tab !== 'upload' && tab !== 'documentation' && !ready
+            && !(tab === 'historic' && narrativeLoadedModel());
         btn.disabled = gated;
         btn.classList.toggle('is-gated', gated);
         if (gated) {
@@ -407,14 +409,38 @@ function narrativeColumnLine() {
     return parts.join(', ');
 }
 
+/** The record of a model opened from a file, or null. inference.js sets it. */
+function narrativeLoadedModel() {
+    const summary = window.loadedSharedModel;
+    return summary && typeof summary === 'object' ? summary : null;
+}
+
+/** The rail entry of a model opened from a file. Every value from the file is escaped. */
+function narrativeModelItemHtml(summary, withTable) {
+    const name = String(summary.estimator || summary.name || 'Model');
+    const targets = (summary.targets || []).join(', ');
+    const predicts = summary.problem_type === 'cluster' ? 'Assigns a cluster number' : `Predicts ${targets || 'the target'}`;
+    const count = (summary.inputs || []).length;
+    return `
+        <div class="narrative-item narrative-item-data narrative-item-model">
+            <span class="narrative-tile">ZIP</span>
+            <div>
+                <strong>${escapeHtml(name)}</strong>
+                <p>Model from a file. ${escapeHtml(predicts)}${count ? ` from ${count} feature columns` : ''}.</p>
+                ${withTable ? '<p class="narrative-selection">Predictions use this model. The table below was not used to fit this model.</p>' : ''}
+            </div>
+        </div>`;
+}
+
 function narrativeRefreshData() {
     const body = document.getElementById('narrativeDataBody');
     const count = document.getElementById('narrativeDataCount');
     if (!body) return;
     const name = typeof uploadedFileName === 'string' && uploadedFileName ? uploadedFileName : '';
+    const model = narrativeLoadedModel();
     if (!name) {
-        body.innerHTML = '<p class="narrative-empty">No data loaded.</p>';
-        if (count) count.textContent = '0';
+        body.innerHTML = model ? narrativeModelItemHtml(model, false) : '<p class="narrative-empty">No data loaded.</p>';
+        if (count) count.textContent = model ? '1' : '0';
         return;
     }
     let shape = '';
@@ -425,6 +451,7 @@ function narrativeRefreshData() {
     // states the file, its shape, and which columns the run uses, once they are set.
     const columns = narrativeColumnLine();
     body.innerHTML = `
+        ${model ? narrativeModelItemHtml(model, true) : ''}
         <div class="narrative-item narrative-item-data">
             <span class="narrative-tile">${escapeHtml(narrativeFileType(name))}</span>
             <div>
@@ -436,7 +463,7 @@ function narrativeRefreshData() {
         </div>
         ${narrativeChoicesHtml()}
     `;
-    if (count) count.textContent = '1';
+    if (count) count.textContent = model ? '2' : '1';
 }
 
 /** The scaler name for the rail, with the target transform of a regression. */
@@ -571,9 +598,10 @@ function narrativeApplyLayout() {
     if (!page) return;
     // narrativeGateNav reads the same answer, so the rail appears exactly when its
     // entries stop refusing.
-    if (narrativeHasData()) page.classList.remove('is-single');
+    const shown = narrativeHasData() || Boolean(narrativeLoadedModel());
+    if (shown) page.classList.remove('is-single');
     else if (!page.dataset.railShown) page.classList.add('is-single');
-    if (narrativeHasData()) page.dataset.railShown = 'true';
+    if (shown) page.dataset.railShown = 'true';
 }
 
 /** Bring the rail's parts up to date with whatever the app now knows. */
