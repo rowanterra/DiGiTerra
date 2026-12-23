@@ -151,6 +151,37 @@ def test_the_lasso_alpha_typed_in_advanced_mode_is_the_alpha_of_the_fitted_model
         session.close()
 
 
+def test_the_elastic_net_fields_of_advanced_mode_are_the_settings_of_the_fitted_model(browser, base_url):  # noqa: F811
+    """Advanced mode showed no field for Elastic Net, and a run sent the values of the Simple form."""
+    session = Session(browser, base_url, intercept=False)
+    try:
+        page = session.page
+        session.upload_and_preprocess("diabetes.csv", "Numeric", "A-J", "K")
+        # A value in the Simple form is not the value of an Advanced run.
+        page.evaluate("() => { document.getElementById('ENAlpha').value = '7'; }")
+        session.select_advanced("advancedNModels", "ElasticNet")
+        assert session.visible("advancedENAlpha") == "visible" and session.visible("advancedL1_ratio") == "visible"
+        page.fill("#advancedENAlpha", "0.25")
+        page.fill("#advancedL1_ratio", "0.8")
+        with page.expect_request(lambda r: r.url.endswith("/process") and r.method == "POST") as sent:
+            page.click("#advancedOptimizationSubmitButton", force=True)
+        sent_settings = sent.value.post_data_json["hyperparameters"]
+        assert sent_settings["alpha"] == 0.25 and sent_settings["l1_ratio"] == 0.8
+        cell = "() => [...document.querySelectorAll('.model-stats-table td, .hyperparameterstable td')]"
+        page.wait_for_function(cell + ".some(td => td.textContent.trim() === 'l1_ratio')", timeout=120000)
+        for name, value in (("alpha", 0.25), ("l1_ratio", 0.8)):
+            shown = page.evaluate(
+                cell + f".find(td => td.textContent.trim() === '{name}').nextElementSibling.textContent.trim()"
+            )
+            assert float(shown) == value
+        # Another model hides the fields.
+        page.select_option("#advancedNModels", "Lasso")
+        page.wait_for_timeout(200)
+        assert session.visible("advancedENAlpha") != "visible"
+    finally:
+        session.close()
+
+
 def test_the_page_has_no_field_for_a_setting_that_the_estimator_does_not_have(browser, base_url):  # noqa: F811
     session = Session(browser, base_url)
     try:

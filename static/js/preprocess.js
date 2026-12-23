@@ -807,6 +807,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             // Hide all fields initially (both regular and advanced)
             toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
+            toggleFieldVisibility(null, 'advancedElasticNetFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
             toggleFieldVisibility('elasticNetFields', null, false);
@@ -903,6 +904,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
             toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
+            toggleFieldVisibility(null, 'advancedElasticNetFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
             toggleFieldVisibility('elasticNetFields', null, false);
@@ -958,6 +960,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
         toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
         toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
         toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
+        toggleFieldVisibility(null, 'advancedElasticNetFields', false);
         toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
         toggleFieldVisibility('polynomialFields', null, false);
         toggleFieldVisibility('elasticNetFields', null, false);
@@ -1031,6 +1034,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
             toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
+            toggleFieldVisibility(null, 'advancedElasticNetFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
             toggleFieldVisibility('elasticNetFields', null, false);
@@ -1426,6 +1430,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             // Hide all fields (both regular and advanced)
             toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
+            toggleFieldVisibility(null, 'advancedElasticNetFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
             toggleFieldVisibility('elasticNetFields', null, false);
@@ -1468,7 +1473,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             } else if (selectedModel === "Polynomial") {
                 toggleFieldVisibility(null, null, true);
             } else if (selectedModel === "ElasticNet") {
-                toggleFieldVisibility(null, null, true);
+                toggleFieldVisibility(null, 'advancedElasticNetFields', true);
             } else if (selectedModel === "SVM") {
                 toggleFieldVisibility(null, 'advancedSVMFields', true);
             } else if (selectedModel === "RF") {
@@ -1538,6 +1543,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
             toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
+            toggleFieldVisibility(null, 'advancedElasticNetFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
             toggleFieldVisibility('elasticNetFields', null, false);
@@ -1610,6 +1616,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
             toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
+            toggleFieldVisibility(null, 'advancedElasticNetFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
             toggleFieldVisibility('elasticNetFields', null, false);

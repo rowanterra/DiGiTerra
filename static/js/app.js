@@ -346,6 +346,9 @@ function copyHyperparametersToAdvanced(selectedModel, _outputType) {
         } else if (selectedModel === 'Lasso') {
             fieldMappings['LassoAlpha'] = 'advancedLassoAlpha';
             fieldMappings['nonreqLassoSlider'] = 'advancedNonreqLassoSlider';
+        } else if (selectedModel === 'ElasticNet') {
+            fieldMappings['ENAlpha'] = 'advancedENAlpha';
+            fieldMappings['l1_ratio'] = 'advancedL1_ratio';
         } else if (selectedModel === 'SVM') {
             fieldMappings['C'] = 'advancedC';
             fieldMappings['kernel'] = 'advancedKernel';

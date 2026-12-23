@@ -399,8 +399,10 @@ processForm.addEventListener('submit', async (e) => {
 
     } 
     else if (selectedModel === "ElasticNet") {
-        const alpha = document.getElementById('ENAlpha');
-        const l1_ratio = document.getElementById('l1_ratio');
+        // Advanced mode has its own fields. The Simple fields were read in both modes, and
+        // Advanced mode showed no field, so the run used values that the page did not show.
+        const alpha = getModeScopedElement('ENAlpha');
+        const l1_ratio = getModeScopedElement('l1_ratio');
         hyperparameters['alpha'] = parseFloat(alpha.value)
         hyperparameters['l1_ratio'] = parseFloat(l1_ratio.value)
 

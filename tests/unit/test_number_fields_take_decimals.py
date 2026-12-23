@@ -97,7 +97,15 @@ def test_a_field_with_no_step_is_a_listed_whole_number_field(template):
 
 def test_the_alpha_fields_and_eta0_take_a_value_below_one():
     by_id = {field.get("id"): field for field in _fields("index.html")}
-    for name in ("RidgeAlpha", "LassoAlpha", "ENAlpha", "advancedRidgeAlpha", "advancedLassoAlpha", "eta0"):
+    for name in (
+        "RidgeAlpha",
+        "LassoAlpha",
+        "ENAlpha",
+        "advancedRidgeAlpha",
+        "advancedLassoAlpha",
+        "advancedENAlpha",
+        "eta0",
+    ):
         assert by_id[name].get("step") == "any", name
         assert float(by_id[name].get("min", "0")) <= 0, name
 
