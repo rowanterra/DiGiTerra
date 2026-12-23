@@ -20,6 +20,8 @@ Two scripts use a bundle without the web app. `scripts/score_bundle.py BUNDLE.zi
 
 The fitted objects are written with skops, which stores objects as data with their type names. Loading refuses any type outside the scikit-learn, NumPy, and SciPy types that skops trusts by default and the types in `python_scripts/reporting/artifact_allowlist.txt`, which `scripts/artifact_type_census.py` writes from the registered estimators. Bundles are also signed with the installation's key. Import refuses a bundle that is unsigned, signed elsewhere, or altered in the fitted objects or in `manifest.json`. Installations that share `DIGITERRA_BUNDLE_KEY` can exchange bundles. The in-app import (`POST /import-bundle`) is on in the desktop build and off in the container unless `DIGITERRA_ALLOW_BUNDLE_IMPORT` is set. `docs/SECURITY_REVIEW.md` describes these checks.
 
+A model file opens in a second installation with Open a Shared Model. `scripts/oat/oat_e7_shared_model.py` trains in one installation, opens the file in a second installation with another signing key and no training data, and compares each cell of the two prediction files. The plan is `scripts/oat/E7_PLAN.txt`.
+
 ## Reproducibility across machines
 
 Loading a bundle does not refit the model. Predictions before and after the round trip agreed in the environments that the round-trip records name, and the recorded reruns that agreed used matching data, package versions, seeds, and processor types.

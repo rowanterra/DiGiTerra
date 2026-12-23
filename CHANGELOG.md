@@ -5,6 +5,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Open a Shared Model. The welcome screen has a third button, which opens the Inference page with no data uploaded. The page reads the run record of a model file and shows what the model predicts, the units, each column that a prediction file needs with its kind and its range in the model development file, the scores, the baseline, and the data check messages. Open This Model then loads the model, and the page offers a blank template with the column names. The loader was a form at the bottom of the Inference page, and the page was not reachable before a table was uploaded.
+- Share This Model on the results page. The dialog lists what the file states about the model development data, takes a note for the person who receives the file, and writes a file without the results workbook and the graphics PDF. A box adds the PDF. For a model that keeps training rows (K-Nearest, Radius Neighbors, SVM, NuSVR, SVC, NuSVC, DBSCAN, HDBSCAN, Affinity Propagation), the dialog states the count of rows inside the file.
+- A model file that another copy of DiGiTerra wrote opens in the desktop app after the person clicks Open This Model. Version 0.3.0 refused such a file. The signature of the file cannot be checked on another computer, so the file is read in the current format only, through the list of allowed types, with the hash of the model file checked. `DIGITERRA_ALLOW_OTHER_BUNDLES` turns this on. The desktop launcher sets the variable, and the server images do not.
+- The run record lists each feature column with its kind and its range or categories (`inputs`), and each target with its range or classes (`outputs`).
+- `scripts/oat/oat_e7_shared_model.py` (plan `E7_PLAN.txt`) tests a shared model in a second installation, one item at a time.
+
+### Fixed
+
+- A loaded model is checked before a prediction for an index that points outside its array. A decision tree with a child index outside its node array passed the list of allowed types and ended the process at prediction. The check covers decision trees, histogram gradient boosting trees, KD trees, support vector models, and the centers of the k-means models, for each bundle, also one of the same installation.
+- Text in a number column of a prediction file gives a message that names the column and the row when the model came from a file. The response was HTTP 500 with the text "could not convert string to float".
+
 ## [0.3.0] - 2026-12-23
 
 ### Changed

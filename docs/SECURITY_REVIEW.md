@@ -145,6 +145,39 @@ From bundle format 3 (2026-12-18), a second HMAC covers `manifest.json` in canon
 
 The import route returns 403 unless `DIGITERRA_ALLOW_BUNDLE_IMPORT` is set. The desktop launcher sets it, and the container and Helm defaults do not. `tests/unit/test_bundle.py` exports a bundle under one key and checks that import is refused under another key and with the signature removed. `scripts/score_bundle.py` checks the same signature and has `--trust-unsigned` for a file whose origin the operator has confirmed separately. `scripts/rerun_bundle.py` reads only the manifest and loads no fitted objects.
 
+### A bundle from another installation
+
+The key of an installation is a secret, so a second installation cannot check the signature of the first. With `DIGITERRA_ALLOW_OTHER_BUNDLES` set, `POST /import-bundle` reads a bundle of another installation when the request has `accept_other=1`. The desktop launcher sets the variable. The container and Helm defaults do not, so a server that accepts bundles keeps the rule of one shared key. The page sends `accept_other=1` after the person has read the run record and clicked Open This Model.
+
+`POST /inspect-bundle` answers with the summary of the run record. The route checks the zip directory against the limits above and reads `manifest.json` as JSON. The route does not read `model.skops`. The page writes each value of the record as text.
+
+A bundle of another installation is read under these rules:
+
+- The format is `digiterra-bundle/3` and the model file is `model.skops`. A bundle with `model.joblib` is refused, also where `DIGITERRA_ALLOW_LEGACY_PICKLE` is set.
+- The manifest states the SHA-256 of `model.skops`, and the file matches it. The hash detects a damaged file. The hash does not detect a change by a person who also changes the manifest.
+- A bundle that names the key of this installation and fails its signature is refused, with or without `accept_other`.
+- The type allowlist applies as for each bundle.
+
+No check here states who wrote the file. The run record of such a bundle is the statement of its writer, and the page says so. A model with altered coefficients that is consistent in itself loads and predicts.
+
+### Index arrays of a loaded model
+
+The allowlist decides which types are built. The compiled prediction code of scikit-learn then follows index arrays inside those objects without a bounds check. A decision tree whose child index is outside its node array passed the allowlist and ended the process with SIGSEGV at prediction (probe of 2026-12-23). `python_scripts.reporting.artifact.check_structure` runs after each load of `model.skops`, for a bundle of this installation too, and refuses:
+
+- a decision tree with a child index at or below its parent or outside the node array, a node with one child, or a feature index outside the features (single trees, forests, boosting models, and the novelty detector);
+- a histogram gradient boosting tree with a child index outside its node array or a feature index outside the features;
+- a KD tree or ball tree whose row index or node range is outside its rows;
+- a support vector model whose vector counts disagree with its arrays;
+- a k-means model whose centers do not have the width of its features.
+
+Other fitted objects predict with NumPy operations, which check bounds. The check does not cover a compiled structure outside this list. `tests/unit/test_shared_model.py` builds one malformed object of each kind.
+
+### What a bundle states about the training data
+
+A bundle contains the name of the training file, its row and column counts, its SHA-256, the names of the feature and target columns, the range of each number column and the values of each category column (up to 30 values), the mean and scale of each feature in the scaler, the scores, the data check messages, the request, the package versions, and the operating system. The Model ZIP also contains the results workbook and the graphics PDF. A shared file (`GET /export-bundle?share=1`) contains neither unless `plots=1` asks for the PDF.
+
+Some estimators keep training rows. A check of 2026-12-23 trained the registered models on the example tables and searched each fitted artifact for rows of the scaled training table. Ten models kept rows: K-Nearest and Radius Neighbors (353 of 442 rows, each training row), the K-Nearest classifier (120 of 150), SVM (31 of 442), NuSVR (208 of 442), SVC (46 of 150), NuSVC (86 of 150), DBSCAN (61 of 150), HDBSCAN (120 of 150), and Affinity Propagation (8 of 150). The count that `artifact.training_rows_held` reported was equal to the count that the search found for each of the ten. The search found no row in 57 other models. A Birch artifact kept 2 of 150 rows, as the centers of subclusters with one member, and `training_rows_held` does not report these. The check did not train Gradient Boosting regression, because the settings of `scripts/check_artifact_roundtrip.py` are outside the allowed range for that estimator. `artifact.training_rows_held` reports the count for estimators with `_fit_X`, `support_vectors_`, `X_fit_`, `X_train_`, or `_raw_data`, and for DBSCAN and Affinity Propagation. The Share This Model dialog and the summary of the file state the count.
+
 The signature and the type allowlist are separate checks. The signature refuses a bundle from an unknown installation, and the allowlist refuses a file, signed or not, that names a type outside the allowed list.
 
 ## Error responses

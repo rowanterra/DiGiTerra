@@ -1,0 +1,74 @@
+E7 PLAN. One-at-a-time test of a shared model file opened in a second installation.
+Written 2026-12-23 (UTC), before the first run. Changes after the first run go to NOTEBOOK.txt.
+
+Question
+  Does a model that one installation of DiGiTerra trains and shares give the same predictions
+  in a second installation that has no training data? Which items of the share step and of the
+  new-rows file change the predictions, and which files does the second installation refuse?
+
+Data
+  Program: DiGiTerra working tree (env.json records the commit). Engine: scikit-learn 1.9.0,
+  Python 3.12.
+  Base file E7_sites.csv: the E3 table (script oat_e3_text_formats.py, numpy seed 20261221),
+  300 rows, columns site, a, b, c, kind, t, y, with cell b of data row 1 "<0.5". md5 in env.json.
+  New rows file E7_new_rows.csv: 4 rows (a, b, c), the E3 rows. md5 in env.json.
+
+Method
+  The program runs through its routes with the Flask test client, two sessions per case.
+  The two installations are two values of DIGITERRA_BUNDLE_KEY, which is the one item that
+  differs between two installations in the code that reads a model file.
+  Sender session, key "E7-sender": /upload, /preprocess, /process, /predict on the new rows,
+  then GET /export-bundle?share=1.
+  Recipient session, key "E7-recipient", no upload: POST /inspect-bundle, POST /import-bundle
+  with accept_other=1, GET /model-template.csv, /predict on the new rows.
+  Base case: Simple mode, Linear, features a b c, target y, random split, test size 0.20,
+  seed 33, detection-limit rule half, no note, no graphics PDF.
+  Each case changes one item.
+
+  Items that the predictions must not depend on
+  c010_note             note of 80 characters in the share request
+  c011_plots            plots=1, the file carries the graphics PDF
+  c012_model_zip        the Model ZIP (no share=1) in place of the shared file
+  c020_same_key         the recipient has the key of the sender, and accept_other is not sent
+  c030_columns_reorder  new rows file with the columns in the order c, a, b
+  c031_extra_column     new rows file with an added column "extra"
+
+  Items that change the model. The recipient is compared with the sender of the same case.
+  c040_random_forest    model RF (decision trees)
+  c041_svm              model SVM (support vectors, a model that keeps training rows)
+
+  Files that the recipient must refuse
+  c050_byte_changed     one zero byte appended to model.skops inside the zip
+  c051_no_accept        the base file, import without accept_other
+  c052_column_missing   new rows file without column b
+  c053_text_cell        new rows file with the text "heavy" in column a of row 2
+
+Controls
+  c000_base_a, c001_base_b at the start and c999_base_c at the end. Pass rule: every compared
+  value equal in the three.
+  Negative control c900_rows_x110: cell a of new row 2 multiplied by 1.10 (10 significant
+  digits). The comparison must report a difference from the base. If it reports none, the run
+  is void.
+  A void run is kept as results_void_runN with VOID_README.txt.
+
+Measure
+  Compared values of a case: every cell of the recipient's predictions.csv, by column name and
+  row, and the same cells of the sender's predictions.csv.
+  Pass rule, every case that predicts: each recipient cell equals the sender cell of the case.
+  Pass rule, c010 to c031: each recipient cell also equals the cell of c000_base_a. For c031
+  the cells of the added column are left out and counted.
+  Pass rule, c040 and c041: recipient equals sender, and the summary of c041 states a count of
+  training rows inside the model while the summary of c040 states none.
+  Pass rule, c050 to c053: the named request answers HTTP 400, and the session has no
+  prediction from the refused file.
+  The summary of the base case names features a, b, c with kind number and target y.
+
+Checkpoint
+  Each case is written to <out>/cases/<case>/ when it finishes, with done.txt last. A restart
+  skips a case that has done.txt.
+
+Saved outputs
+  Per case: training file, new rows file, request.json, every route response, the model file,
+  its manifest.json, the template, predictions of the sender and of the recipient. Size limit
+  50 MB per file; a larger file is listed in not_saved.txt.
+  Per run: design.csv, values.csv, comparison.csv, env.json, NOTEBOOK.txt, RESULT_<date>.txt.
