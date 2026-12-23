@@ -303,10 +303,13 @@ def test_a_request_with_no_port_keeps_the_plain_cookie_names(client):
 
 def test_the_page_asks_whether_a_bundle_can_be_loaded_with_a_get(client, monkeypatch):
     monkeypatch.setenv("DIGITERRA_ALLOW_BUNDLE_IMPORT", "1")
-    assert client.get("/import-bundle").get_json() == {"allowed": True}
+    monkeypatch.delenv("DIGITERRA_ALLOW_OTHER_BUNDLES", raising=False)
+    assert client.get("/import-bundle").get_json() == {"allowed": True, "other_allowed": False}
+    monkeypatch.setenv("DIGITERRA_ALLOW_OTHER_BUNDLES", "1")
+    assert client.get("/import-bundle").get_json() == {"allowed": True, "other_allowed": True}
     monkeypatch.setenv("DIGITERRA_ALLOW_BUNDLE_IMPORT", "0")
     r = client.get("/import-bundle")
-    assert r.status_code == 200 and r.get_json() == {"allowed": False}
+    assert r.status_code == 200 and r.get_json() == {"allowed": False, "other_allowed": False}
 
 
 def test_bundle_refusals_in_the_desktop_app_name_no_environment_variable_or_command(monkeypatch):
