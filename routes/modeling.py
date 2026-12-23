@@ -199,6 +199,29 @@ def restart_session():
     return jsonify({"restarted": True, "stopped": answer["stopped"]})
 
 
+@bp.route("/run-history", methods=["GET"])
+def run_history():
+    """The finished runs of this session, oldest first."""
+    from python_scripts.reporting.run_history import HISTORY_KEY, page_entries
+
+    return jsonify({"runs": page_entries(get_session_storage().get(HISTORY_KEY))})
+
+
+@bp.route("/run-history/clear", methods=["POST"])
+def clear_run_history():
+    """Empty the list of runs of this session and remove its CSV file. The model stays."""
+    from core.helpers import ensure_user_vis_dir
+    from python_scripts.reporting.run_history import HISTORY_FILE, HISTORY_KEY
+
+    store = get_session_storage()
+    store[HISTORY_KEY] = []
+    try:
+        (ensure_user_vis_dir() / HISTORY_FILE).unlink(missing_ok=True)
+    except OSError as e:
+        logger.warning("Run history file not removed: %s", e)
+    return jsonify({"cleared": True, "runs": []})
+
+
 @bp.route("/queue/<job_id>")
 def queue_status(job_id):
     """Where a waiting run stands, for a page that was told its run is queued."""

@@ -23,7 +23,7 @@ def test_a_regression_result_shows_the_ranges_the_largest_errors_and_the_file(br
         assert "resamples of the 89 test rows" in text
         assert "R² " in text and " to " in text
         rows = page.evaluate(
-            "() => [...document.querySelectorAll('#NumericResultDiv .run-rows__table tbody tr')]"
+            "() => [...document.querySelectorAll('#NumericResultDiv .run-rows:not(.run-history) tbody tr')]"
             ".map(r => [...r.cells].map(c => c.textContent))"
         )
         assert len(rows) == 10
@@ -41,6 +41,45 @@ def test_a_regression_result_shows_the_ranges_the_largest_errors_and_the_file(br
         if shot:
             page.evaluate("() => { document.querySelector('#NumericResultDiv .run-rows details').open = true; }")
             page.locator("#NumericResultDiv .run-notes").screenshot(path=os.path.join(shot, "test_rows_regression.png"))
+        assert session.errors == []
+    finally:
+        session.close()
+
+
+def test_the_runs_of_the_session_are_listed_and_the_list_can_be_cleared(browser, base_url):  # noqa: F811
+    session = Session(browser, base_url, intercept=False)
+    try:
+        page = session.page
+        session.upload_and_preprocess("diabetes.csv", "Numeric", "A-J", "K")
+        _mode(page, "simple")
+        for count, model in enumerate(("Ridge", "Linear"), start=1):
+            page.select_option("#simpleNModels", model)
+            _run(page, "#processButton", "NumericResultDiv")
+            # The result of the earlier run stays on the page until the new result arrives.
+            page.wait_for_function(
+                "(n) => document.querySelectorAll('#NumericResultDiv .run-history tbody tr').length === n",
+                arg=count,
+                timeout=240000,
+            )
+        rows = page.evaluate(
+            "() => [...document.querySelectorAll('#NumericResultDiv .run-history tbody tr')]"
+            ".map(r => [...r.cells].map(c => c.textContent))"
+        )
+        assert [r[0] for r in rows] == ["2", "1"]
+        assert [r[1] for r in rows] == ["Linear regression (Simple)", "Ridge (Simple)"]
+        assert rows[0][3].startswith("R² ") and " to " in rows[0][4]
+        assert rows[0][7].startswith("10 features; 353 training and 89 test rows")
+        assert page.evaluate("() => document.querySelectorAll('.run-history').length") == 1
+        shot = os.environ.get("DIGITERRA_SCREENSHOT_DIR")
+        if shot:
+            page.evaluate("() => { document.querySelector('#NumericResultDiv .run-history details').open = true; }")
+            page.locator("#NumericResultDiv .run-history").screenshot(path=os.path.join(shot, "run_history.png"))
+        assert page.request.get(base_url + "/download/run_history.csv").status == 200
+        page.evaluate("() => { document.querySelector('#NumericResultDiv .run-history details').open = true; }")
+        with page.expect_response(lambda r: r.url.endswith("/run-history/clear")):
+            page.click(".run-history__clear")
+        page.wait_for_function("() => document.querySelectorAll('.run-history').length === 0")
+        assert page.request.get(base_url + "/download/run_history.csv").status == 404
         assert session.errors == []
     finally:
         session.close()

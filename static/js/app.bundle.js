@@ -7789,8 +7789,64 @@ function renderRunNotes(data) {
         row('Score ranges', scoreRangesHtml(ranges));
     }
     const list = rows.length ? `<dl class="run-summary">${rows.join('')}</dl>` : '';
-    const details = largestErrorsHtml(data && data.largest_errors, data && data.test_rows_file);
+    const details = largestErrorsHtml(data && data.largest_errors, data && data.test_rows_file)
+        + runHistoryHtml(data && data.run_history, data && data.run_history_file);
     return (boxes.length || list || details) ? `<div class="run-notes">${boxes.join('')}${list}${details}</div>` : '';
+}
+
+// The finished runs of the session in one table, newest first, for a comparison of
+// the models that were tried. The table opens on a click.
+function runHistoryHtml(runs, file) {
+    if (!Array.isArray(runs) || runs.length === 0) return '';
+    const cell = (v) => `<td>${escapeHtml(v === null || v === undefined ? '' : String(v))}</td>`;
+    const newest = runs[runs.length - 1].run;
+    const body = runs.slice().reverse().map((r) => {
+        const scores = Array.isArray(r.scores) ? r.scores : [];
+        // Every score but the training score is a test score, which the column heads state.
+        const short = (s) => `${String(s.label).replace(' (test)', '')} ${s.value}`;
+        const first = scores[0] ? short(scores[0]) : '';
+        const others = scores.slice(1).map(short).join(', ');
+        const settings = [
+            `${r.feature_count} feature${r.feature_count === 1 ? '' : 's'}`,
+            r.train_rows && r.test_rows ? `${r.train_rows} training and ${r.test_rows} test rows` : '',
+            r.scaler ? `scaler ${r.scaler}` : '',
+            r.target_transform ? `target ${r.target_transform}` : '',
+            r.feature_selection ? `feature selection ${r.feature_selection}` : '',
+            r.outliers ? `outliers ${r.outliers}` : '',
+            r.hyperparameter_search ? `search ${r.hyperparameter_search}` : '',
+            r.cross_validation ? `cross-validation ${r.cross_validation}` : '',
+            r.trained_past_blocking_check ? 'trained past a blocking data check' : '',
+        ].filter(Boolean).join('; ');
+        const nowrap = (v) => `<td class="run-rows__nowrap">${escapeHtml(v === null || v === undefined ? '' : String(v))}</td>`;
+        return `<tr${r.run === newest ? ' class="run-rows__current"' : ''}>${cell(r.run)}${cell(`${r.model} (${r.mode})`)}${cell((r.targets || []).join(', '))}${nowrap(first)}${nowrap(r.score_range)}${cell(others)}${cell(r.seed)}${cell(settings)}</tr>`;
+    }).join('');
+    const head = ['Run', 'Model', 'Targets', 'Test score', 'Range', 'Other scores', 'Seed', 'Settings']
+        .map(h => `<th scope="col">${h}</th>`).join('');
+    const link = file ? sessionFileLink(file, 'Download the list with every setting (CSV)') : '';
+    return `<div class="run-rows run-history"><details class="app-details"><summary>Runs of this session (${runs.length})</summary>`
+        + '<p class="run-rows__note">One line for each finished run, newest first. The first line is the run on this page. Scores of two runs can be compared when the file, the targets, the seed, and the test size are the same.</p>'
+        + `<div class="run-rows__scroll"><table class="run-rows__table run-rows__table--text"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
+        + `<p class="run-rows__file">${link} <button type="button" class="run-history__clear" onclick="clearRunHistory(this)">Clear the list</button></p></details></div>`;
+}
+
+// Empty the list of runs on the server and on the page. The model of the session stays.
+/* eslint-disable-next-line no-unused-vars */
+function clearRunHistory(button) {
+    fetch(withApiRoot('/run-history/clear'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+        .then(response => response.json())
+        .then((answer) => {
+            if (!answer || !answer.cleared) return;
+            document.querySelectorAll('.run-history').forEach((el) => el.remove());
+        })
+        .catch((error) => { console.error('Run history not cleared:', error); if (button) button.disabled = false; });
+    if (button) button.disabled = true;
+}
+
+// A link to a file of the session. The desktop window saves the file through its own
+// dialog, and a browser downloads it. The name is a fixed file name of the application.
+function sessionFileLink(file, text) {
+    const name = String(file).replace(/[^A-Za-z0-9._-]/g, '');
+    return `<a href="/download/${name}?download_name=${name}" onclick="return downloadFile('${name}', '${name}')">${escapeHtml(text)}</a>`;
 }
 
 // A number of a result with the decimal places of the run.
@@ -7818,7 +7874,7 @@ function scoreRangesHtml(ranges) {
 function largestErrorsHtml(errors, file) {
     const items = errors && Array.isArray(errors.items) ? errors.items : [];
     const link = file
-        ? `<p class="run-rows__file"><a href="/download/${encodeURIComponent(file)}" download>Download the measured and predicted value of every test row (CSV)</a></p>`
+        ? `<p class="run-rows__file">${sessionFileLink(file, 'Download the measured and predicted value of every test row (CSV)')}</p>`
         : '';
     if (!errors || (items.length === 0 && errors.kind !== 'classification')) {
         return link ? `<div class="run-rows">${link}</div>` : '';

@@ -66,6 +66,15 @@ from python_scripts.preprocessing.uncertainty import (
 )
 from python_scripts.preprocessing.utilities import scaler_for_model
 from python_scripts.reporting.bundle import build_manifest, data_record, serialized_size, write_run_record
+from python_scripts.reporting.run_history import (
+    HISTORY_FILE,
+    HISTORY_KEY,
+    add_entry,
+    build_entry,
+    next_number,
+    page_entries,
+    write_history_file,
+)
 
 DEFAULT_CV_FOLDS = 5
 
@@ -1650,6 +1659,36 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         result["model_comparison"] = model_comparison if compare_models else None
         result["model_name"] = modelName
         result["session_id"] = session_id  # Include session ID in response
+
+        # The list of the runs of the session, for a comparison of the models that were tried.
+        try:
+            _shapes = shapes if isinstance(shapes, dict) else {}
+            earlier_runs = store.get(HISTORY_KEY)
+            history = add_entry(
+                earlier_runs,
+                build_entry(
+                    number=next_number(earlier_runs),
+                    model_name=modelName,
+                    problem_type=problem_type,
+                    request=data,
+                    result=result,
+                    filename=trained_on.get("filename"),
+                    features=list(indicator_names),
+                    targets=[] if problem_type == "cluster" else list(predictor_names),
+                    seed=seed,
+                    scaler=scaler,
+                    test_size=testSize,
+                    train_rows=(_shapes.get("X_train") or (None,))[0],
+                    test_rows=(_shapes.get("X_test") or (None,))[0],
+                    digits=sigfig,
+                ),
+            )
+            write_history_file(history, _config.VIS_DIR / HISTORY_FILE)
+            store[HISTORY_KEY] = history
+            result["run_history"] = page_entries(history)
+            result["run_history_file"] = HISTORY_FILE
+        except Exception as history_err:
+            logger.warning("Run history not written (model results unchanged): %s", history_err)
 
         # From here the run writes its results. A stop that arrived earlier ends the run
         # now with nothing written into the session. A stop that arrives later is refused.

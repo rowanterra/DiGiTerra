@@ -15,6 +15,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `scripts/oat/oat_e7_shared_model.py` (plan `E7_PLAN.txt`) tests a shared model in a second installation, one item at a time.
 - A range for each test score of a regression or classification run. The test rows are resampled 2,000 times with replacement, and the range contains 95 percent of the resampled scores (R², RMSE, and MAE, or accuracy and F1). The model is not fitted again. With a Group Column, whole groups are resampled. No range is stated for fewer than 10 test rows or fewer than 5 groups. The range is on the results page, the guided page, the Score Ranges sheet of the workbook, the model card, and the run record (`score_ranges`).
 - A table of the test rows with the largest errors, or with a wrong class, by file row. The workbook has the table on the Largest Errors or Wrong Rows sheet.
+- A table of the finished runs of the session on the results page, with the model, the scores, the range of the first score, the seed, and the main settings. `run_history.csv` has one line for each run with every setting. `GET /run-history` returns the list, and `POST /run-history/clear` empties the list.
 - `test_row_predictions.csv`, a file with the measured value, the prediction, and the error of every test row. The results page and the guided page link the file.
 
 ### Fixed
