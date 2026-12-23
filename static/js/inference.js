@@ -505,6 +505,7 @@ function sharedModelSummaryHtml(summary, loaded) {
         document.body.classList.toggle('model-from-file', loaded);
         // The rail names the model in use.
         window.loadedSharedModel = loaded ? state.summary : null;
+        if (typeof window.refreshWhatIf === 'function') window.refreshWhatIf();
         if (typeof narrativeSync === 'function') narrativeSync();
     };
 

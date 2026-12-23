@@ -207,6 +207,14 @@
                         <li>One <code>probability_</code> column per class, for example <code>probability_Adelie</code>, and <code>max_probability</code> (classification), when the estimator computes probabilities.</li>
                     </ul>
 
+                    <h4>What If: predict one row</h4>
+                    <p>The Inference page has a region <strong>What If: Predict One Row</strong>. Each feature column of the model has a slider and a number field, and a category column has a list. DiGiTerra predicts the row after each change, with the steps of a prediction file, and saves no file.</p>
+                    <ul class="doc-list">
+                        <li>The start values are the medians of the columns. <strong>Start From This Row</strong> takes the values of one file row of the table and states the measured target of that row. A model from a file starts at the middle of each range.</li>
+                        <li>The slider of a number column reaches 10 percent of the range past each end. A value outside the range of the column in the model development file is marked, and the prediction for such a row is an extrapolation.</li>
+                        <li>The curve shows the prediction across the range of one column, with the other columns at the values of the row. The curve describes the model. The curve does not state what a change of that quantity causes in a sample.</li>
+                    </ul>
+
                     <h4>Data checks</h4>
                     <p>Data checks stop a run with a recognized blocking problem, such as a feature that is a copy of the target. The message identifies the column. The desktop build can override a check under <strong>Advanced</strong>, <strong>Data Checks</strong>, with a written reason, and the run is then recorded as less valid for conclusion making.</p>
                     <p>Other checks display a warning and do not stop the run. One warning appears when the test R² is 0.95 or more, or the test accuracy is 0.99 or more. Such a score is uncommon for measured data, and the warning lists the columns and the split as items to check. A good model can also produce the score. A second warning appears when a column looks like the site or sample name of repeated rows, and the warning names the <strong>Group Column</strong> under <strong>Train/Test Split</strong>.</p>
@@ -6227,6 +6235,13 @@
         <div id="predictionResults" class="hidden">
         </div>
         <div id="predictionErrorDiv" class="hidden"></div>
+        <section id="whatIfPanel" class="what-if hidden" aria-labelledby="whatIfHeading">
+            <details id="whatIfDetails">
+                <summary><h3 id="whatIfHeading">What If: Predict One Row</h3></summary>
+                <p class="field-note">Each feature column of the model has a slider and a number field. DiGiTerra predicts the row with the steps of a prediction file and shows the prediction after each change. A value outside the range of the model development file is marked. Nothing is saved.</p>
+                <div id="whatIfBody"></div>
+            </details>
+        </section>
 
     </div>
 
@@ -6240,7 +6255,7 @@
         window.STATIC_ROOT = "{{ static_root }}";
     </script>
     {% if use_js_bundle %}
-    <script src="{{ static_root }}/js/app.bundle.js?v=10"></script>
+    <script src="{{ static_root }}/js/app.bundle.js?v=11"></script>
     {% else %}
     <script src="{{ static_root }}/js/core.js?v=6"></script>
     <script src="{{ static_root }}/js/upload.js?v=7"></script>
@@ -6251,6 +6266,7 @@
     <script src="{{ static_root }}/js/narrative.js?v=5"></script>
     <script src="{{ static_root }}/js/inference.js?v=6"></script>
     <script src="{{ static_root }}/js/run_code.js?v=2"></script>
+    <script src="{{ static_root }}/js/what_if.js?v=1"></script>
     <script src="{{ static_root }}/js/system_check.js?v=1"></script>
     <script src="{{ static_root }}/js/app.js?v=5"></script>
     {% endif %}

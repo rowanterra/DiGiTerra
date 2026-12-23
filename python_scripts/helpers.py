@@ -1141,8 +1141,13 @@ def prediction(
     applicability=None,
     conformal=None,
     model_type=None,
+    save=True,
 ):
+    """Predict the rows of df_clean and add the prediction columns to the frame.
 
+    With save set to False no file is written and the frame is returned. The typed
+    row of the Inference page is predicted this way.
+    """
     logger.info("Starting prediction function")
 
     # Use the object that actually has inference attributes (e.g. best_estimator_ when model is GridSearchCV)
@@ -1360,6 +1365,9 @@ def prediction(
     # A run with outlier capping names the limited feature columns of each row.
     if capped_names is not None and len(capped_names) == len(df_clean):
         df_clean["capped_columns"] = capped_names
+
+    if not save:
+        return df_clean
 
     # --- 10. Save ---
     # The rows go into a file of this request first. predictions.csv is the shared copy

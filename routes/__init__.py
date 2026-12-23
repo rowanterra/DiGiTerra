@@ -14,6 +14,7 @@ from .preprocess import bp as preprocess_bp
 from .run_code import bp as run_code_bp
 from .system import bp as system_bp
 from .upload import bp as upload_bp
+from .what_if import bp as what_if_bp
 
 
 def register_blueprints(app):
@@ -36,6 +37,7 @@ def register_blueprints(app):
         system_bp,
         run_code_bp,
         join_bp,
+        what_if_bp,
     ]
     for bp in blueprints:
         app.register_blueprint(bp, url_prefix=None)

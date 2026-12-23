@@ -195,29 +195,11 @@ def _run_predict(
         refusal = no_predict_step_message(store["model"])
         if refusal:
             return ({"error": refusal}, 400)
-    infer_cfg = store.get("inference_config", {})
-    indicator_names = infer_cfg.get("indicator_names")
-    drop_missing = normalize_preprocess_mode_fn(infer_cfg.get("drop_missing", "none"))
-    impute_strategy = infer_cfg.get("impute_strategy", "none")
-    drop_zero = normalize_preprocess_mode_fn(infer_cfg.get("drop_zero", "none"))
-    zero_handle = infer_cfg.get("zero_handle")
-    if zero_handle is None:
-        zero_handle = "drop" if drop_zero != "none" else "none"
-    elif isinstance(zero_handle, str) and zero_handle in {"0", "0.01"}:
-        zero_handle = float(zero_handle)
-    if drop_zero == "none":
-        zero_handle = "none"
-    if impute_strategy in {"0", "0.01"}:
-        impute_strategy = float(impute_strategy)
-    preprocess_indicator_cols = None
-    if indicator_names:
-        preprocess_indicator_cols = [c for c in indicator_names if c in data.columns]
-    if not preprocess_indicator_cols:
-        preprocess_indicator_cols = data.columns.tolist()
     # A model with past-value features: the file gets the same columns from its own
     # earlier rows, by the time column and the site column of the training table.
     past_values_note = None
-    past_cfg = infer_cfg.get("past_values") or None
+    past_cfg = (store.get("inference_config") or {}).get("past_values") or None
+    file_columns = data.columns.tolist()
     if past_cfg:
         from python_scripts.preprocessing.past_values import prepare_prediction_table
 
@@ -225,17 +207,7 @@ def _run_predict(
             data, past_values_note = prepare_prediction_table(data, past_cfg, list(store["feature_order"]))
         except ValueError as e:
             return ({"error": str(e)}, 400)
-    df = preprocess_data(
-        data,
-        target_cols=None,
-        indicator_cols=preprocess_indicator_cols,
-        drop_missing=drop_missing,
-        impute_strategy=impute_strategy,
-        drop_zero=drop_zero,
-        zero_handle=zero_handle,
-        fill_values=store.get("impute_fill_values") or None,
-        zero_fill_values=store.get("zero_fill_values") or None,
-    )
+    df = prepare_new_rows(store, data, normalize_preprocess_mode_fn, file_columns)
     if len(df) == 0:
         return (
             {
@@ -554,6 +526,51 @@ def _run_predict(
         logger.error("Error in predict: %s", e, exc_info=True)
         err_msg = str(e) if e else "An error occurred during prediction."
         return ({"error": err_msg}, 500)
+
+
+def prepare_new_rows(
+    store: dict, data: pd.DataFrame, normalize_preprocess_mode_fn, file_columns: list | None = None
+) -> pd.DataFrame:
+    """Apply the blank and zero settings of the training run to new rows.
+
+    The prediction of a file and the prediction of one typed row both read the rows
+    through this step, so a setting of the run has one effect in both. file_columns
+    has the columns of the file before past-value columns were added, and the
+    settings apply to the feature columns in that list.
+    """
+    if file_columns is None:
+        file_columns = data.columns.tolist()
+    infer_cfg = store.get("inference_config", {})
+    indicator_names = infer_cfg.get("indicator_names")
+    drop_missing = normalize_preprocess_mode_fn(infer_cfg.get("drop_missing", "none"))
+    impute_strategy = infer_cfg.get("impute_strategy", "none")
+    drop_zero = normalize_preprocess_mode_fn(infer_cfg.get("drop_zero", "none"))
+    zero_handle = infer_cfg.get("zero_handle")
+    if zero_handle is None:
+        zero_handle = "drop" if drop_zero != "none" else "none"
+    elif isinstance(zero_handle, str) and zero_handle in {"0", "0.01"}:
+        zero_handle = float(zero_handle)
+    if drop_zero == "none":
+        zero_handle = "none"
+    if impute_strategy in {"0", "0.01"}:
+        impute_strategy = float(impute_strategy)
+    preprocess_indicator_cols = None
+    if indicator_names:
+        preprocess_indicator_cols = [c for c in indicator_names if c in file_columns]
+    if not preprocess_indicator_cols:
+        preprocess_indicator_cols = list(file_columns)
+    df = preprocess_data(
+        data,
+        target_cols=None,
+        indicator_cols=preprocess_indicator_cols,
+        drop_missing=drop_missing,
+        impute_strategy=impute_strategy,
+        drop_zero=drop_zero,
+        zero_handle=zero_handle,
+        fill_values=store.get("impute_fill_values") or None,
+        zero_fill_values=store.get("zero_fill_values") or None,
+    )
+    return df
 
 
 def _feature_value_problem(df, required_features, training_frame, kinds: dict | None = None) -> str | None:

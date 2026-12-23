@@ -20,6 +20,7 @@ const FILES = [
   'narrative.js',
   'inference.js',
   'run_code.js',
+  'what_if.js',
   'system_check.js',
   'app.js',
 ];
