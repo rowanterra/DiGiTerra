@@ -211,6 +211,8 @@ def _reasons(store: dict, request: dict, problem_type: str, model_name: str, res
     limits = store.get("detection_limits") or {}
     if limits.get("columns") or store.get("detection_limits_pending"):
         out.append("The file has values below a detection limit.")
+    if (store.get("data_fingerprint") or {}).get("joins"):
+        out.append("The table is a join of two files.")
     filename = str((store.get("data_fingerprint") or {}).get("filename") or "")
     if os.path.splitext(filename)[1].lower() != ".csv":
         out.append("The file is not a .csv file.")

@@ -40,6 +40,9 @@ let uploadedFileName = '';
 // Data panel of the modeling page; written by upload.js.
 /* eslint-disable-next-line no-unused-vars */
 let uploadedShape = { rows: null, columns: null };
+// Names of the files joined to the uploaded file, in order; written by upload.js and join.js.
+/* eslint-disable-next-line no-unused-vars */
+let uploadedJoinedFiles = [];
 const API_ROOT = (window.API_ROOT || '').replace(/\/+$/, '');
 
 // The server sets a CSRF cookie that script can read; every request the page makes

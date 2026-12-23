@@ -5,6 +5,7 @@ from python_scripts import config
 from .assets import bp as assets_bp
 from .exploration import bp as exploration_bp
 from .guided import bp as guided_bp
+from .join import bp as join_bp
 from .main import bp as main_bp
 from .modeling import bp as modeling_bp
 from .prediction import bp as prediction_bp
@@ -32,6 +33,7 @@ def register_blueprints(app):
         guided_bp,
         system_bp,
         run_code_bp,
+        join_bp,
     ]
     for bp in blueprints:
         app.register_blueprint(bp, url_prefix=None)

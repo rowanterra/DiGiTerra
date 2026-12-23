@@ -1,0 +1,395 @@
+"""Join of the uploaded table with a second file: the counts of the check, the joined table, and the records."""
+
+import io
+import json
+import time
+import uuid
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from core.flask_app import app
+from core.state import get_session_storage
+from python_scripts.preprocessing import join_tables as jt
+from python_scripts.preprocessing.progress_tracker import get_result
+from python_scripts.reporting.bundle import render_model_card
+from python_scripts.reporting.run_code import _reasons
+from tests.unit.test_features_2026_12_19 import _request, _upload
+
+
+def _samples():
+    return pd.DataFrame(
+        {
+            "sample": ["S1", "S2", "S3", "S4", "S5", "S6"],
+            "site": ["A", "A", "B", "C", None, "b"],
+            "pH": [6.1, 6.4, 7.0, 5.2, 6.6, 6.9],
+        }
+    )
+
+
+def _sites():
+    return pd.DataFrame({"site": ["A", "B", "D"], "depth": [10.0, 20.0, 40.0], "pH": [1, 2, 3]})
+
+
+# ---- the check ------------------------------------------------------------
+
+
+def test_the_check_counts_matched_unmatched_and_blank_rows_of_both_files():
+    report = jt.check_join(_samples(), _sites(), ["site"], ["site"])
+    assert report["first_rows"] == 6 and report["second_rows"] == 3
+    assert report["first_rows_matched"] == 3
+    assert report["first_rows_unmatched"] == 2  # C and b
+    assert report["first_rows_blank"] == 1
+    assert report["second_rows_matched"] == 2 and report["second_rows_unmatched"] == 1
+    assert report["first_repeated_values"] == 1  # A is in two rows of the first file
+    assert report["rows_multiply"] is False
+    assert report["rows_if_one_row_per_value"] == {"all": 6, "matching": 3}
+    assert report["examples"]["first_unmatched"] == ["C", "b"]
+    assert report["examples"]["second_unmatched"] == ["D"]
+    assert report["more_rows_if_case_ignored"] == 1
+    assert report["added_columns"] == ["depth", "pH (file 2)"]
+    assert report["renamed_columns"] == {"pH": "pH (file 2)"}
+    assert report["joined_columns"] == 5
+
+
+def test_the_check_counts_the_rows_of_a_join_with_repeated_values_in_the_second_file():
+    sites = pd.concat([_sites(), pd.DataFrame({"site": ["A", "A", "D"], "depth": [11.0, 12.0, 41.0], "pH": 0})])
+    report = jt.check_join(_samples(), sites, ["site"], ["site"])
+    assert report["rows_multiply"] is True
+    assert report["multiplying_values"] == 1  # A; D repeats and is not in the first file
+    assert report["second_repeated_values"] == 2 and report["second_largest_repeat"] == 3
+    # Two rows of the first file have A, and each gets three rows.
+    assert report["rows_if_all_repeats"] == {"all": 2 * 3 + 1 + 3, "matching": 2 * 3 + 1}
+    assert report["examples"]["second_repeated"] == ["A"]
+    assert any("more than one row of the second file" in m for m in report["messages"])
+
+
+def test_a_repeat_outside_the_first_file_does_not_stop_the_join():
+    sites = pd.concat([_sites(), pd.DataFrame({"site": ["D"], "depth": [41.0], "pH": [0]})])
+    report = jt.check_join(_samples(), sites, ["site"], ["site"])
+    assert report["rows_multiply"] is False and report["second_repeated_values"] == 1
+    joined, record = jt.join_tables(_samples(), sites, ["site"], ["site"])
+    assert len(joined) == 6 and record["repeated_values"] == "none in the matching rows"
+
+
+def test_numbers_compare_as_numbers_and_text_keeps_its_zeros():
+    first = pd.DataFrame({"id": [1, 2, 3]})
+    assert (
+        jt.check_join(first, pd.DataFrame({"id": [1.0, 2.0, 9.0], "v": 1}), ["id"], ["id"])["first_rows_matched"] == 2
+    )
+    assert (
+        jt.check_join(first, pd.DataFrame({"id": ["1", " 2 ", "x"], "v": 1}), ["id"], ["id"])["first_rows_matched"] == 2
+    )
+    assert jt.check_join(first, pd.DataFrame({"id": ["001", "002"], "v": 1}), ["id"], ["id"])["first_rows_matched"] == 0
+    assert jt.key_series(pd.DataFrame({"id": [1.5, np.nan]}), ["id"]).tolist() == ["1.5", None]
+
+
+def test_a_blank_matches_no_row_also_no_blank_of_the_other_file():
+    first = pd.DataFrame({"k": ["a", None, ""], "x": [1, 2, 3]})
+    second = pd.DataFrame({"k": [None, "a", " "], "v": [7, 8, 9]})
+    joined, record = jt.join_tables(first, second, ["k"], ["k"])
+    assert joined["v"].tolist()[0] == 8 and joined["v"].isna().tolist() == [False, True, True]
+    assert record["first_rows_blank"] == 2 and record["second_rows_not_used"] == 2
+
+
+def test_two_pairs_of_columns_match_on_both():
+    first = pd.DataFrame({"site": ["A", "A", "B"], "year": [2020, 2021, 2020], "x": [1, 2, 3]})
+    second = pd.DataFrame({"Site": ["A", "B", "A"], "Year": [2021, 2020, 2019], "rain": [5.0, 6.0, 7.0]})
+    joined, _ = jt.join_tables(first, second, ["site", "year"], ["Site", "Year"])
+    assert joined.columns.tolist() == ["site", "year", "x", "rain"]
+    assert joined["rain"].isna().tolist() == [True, False, False] and joined["rain"].tolist()[1:] == [5.0, 6.0]
+
+
+# ---- the join ---------------------------------------------------------------
+
+
+def test_keep_all_keeps_every_row_in_the_order_of_the_first_file():
+    joined, record = jt.join_tables(_samples(), _sites(), ["site"], ["site"])
+    assert joined["sample"].tolist() == ["S1", "S2", "S3", "S4", "S5", "S6"]
+    assert joined.columns.tolist() == ["sample", "site", "pH", "depth", "pH (file 2)"]
+    assert joined["depth"].tolist()[:3] == [10.0, 10.0, 20.0] and joined["depth"].isna().tolist()[3:] == [True] * 3
+    assert joined["pH"].tolist() == _samples()["pH"].tolist()
+    assert record["rows_before"] == 6 and record["rows_after"] == 6 and record["columns_after"] == 5
+    assert record["first_rows_matched"] == 3 and record["second_rows_not_used"] == 1
+
+
+def test_keep_matching_keeps_the_rows_with_a_match():
+    joined, record = jt.join_tables(_samples(), _sites(), ["site"], ["site"], keep="matching")
+    assert joined["sample"].tolist() == ["S1", "S2", "S3"] and record["rows_after"] == 3
+    assert joined.index.tolist() == [0, 1, 2]
+
+
+def test_ignore_case_matches_b_with_B():
+    joined, record = jt.join_tables(_samples(), _sites(), ["site"], ["site"], ignore_case=True)
+    assert joined["depth"].tolist()[5] == 20.0 and record["first_rows_matched"] == 4 and record["ignore_case"] is True
+
+
+def test_repeated_values_stop_the_join_until_a_rule_is_sent():
+    sites = pd.concat([_sites(), pd.DataFrame({"site": ["A"], "depth": [11.0], "pH": [0]})], ignore_index=True)
+    with pytest.raises(jt.JoinRefused, match="more than one row of the second file"):
+        jt.join_tables(_samples(), sites, ["site"], ["site"])
+    first_rule, record = jt.join_tables(_samples(), sites, ["site"], ["site"], repeated="first")
+    assert len(first_rule) == 6 and first_rule["depth"].tolist()[:2] == [10.0, 10.0]
+    assert record["repeated_values"] == "first"
+    every, record = jt.join_tables(_samples(), sites, ["site"], ["site"], repeated="all")
+    assert every["sample"].tolist() == ["S1", "S1", "S2", "S2", "S3", "S4", "S5", "S6"]
+    assert every["depth"].tolist()[:4] == [10.0, 11.0, 10.0, 11.0]
+    assert record["rows_after"] == 8 and record["repeated_values"] == "all"
+
+
+def test_the_join_equals_a_pandas_merge_on_a_table_with_unique_values():
+    rng = np.random.default_rng(4)
+    first = pd.DataFrame({"id": rng.permutation(200), "x": rng.normal(size=200)})
+    second = pd.DataFrame({"id": rng.permutation(260)[:150], "v": rng.normal(size=150)})
+    joined, _ = jt.join_tables(first, second, ["id"], ["id"])
+    expected = first.merge(second, how="left", on="id")
+    pd.testing.assert_frame_equal(joined, expected)
+
+
+def test_requests_that_name_no_join_are_refused_with_the_reason():
+    with pytest.raises(jt.JoinRefused, match="no column named"):
+        jt.check_join(_samples(), _sites(), ["nope"], ["site"])
+    with pytest.raises(jt.JoinRefused, match="same number"):
+        jt.check_join(_samples(), _sites(), ["site", "sample"], ["site"])
+    with pytest.raises(jt.JoinRefused, match="Select a matching column"):
+        jt.check_join(_samples(), _sites(), [], [])
+    with pytest.raises(jt.JoinRefused, match="No row of the first file"):
+        jt.join_tables(_samples(), _sites(), ["sample"], ["site"])
+    with pytest.raises(jt.JoinRefused, match="rows to keep"):
+        jt.join_tables(_samples(), _sites(), ["site"], ["site"], keep="outer")
+    with pytest.raises(jt.JoinRefused, match="The limit is 20 cells"):
+        jt.join_tables(_samples(), _sites(), ["site"], ["site"], max_cells=20)
+
+
+def test_a_third_name_clash_gets_a_number():
+    first = pd.DataFrame({"k": [1], "v": [1], "v (file 2)": [1]})
+    names = jt.added_column_names(first, pd.DataFrame({"k": [1], "v": [2]}), ["k"])
+    assert names == {"v": "v (file 2, 2)"}
+
+
+def test_the_sentence_of_a_join_states_the_files_the_columns_and_the_counts():
+    _, record = jt.join_tables(_samples(), _sites(), ["site"], ["site"])
+    record["second_file"] = {"filename": "sites.csv"}
+    text = jt.describe_join(record)
+    assert text == (
+        "The table was joined with sites.csv on site, and every row of the first file was kept. "
+        "The table has 6 rows (6 before the join) and 2 added columns. 3 rows of the first file had a match. "
+        "The added columns are blank in 3 rows with no match."
+    )
+    assert jt.describe_joins([]) is None and jt.describe_joins([record]) == text
+
+
+# ---- the routes ---------------------------------------------------------------
+
+
+@pytest.fixture
+def client():
+    app.config["TESTING"] = True
+    with app.test_client() as c:
+        c.set_cookie("digiterra_session", uuid.uuid4().hex)
+        yield c
+
+
+def _second(frame, name="sites.csv", **form):
+    data = {"file": (io.BytesIO(frame.to_csv(index=False).encode()), name)}
+    data.update({k: json.dumps(v) if isinstance(v, list) else v for k, v in form.items()})
+    return data
+
+
+def _post(client, route, frame, **form):
+    return client.post(route, data=_second(frame, **form), content_type="multipart/form-data")
+
+
+def _store(client):
+    return get_session_storage(client.get_cookie("digiterra_session").value)
+
+
+def test_the_check_route_suggests_the_same_name_column_with_the_most_matches(client):
+    assert _upload(client, _samples(), name="samples.csv").status_code == 200
+    r = _post(client, "/join/check", _sites())
+    assert r.status_code == 200, r.get_json()
+    body = r.get_json()
+    # site and pH have the same name in both files. site has 3 matching rows and pH has none.
+    assert body["suggested"] == ["site", "site"]
+    assert body["check"]["first_rows_matched"] == 3
+    assert body["second_file"] == {"filename": "sites.csv", "rows": 3, "columns": 3}
+    assert body["second_columns"] == ["site", "depth", "pH"]
+    # The check changes no table.
+    assert _store(client)["data"].columns.tolist() == ["sample", "site", "pH"]
+    assert "joins" not in _store(client)["data_fingerprint"]
+
+
+def test_the_check_route_counts_the_columns_of_the_request(client):
+    _upload(client, _samples(), name="samples.csv")
+    r = _post(client, "/join/check", _sites(), firstColumns=["site"], secondColumns=["site"], ignoreCase="true")
+    assert r.get_json()["check"]["first_rows_matched"] == 4
+    r = _post(client, "/join/check", _sites(), firstColumns=["site"], secondColumns=["nope"])
+    assert r.status_code == 400 and "no column named 'nope'" in r.get_json()["error"]
+
+
+def test_a_join_without_an_uploaded_table_or_a_second_file_is_refused(client):
+    r = _post(client, "/join/apply", _sites(), firstColumns=["site"], secondColumns=["site"])
+    assert r.status_code == 400 and "Upload a file first" in r.get_json()["error"]
+    _upload(client, _samples())
+    r = client.post("/join/apply", data={"firstColumns": '["site"]'}, content_type="multipart/form-data")
+    assert r.status_code == 400 and "no second file" in r.get_json()["error"]
+    r = client.post("/join/check", data={"file": (io.BytesIO(b"x"), "notes.docx")}, content_type="multipart/form-data")
+    assert r.status_code == 400 and "file type" in r.get_json()["error"]
+
+
+def test_the_apply_route_replaces_the_table_and_records_the_join(client):
+    _upload(client, _samples(), name="samples.csv")
+    before = dict(_store(client)["data_fingerprint"])
+    r = _post(client, "/join/apply", _sites(), firstColumns=["site"], secondColumns=["site"])
+    assert r.status_code == 200, r.get_json()
+    body = r.get_json()
+    assert body["rows"] == 6 and body["numcols"] == 5
+    assert body["columns"] == ["sample", "site", "pH", "depth", "pH (file 2)"]
+    assert body["filename"] == "samples.csv" and body["second_filename"] == "sites.csv"
+    assert body["join_note"].startswith("The table was joined with sites.csv on site, and")
+    store = _store(client)
+    assert store["data"].columns.tolist() == body["columns"] and len(store["data"]) == 6
+    record = store["data_fingerprint"]
+    assert record["sha256"] == before["sha256"] and record["filename"] == "samples.csv"
+    assert record["rows"] == 6 and record["columns"] == 5
+    assert record["file_rows"] == 6 and record["file_columns"] == 3
+    join = record["joins"][0]
+    assert join["second_file"]["filename"] == "sites.csv" and len(join["second_file"]["sha256"]) == 64
+    assert join["second_file"]["rows"] == 3
+    assert join["first_columns"] == ["site"] and join["keep"] == "all" and join["rows_after"] == 6
+    json.dumps(record)  # the session file and the run record are JSON
+    # The joined table is a file of the session.
+    assert body["table_file"] == "joined_table.csv"
+    saved = pd.read_csv(io.BytesIO(client.get("/download/joined_table.csv").data))
+    assert saved.columns.tolist() == body["columns"] and len(saved) == 6
+    assert saved["depth"].tolist()[:3] == [10.0, 10.0, 20.0]
+
+
+def test_a_refused_join_leaves_the_table_as_uploaded(client):
+    _upload(client, _samples())
+    sites = pd.concat([_sites(), pd.DataFrame({"site": ["A"], "depth": [11.0], "pH": [0]})])
+    r = _post(client, "/join/apply", sites, firstColumns=["site"], secondColumns=["site"])
+    assert r.status_code == 400 and "Select a rule for repeated values" in r.get_json()["error"]
+    assert _store(client)["data"].columns.tolist() == ["sample", "site", "pH"]
+    r = _post(client, "/join/apply", sites, firstColumns=["site"], secondColumns=["site"], repeated="first")
+    assert r.status_code == 200 and r.get_json()["rows"] == 6
+
+
+def test_a_second_join_adds_a_second_record(client):
+    _upload(client, _samples())
+    _post(client, "/join/apply", _sites(), firstColumns=["site"], secondColumns=["site"])
+    labs = pd.DataFrame({"sample": ["S1", "S2"], "lab": ["x", "y"]})
+    r = _post(client, "/join/apply", labs, name="labs.csv", firstColumns=["sample"], secondColumns=["sample"])
+    assert r.status_code == 200 and r.get_json()["columns"][-1] == "lab"
+    record = _store(client)["data_fingerprint"]
+    assert [j["second_file"]["filename"] for j in record["joins"]] == ["sites.csv", "labs.csv"]
+    assert record["file_columns"] == 3 and record["columns"] == 6
+
+
+def test_detection_limit_cells_of_the_second_file_wait_for_the_rule(client):
+    _upload(client, _samples())
+    sites = pd.DataFrame({"site": ["A", "B", "C"], "Fe": ["<0.5", "1.2", "3.4"], "Mn": ["--", "2", "3"]})
+    r = _post(client, "/join/apply", sites, firstColumns=["site"], secondColumns=["site"])
+    body = r.get_json()
+    assert body["detection_limit_count"] == 2  # two rows of the first file have site A
+    assert "Column Mn has 1 cell that is not a number" in body["missing_codes_note"]
+    store = _store(client)
+    assert store["detection_limits"] == {"rule": None, "columns": {}}
+    assert store["detection_limits_pending"]["source"]["Fe"][:3] == ["<0.5", "<0.5", "1.2"]
+    assert store["missing_codes"]["Mn"]["count"] == 1
+    # Model Preprocessing then applies the rule to the joined table.
+    r = client.post(
+        "/preprocess", json={"indicators": [2, 3], "predictors": [4], "stratify": 0, "detectionLimitRule": "half"}
+    )
+    assert r.status_code == 200, r.get_json()
+    assert _store(client)["data"]["Fe"].tolist()[:3] == [0.25, 0.25, 1.2]
+
+
+def test_a_rule_sent_at_upload_applies_to_the_second_file(client):
+    first = _samples().assign(As=["<2", "3", "4", "5", "6", "7"])
+    assert _upload(client, first, detectionLimitRule="limit").status_code == 200
+    sites = pd.DataFrame({"site": ["A", "B", "C"], "Fe": ["<0.5", "1.2", "3.4"]})
+    r = _post(client, "/join/apply", sites, firstColumns=["site"], secondColumns=["site"])
+    assert r.status_code == 200, r.get_json()
+    store = _store(client)
+    assert store["data"]["Fe"].tolist()[:3] == [0.5, 0.5, 1.2] and store["data"]["As"].tolist()[0] == 2.0
+    assert store["detection_limits"]["rule"] == "limit"
+    assert set(store["detection_limits"]["columns"]) == {"As", "Fe"}
+    assert "detection_limits_pending" not in store
+
+
+def test_a_join_after_the_rule_of_model_preprocessing_starts_from_the_cells_of_the_file(client):
+    first = _samples().assign(As=["<2", "3", "4", "5", "6", "7"])
+    _upload(client, first)
+    client.post("/preprocess", json={"indicators": [2], "predictors": [3], "stratify": 0, "detectionLimitRule": "zero"})
+    assert _store(client)["data"]["As"].tolist()[0] == 0.0
+    r = _post(client, "/join/apply", _sites(), firstColumns=["site"], secondColumns=["site"], keep="matching")
+    assert r.status_code == 200 and r.get_json()["detection_limit_count"] == 1
+    store = _store(client)
+    assert store["data"]["As"].tolist() == ["<2", "3", "4"]
+    assert store["detection_limits_pending"]["source"]["As"] == ["<2", "3", "4"]
+
+
+def test_the_run_record_the_model_card_and_the_run_notes_state_the_join(client):
+    rng = np.random.default_rng(0)
+    n = 120
+    first = pd.DataFrame({"sample": [f"S{i}" for i in range(n)], "a": rng.normal(size=n), "b": rng.normal(size=n)})
+    second = pd.DataFrame({"sample": first["sample"][::-1].tolist(), "c": rng.normal(size=n)})
+    second["y"] = 2 * first["a"][::-1].to_numpy() + second["c"] + rng.normal(scale=0.1, size=n)
+    _upload(client, first, name="x.csv")
+    r = _post(client, "/join/apply", second, name="targets.csv", firstColumns=["sample"], secondColumns=["sample"])
+    assert r.status_code == 200, r.get_json()
+    r = client.post("/preprocess", json={"indicators": [1, 2, 3], "predictors": [4], "stratify": 0})
+    assert r.status_code == 200, r.get_json()
+    r = client.post("/process", json=_request([1, 2, 3], [4], "Linear"))
+    assert r.status_code in (200, 202), r.get_json()
+    result = None
+    for _ in range(480):
+        result = get_result(r.get_json()["session_id"])
+        if result is not None:
+            break
+        time.sleep(0.25)
+    assert result is not None and "error" not in result, result
+    assert result["join_note"].startswith("The table was joined with targets.csv on sample, and")
+    assert float(result["valscore"]) > 0.9  # the rows of the two files are aligned by sample
+    manifest = json.loads(client.get("/download/manifest.json").data)
+    join = manifest["data"]["joins"][0]
+    assert join["second_file"]["filename"] == "targets.csv" and join["rows_after"] == n
+    assert join["added_columns"] == ["c", "y"]
+    assert client.get("/download/joined_table.csv").status_code == 200  # the file is there after a run
+    card = render_model_card(manifest)
+    assert "Joined files" in card and "targets.csv" in card and join["second_file"]["sha256"] in card
+    reasons = _reasons(_store(client), {}, "regression", "Linear", None)
+    assert "The table is a join of two files." in reasons
+    code = client.get("/run-code").get_json()
+    assert code["available"] is False and "The table is a join of two files." in code["reasons"]
+
+
+def test_a_join_costs_the_request_budget_as_an_upload_does(monkeypatch):
+    from core import security
+
+    monkeypatch.setenv("DIGITERRA_PROFILE", "server")
+    monkeypatch.setenv("DIGITERRA_TRUSTED_PROXIES", "127.0.0.1/32")
+    monkeypatch.setenv("DIGITERRA_REQUIRE_CSRF", "0")
+    monkeypatch.setenv("DIGITERRA_RATE_PER_MINUTE", "6")
+    monkeypatch.setenv("DIGITERRA_RATE_BURST", "24")
+    monkeypatch.setenv("DIGITERRA_ISOLATE_WORK", "0")
+    monkeypatch.setenv("DIGITERRA_SESSION_BACKEND", "memory")
+    security.reset_rate_state()
+    headers = {"X-Forwarded-User": "rowan"}
+    form = {"firstColumns": ["site"], "secondColumns": ["site"]}
+
+    def send(route):
+        return app.test_client().post(
+            route, data=_second(_sites(), **form), content_type="multipart/form-data", headers=headers
+        )
+
+    try:
+        # A check takes 4 and a join takes 10 of the 24 tokens. No table is uploaded, so each
+        # request that the limit lets through gets status 400.
+        assert [send("/join/apply").status_code, send("/join/apply").status_code] == [400, 400]
+        assert send("/join/check").status_code == 400
+        assert send("/join/check").status_code == 429
+    finally:
+        security.reset_rate_state()

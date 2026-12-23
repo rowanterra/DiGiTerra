@@ -14,6 +14,7 @@ const FILES = [
   'core.js',
   'upload.js',
   'sample_map.js',
+  'join.js',
   'preprocess.js',
   'modeling.js',
   'narrative.js',

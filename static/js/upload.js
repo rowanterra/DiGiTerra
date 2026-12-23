@@ -3,6 +3,108 @@
  */
 // Shared across the split files (they run in one script scope).
 let corrColsIndices = 'all';
+
+/**
+ * Put a table that the server read on the page: the file name, the shape, the column
+ * names and the notes. An upload and a join both end here.
+ */
+function applyUploadedTable(data, fileName) {
+    uploadedFileName = fileName;
+    // The shape the server measured, kept for the Data panel of the modeling page.
+    uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
+    // The rail names the column behind a letter, so it needs the header row.
+    window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
+    // Each upload has a number. Model Preprocessing sets its defaults again for a new
+    // upload, so a corrected file with the same column names does not keep the settings
+    // of the earlier file.
+    window.uploadSerial = (window.uploadSerial || 0) + 1;
+    // Model Preprocessing repeats this note, because the page leaves Upload after the file is read.
+    window.uploadDetectionLimitNote = data.detection_limits_note || '';
+    // Cells such as <0.5 wait for a rule chosen on Model Preprocessing.
+    window.uploadDetectionLimitCount = Number(data.detection_limit_count) || 0;
+    // A new file starts with no rule chosen.
+    if (window.resetDetectionLimitRule) window.resetDetectionLimitRule();
+
+    // show the divs for preprocessing and selecting targets, indicators, output type, etc
+    let columnDiv = document.getElementById('columnsection');
+    columnDiv.classList.remove('hidden');
+
+    columnSelection.dataset.ready = 'false';
+    columnSelection.style.display = 'none';
+    setActiveTab('processing');
+    // Anything that has to run once the columns are on the page listens for this.
+    document.dispatchEvent(new CustomEvent('digiterra:upload-complete', { detail: { ok: true, joined: uploadedJoinedFiles.length > 0 } }));
+
+    // getting names of the first and last columns and their letter index
+    indicatorsSelect.innerHTML = '';
+    predictorsSelect.innerHTML = '';
+    let lastColVal = getColumnLetter(data.numcols - 1)
+    const columnList = document.getElementById('columnList');
+    const uploadHeader = document.getElementById('uploadHeader');
+    if (uploadHeader) {
+        uploadHeader.textContent = 'Data Exploration';
+        // Make the upload-card look like section-header (skinnier white block)
+        const uploadCard = uploadHeader.closest('.upload-card');
+        if (uploadCard) {
+            uploadCard.classList.add('section-header');
+            // Hide the upload form when showing Data Exploration
+            const uploadForm = uploadCard.querySelector('#uploadForm');
+            if (uploadForm) {
+                uploadForm.style.display = 'none';
+            }
+        }
+    }
+    const shortFileName = data.filename.length > 20
+        ? `${data.filename.slice(0, 20)}…`
+        : data.filename
+    let warningsHtml = '';
+    if (data.warnings && data.warnings.length > 0) {
+        warningsHtml = `
+            <div class="upload-warning" style="background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 4px; padding: 12px; margin-top: 12px; margin-bottom: 12px;">
+                <strong style="color: #856404;">Warning:</strong>
+                <ul style="margin: 8px 0 0 0; padding-left: 20px; color: #856404;">
+                    ${data.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}
+                </ul>
+            </div>
+        `;
+    }
+    
+    columnList.innerHTML = `
+        <table class="column-summary-table">
+            <tbody>
+                <tr>
+                    <th>File name</th>
+                    <td>${escapeHtml(shortFileName)}</td>
+                </tr>
+                <tr>
+                    <th>Total columns</th>
+                    <td>${data.numcols}</td>
+                </tr>
+                <tr>
+                    <th>First column</th>
+                    <td>A: ${escapeHtml(data.firstcol)}</td>
+                </tr>
+                <tr>
+                    <th>Last column</th>
+                    <td>${escapeHtml(lastColVal)}: ${escapeHtml(data.lastcol)}</td>
+                </tr>
+                ${data.rows ? `<tr><th>Total rows</th><td>${data.rows.toLocaleString()}</td></tr>` : ''}
+                ${data.total_cells ? `<tr><th>Total cells</th><td>${data.total_cells.toLocaleString()}</td></tr>` : ''}
+            </tbody>
+        </table>
+        ${data.detection_limits_note ? `<p class="upload-detection-note">${escapeHtml(String(data.detection_limits_note))}</p>` : ''}
+        ${warningsHtml}
+    `
+
+    let redobutton = document.getElementById("redobutton")
+    redobutton.classList.remove("hidden")
+
+    //hide upload form/button
+    let uploadForm = document.getElementById("uploadForm")
+    uploadForm.classList.add("hidden")
+    if (typeof narrativeSync === 'function') narrativeSync();
+}
+
 uploadForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const formData = new FormData(uploadForm);
@@ -46,100 +148,9 @@ uploadForm.addEventListener('submit', async (e) => {
         
         const data = await response.json();
 
-        // once recieves column names
-        uploadedFileName = formData.get('file').name;
-        // The shape the server measured, kept for the Data panel of the modeling page.
-        uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
-        // The rail names the column behind a letter, so it needs the header row.
-        window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
-        // Each upload has a number. Model Preprocessing sets its defaults again for a new
-        // upload, so a corrected file with the same column names does not keep the settings
-        // of the earlier file.
-        window.uploadSerial = (window.uploadSerial || 0) + 1;
-        // Model Preprocessing repeats this note, because the page leaves Upload after the file is read.
-        window.uploadDetectionLimitNote = data.detection_limits_note || '';
-        // Cells such as <0.5 wait for a rule chosen on Model Preprocessing.
-        window.uploadDetectionLimitCount = Number(data.detection_limit_count) || 0;
-        // A new file starts with no rule chosen.
-        if (window.resetDetectionLimitRule) window.resetDetectionLimitRule();
-
-        // show the divs for preprocessing and selecting targets, indicators, output type, etc
-        let columnDiv = document.getElementById('columnsection');
-        columnDiv.classList.remove('hidden');
-
-        columnSelection.dataset.ready = 'false';
-        columnSelection.style.display = 'none';
-        setActiveTab('processing');
-        // Anything that has to run once the columns are on the page listens for this.
-        document.dispatchEvent(new CustomEvent('digiterra:upload-complete', { detail: { ok: true } }));
-
-        // getting names of the first and last columns and their letter index
-        indicatorsSelect.innerHTML = '';
-        predictorsSelect.innerHTML = '';
-        let lastColVal = getColumnLetter(data.numcols - 1)
-        const columnList = document.getElementById('columnList');
-        const uploadHeader = document.getElementById('uploadHeader');
-        if (uploadHeader) {
-            uploadHeader.textContent = 'Data Exploration';
-            // Make the upload-card look like section-header (skinnier white block)
-            const uploadCard = uploadHeader.closest('.upload-card');
-            if (uploadCard) {
-                uploadCard.classList.add('section-header');
-                // Hide the upload form when showing Data Exploration
-                const uploadForm = uploadCard.querySelector('#uploadForm');
-                if (uploadForm) {
-                    uploadForm.style.display = 'none';
-                }
-            }
-        }
-        const shortFileName = data.filename.length > 20
-            ? `${data.filename.slice(0, 20)}…`
-            : data.filename
-        let warningsHtml = '';
-        if (data.warnings && data.warnings.length > 0) {
-            warningsHtml = `
-                <div class="upload-warning" style="background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 4px; padding: 12px; margin-top: 12px; margin-bottom: 12px;">
-                    <strong style="color: #856404;">Warning:</strong>
-                    <ul style="margin: 8px 0 0 0; padding-left: 20px; color: #856404;">
-                        ${data.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}
-                    </ul>
-                </div>
-            `;
-        }
-        
-        columnList.innerHTML = `
-            <table class="column-summary-table">
-                <tbody>
-                    <tr>
-                        <th>File name</th>
-                        <td>${escapeHtml(shortFileName)}</td>
-                    </tr>
-                    <tr>
-                        <th>Total columns</th>
-                        <td>${data.numcols}</td>
-                    </tr>
-                    <tr>
-                        <th>First column</th>
-                        <td>A: ${escapeHtml(data.firstcol)}</td>
-                    </tr>
-                    <tr>
-                        <th>Last column</th>
-                        <td>${escapeHtml(lastColVal)}: ${escapeHtml(data.lastcol)}</td>
-                    </tr>
-                    ${data.rows ? `<tr><th>Total rows</th><td>${data.rows.toLocaleString()}</td></tr>` : ''}
-                    ${data.total_cells ? `<tr><th>Total cells</th><td>${data.total_cells.toLocaleString()}</td></tr>` : ''}
-                </tbody>
-            </table>
-            ${data.detection_limits_note ? `<p class="upload-detection-note">${escapeHtml(String(data.detection_limits_note))}</p>` : ''}
-            ${warningsHtml}
-        `
-
-        let redobutton = document.getElementById("redobutton")
-        redobutton.classList.remove("hidden")
-
-        //hide upload form/button
-        let uploadForm = document.getElementById("uploadForm")
-        uploadForm.classList.add("hidden")
+        // A new file has no join.
+        uploadedJoinedFiles = [];
+        applyUploadedTable(data, formData.get('file').name);
 
     } catch (error) {
         console.error('Upload error:', error);

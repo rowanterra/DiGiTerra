@@ -2813,6 +2813,9 @@ function renderRunNotes(data) {
     if (data && data.detection_limits_note) {
         row('Detection limits', escapeHtml(String(data.detection_limits_note)));
     }
+    if (data && data.join_note) {
+        row('Joined files', escapeHtml(String(data.join_note)));
+    }
     if (data && data.split_note) {
         row('Split', escapeHtml(String(data.split_note)));
     }

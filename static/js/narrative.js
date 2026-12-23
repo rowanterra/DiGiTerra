@@ -450,6 +450,8 @@ function narrativeRefreshData() {
     // The sentence the modeling page writes says the same thing at length. The panel
     // states the file, its shape, and which columns the run uses, once they are set.
     const columns = narrativeColumnLine();
+    const joined = typeof uploadedJoinedFiles === 'object' && uploadedJoinedFiles.length
+        ? `Joined with ${uploadedJoinedFiles.join(', ')}` : '';
     body.innerHTML = `
         ${model ? narrativeModelItemHtml(model, true) : ''}
         <div class="narrative-item narrative-item-data">
@@ -458,6 +460,7 @@ function narrativeRefreshData() {
                 <strong>${escapeHtml(name)}</strong>
                 <button type="button" class="narrative-replace" id="narrativeReplaceFile">Replace</button>
                 ${shape ? `<p>${escapeHtml(shape)}</p>` : ''}
+                ${joined ? `<p class="narrative-selection">${escapeHtml(joined)}</p>` : ''}
                 ${columns ? `<p class="narrative-selection">${escapeHtml(columns)}</p>` : ''}
             </div>
         </div>

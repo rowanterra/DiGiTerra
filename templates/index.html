@@ -247,6 +247,12 @@
                         <p>Laboratory values such as <code>&lt;0.5</code> are read as below a detection limit and replaced with a number, so the column stays numeric. When the file has such values, Model Preprocessing asks for the rule: half the limit, the limit, 0, or no replacement. The rule and the count of replaced cells are in the run record.</p>
                     </div>
                 </div>
+                <div class="doc-tip-item">
+                    <div>
+                        <strong>Two files</strong>
+                        <p>Join a Second File on Data Exploration adds the columns of a second file to the uploaded table. One file can contain the measurements and the other the site descriptions. The two files need a matching column, such as a sample ID, or up to 5 pairs of matching columns. Before the join, the page counts the rows of each file with a match and with no match. A number is compared as a number, text is compared without the spaces at both ends, and a blank cell matches no row. A matching value can be in more than one row of the second file, and the join then waits for a rule. The rule is the first such row, or every match, which copies the row of the first file. The rows stay in the order of the first file. After the join, Joined Table CSV saves the joined table. The run record names both files and states the matching columns, the rules, and the counts.</p>
+                    </div>
+                </div>
             </div>
         </div>
             </details>
@@ -602,6 +608,46 @@
                             </div>
                         </div>
                     </form>
+
+                    <!-- Join a second file -->
+                    <div class="exploration-card join-card" id="joinCard">
+                        <details class="app-details" id="joinDetails">
+                            <summary>Join a second file</summary>
+                            <p class="field-note">Adds the columns of a second file to the rows that have the same value in a matching column, such as a sample ID.</p>
+                            <div class="selectcolumns">
+                                <label for="joinFile">Second file</label>
+                                <input type="file" id="joinFile" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.parquet">
+                            </div>
+                            <div id="joinSettings" class="hidden">
+                                <p class="join-label" id="joinPairsLabel">Matching columns</p>
+                                <div id="joinPairs" role="group" aria-labelledby="joinPairsLabel"></div>
+                                <button type="button" class="join-add" id="joinAddPair">Add a matching column</button>
+                                <label class="join-case"><input type="checkbox" id="joinIgnoreCase"> Read upper and lower case as equal</label>
+                                <div class="scaling-container">
+                                    <label for="joinKeep" data-help="All rows keeps each row of the first file. A row with no match has blanks in the added columns. Matching rows only removes the rows with no match.">Rows to keep</label>
+                                    <select id="joinKeep">
+                                        <option value="all">All rows of the first file</option>
+                                        <option value="matching">Matching rows only</option>
+                                    </select>
+                                </div>
+                                <div id="joinCheck" role="status" aria-live="polite"></div>
+                                <div class="scaling-container hidden" id="joinRepeatedDiv">
+                                    <label for="joinRepeated" data-help="A matching value is in more than one row of the second file. First row of each value uses the first such row. Every match copies the row of the first file once for each such row, and the copies can then be in both the training and the test rows. A Group Column on the matching column keeps the copies on one side of the split.">Repeated values</label>
+                                    <select id="joinRepeated">
+                                        <option value="" selected>-- Select a rule --</option>
+                                        <option value="first">First row of each value</option>
+                                        <option value="all">Every match</option>
+                                    </select>
+                                </div>
+                                <div class="corr-actions">
+                                    <button type="button" id="joinApply" disabled>Join the Files</button>
+                                </div>
+                            </div>
+                            <div id="joinError" class="join-error hidden" role="alert"></div>
+                        </details>
+                        <p id="joinDone" class="field-note join-done hidden" role="status"></p>
+                        <div id="joinDownload" class="corr-downloads join-download hidden"></div>
+                    </div>
                 </div>
 
                 <div class="exploration-results">
@@ -6164,6 +6210,7 @@
     <script src="{{ static_root }}/js/core.js?v=6"></script>
     <script src="{{ static_root }}/js/upload.js?v=7"></script>
     <script src="{{ static_root }}/js/sample_map.js?v=1"></script>
+    <script src="{{ static_root }}/js/join.js?v=1"></script>
     <script src="{{ static_root }}/js/preprocess.js?v=6"></script>
     <script src="{{ static_root }}/js/modeling.js?v=6"></script>
     <script src="{{ static_root }}/js/narrative.js?v=5"></script>

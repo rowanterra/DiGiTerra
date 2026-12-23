@@ -412,7 +412,11 @@ def install(app) -> None:
             return jsonify({"error": "This deployment requires an authenticated request."}), 401
 
         # A run costs far more than a page view, so it takes more of the bucket.
-        cost = 10.0 if path.rstrip("/") in {"/process", "/predict", "/upload"} else 1.0
+        cost = 10.0 if path.rstrip("/") in {"/process", "/predict", "/upload", "/join/apply"} else 1.0
+        # The check of a join reads a file as an upload does, and the page sends one
+        # for each change of a matching column.
+        if path.rstrip("/") == "/join/check":
+            cost = 4.0
         if not rate_allow(cost=cost):
             return jsonify({"error": "Too many requests. Wait a moment and try again."}), 429
 

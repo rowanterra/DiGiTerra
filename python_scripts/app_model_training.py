@@ -48,6 +48,7 @@ from python_scripts.preprocessing.holdout_rows import (
     summarize_holdout,
     write_holdout_file,
 )
+from python_scripts.preprocessing.join_tables import describe_joins
 from python_scripts.preprocessing.learning_curve import (
     CURVE_FILE,
     curve_sheet,
@@ -1744,6 +1745,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         result["data_checks"]["status"] = "less valid for conclusion making" if forced else "no blocking findings"
         result["target_transform"] = "log10" if locals().get("target_transform") == "log" else "none"
         result["detection_limits_note"] = describe_detection_limits(store.get("detection_limits"))
+        result["join_note"] = describe_joins((trained_on or {}).get("joins"))
         result["baseline"] = baseline_info
         result["model_comparison"] = model_comparison if compare_models else None
         result["model_name"] = modelName

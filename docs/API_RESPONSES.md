@@ -21,6 +21,8 @@ The handlers in `core/errors.py` produce this shape for `ApiError`, `RequestEnti
 | Route | Success | Error |
 |-------|---------|-------|
 | `POST /upload` | `filename`, `numcols`, `firstcol`, `lastcol`, ... | `{ "error": "..." }` |
+| `POST /join/check` | `{ "second_file", "first_columns", "second_columns", "suggested", "check" }`. Form fields: `file`, `firstColumns` and `secondColumns` (JSON lists of column names), `ignoreCase`. No table changes. | `{ "error": "..." }` |
+| `POST /join/apply` | The fields of `/upload` for the joined table, and `join`, `join_note`, `second_filename`. Form fields of `/join/check`, and `keep` (`all` or `matching`) and `repeated` (`stop`, `first` or `all`). | `{ "error": "..." }` |
 | `POST /preprocess` | Preprocess result | `{ "error": "..." }` |
 | `POST /process` | Model results (SSE progress, then JSON) | `{ "error": "..." }` |
 | `POST /predict` | Prediction payload | `{ "error": "..." }` |
@@ -33,4 +35,4 @@ The handlers in `core/errors.py` produce this shape for `ApiError`, `RequestEnti
 | `POST /forget-sender` (JSON: `code`) | `{ "removed": true }` | `{ "error": "..." }` |
 | `GET /model-template.csv` | CSV with the feature names as the header row | `{ "error": "..." }` |
 
-The request and response fields are defined in the handlers under `routes/` (`upload.py`, `preprocess.py`, `modeling.py`, `prediction.py`).
+The request and response fields are defined in the handlers under `routes/` (`upload.py`, `join.py`, `preprocess.py`, `modeling.py`, `prediction.py`).

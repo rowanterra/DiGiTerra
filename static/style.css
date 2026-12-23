@@ -6848,3 +6848,22 @@ body.dark-mode .shared-model .shared-model-block { background: #452525; color: #
 .sample-map-graphic .matrix-heading select { min-width: 0; }
 .sample-map-graphic .corr-downloads { margin-top: 12px; }
 .sample-map-graphic .corr-downloads { display: flex; flex-wrap: wrap; gap: 8px; }
+/* --- Join a second file (Data Exploration) -------------------------------- */
+.join-card details.app-details { border-top: 0; padding-top: 0; margin: 0; }
+.join-card details.app-details > summary { font-size: 1.02em; font-weight: 600; color: var(--app-heading); }
+.join-card .selectcolumns { margin: 8px 0; }
+.join-label { margin: 10px 0 4px; font-weight: 600; color: var(--app-ink); }
+.join-pair { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.join-pair select { flex: 1 1 120px; min-width: 0; max-width: 100%; }
+.join-equals { color: var(--app-muted); }
+.join-add, .join-remove { background: none; border: 0; padding: 0; color: var(--app-plum); text-decoration: underline; cursor: pointer; font-size: 0.93em; }
+.join-add:focus-visible, .join-remove:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+.join-case { display: block; margin: 10px 0; }
+.join-check-table { margin: 10px 0 6px; }
+.narrative-views .join-check-table th { width: 72%; }
+.join-check-table td { text-align: right; }
+.join-notes { margin: 6px 0 10px; padding-left: 20px; line-height: 1.45; font-size: 0.93em; color: var(--app-soft); overflow-wrap: anywhere; }
+.join-error { background: var(--app-caution-bg); border: 1px solid var(--app-caution-rule); border-radius: var(--app-radius); padding: 10px 12px; color: var(--app-caution-ink); margin-top: 10px; line-height: 1.45; }
+.join-download { margin-top: 8px; }
+.join-done { margin: 8px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
+.dark-mode .join-add, .dark-mode .join-remove { color: var(--app-plum-light); }

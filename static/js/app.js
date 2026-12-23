@@ -90,6 +90,7 @@ function resetToWelcomeScreen() {
     if (dataExploration) dataExploration.innerHTML = '';
     // Clear client-side state so the app behaves like a fresh start
     uploadedFileName = '';
+    uploadedJoinedFiles = [];
     
     // Scroll to top
     window.scrollTo({ top: 0, behavior: 'smooth' });

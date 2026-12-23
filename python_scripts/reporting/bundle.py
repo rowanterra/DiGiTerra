@@ -333,6 +333,21 @@ def data_record(store: dict) -> dict:
     }
 
 
+def _joins_sentence(data: dict) -> str | None:
+    """The joins of the table as one paragraph, with the SHA-256 of each second file."""
+    from python_scripts.preprocessing.join_tables import describe_join
+
+    out = []
+    for record in data.get("joins") or []:
+        try:
+            text = describe_join(record)
+        except (KeyError, TypeError, ValueError):
+            continue
+        sha = (record.get("second_file") or {}).get("sha256")
+        out.append(f"{text} SHA-256 of the second file: {sha}." if sha else text)
+    return " ".join(out) or None
+
+
 MAX_LISTED_LEVELS = 30
 
 
@@ -662,6 +677,7 @@ scikit-learn {html.escape(str(env.get("scikit-learn")))}, Python {html.escape(st
                 ("Bytes", data.get("bytes")),
                 ("Rows", data.get("rows")),
                 ("Columns", data.get("columns")),
+                ("Joined files", _joins_sentence(data)),
                 ("Uploaded", data.get("uploaded_at")),
                 ("Note", data.get("note")),
             ]
