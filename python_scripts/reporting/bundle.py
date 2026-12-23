@@ -290,19 +290,30 @@ def _uncertainty_record(store: dict) -> dict | None:
     }
 
 
-def build_manifest(store: dict, request: dict, result: dict, problem_type: str, model_name: str) -> dict:
+def data_record(store: dict) -> dict:
+    """The file facts of the table in the store: name, rows, columns and SHA-256.
+
+    A run reads this record when it reads the table. A file uploaded during the run
+    replaces the record in the session, and the run record has to describe the table
+    that the model was trained on.
+    """
+    return store.get("data_fingerprint") or {
+        "note": "Uploaded before fingerprinting was in place; rows and columns recorded from memory.",
+        "rows": int(len(store["data"])) if store.get("data") is not None else None,
+        "columns": int(len(store["data"].columns)) if store.get("data") is not None else None,
+    }
+
+
+def build_manifest(
+    store: dict, request: dict, result: dict, problem_type: str, model_name: str, data: dict | None = None
+) -> dict:
     """Assemble the run record from the session store, the request, and the result."""
     metrics = {k: result.get(k) for k in _METRIC_KEYS.get(problem_type, []) if k in result}
     cv = result.get("cross_validation_summary")
     manifest = {
         "format": BUNDLE_FORMAT,
         "created_at": _dt.datetime.now(_dt.UTC).replace(microsecond=0).isoformat(),
-        "data": store.get("data_fingerprint")
-        or {
-            "note": "Uploaded before fingerprinting was in place; rows and columns recorded from memory.",
-            "rows": int(len(store["data"])) if store.get("data") is not None else None,
-            "columns": int(len(store["data"].columns)) if store.get("data") is not None else None,
-        },
+        "data": data if data is not None else data_record(store),
         "model": {
             "name": model_name,
             "problem_type": problem_type,
@@ -314,6 +325,7 @@ def build_manifest(store: dict, request: dict, result: dict, problem_type: str, 
         },
         "request": {k: _json_safe(v) for k, v in request.items() if k not in _REQUEST_SKIP},
         "preprocessing": {
+            "feature_scaler": store.get("feature_scaler"),
             "inference_config": store.get("inference_config"),
             "impute_fill_values": store.get("impute_fill_values"),
             "zero_fill_values": store.get("zero_fill_values"),
@@ -407,10 +419,10 @@ def render_model_card(manifest: dict) -> str:
         uncertainty_html = (
             f"<p>Each prediction carries a {uncertainty['coverage'] * 100:.0f} percent interval from split "
             f"conformal, with alpha {uncertainty['alpha']:.2f}. {measure}</p>"
-            "<p>Split conformal assumes the new rows are exchangeable with the test rows. Where they are "
-            "not, the interval does not hold. The novelty score under Applicability is the check on that "
-            "assumption: a row reported as unlike the training data is a row whose interval should not be "
-            "relied on.</p>"
+            "<p>Split conformal assumes that new rows are exchangeable with the test rows. Where the rows "
+            "are not exchangeable, the stated coverage does not apply. The novelty score under Applicability "
+            "cannot verify that assumption. A row that the score marks as unlike the training rows is outside "
+            "the data on which the interval was measured.</p>"
         )
     elif uncertainty.get("method") == "class probabilities":
         uncertainty_html = (
@@ -458,10 +470,12 @@ def render_model_card(manifest: dict) -> str:
     baseline_html = ""
     if baseline.get("metric"):
         verdict = {
-            True: "The model beats the baseline.",
-            False: "The model does not beat the baseline.",
+            True: "The model scores higher than the baseline.",
+            False: "The model does not score higher than the baseline.",
             None: "",
         }[baseline.get("model_beats_baseline")]
+        if baseline.get("verdict") and baseline.get("model_beats_baseline") is False:
+            verdict = html.escape(str(baseline["verdict"]))
         baseline_html = (
             f"<p>{html.escape(str(baseline.get('description')))} scores "
             f"{html.escape(str(baseline.get('baseline_value')))} {html.escape(str(baseline.get('metric')))} on the "
@@ -632,6 +646,28 @@ STORE_KEYS = (
 )
 
 
+# Files in the session folder that describe one model and that no run record lists.
+# The first rows are written after a run, the next rows at prediction, and the last
+# rows by a run. A model loaded from a bundle removes each of them.
+MODEL_BOUND_FILES = (
+    MANIFEST_NAME,
+    CARD_JSON_NAME,
+    CARD_HTML_NAME,
+    BUNDLE_NAME,
+    "predictions.csv",
+    "predictor_spread.png",
+    "feature_map.png",
+    "training_feature_map.json",
+    "training_plot_data.json",
+    "training_predictor_spread.json",
+    "training_target_summary.json",
+    "model_performance.xlsx",
+    "model_results.xlsx",
+    "visualizations.pdf",
+    "shap_summary.png",
+)
+
+
 def fitted_objects(store: dict) -> dict:
     return {k: store.get(k) for k in STORE_KEYS}
 
@@ -639,6 +675,27 @@ def fitted_objects(store: dict) -> dict:
 def serialized_size(store: dict) -> int:
     """Bytes the session's fitted objects take when written, without holding them."""
     return artifact_serialized_size(fitted_objects(store))
+
+
+MIXED_RUN_MESSAGE = (
+    "The model, the run record and the result files of this session are not from one run. "
+    "A run did not finish writing. Train the model again, then export the bundle."
+)
+
+
+def _check_one_run(store: dict, vis_dir: Path, manifest: dict) -> None:
+    """Refuse a session whose model, record and result files name different runs.
+
+    A run names itself in the folder before its files move, in the session with the
+    model, and in the record. A server that stops between these steps, or a record that
+    could not be written, leaves names that differ. A session from an earlier version
+    has no name in any of the three places and is exported as before.
+    """
+    from python_scripts.config import read_run_id
+
+    names = {store.get("run_id"), manifest.get("run_id"), read_run_id(vis_dir)}
+    if len(names) > 1:
+        raise ValueError(MIXED_RUN_MESSAGE)
 
 
 def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = None) -> Path:
@@ -656,6 +713,7 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
         raise ValueError(str(e)) from e
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    _check_one_run(store, vis_dir, manifest)
     key = signing_key(create=True)
     manifest["artifact"] = {
         "file": MODEL_NAME,
@@ -681,9 +739,12 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
         z.write(vis_dir / CARD_JSON_NAME, CARD_JSON_NAME)
         z.write(vis_dir / CARD_HTML_NAME, CARD_HTML_NAME)
         z.writestr(MODEL_NAME, model_bytes)
+        from python_scripts.config import stale_outputs
+
+        stale = set(stale_outputs(vis_dir))
         for name in extra_files or []:
             p = vis_dir / name
-            if p.is_file():
+            if p.is_file() and name not in stale:
                 z.write(p, name)
     return out
 
@@ -751,6 +812,30 @@ def read_manifest(bundle_path: str | Path) -> dict:
     return manifest
 
 
+def _desktop_profile() -> bool:
+    """True inside the desktop app. The command-line tools have no request."""
+    from flask import has_request_context
+
+    return has_request_context() and os.environ.get("DIGITERRA_PROFILE", "").strip().lower() != "server"
+
+
+def _other_installation_advice() -> str:
+    """What the user can do about a bundle signed by another installation."""
+    if _desktop_profile():
+        return (
+            "Load a bundle that this copy of DiGiTerra exported on this computer. "
+            "A bundle from another computer opens only when both computers have the same signing key."
+        )
+    return "Load a bundle exported by this installation, or by one that shares its DIGITERRA_BUNDLE_KEY."
+
+
+def _unsigned_record_advice() -> str:
+    """The command-line route applies where there is a command line."""
+    if _desktop_profile():
+        return ""
+    return " A trusted file can still be scored from the command line with --trust-unsigned."
+
+
 def load_bundle(bundle_path: str | Path, *, force: bool = False, trust_unsigned: bool = False) -> tuple[dict, dict]:
     """Return (manifest, fitted objects) after checking the signature.
 
@@ -796,11 +881,17 @@ def load_bundle(bundle_path: str | Path, *, force: bool = False, trust_unsigned:
             # code-execution warning belongs to the legacy pickle alone: the current
             # format is skops, which builds only the types the allowlist names.
             risk = " Its artifact is a pickle, which runs code when it is read." if member == LEGACY_MODEL_NAME else ""
+            if theirs == mine and theirs != "none":
+                # The key is this installation's, so the contents changed after the export.
+                raise BundleError(
+                    f"The model in the bundle does not match its signature, so the model was changed after "
+                    f"this installation exported the bundle. DiGiTerra refused the bundle before it read "
+                    f"the artifact.{risk} Export the bundle again from the trained model."
+                )
             raise BundleError(
                 "The bundle's signature does not verify under this installation's key "
                 f"(bundle key {theirs}, this key {mine}). DiGiTerra refused the bundle before it read "
-                f"the artifact.{risk} "
-                "Load a bundle exported by this installation, or by one that shares its DIGITERRA_BUNDLE_KEY."
+                f"the artifact.{risk} " + _other_installation_advice()
             )
         fmt = manifest.get("format")
         if fmt == LEGACY_BUNDLE_FORMAT and member == LEGACY_MODEL_NAME:
@@ -810,8 +901,8 @@ def load_bundle(bundle_path: str | Path, *, force: bool = False, trust_unsigned:
         elif fmt in UNSIGNED_RECORD_FORMATS:
             raise BundleError(
                 "The bundle was exported by an earlier DiGiTerra that did not sign the run record, so an edit to "
-                "manifest.json could not be detected. Train the model again and export a new bundle. "
-                "A trusted file can still be scored from the command line with --trust-unsigned."
+                "manifest.json could not be detected. Train the model again and export a new bundle."
+                + _unsigned_record_advice()
             )
         elif not signature_valid(record_bytes(manifest), artifact_meta.get("record_signature"), key):
             raise BundleError(

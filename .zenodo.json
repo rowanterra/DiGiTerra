@@ -1,7 +1,7 @@
 {
   "upload_type": "software",
   "title": "DiGiTerra: An interactive interface for machine learning model development",
-  "description": "<p>DiGiTerra is a graphical interface for data exploration and machine learning using tabular data, written for researchers who need to produce predictive models but do not write code. The application registers 69 estimators from scikit-learn (33 for regression, 24 for classification, and 12 for clustering), and any fitted model can be applied to new data rows. Each model creation run creates a record of the input hash, random seed, settings, metrics, and package versions. DiGiTerra runs in a browser or as a desktop application on macOS, Windows, and Linux.</p>",
+  "description": "<p>DiGiTerra is a graphical interface for data exploration and machine learning using tabular data, written for researchers who need to produce predictive models but do not write code. The application registers 69 estimators from scikit-learn (33 for regression, 24 for classification, and 12 for clustering), and a fitted model that supports prediction can be applied to new data rows. Each model creation run creates a record of the input hash, random seed, settings, metrics, and package versions. DiGiTerra runs in a browser or as a desktop application on macOS, Windows, and Linux.</p>",
   "creators": [
     {
       "name": "DiGirolamo, Paige E.",

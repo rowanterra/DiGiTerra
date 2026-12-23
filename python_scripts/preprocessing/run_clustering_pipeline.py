@@ -474,6 +474,9 @@ def run_clustering(
         "metrics": {"train": train_scores, "test": test_scores},
     }
 
+    if progress_tracker:
+        progress_tracker.update_stage("model_training", "completed", 100, "Model training complete")
+        progress_tracker.update_stage("visualization", "running", 10, "Generating visualizations...")
     pdf_pages = PdfPages(VIS_DIR / "visualizations.pdf")
     export_plots(art, pdf_pages)
 

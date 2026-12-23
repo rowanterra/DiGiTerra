@@ -115,12 +115,27 @@ def dumps(objects: dict) -> bytes:
 
 
 def _describable(objects: dict) -> dict:
-    """Replace a fitted Birch, which skops refuses, with its data-only prediction state."""
+    """Replace a model that skops refuses, or that would not load again, with what predicts.
+
+    A fitted Birch becomes its data-only prediction state. A fitted hyperparameter
+    search becomes its best estimator, which the search refitted on the training rows
+    and which gives the predictions of the search. The search object also holds a
+    scorer and a fold splitter, and the loader does not accept those types.
+    """
     if not isinstance(objects, dict):
         return objects
     from sklearn.cluster import Birch
+    from sklearn.model_selection._search import BaseSearchCV
 
     model = objects.get("model")
+    if isinstance(model, BaseSearchCV) and hasattr(model, "best_estimator_"):
+        best = model.best_estimator_
+        # What prediction needs is kept on the search object or on its best estimator.
+        for name, value in vars(model).items():
+            if name.startswith("_digiterra_") and not hasattr(best, name):
+                setattr(best, name, value)
+        objects = {**objects, "model": best}
+        model = best
     if isinstance(model, Birch):
         from python_scripts.reporting.birch_centroids import BirchCentroids
 

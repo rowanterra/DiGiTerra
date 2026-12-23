@@ -19,7 +19,9 @@ authors:
   - family-names: Terra
     given-names: Rowan R.
     email: rowan.r.terra@gmail.com
-    affiliation: Duquesne University
+    affiliation: >-
+      Duquesne University; National Energy Technology Laboratory; Oak Ridge
+      Institute for Science and Education
     orcid: 'https://orcid.org/0009-0001-3890-705X'
   - family-names: Gulliver
     given-names: Djuna M.
@@ -30,8 +32,8 @@ authors:
     affiliation: Duquesne University
     orcid: 'https://orcid.org/0000-0003-0149-3874'
 doi: 10.5281/zenodo.25490756
-version: 0.2.2
-date-released: '2026-12-21'
+version: 0.3.0
+date-released: '2026-12-23'
 license: MIT
 repository-code: 'https://github.com/rowanterra/DiGiTerra'
 keywords:

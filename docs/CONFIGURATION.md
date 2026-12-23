@@ -6,13 +6,15 @@ This page covers running DiGiTerra as a web service or from the command line. Th
 
 `python app.py` starts the Flask development server on `127.0.0.1:5000`. `DIGITERRA_HOST` and `DIGITERRA_PORT` override the address.
 
-For production, gunicorn with one worker:
+For production, waitress with eight threads:
 
 ```bash
-gunicorn --bind 0.0.0.0:5000 --workers 1 --worker-class gthread --threads 8 --timeout 120 app:app
+waitress-serve --listen=0.0.0.0:5000 --threads=8 --connection-limit=1000 --channel-timeout=60 --no-clear-untrusted-proxy-headers app:app
 ```
 
-Session state is in process memory, so a second worker would answer "No data uploaded" for a session the first worker created.
+waitress removes the `X-Forwarded-For` and `X-Forwarded-Host` headers by default. The `--no-clear-untrusted-proxy-headers` option keeps both headers, and the application reads them only from an address in `DIGITERRA_TRUSTED_PROXIES`. Without the option, a proxy that replaces the `Host` header gets a 403 answer for each write, and the rate limit counts the proxy as one client.
+
+Rate limits and part of the run coordination are in process memory, and waitress runs one process. In the server profile the application writes one access line for each request, with the identity, to the `digiterra.access` logger. The `desktop` profile also keeps session data in process memory, and the `server` profile writes session data to disk.
 
 `URL_PREFIX` serves the app under a prefix as well as at the root:
 
@@ -45,8 +47,11 @@ Server and profile
 | `DIGITERRA_HOST` | `127.0.0.1` | `127.0.0.1` | Address the server listens on. |
 | `DIGITERRA_PORT` | `5000` | a free port | Port the server listens on. |
 | `URL_PREFIX` | none | none | Path prefix for a hosted instance, for example `digiterra`. |
-| `DIGITERRA_SESSION_BACKEND` | `memory` (`disk` under `server`) | `memory` | Where session data is stored. |
+| `DIGITERRA_ALLOWED_HOSTS` | none (every host) | `127.0.0.1`, `localhost`, `::1` | Comma-separated host names the server answers to. An entry that starts with a dot matches its subdomains, and `*` turns the check off. Another `Host` header gets a 400. |
+| `DIGITERRA_SESSION_KEY` | a key file in the application support directory | not used | Key that signs the session cookie and the CSRF token where an identity is required. |
+| `DIGITERRA_SESSION_BACKEND` | `memory` (`disk` under `server`) | `memory` | Where session data is stored. Disk sessions are for one server process. A process keeps a session in memory after the first read and does not read a save of another process. |
 | `DIGITERRA_STALE_SESSION_HOURS` | `24` | same | Age after which a session folder is removed. |
+| `DIGITERRA_HELD_FILE_WAIT_SECONDS` | `5` | same | Longest wait, in seconds, for a file of the earlier run that another program has open when a finished run moves its files into the session folder. After the wait the run ends with a message that names the file. |
 | `DIGITERRA_USE_JS_BUNDLE` | off | same | Serve `static/js/app.bundle.js` in place of the separate scripts. |
 
 Upload and memory limits
@@ -57,7 +62,7 @@ Upload and memory limits
 | `DIGITERRA_DEFAULT_MAX_UPLOAD_MB` | `32` | not used | Request body limit when `DIGITERRA_MAX_UPLOAD_MB` is `0`. |
 | `DIGITERRA_ENFORCE_UPLOAD_LIMIT` | off | off | Refuse a file larger than `DIGITERRA_MAX_UPLOAD_MB` with a message, before parsing. |
 | `DIGITERRA_WARN_UPLOAD_MB` | `1` | same | File size in MB above which the upload page shows a size note. |
-| `DIGITERRA_MAX_CELLS` | `5000000` | `200000000` | Most cells the reader parses from one file. |
+| `DIGITERRA_MAX_CELLS` | `5000000` | `10000000` | Most cells the reader parses from one file. |
 | `DIGITERRA_MAX_FRAME_MB` | `256` | `4096` | Largest parsed table in memory, in MB. |
 | `DIGITERRA_MAX_TOTAL_FRAME_MB` | `1024` | `0` | Total memory for parsed tables across sessions, in MB. |
 | `DIGITERRA_MAX_SESSIONS` | `32` | same | Most sessions kept in memory at once. A session record on disk stays after its session leaves memory. |
@@ -78,6 +83,8 @@ Workers, queue, and progress
 | Variable | Default | Description |
 | --- | --- | --- |
 | `DIGITERRA_MAX_CONCURRENT_TRAINING` | `2` | Training runs at once. |
+| `DIGITERRA_SHAP_MAX_FEATURES` | `200` | Most features, after encoding, for which the SHAP summary is computed. `0` removes the limit. |
+| `DIGITERRA_SHAP_MAX_SECONDS` | `180` | Longest estimated time of the SHAP summary. The step times one row and multiplies by the row count. Above the limit a note takes the place of the plot. `0` removes the limit. |
 | `DIGITERRA_JOB_CORES` | CPU cores divided by concurrent runs (1 in the built app) | CPU cores per run. |
 | `DIGITERRA_ISOLATE_WORK` | off (on under `server`) | Parse uploads in a child process with memory and time limits. Training runs in the main process. |
 | `DIGITERRA_WORKER_MEMORY_MB` | `4096` | Data memory of a parsing child process, in MB, used when `DIGITERRA_MAX_FRAME_MB` is `0`. Otherwise the data memory is four times `DIGITERRA_MAX_FRAME_MB`. |
@@ -102,6 +109,7 @@ Authentication and request limits
 | `DIGITERRA_SHARED_SECRET` | none | Token accepted in the `X-DiGiTerra-Token` header. |
 | `DIGITERRA_REQUIRE_CSRF` | off (on under `server`) | Require the CSRF token on requests that change state. |
 | `DIGITERRA_COOKIE_SECURE` | off | Mark cookies as Secure when the request itself is not HTTPS. |
+| `DIGITERRA_ACCESS_LOG` | on | In the server profile, write one line for each request to the `digiterra.access` logger: address, identity, method, path, status, and size. `0` turns the line off. |
 | `DIGITERRA_RATE_LIMIT` | off (on under `server`) | Limit requests per client. |
 | `DIGITERRA_RATE_PER_MINUTE` | `120` | Sustained request rate per client. |
 | `DIGITERRA_RATE_BURST` | `40` | Requests allowed in a burst. |

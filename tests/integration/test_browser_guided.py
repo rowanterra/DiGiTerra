@@ -241,3 +241,40 @@ def test_axe_core_has_no_serious_violations(server, page):
     res = page.evaluate("axe.run(document, {runOnly: {type: 'tag', values: " + tags + "}})")
     serious = [v for v in res["violations"] if v["impact"] in ("serious", "critical")]
     assert not serious, [(v["id"], v["help"], [n["target"] for n in v["nodes"]]) for v in serious]
+
+
+def test_clustering_can_use_the_column_that_was_proposed_as_the_target(server, page):
+    """The column stayed disabled for clustering, so a four-feature file was clustered on three."""
+    page.goto(server + "/guided")
+    page.check("input[name=mode][value=full]")
+    page.set_input_files("#file", os.path.join(ROOT, "examples", "iris_clustering.csv"))
+    page.click("#uploadForm button[type=submit]")
+    page.wait_for_function("() => document.getElementById('uploadStatus').textContent.includes('rows')", timeout=30000)
+    pick = "(v) => { const r = document.querySelector(`input[name=task][value=${v}]`);"
+    pick += " r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }"
+    page.evaluate(pick, "cluster")
+    page.wait_for_function("() => document.getElementById('model').value === 'kmeans'")
+    last = "() => { const o = document.getElementById('predictors').options; const e = o[o.length - 1];"
+    assert page.evaluate(last + " return [e.disabled, e.selected]; }") == [False, True]
+    with page.expect_request(lambda r: r.url.endswith("/preprocess") and r.method == "POST") as sent:
+        page.evaluate("() => document.getElementById('runBtn').click()")
+    assert sent.value.post_data_json["indicators"] == [0, 1, 2, 3]
+    assert sent.value.post_data_json["predictors"] == []
+    page.evaluate(pick, "regression")
+    assert page.evaluate(last + " return [e.disabled, e.selected]; }") == [True, False]
+
+
+def test_the_prediction_link_names_the_file_of_its_own_response(server, page):
+    """The link named predictions.csv, which a later prediction of the session replaces."""
+    page.goto(server + "/guided")
+    upload_iris(page)
+    page.click("nav.steps button[data-step='3']")
+    page.click("#runBtn")
+    page.wait_for_function("() => document.getElementById('result').textContent.includes('Accuracy')", timeout=180000)
+    page.wait_for_function("() => !document.getElementById('predictBtn').disabled", timeout=30000)
+    page.set_input_files("#predictFile", os.path.join(ROOT, "examples", "iris.csv"))
+    page.click("#predictBtn")
+    page.wait_for_selector("#predictStatus a", timeout=60000)
+    link = page.get_attribute("#predictStatus a", "href")
+    assert re.search(r"/download/predictions_[0-9a-f]{16}\.csv\?download_name=predictions\.csv$", link), link
+    assert page.request.get(server + link if link.startswith("/") else link).status == 200

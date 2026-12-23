@@ -19,6 +19,11 @@ MAX_CONCURRENT_TRAINING = int(os.environ.get("DIGITERRA_MAX_CONCURRENT_TRAINING"
 
 _lock = threading.Lock()
 _active: dict[str, str] = {}  # storage session id -> training id
+# Runs the user stopped whose thread has not ended yet. A thread cannot be ended
+# from outside, so the run goes on to its next progress update. The session can
+# start a new run at once, and the stopped run counts toward the process limit
+# until its thread ends.
+_stopping: set[str] = set()
 
 
 class SlotUnavailable(Exception):
@@ -34,7 +39,15 @@ def acquire(storage_session_id: str, training_id: str) -> None:
     with _lock:
         if storage_session_id in _active:
             raise SlotUnavailable("A model is already training for this session. Wait for it to finish or stop it.")
-        if MAX_CONCURRENT_TRAINING and len(_active) >= MAX_CONCURRENT_TRAINING:
+        # A stopped run inside a long fit uses a core until that fit returns, so it counts
+        # toward the limit in both profiles. Stop and Run again works once. A second
+        # Stop and Run waits for a stopped run to end, so fits cannot pile up.
+        counted = len(_active) + len(_stopping)
+        if MAX_CONCURRENT_TRAINING and counted >= MAX_CONCURRENT_TRAINING:
+            if len(_active) < MAX_CONCURRENT_TRAINING:
+                raise SlotUnavailable(
+                    "A stopped run is still finishing its current step. Wait for it to end, then run again."
+                )
             raise SlotUnavailable("The server is training the maximum number of models. Try again shortly.")
         _active[storage_session_id] = training_id
 
@@ -42,9 +55,25 @@ def acquire(storage_session_id: str, training_id: str) -> None:
 def release(storage_session_id: str, training_id: str | None = None) -> None:
     """Free the slot. A stale release for a superseded run is ignored."""
     with _lock:
+        if training_id is not None:
+            _stopping.discard(training_id)
         current = _active.get(storage_session_id)
         if current is not None and (training_id is None or current == training_id):
             del _active[storage_session_id]
+
+
+def active_training(storage_session_id: str) -> str | None:
+    """The id of the run in flight for this browser session, or None."""
+    with _lock:
+        return _active.get(storage_session_id)
+
+
+def release_stopped(storage_session_id: str, training_id: str) -> None:
+    """Free the session's slot for a run the user stopped, while its thread winds down."""
+    with _lock:
+        if _active.get(storage_session_id) == training_id:
+            del _active[storage_session_id]
+            _stopping.add(training_id)
 
 
 def active_sessions() -> set[str]:

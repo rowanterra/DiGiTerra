@@ -735,7 +735,7 @@ def run_regression(
         from sklearn.metrics import r2_score as _r2
 
         _model_r2 = float(_r2(np.asarray(y_test, dtype=float), np.asarray(y_te_pred, dtype=float)))
-        baseline_info = regression_baseline(y_train_actual, y_test, _model_r2)
+        baseline_info = regression_baseline(y_train_actual, y_test, _model_r2, y_pred=y_te_pred)
     except Exception as e:  # a baseline failure must not stop a run
         logger.debug("Could not score the mean baseline: %s", e)
         baseline_info = None

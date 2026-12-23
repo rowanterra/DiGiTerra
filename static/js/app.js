@@ -35,6 +35,10 @@ function setupStartModelingButton() {
     }
 }
 
+// The welcome screen changes the view only. The server keeps the data and the model,
+// and a run in progress continues. Restart is the control that clears them.
+const LOGO_QUESTION = 'Return to the welcome screen? The data and the model are kept. Restart clears them.';
+
 // Function to reset to welcome screen (full restart when user clicks logo)
 function resetToWelcomeScreen() {
     // Show welcome screen
@@ -96,7 +100,7 @@ function setupHeaderLogoClick() {
     const headerLogo = document.getElementById('headerLogo');
     if (headerLogo) {
         headerLogo.addEventListener('click', function() {
-            if (confirm('Returning to the welcome screen resets the current session. Continue?')) {
+            if (confirm(LOGO_QUESTION)) {
                 resetToWelcomeScreen();
             }
         });
@@ -105,7 +109,7 @@ function setupHeaderLogoClick() {
         headerLogo.addEventListener('keydown', function(e) {
             if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                if (confirm('Returning to the welcome screen resets the current session. Continue?')) {
+                if (confirm(LOGO_QUESTION)) {
                     resetToWelcomeScreen();
                 }
             }
@@ -265,7 +269,8 @@ function differentColumns(){
 /* Called from HTML (onclick) */
 /* eslint-disable-next-line no-unused-vars */
 function fileUploadPage(){
-    location.reload();
+    // The server stops a run in progress and starts a session with no data and no model.
+    fetch('/restart-session', { method: 'POST' }).catch(() => {}).finally(() => location.reload());
 }
 
 // function runModelAgain(){
@@ -405,14 +410,14 @@ function copyHyperparametersToAdvanced(selectedModel, _outputType) {
         // Copy non-essential hyperparameters (they share the same IDs between Simple and Advanced)
         // List of common non-essential field IDs that are shared
         const sharedFieldIds = [
-            'RidgeFitIntersept', 'RidgeNormalize', 'RidgeCopyX', 'RidgePositive', 'RidgeMaxIter', 'RidgeTol', 'RidgeSolver',
+            'RidgeFitIntersept', 'RidgeCopyX', 'RidgePositive', 'RidgeMaxIter', 'RidgeTol', 'RidgeSolver',
             'LassoFitIntersept', 'LassoPrecompute', 'LassoCopyX', 'LassoWarmStart', 'LassoSelection', 'LassoMaxIter', 'LassoTol',
-            'SVMcoef0', 'SVMCacheSize', 'SVMClassWeight', 'SVMdecisionFunctionShape', 'SVMprobability', 'SVMBreakTies', 'SVMverbose', 'SVMtol',
+            'SVMcoef0', 'SVMCacheSize', 'SVMverbose', 'SVMtol',
             'RFoobScore', 'RFCriterion', 'RFmin_weight_fraction_leaf', 'RFMinImpurityDecrease', 'RFMax_depth', 'RFMin_samples_split', 'RFMin_samples_leaf',
             'MLPAlpha', 'MLPBatchSize', 'MLPValidationFraction', 'MLPLearningRate', 'MLPLearningRateInit',
             'metric', 'KNearestMetricParams',
             'GBCriterion', 'GBMax_depth', 'GBMinWeightFractionLeaf', 'GBMinImpurityDecrease', 'GBAlpha',
-            'Class_LogisticDual', 'Class_LogisticFitIntercept', 'Class_LogisticSolver', 'Class_LogisticMultiClass', 'Class_LogisticWarmStart', 'Class_CLogistic', 'Class_Logistic_penalty', 'Class_LogisticTol', 'Class_Logisticintercept_scaling', 'Class_LogisticClassWeight',
+            'Class_LogisticDual', 'Class_LogisticFitIntercept', 'Class_LogisticSolver', 'Class_LogisticWarmStart', 'Class_CLogistic', 'Class_Logistic_penalty', 'Class_LogisticTol', 'Class_Logisticintercept_scaling', 'Class_LogisticClassWeight',
             'Class_MLPAlpha', 'Class_MLPBatchSize', 'Class_MLPValidationFraction', 'Class_MLPLearningRate', 'Class_MLPLearningRateInit',
             'Class_RFoobScore', 'Class_RFCriterion', 'Class_RFmin_weight_fraction_leaf', 'Class_RFMinImpurityDecrease', 'Class_RFMax_depth', 'Class_RFMin_samples_split', 'Class_RFMin_samples_leaf',
             'Class_SVMcoef0', 'Class_SVMCacheSize', 'Class_SVMClassWeight', 'Class_SVMdecisionFunctionShape', 'Class_SVMprobability', 'Class_SVMBreakTies', 'Class_SVMverbose', 'Class_SVMtol', 'Class_SVMdegree'
@@ -535,22 +540,44 @@ let sessionId = null;
 /* eslint-disable-next-line no-unused-vars */
 let processResultData = null;
 
-// Function to stop current model run (called from modeling.js stop buttons)
+// The mode cannot change while a run is in progress: the Stop button and the
+// progress display belong to the mode that started the run.
+function syncRunLock() {
+    const running = Boolean(progressEventSource);
+    document.querySelectorAll('input[name="modelingMode"]').forEach((radio) => {
+        radio.disabled = running;
+        const label = radio.closest('.modeling-mode-option');
+        if (label) label.title = running ? 'Stop the run or wait for the result before changing the mode.' : '';
+    });
+}
+
+// Stop button, and a change of model during a run. The server ends the run; the
+// session keeps the model of the last finished run.
 /* eslint-disable-next-line no-unused-vars */
 function stopModelRun() {
-    // Close EventSource connection
+    fetch('/stop-run', { method: 'POST' })
+        .then((response) => response.json())
+        .catch(() => ({}))
+        .then((answer) => {
+            // A run that is already writing its results cannot be stopped. The result arrives in a moment.
+            if (answer && answer.running) return;
+            showRunStopped();
+        });
+}
+
+// Put the page back into the state before the run, with a note that the run was stopped.
+function showRunStopped() {
     if (progressEventSource) {
         progressEventSource.close();
         progressEventSource = null;
     }
-    
-    // Determine current mode
+    syncRunLock();
+
     const simpleMode = document.getElementById('simpleMode');
     const advancedMode = document.getElementById('advancedMode');
     const automlMode = document.getElementById('automlMode');
     const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
-    
-    // Hide stop button and show appropriate loading message
+
     let stopButton, runButton, loadingDiv;
     if (currentMode === 'automl') {
         stopButton = document.getElementById('stopAutomlButton');
@@ -565,7 +592,7 @@ function stopModelRun() {
         runButton = getCachedElement('processButton');
         loadingDiv = getCachedElement('loading');
     }
-    
+
     if (stopButton) stopButton.style.display = 'none';
     if (runButton) {
         runButton.disabled = false;
@@ -577,14 +604,41 @@ function stopModelRun() {
             runButton.textContent = 'Run This Model';
         }
     }
-    
+
     if (loadingDiv) {
+        loadingDiv.classList.remove('hidden');
         loadingDiv.innerHTML = `
-            <p style="color: #d32f2f; font-weight: 600; margin-bottom: 8px;">Model Run Stopped</p>
-            <p style="color: #666;">The model training has been cancelled. You can start a new model run.</p>
+            <p style="color: #d32f2f; font-weight: 600; margin-bottom: 8px;">Model run stopped</p>
+            <p style="color: #666;">The run was stopped. The session keeps the model of the last finished run.</p>
         `;
     }
 }
+
+// Leaving the page (reload, Back, closing the window) ends the page's run. Without
+// this the run would go on with no page to show the progress or the result.
+function stopRunOnLeave() {
+    if (!progressEventSource) return;
+    // A beacon is sent even while the page unloads. A beacon has no headers, so the token goes in the form.
+    const form = new FormData();
+    form.append('csrf_token', csrfToken());
+    navigator.sendBeacon('/stop-run', form);
+    progressEventSource.close();
+    progressEventSource = null;
+}
+window.addEventListener('pagehide', stopRunOnLeave);
+// A click on a download link starts a navigation that does not leave the page, so the
+// run goes on. Any other navigation away from the page (reload, Back, another address) ends the run.
+let lastDownloadClick = 0;
+document.addEventListener('click', (event) => {
+    const link = event.target && event.target.closest ? event.target.closest('a[href]') : null;
+    if (!link) return;
+    if (link.hasAttribute('download') || /\/(download|export-bundle|user-visualizations)(\/|\?|$)/.test(link.getAttribute('href'))) {
+        lastDownloadClick = Date.now();
+    }
+}, true);
+window.addEventListener('beforeunload', () => {
+    if (Date.now() - lastDownloadClick > 3000) stopRunOnLeave();
+});
 
 // Handle column selection and processing
 
@@ -611,7 +665,7 @@ function stopModelRun() {
         exploreZeroHandle: 'What to do with zeros in the explored columns, for data where zero means not measured.',
         outputType1: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The example sets this choice. Change it if the proposal does not fit the data.',
         indicators: 'Columns used as model inputs, as spreadsheet letters: "B-G" or "B,C,E". Identifier columns and anything that leaks the target should be left out.',
-        predictors: 'The column the model predicts, as a letter. A text column or a number with few distinct values is treated as a class. Other numbers are treated as a quantity.',
+        predictors: 'The target column, as a spreadsheet letter. Regression takes several columns for most models, as in "C-D". The selected task sets regression or classification.',
         useTransformer: 'Text columns cannot enter an estimator as they are. One-hot encoding turns each text value into its own 0/1 column. The page detects text columns itself. This setting overrides the detection.',
         transformerColumn: 'The text columns to one-hot encode, as letters.',
         imputeStrategy: 'What to do with a blank in a modeling column. The row is removed, or the blank is filled with the column mean or median of the training rows, with 0, or with 0.01.',
@@ -620,20 +674,20 @@ function stopModelRun() {
         specificVariableSelect: 'The column whose mix the split preserves.',
         quantileBins: 'A numeric column is stratified by binning it first: equal-count quantiles, or thresholds typed in the box.',
         scaler: 'Rescales the features before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, quantile maps the values to a uniform distribution, and robust uses the median and quartiles.',
-        seedValue: 'The seed for random steps, written to the run record. The same seed, settings, data and package versions give the same split.',
+        seedValue: 'The seed for random steps, written to the run record. The same seed, settings, data and package versions give the same split. A blank field draws a random seed, and the run record states the seed.',
         trainSize: 'The fraction of rows the model is fitted on. The rest is held out as the test set. 0.80 keeps one row in five for testing.',
         testSize: 'The fraction held out for the test score. It follows the train size.',
         simpleClassModels: 'The estimator to fit, from scikit-learn. Every model in the list is trained through the same route.',
         simpleNModels: 'The estimator to fit, from scikit-learn. Every model in the list is trained through the same route.',
-        simpleClModels: 'The clustering method. The number of groups is a setting of the model.',
+        simpleClModels: 'The clustering method. Some methods take the number of groups as a setting, and other methods find the number.',
         unitName: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
         sigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
         predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
     };
     const PARAM_HELP = {
-        n_estimators: 'Number of trees or rounds. More is slower and usually a little better, with diminishing returns.',
+        n_estimators: 'Number of trees or boosting rounds. More trees or rounds take longer.',
         max_depth: 'Deepest a tree may grow. Smaller values fit less closely to the training rows.',
-        n_neighbors: 'How many nearest rows vote for a prediction. Small values follow the training rows closely.',
+        n_neighbors: 'Number of nearest training rows used for a prediction. Small values follow the training rows closely.',
         weights: 'With uniform, every neighbor has one vote. With distance, nearer neighbors count more.',
         learning_rate: 'How much each boosting round changes the model. Smaller needs more rounds. For a neural network, the schedule of the step size: constant, invscaling, or adaptive.',
         learning_rate_init: 'The starting step size of the optimizer.',
@@ -654,17 +708,17 @@ function stopModelRun() {
         min_impurity_decrease: 'A split must reduce impurity by at least this much.',
         ccp_alpha: 'Cost-complexity pruning strength. Larger values prune more.',
         bootstrap: 'Whether each tree is fitted on a resample of the rows.',
-        oob_score: 'Scores each tree on the rows its resample left out. This gives a validation estimate without a separate split.',
+        oob_score: 'Scores the ensemble on each training row with the trees whose resample left the row out.',
         kernel: 'The kernel function of the support vector machine.',
-        gamma: 'Kernel width for rbf, poly and sigmoid kernels.',
+        gamma: 'Kernel coefficient for rbf, poly and sigmoid kernels. A larger value for rbf limits the influence of a training row to nearer rows.',
         degree: 'Degree of the polynomial kernel or features.',
-        solver: 'The optimization routine. The default suits most data.',
+        solver: 'The optimization routine that fits the estimator.',
         penalty: 'The regularization type.',
         n_jobs: 'CPU cores to use. Blank means one.',
         p: 'Power of the Minkowski distance: 1 is Manhattan, 2 is Euclidean.',
         metric: 'The distance measure between rows.',
         hidden_layer_sizes: 'Neurons in each hidden layer, one box per layer. Blank boxes are unused layers.',
-        activation: 'The nonlinearity between layers. The relu option suits most data.',
+        activation: 'The function applied between the layers of the network.',
         batch_size: 'Rows per optimizer step. The auto option uses min(200, rows).',
         momentum: 'Momentum of the sgd solver.',
         nesterovs_momentum: 'Uses the Nesterov form of momentum with the sgd solver.',
@@ -672,9 +726,9 @@ function stopModelRun() {
         validation_fraction: 'The fraction of training rows set aside for early stopping.',
         beta_1: 'Decay rate of the first-moment estimate in adam.',
         beta_2: 'Decay rate of the second-moment estimate in adam.',
-        epsilon: 'Numerical stability term of adam, or the tube width of epsilon-insensitive loss.',
+        epsilon: 'Numerical stability term of adam, the tube width of epsilon-insensitive loss, or the residual limit of Huber regression.',
         shuffle: 'Whether rows are shuffled each iteration.',
-        warm_start: 'Continues from the previous fit instead of starting over.',
+        warm_start: 'Reuses the fitted state of an estimator in a later fit. DiGiTerra builds a new estimator for each run, so the setting changes no result.',
         verbose: 'Prints solver progress to the server log. The result is unchanged.',
         power_t: 'Exponent of the inverse-scaling learning rate schedule.',
         n_clusters: 'Number of groups to form.',
@@ -687,7 +741,7 @@ function stopModelRun() {
         fit_intercept: 'Whether an intercept is fitted.',
         positive: 'Constrains the coefficients to be non-negative.',
         subsample: 'Fraction of rows each round is fitted on. Values below 1 add randomness.',
-        damping: 'Damping factor of affinity propagation, between 0.5 and 1.',
+        damping: 'Damping factor of affinity propagation, from 0.5 to below 1.',
         linkage: 'How the distance between clusters is measured when they merge.',
         threshold: 'Radius of a subcluster in Birch.',
         branching_factor: 'Maximum subclusters per node in Birch.',
@@ -715,9 +769,25 @@ function stopModelRun() {
         wrap.appendChild(tip);
         target.classList.add('tipword');
         target.insertAdjacentElement('afterend', wrap);
+        // A tooltip that would cross the right edge of the window is moved back inside.
+        // Below the lower edge, the tooltip opens above its label instead.
+        const fit = () => {
+            tip.style.transform = '';
+            const box = tip.getBoundingClientRect();
+            const at = target.getBoundingClientRect();
+            const dx = Math.min(0, window.innerWidth - 8 - box.right) + Math.max(0, 8 - box.left);
+            let dy = 0;
+            // Moved sideways onto its label, or below the lower edge: the tooltip goes under
+            // the label when there is room, otherwise above. The label stays clickable.
+            const covers = dx !== 0 && box.left + dx < at.right && box.right + dx > at.left && box.top < at.bottom && box.bottom > at.top;
+            if (covers) dy = at.bottom + 6 - box.top;
+            if (box.bottom + dy > window.innerHeight - 8) dy = at.top - 6 - box.bottom;
+            if (dx || dy) tip.style.transform = 'translate(' + dx + 'px, ' + dy + 'px)';
+        };
         const open = () => {
             wrap.classList.remove('dismissed');
             wrap.classList.add('open');
+            fit();
         };
         const close = () => wrap.classList.remove('open');
         target.addEventListener('mouseenter', open);
@@ -774,6 +844,8 @@ function stopModelRun() {
             attachHelp(label, text, ctl);
         });
     }
+    // A parameter field that the page draws after the load takes its explanation here.
+    window.attachParameterHelp = (label, name, control, fallback) => attachHelp(label, PARAM_HELP[name] || fallback || '', control);
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 })();

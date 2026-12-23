@@ -201,10 +201,17 @@ def main():
     )
     check("c030: no run started", not (cases_dir / "c030_no_rule" / "result.json").exists())
     text_codes = values["c040_text_at_preprocess"].get("note|data_check_codes", "").split()
+    # Expected response changed on 2026-12-21 (see the correction at the end of E5_PLAN.txt).
+    # A column of numbers with a few text cells is a blocking data check, so the run stops
+    # at training and the message names column b and the replacement rule.
+    c040 = outcomes["c040_text_at_preprocess"]
+    c040_error = str(c040.get("error") or "")
     check(
-        "c040: the run finishes and the data check names the text column",
-        outcomes["c040_text_at_preprocess"]["failed_step"] is None and "text_feature_left_out" in text_codes,
-        f"{outcomes['c040_text_at_preprocess']} {text_codes}",
+        "c040: the data check stops the run, names column b and points to the replacement rule",
+        c040["failed_step"] == "training"
+        and "Column 'b'" in c040_error
+        and "Select a replacement rule for values below a detection limit in Model Preprocessing" in c040_error,
+        f"{c040} {text_codes}",
     )
 
     with open(out / "comparison.csv", "w", newline="", encoding="utf-8") as fh:

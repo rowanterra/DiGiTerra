@@ -4,6 +4,7 @@ Extracted from app.py so route logic stays thin. get_storage is injected
 to avoid circular imports (app.py passes _get_session_storage).
 """
 
+import copy
 import logging
 import random
 import time
@@ -15,7 +16,7 @@ from core import constants as _constants
 from core.constants import MAX_CV_FOLDS, MAX_SEARCH_CV_FOLDS, MAX_SEARCH_ITERATIONS, MAX_TEST_SIZE, MIN_TEST_SIZE
 from core.state import MemoryBudgetExceeded, admit_model, discard_model
 from python_scripts import config as _config
-from python_scripts.estimator_params import built_estimator, reset_estimator_params, set_estimator_params
+from python_scripts.estimator_params import form_estimator_params, reset_estimator_params, set_estimator_params
 from python_scripts.helpers import (
     fit_xlsx_column_widths,
     preprocess_data,
@@ -25,16 +26,18 @@ from python_scripts.helpers import (
     write_to_excelCluster,
     write_to_excelRegression,
 )
-from python_scripts.model_registry import CLUSTER_MODELS, MODEL_REGISTRY, get_model_kwargs
+from python_scripts.model_registry import CLUSTER_MODELS, MODEL_REGISTRY, check_target_count, get_model_kwargs
 from python_scripts.preprocessing.applicability import get_applicability, set_applicability
 from python_scripts.preprocessing.detection_limits import describe as describe_detection_limits
 from python_scripts.preprocessing.guardrails import (
     Finding,
     log_back_transform_finding,
+    near_perfect_finding,
     overfit_finding,
+    repeated_samples_finding,
     run_guardrails,
 )
-from python_scripts.preprocessing.progress_tracker import get_tracker, set_result
+from python_scripts.preprocessing.progress_tracker import STOPPED_MESSAGE, RunCancelled, get_tracker, set_result
 from python_scripts.preprocessing.repairs import start_repairs
 from python_scripts.preprocessing.split_fill import FillPlan, reset_fill_plan, set_fill_plan
 from python_scripts.preprocessing.splitting import SplitPlan, reset_split_plan, set_split_plan
@@ -51,9 +54,23 @@ from python_scripts.preprocessing.uncertainty import (
     min_validation_rows,
     set_conformal,
 )
-from python_scripts.reporting.bundle import build_manifest, serialized_size, write_run_record
+from python_scripts.preprocessing.utilities import scaler_for_model
+from python_scripts.reporting.bundle import build_manifest, data_record, serialized_size, write_run_record
 
 DEFAULT_CV_FOLDS = 5
+
+
+def _log_without_raising(level: int, message: str, exc_info: bool = False) -> None:
+    """Write a log line. A handler that cannot write the line does not stop the caller."""
+    try:
+        logger.log(level, message, exc_info=exc_info)
+    except Exception:  # noqa: BLE001 - the run reports its result with or without the log line
+        try:
+            logger.log(level, message.encode("ascii", "backslashreplace").decode("ascii"))
+        except Exception:  # noqa: BLE001
+            pass
+
+
 DEFAULT_SEARCH_ITERATIONS = 50
 RANDOM_SEED_MAX = 1000
 
@@ -283,15 +300,103 @@ def _json_safe_params(obj):
     return f"<{type(obj).__module__}.{type(obj).__name__}>"
 
 
+# A modeling column with a value in at most this share of the rows is named when no rows are left.
+MOSTLY_BLANK_SHARE = 0.1
+
+
+def _no_rows_message(rows_before: int, blank_columns: dict, targets: list, filename: str) -> str:
+    """Why the cleaning left no rows. blank_columns maps a mostly blank column to its count of filled rows."""
+    if rows_before == 0:
+        return "The file has no data rows. Upload a file that contains data."
+    if not blank_columns:
+        return (
+            f"No rows are left for the model. Each of the {rows_before:,} rows has a blank or a removed value in a "
+            "modeling column. The settings on Model Preprocessing remove such a row. "
+            "Select a fill for missing values, or leave out the columns with the most blanks, then train again."
+        )
+    parts = []
+    for name, filled in list(blank_columns.items())[:5]:
+        where = "no value in any row" if not filled else f"a value in {filled:,} of {rows_before:,} rows"
+        parts.append(f"Column '{name[:60]}' has {where}.")
+    message = "No rows are left for the model. " + " ".join(parts)
+    if any(c in targets for c in blank_columns):
+        message += " A target needs a value in each row that the model uses. Select a target that has values."
+    else:
+        message += " Leave such a column out of the features, or select a fill for missing values, then train again."
+    if filename.lower().endswith((".xlsx", ".xlsm")):
+        message += (
+            " A formula cell with no saved result reads as a blank. If the column has formulas, "
+            "open the workbook in a spreadsheet program, save it, and upload it again."
+        )
+    return message
+
+
+class StagedStore:
+    """What a run writes, kept apart from the session until the run commits.
+
+    A read falls through to the session. A write stays here, so a run that fails or
+    that the user stops leaves the session's earlier model and its settings as they
+    were. commit() copies the writes into the session in one step.
+    """
+
+    _MISSING = object()
+
+    def __init__(self, base):
+        self._base = base
+        self._staged = {}
+
+    def __contains__(self, key):
+        return key in self._staged or key in self._base
+
+    def __getitem__(self, key):
+        if key in self._staged:
+            return self._staged[key]
+        return self._base[key]
+
+    def get(self, key, default=None):
+        if key in self._staged:
+            return self._staged[key]
+        return self._base.get(key, default)
+
+    def __setitem__(self, key, value):
+        self._staged[key] = value
+
+    def setdefault(self, key, default=None):
+        if key not in self:
+            self._staged[key] = default
+        return self[key]
+
+    def keys(self):
+        return list(dict.fromkeys([*self._base.keys(), *self._staged.keys()]))
+
+    def __iter__(self):
+        return iter(self.keys())
+
+    def items(self):
+        return [(key, self[key]) for key in self.keys()]
+
+    def commit(self):
+        for key, value in self._staged.items():
+            self._base[key] = value
+        self._staged = {}
+        return self._base
+
+
 def run_model_training(session_id: str, data: dict, storage_session_id: str, get_storage):
     """Run model training (session storage is obtained via get_storage(storage_session_id)).
     See app.py _run_model_training for full doc.
     """
     tracker = get_tracker(session_id)
     tracker.start()
-    store = get_storage(storage_session_id)
+    session_store = get_storage(storage_session_id)
+    store = StagedStore(session_store)
 
     try:
+        # The plots and files of the run go into a staging folder until the run commits.
+        _config.begin_output_staging()
+        # A file of the earlier run that is open in another program ends the run here,
+        # before the fit, with a message that names the file.
+        _config.refuse_held_outputs()
         # Input validation
         missing_fields = [field for field in REQUIRED_TRAINING_FIELDS if field not in data]
         if missing_fields:
@@ -327,6 +432,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # A copy, so the request recorded in the manifest stays as the page sent it.
         estimator_params = dict(raw_params)
         scaler = data["scaler"]
+        requested_scaler = scaler
         units = data["units"]
         # A cleared field arrives as "", null or 0 depending on the form; 0 decimal
         # places is a choice only when typed, so the blank forms fall to the default.
@@ -444,6 +550,11 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # Data preprocessing
         tracker.update_stage("data_preprocessing", "running", 10, "Loading data...")
         df = store["data"]
+        trained_on = copy.deepcopy(data_record(store))
+        # A session saved by an earlier version can have a table with repeated row labels.
+        # The split selects rows by label, so the labels have to differ.
+        if not df.index.is_unique:
+            df = df.reset_index(drop=True)
         if store.get("detection_limits_pending") and (store.get("detection_limits") or {}).get("rule") is None:
             raise ValueError(
                 "The file has values below a detection limit, and no rule is selected for them. "
@@ -601,6 +712,12 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             for _name in predictor_names:
                 if _name in df.columns and pd.api.types.is_numeric_dtype(df[_name]):
                     target_zeros_replaced += int((df[_name] == 0).sum())
+        rows_before_cleaning = int(len(df))
+        blank_columns = {
+            str(c): int(df[c].notna().sum())
+            for c in [*indicator_names, *predictor_names]
+            if c in df.columns and rows_before_cleaning and df[c].notna().mean() <= MOSTLY_BLANK_SHARE
+        }
         df = preprocess_data(
             df=df,
             target_cols=predictor_names,
@@ -612,6 +729,16 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             fill_values_out=impute_fills,
             fill_plan_out=fill_plan,
         )
+        rows_after_cleaning = int(len(df))
+        if len(df) == 0:
+            raise ValueError(
+                _no_rows_message(
+                    rows_before_cleaning,
+                    blank_columns,
+                    [str(c) for c in predictor_names],
+                    str(trained_on.get("filename") or ""),
+                )
+            )
         fill_plan_token = set_fill_plan(fill_plan)
         split_plan_token = set_split_plan(split_plan)
         reset_limited_count()
@@ -634,6 +761,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             )
         else:
             train_fn, problem_type = MODEL_REGISTRY[modelName]
+            check_target_count(problem_type, modelName, len(predictor_names))
             target_transform = parse_target_transform(data.get("targetTransform"))
             # Data checks run on the cleaned frame with the columns the model will see.
             # A blocking finding stops the run unless the request set allowUnsafe.
@@ -646,6 +774,10 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 cv_folds=cross_validation_folds if cv_enabled else None,
                 target_transform=target_transform,
             )
+            if problem_type != "cluster":
+                repeats = repeated_samples_finding(df, list(predictor_names), split_plan.method)
+                if repeats is not None:
+                    guardrail_report.findings.append(repeats)
             for finding in guardrail_report.findings:
                 logger.warning("data check %s (%s): %s", finding.code, finding.severity, finding.message)
             allow_unsafe = _truthy(data.get("allowUnsafe"))
@@ -669,6 +801,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                         "Remove the rows with a target of 0, or set Target Transform to None, then train again."
                     )
                 check_positive_target(y_data, list(y_data.columns))
+            scaler = scaler_for_model(modelName, scaler)
             y_scaler_kind = target_scaler_kind(scaler, target_transform)
 
             def _setting_rows():
@@ -767,7 +900,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 )
                 if model_comparison.get("chosen"):
                     modelName = model_comparison["chosen"]
+                    scaler = scaler_for_model(modelName, scaler)
                     train_fn, problem_type = MODEL_REGISTRY[modelName]
+                    check_target_count(problem_type, modelName, len(predictor_names))
                     hyperparameters = {}
                     nonreq = False
                     estimator_params = {}
@@ -793,11 +928,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             # Advanced-form values whose names are the estimator's own parameters reach
             # the estimator even where the trainer does not read them (LinearSVR dual,
             # MiniBatchKMeans n_init). Values the guided page typed take precedence.
-            if nonreq and hyperparameters:
-                valid = set(built_estimator(modelName).get_params(deep=False))
-                for key, value in hyperparameters.items():
-                    if key in valid and key not in estimator_params:
-                        estimator_params[key] = value
+            # The More options switch does not decide this. Twelve regression models read
+            # no form value in their trainer, and a typed value was ignored with the switch off.
+            estimator_params = form_estimator_params(modelName, hyperparameters, estimator_params)
             # The guided page sends parameters by their scikit-learn names; the
             # pipelines set them on the estimator the trainer built.
             params_token = set_estimator_params(estimator_params)
@@ -830,6 +963,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 reset_estimator_params(params_token)
             # Pipelines append a baseline comparison as their last element.
             baseline_info = result[11] if problem_type != "cluster" and len(result) > 11 else None
+            # The scores before rounding to the decimal places of the page. The warnings
+            # read these values. With 0 decimal places the rounded R² values were 1 and 0.
+            exact_scores = {}
             if problem_type == "classification":
                 (
                     report,
@@ -921,7 +1057,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     indicator_names=indicator_names,
                     predictor_names=predictor_names,
                     model=storedModel,
-                    scaler=scaler,
+                    scaler="minmax_clip" if modelName == "CategoricalNB_classifier" and scaler != "none" else scaler,
                     cv_type=cross_validation_type,
                     cv_folds=cross_validation_folds,
                     useTransformer=useTransformer,
@@ -1007,6 +1143,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             #  'accuracy': 1.0, 'macro avg': {'precision': 1.0, 'recall': 1.0, 'f1-score': 1.0, 'support': 67.0},
             #  'weighted avg': {'precision': 1.0, 'recall': 1.0, 'f1-score': 1.0, 'support': 67.0}}
 
+            exact_scores["test"] = report["accuracy"]
             result = {
                 "accuracy": format(round(report["accuracy"], sigfig), fmt),
                 "precision": format(round(report["weighted avg"]["precision"], sigfig), fmt),
@@ -1109,6 +1246,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             train_n = shapes.get("X_train", (0,))[0] if isinstance(shapes, dict) and "X_train" in shapes else 0
             test_n = shapes.get("X_test", (0,))[0] if isinstance(shapes, dict) and "X_test" in shapes else 0
 
+            exact_scores["train"] = getattr(train_results, "attrs", {}).get("exact_overall_r2", trainOverall["R²"])
+            exact_scores["test"] = getattr(test_results, "attrs", {}).get("exact_overall_r2", testOverall["R²"])
             result = {
                 "trainscore": format(round(trainOverall["R²"], sigfig), fmt),
                 "valscore": format(round(testOverall["R²"], sigfig), fmt),
@@ -1333,8 +1472,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
 
         result["split_note"] = split_plan.note
         # A finding that needs the fitted model: the gap between the training and test scores.
-        gap = overfit_finding(result.get("trainscore"), result.get("valscore"), problem_type)
-        back = log_back_transform_finding(result.get("trainscore"), result.get("valscore"), target_transform)
+        gap = overfit_finding(exact_scores.get("train"), exact_scores.get("test"), problem_type)
+        back = log_back_transform_finding(exact_scores.get("train"), exact_scores.get("test"), target_transform)
+        too_good = near_perfect_finding(exact_scores.get("test"), problem_type)
         no_interval = None
         if problem_type == "regression" and store.get("conformal") is None and interval_shortfall is not None:
             no_interval = Finding(
@@ -1388,7 +1528,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "A larger radius leaves fewer such rows.",
             )
         category_note = None
-        if modelName == "CategoricalNB":
+        if modelName in ("CategoricalNB", "CategoricalNB_classifier"):
             feature_frame = df[[c for c in indicator_names if c in df.columns]].select_dtypes(include="number")
             fractional = [c for c in feature_frame.columns if (feature_frame[c].dropna() % 1 != 0).any()]
             if fractional:
@@ -1400,6 +1540,31 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     "categories. GaussianNB is the model for measurements.",
                     columns=[str(c) for c in fractional[:20]],
                 )
+        scaler_note = None
+        if scaler != requested_scaler:
+            scaler_note = Finding(
+                "scaler_changed",
+                "warn",
+                f"The run used the MinMax scaler in place of the {requested_scaler} scaler, because the model takes "
+                "no negative feature value. The records of the run state the MinMax scaler.",
+            )
+        # The rows that the cleaning settings removed, stated with the results.
+        rows_removed_note = None
+        removed_rows = int(rows_before_cleaning) - rows_after_cleaning
+        if removed_rows > 0:
+            scope = {
+                "all": "in any column of the file",
+                "indicator": "in a feature column",
+                "target": "in a target column",
+                "indicatorAndTarget": "in a feature or target column",
+            }.get(str(drop_missing), "in the columns of the cleaning settings")
+            rows_removed_note = Finding(
+                "rows_removed",
+                "warn",
+                f"The cleaning settings removed {removed_rows} of {int(rows_before_cleaning)} rows. "
+                f"The run used {rows_after_cleaning} rows. Rows with a blank {scope} are removed "
+                "when no fill is selected, and rows with a zero are removed when that setting is selected.",
+            )
         left_out_note = None
         if problem_type != "cluster":
             encoded = set(transformer_names or []) if useTransformer == "Yes" else set()
@@ -1420,13 +1585,16 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         for finding in (
             gap,
             back,
+            too_good,
             no_interval,
             limited,
             cv_scope,
             zeros_note,
             fallback_note,
             category_note,
+            scaler_note,
             left_out_note,
+            rows_removed_note,
         ):
             if finding is not None:
                 guardrail_report.findings.append(finding)
@@ -1447,14 +1615,36 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         result["model_name"] = modelName
         result["session_id"] = session_id  # Include session ID in response
 
+        # From here the run writes its results. A stop that arrived earlier ends the run
+        # now with nothing written into the session. A stop that arrives later is refused.
+        tracker.begin_commit()
+        import uuid as _uuid
+
+        run_id = _uuid.uuid4().hex
+        _config.commit_output_staging(run_id)
+        store = store.commit()
+        # The session, the folder and the run record name one run. A record that is not
+        # written, or a session that is not saved, leaves names that differ, and the
+        # export refuses that set.
+        store["run_id"] = run_id
+
         # The run record: what ran, on which bytes, with which versions, and what came out.
         try:
             store["seed"] = seed
             store["model_name"] = modelName
+            # The record keeps the request as sent and states the scaler that the run used. A run of
+            # a model that takes no negative value uses MinMax in place of a standard or robust scaler.
             store["last_training_request"] = dict(data)
-            manifest = build_manifest(store, data, result, store["model_type"], modelName)
+            store["feature_scaler"] = scaler
+            manifest = build_manifest(store, data, result, store["model_type"], modelName, data=trained_on)
+            manifest["run_id"] = run_id
             write_run_record(_config.VIS_DIR.current(), manifest)
             result["model_card_url"] = "/user-visualizations/model_card.html"
+            # A PDF of an earlier run that could not be deleted is on the list of files that
+            # the routes do not serve, so the page shows no button for it.
+            result["graphics_pdf"] = (
+                _config.VIS_DIR.current() / "visualizations.pdf"
+            ).is_file() and "visualizations.pdf" not in _config.stale_outputs(_config.VIS_DIR.session_dir())
             result["bundle_url"] = "/export-bundle"
         except Exception as record_err:
             logger.warning("Run record not written (model results unchanged): %s", record_err)
@@ -1499,15 +1689,26 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # Store result for SSE endpoint
         set_result(session_id, result)
 
+    except RunCancelled:
+        if locals().get("split_plan_token") is not None:
+            reset_split_plan(locals()["split_plan_token"])
+        if locals().get("fill_plan_token") is not None:
+            reset_fill_plan(locals()["fill_plan_token"])
+        set_result(session_id, {"error": STOPPED_MESSAGE, "cancelled": True, "session_id": session_id})
+        _log_without_raising(logging.INFO, f"Run {session_id} was stopped. The session keeps its earlier model.")
     except Exception as e:
         if locals().get("split_plan_token") is not None:
             reset_split_plan(locals()["split_plan_token"])
         if locals().get("fill_plan_token") is not None:
             reset_fill_plan(locals()["fill_plan_token"])
-        # Ensure tracker is cleaned up on error
-        logger.error(f"Error in model training: {e}", exc_info=True)
+        # The result and the terminal progress value are set before the log line, so
+        # that a failure of the log line cannot leave the page waiting for the run.
         error_result = {"error": str(e), "session_id": session_id}
         set_result(session_id, error_result)
         # fail() drives progress to the terminal value so the stream delivers this
         # result. Removing the tracker here would delete the result with it.
         tracker.fail(str(e))
+        _log_without_raising(logging.ERROR, f"Error in model training: {e}", exc_info=True)
+    finally:
+        # A run that did not commit leaves the files of the earlier run as they were.
+        _config.discard_output_staging()

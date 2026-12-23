@@ -104,7 +104,9 @@ def get_param_grid(model_name: str, problem_type: str = "regression") -> dict[st
 
     elif problem_type == "classification":
         if model_name in ["Logistic_classifier", "LogisticClassifier", "LogisticRegression"]:
-            grids = {"C": [0.1, 1.0, 10.0, 100.0], "penalty": ["l1", "l2"], "solver": ["liblinear", "lbfgs"]}
+            # Both solvers take both penalties. lbfgs does not take l1, and a randomized or
+            # Bayesian search that drew only such pairs ended with an error.
+            grids = {"C": [0.1, 1.0, 10.0, 100.0], "penalty": ["l1", "l2"], "solver": ["liblinear", "saga"]}
         elif model_name in ["RF_classifier", "RandomForest", "RandomForestClassifier"]:
             grids = {"n_estimators": [50, 100, 200], "max_depth": [3, 5, 10, None], "min_samples_split": [2, 5, 10]}
         elif model_name in ["ExtraTrees_classifier", "ExtraTreesClassifier"]:
@@ -301,6 +303,22 @@ def apply_hyperparameter_search(
         search_note = " The hyperparameter search used time-ordered folds on the same column."
         if search_note not in plan.note:
             plan.note += search_note
+
+    # The Bayesian search places each setting on an axis, and a value with several
+    # numbers, such as the hidden layer sizes (50, 50), has no place on an axis. The
+    # search stopped with "Not all points are within the bounds of the space". Such a
+    # space is searched at random with the same number of candidates.
+    if search_type == "bayesian" and any(
+        isinstance(value, (tuple, list)) for values in param_grid.values() for value in values
+    ):
+        search_type = "randomized"
+        bayes_note = (
+            " The Bayesian search does not take a setting with several numbers, such as the hidden layer "
+            "sizes, so a randomized search was used."
+        )
+        logger.warning(bayes_note.strip())
+        if plan is not None and bayes_note not in plan.note:
+            plan.note += bayes_note
 
     if search_type == "grid":
         search_model = GridSearchCV(model, param_grid, cv=cv, scoring=scoring, n_jobs=job_n_jobs(), verbose=1)

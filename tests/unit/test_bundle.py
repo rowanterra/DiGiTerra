@@ -550,3 +550,227 @@ def test_a_birch_model_is_written_as_its_prediction_state():
     loaded = artifact.loads(data)["model"]
     assert type(loaded).__name__ == "BirchCentroids"
     assert (loaded.predict(X) == model.predict(X)).all() and (loaded.labels_ == model.labels_).all()
+
+
+def test_a_bundle_loaded_after_another_run_takes_its_record_and_plots_with_it(client, monkeypatch):
+    """Ridge on 3 columns is exported, Lasso on 9 columns is trained, the Ridge bundle is loaded.
+
+    The page showed Lasso's plots beside Ridge's predictions, and an export wrote a
+    signed bundle with the Ridge model inside Lasso's record.
+    """
+    import pandas as pd
+
+    from tests.unit.test_applicability_uncertainty import _predict, _train
+
+    monkeypatch.setenv("DIGITERRA_ALLOW_BUNDLE_IMPORT", "1")
+    frame = pd.read_csv("examples/diabetes.csv")
+    _train(client, "examples/diabetes.csv", [0, 1, 2], [10], "Ridge", "Numeric", 0)
+    ridge_predictions, _ = _predict(client, frame.iloc[:20, :3])
+    ridge_bundle = client.get("/export-bundle").data
+    ridge_record = json.loads(zipfile.ZipFile(io.BytesIO(ridge_bundle)).read("manifest.json"))
+
+    _train(client, "examples/diabetes.csv", list(range(9)), [9], "Lasso", "Numeric", 0)
+    _, lasso_answer = _predict(client, frame.iloc[:20, :9])
+    assert lasso_answer["training_visualization"]
+
+    r = client.post(
+        "/import-bundle",
+        data={"bundle": (io.BytesIO(ridge_bundle), "bundle.zip")},
+        content_type="multipart/form-data",
+    )
+    assert r.status_code == 200, r.get_json()
+    for name in ("model_performance.xlsx", "visualizations.pdf", "training_feature_map.json"):
+        assert client.get(f"/download/{name}").status_code != 200, name
+
+    predictions, answer = _predict(client, frame.iloc[:20, :3])
+    predicted = [c for c in predictions.columns if c.startswith("Predicted_")]
+    pd.testing.assert_frame_equal(predictions[predicted], ridge_predictions[predicted])
+    assert answer["training_visualization"] is None
+    assert answer.get("map_visualization") is None
+
+    exported = client.get("/export-bundle").data
+    record = json.loads(zipfile.ZipFile(io.BytesIO(exported)).read("manifest.json"))
+    assert record["model"]["name"] == ridge_record["model"]["name"]
+    assert record["model"]["features"] == ridge_record["model"]["features"]
+    assert record["data"] == ridge_record["data"]
+    assert record["metrics"] == ridge_record["metrics"]
+
+    client.set_cookie("digiterra_session", uuid.uuid4().hex)
+    again = client.post(
+        "/import-bundle",
+        data={"bundle": (io.BytesIO(exported), "bundle.zip")},
+        content_type="multipart/form-data",
+    )
+    assert again.status_code == 200, again.get_json()
+    assert again.get_json()["model"]["name"] == ridge_record["model"]["name"]
+
+
+def test_the_scorer_reads_a_missing_value_code_as_a_blank_like_the_app(client, tmp_path):
+    """The app predicted a row with "--" from the training fill. The scorer raised ValueError."""
+    import io
+
+    sid = uuid.uuid4().hex
+    _train_in_session(sid, {"dropMissing": "indicator", "imputeStrategy": "mean"})
+    client.set_cookie("digiterra_session", sid)
+    bundle = tmp_path / "bundle.zip"
+    bundle.write_bytes(client.get("/export-bundle").data)
+    frame = pd.read_csv(DIABETES).iloc[:6, :-1].astype(object)
+    frame.iloc[1, 2] = "--"
+    frame.iloc[4, 5] = "#DIV/0!"
+    rows = tmp_path / "rows.csv"
+    frame.to_csv(rows, index=False)
+
+    answer = client.post("/predict", data={"predictFile": (io.BytesIO(rows.read_bytes()), "rows.csv")})
+    assert answer.status_code == 200, answer.get_json()
+    from_app = pd.read_csv(io.BytesIO(client.get("/download/" + answer.get_json()["results_file"]).data))
+
+    out = tmp_path / "pred.csv"
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "score_bundle.py"), str(bundle), str(rows), "--out", str(out)],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=300,
+    )
+    assert proc.returncode == 0, proc.stderr
+    from_scorer = pd.read_csv(out)
+    column = next(c for c in from_app.columns if c.startswith("Predicted_"))
+    assert len(from_scorer) == len(from_app) == 6
+    assert from_scorer[column].tolist() == pytest.approx(from_app[column].tolist())
+
+
+def test_an_export_refuses_a_session_whose_files_are_from_a_run_it_did_not_keep(client):
+    """The server stopped after a run moved its files and before the session was saved.
+
+    The saved session then had the earlier model, and the folder had the workbook and
+    plots of the later run. The export zipped the two together.
+    """
+    from python_scripts.reporting.bundle import MIXED_RUN_MESSAGE
+
+    sid = uuid.uuid4().hex
+    _train_in_session(sid)
+    store = get_session_storage(sid)
+    folder = config.VIS_DIR.base / sid
+    run_id = store["run_id"]
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["run_id"] == run_id == config.read_run_id(folder)
+    client.set_cookie("digiterra_session", sid)
+    assert client.get("/export-bundle").status_code == 200
+
+    # The files of a later run are in the folder. The session and the record are of the first run.
+    config.write_run_id(folder, uuid.uuid4().hex)
+    refused = client.get("/export-bundle")
+    assert refused.status_code == 404
+    assert refused.get_json()["error"] == MIXED_RUN_MESSAGE
+
+    # The record of the later run was written too. The session still has the first model.
+    later = config.read_run_id(folder)
+    manifest["run_id"] = later
+    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert client.get("/export-bundle").get_json()["error"] == MIXED_RUN_MESSAGE
+
+    # A complete run puts the three names in step again.
+    _train_in_session(sid)
+    assert client.get("/export-bundle").status_code == 200
+
+
+def test_a_record_that_was_not_written_leaves_a_session_that_the_export_refuses(client, monkeypatch):
+    """A second run kept its model while the record of the first run stayed in the folder."""
+    from python_scripts import app_model_training
+    from python_scripts.reporting.bundle import MIXED_RUN_MESSAGE
+
+    sid = uuid.uuid4().hex
+    _train_in_session(sid)
+
+    def fail(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(app_model_training, "write_run_record", fail)
+    _train_in_session(sid, {"seedValue": 8})
+    client.set_cookie("digiterra_session", sid)
+    refused = client.get("/export-bundle")
+    assert refused.status_code == 404
+    assert refused.get_json()["error"] == MIXED_RUN_MESSAGE
+
+
+def test_a_loaded_bundle_exports_again_with_the_run_name_of_its_record(client, monkeypatch):
+    sid = uuid.uuid4().hex
+    _train_in_session(sid)
+    client.set_cookie("digiterra_session", sid)
+    bundle = client.get("/export-bundle").data
+    other = uuid.uuid4().hex
+    _train_in_session(other, {"seedValue": 9})
+    client.set_cookie("digiterra_session", other)
+    monkeypatch.setenv("DIGITERRA_ALLOW_BUNDLE_IMPORT", "1")
+    assert client.post("/import-bundle", data={"bundle": (io.BytesIO(bundle), "b.zip")}).status_code == 200
+    again = client.get("/export-bundle")
+    assert again.status_code == 200, again.get_json()
+    assert read_manifest(io.BytesIO(again.data))["run_id"] == get_session_storage(sid)["run_id"]
+
+
+def _cluster_bundle(client, tmp_path, model):
+    from python_scripts.app_model_training import run_model_training
+
+    sid = uuid.uuid4().hex
+    store = get_session_storage(sid)
+    store.clear()
+    frame = pd.read_csv(ROOT / "examples" / "iris_clustering.csv").select_dtypes("number")
+    store["data"] = frame
+    payload = dict(BASE, indicators=list(range(frame.shape[1])), predictors=[], models=model)
+    token = config.set_session_scope(sid)
+    try:
+        run_model_training(sid, payload, sid, lambda s: get_session_storage(s))
+        result = get_result(sid)
+    finally:
+        config.reset_session_scope(token)
+    remove_tracker(sid)
+    assert result is not None and "error" not in result, result
+    client.set_cookie("digiterra_session", sid)
+    bundle = tmp_path / f"{model}.zip"
+    bundle.write_bytes(client.get("/export-bundle").data)
+    rows = tmp_path / "rows.csv"
+    frame.iloc[:7].to_csv(rows, index=False)
+    return bundle, rows
+
+
+def _run_scorer(bundle, rows, out):
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "score_bundle.py"), str(bundle), str(rows), "--out", str(out)],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=300,
+    )
+
+
+@pytest.mark.parametrize("model", ["agglo", "dbscan", "hdbscan", "optics", "spectral"])
+def test_the_scorer_refuses_a_cluster_model_without_a_prediction_step_by_name(client, tmp_path, model):
+    """The scorer ended with a traceback, and the app named Spectral, DBSCAN, or OPTICS for each model."""
+    bundle, rows = _cluster_bundle(client, tmp_path, model)
+    proc = _run_scorer(bundle, rows, tmp_path / "pred.csv")
+    assert proc.returncode != 0
+    assert "Traceback" not in proc.stderr
+    assert "has no prediction step" in proc.stderr
+    answer = client.post("/predict", data={"predictFile": (io.BytesIO(rows.read_bytes()), "rows.csv")})
+    assert answer.status_code == 400
+    message = answer.get_json()["error"]
+    assert message in proc.stderr
+    named = {"agglo": "Agglomerative", "dbscan": "DBSCAN", "hdbscan": "HDBSCAN", "optics": "OPTICS"}
+    assert named.get(model, "Spectral") in message
+    if model == "agglo":
+        assert "OPTICS" not in message and "DBSCAN" not in message
+
+
+@pytest.mark.parametrize("model", ["birch", "kmeans"])
+def test_the_scorer_names_the_cluster_column_as_the_app_does(client, tmp_path, model):
+    bundle, rows = _cluster_bundle(client, tmp_path, model)
+    out = tmp_path / "pred.csv"
+    proc = _run_scorer(bundle, rows, out)
+    assert proc.returncode == 0, proc.stderr
+    from_scorer = pd.read_csv(out)
+    answer = client.post("/predict", data={"predictFile": (io.BytesIO(rows.read_bytes()), "rows.csv")})
+    assert answer.status_code == 200, answer.get_json()
+    from_app = pd.read_csv(io.BytesIO(client.get("/download/" + answer.get_json()["results_file"]).data))
+    assert "Predicted_Cluster" in from_scorer.columns
+    assert "Predicted_Target" not in from_scorer.columns
+    assert from_scorer["Predicted_Cluster"].tolist() == from_app["Predicted_Cluster"].tolist()

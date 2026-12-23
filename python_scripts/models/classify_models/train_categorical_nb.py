@@ -32,23 +32,21 @@ def train_categorical_nb(
     search_n_iter=50,
     **kwargs,
 ):
-    # CategoricalNB requires non-negative integer values (categories)
-    # If a scaler that can produce negative values is used, it will be automatically changed to MinMaxScaler
+    # CategoricalNB reads each value as a whole-number category code of 0 or more. A scaled
+    # column is in 0 to 1, so the codes are 0 and 1. The scaler limits new values to the
+    # training range and the model counts two categories for each column. Without these two
+    # settings a test or new row with a larger value raised IndexError (2026-12-22).
     effective_scaler = X_scaler_type
-    if X_scaler_type in ["standard", "robust"]:
-        # StandardScaler and RobustScaler can produce negative values, so we use MinMaxScaler instead
-        # Note: CategoricalNB actually expects categorical (integer) data, not continuous scaled data
-        # But if user wants scaling, we'll use MinMaxScaler to ensure non-negative values
-        effective_scaler = "minmax"
-        logger.info(
-            f"CategoricalNB requires non-negative values. Changing scaler from {X_scaler_type} to MinMaxScaler."
-        )
+    min_categories = kwargs.get("min_categories", None)
+    if X_scaler_type != "none":
+        effective_scaler = "minmax_clip"
+        min_categories = max(2, int(min_categories or 0))
 
     base = CategoricalNB(
         alpha=kwargs.get("alpha", 1.0),
         fit_prior=kwargs.get("fit_prior", True),
         class_prior=kwargs.get("class_prior", None),
-        min_categories=kwargs.get("min_categories", None),
+        min_categories=min_categories,
         force_alpha=kwargs.get("force_alpha", True),
     )
     model = base if (target_variables is not None and len(target_variables) == 1) else MultiOutputClassifier(base)
@@ -78,4 +76,5 @@ def train_categorical_nb(
         search_cv_folds=search_cv_folds,
         search_n_iter=search_n_iter,
         modeling_mode=kwargs.get("modeling_mode", "simple"),
+        progress_tracker=kwargs.get("progress_tracker"),
     )

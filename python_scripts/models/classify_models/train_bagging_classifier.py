@@ -68,4 +68,5 @@ def train_bagging_classifier(
         search_cv_folds=search_cv_folds,
         search_n_iter=search_n_iter,
         modeling_mode=kwargs.get("modeling_mode", "simple"),
+        progress_tracker=kwargs.get("progress_tracker"),
     )

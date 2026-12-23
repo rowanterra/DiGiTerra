@@ -3,11 +3,9 @@
 import datetime as _dt
 import logging
 import os
-import uuid
 
 import pandas as pd
 from flask import Blueprint, current_app, jsonify, request
-from werkzeug.utils import secure_filename
 
 from core.constants import (
     BYTES_PER_MB,
@@ -24,7 +22,15 @@ from core.constants import (
     MAX_FRAME_MB,
     MAX_UPLOAD_MB,
 )
-from core.helpers import FrameTooLarge, allowed_file, estimate_decoded_bytes
+from core.helpers import (
+    FrameTooLarge,
+    allowed_file,
+    clean_upload_name,
+    estimate_decoded_bytes,
+    parser_error_sentence,
+    text_encoding_note,
+    upload_disk_name,
+)
 from core.state import MemoryBudgetExceeded, admit_frame, get_session_id, get_session_storage, reserve_frame
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
 from python_scripts.preprocessing.detection_limits import (
@@ -35,6 +41,7 @@ from python_scripts.preprocessing.detection_limits import (
     parse_rule,
     scan_detection_limits,
 )
+from python_scripts.preprocessing.missing_codes import blank_missing_codes, describe_missing_codes
 from python_scripts.reporting.bundle import sha256_file
 
 bp = Blueprint("upload", __name__)
@@ -48,6 +55,7 @@ def upload_file():
         "Upload request received. Content-Type: %s, Files: %s", request.content_type, list(request.files.keys())
     )
     store = get_session_storage()
+    encoding_note = None
     if "file" not in request.files:
         logger.warning("No 'file' key in request.files")
         return jsonify({"error": "The request has no file. Select a file and upload it again."}), HTTP_BAD_REQUEST
@@ -60,12 +68,8 @@ def upload_file():
         return jsonify(
             {"error": "DiGiTerra cannot read this file type. Use a .csv, .tsv, .txt, .xlsx, .xlsm, or .parquet file."}
         ), HTTP_BAD_REQUEST
-    safe_filename_val = secure_filename(file.filename)
-    if not safe_filename_val:
-        return jsonify({"error": "The file name is not valid. Rename the file and upload it again."}), HTTP_BAD_REQUEST
-
-    unique_prefix = uuid.uuid4().hex[:8]
-    stored_filename = f"{unique_prefix}_{safe_filename_val}"
+    safe_filename_val = clean_upload_name(file.filename)
+    stored_filename = upload_disk_name(file.filename)
     filepath = os.path.join(current_app.config["UPLOAD_FOLDER"], stored_filename)
     file.save(filepath)
     # The file on disk is read once into a DataFrame and never opened again, so it
@@ -86,6 +90,7 @@ def upload_file():
 
         # The hash is taken from the bytes on disk before the file is removed, so
         # the run manifest can name the exact file that was modeled.
+        encoding_note = text_encoding_note(filepath)
         file_bytes = os.path.getsize(filepath)
         file_sha256 = sha256_file(filepath)
         # The budget is checked against the decoded size from metadata before the
@@ -123,7 +128,7 @@ def upload_file():
             return jsonify({"error": "The file is empty. Upload a file that contains data."}), HTTP_BAD_REQUEST
         except pd.errors.ParserError as e:
             logger.error("Parsing error: %s", e)
-            return jsonify({"error": f"DiGiTerra cannot parse the file. {str(e)}"}), HTTP_BAD_REQUEST
+            return jsonify({"error": parser_error_sentence(e)}), HTTP_BAD_REQUEST
         except Exception as e:
             logger.error("Error reading file: %s", e, exc_info=True)
             return jsonify(
@@ -150,6 +155,10 @@ def upload_file():
                 seen[col] = 0
                 new_columns.append(col)
         data.columns = new_columns
+
+    # Cells such as "#DIV/0!" or "--" in a column of numbers are read as blanks.
+    data, missing_codes = blank_missing_codes(data)
+    missing_codes_note = describe_missing_codes(missing_codes)
 
     # Cells such as "<0.5". The rule is chosen on Model Preprocessing, so the upload
     # counts the cells and leaves them as read. A request that sends the rule here,
@@ -194,6 +203,7 @@ def upload_file():
         "uploaded_at": _dt.datetime.now(_dt.UTC).replace(microsecond=0).isoformat(),
     }
     store["detection_limits"] = detection_summary
+    store["missing_codes"] = missing_codes
     if detection_pending:
         store[PENDING_KEY] = detection_pending
     else:
@@ -229,6 +239,11 @@ def upload_file():
         warnings.append(size_warning)
     if cell_warning:
         warnings.append(cell_warning)
+    if encoding_note:
+        warnings.append(encoding_note)
+    if missing_codes_note:
+        warnings.append(missing_codes_note)
+        response_data["missing_codes_note"] = missing_codes_note
     if detection_message:
         warnings.append(detection_message)
         response_data["detection_limits_note"] = detection_message

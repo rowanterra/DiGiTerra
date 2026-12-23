@@ -2,7 +2,7 @@
 
 This page describes the security controls in the code and the open items. `tests/unit/test_docs.py` fails when the code reads a `DIGITERRA_*` variable that neither this page nor `docs/CONFIGURATION.md` names.
 
-DiGiTerra runs as a single-user desktop application and as a web app behind gunicorn, and the two need different defaults. `DIGITERRA_PROFILE` selects one set of defaults, so an operator does not have to set each control separately.
+DiGiTerra runs as a single-user desktop application and as a web app under waitress, and the two need different defaults. `DIGITERRA_PROFILE` selects one set of defaults, so an operator does not have to set each control separately.
 
 ## Deployment profile
 
@@ -10,15 +10,19 @@ The `desktop` profile is the default and is what `desktop_app.py` runs. The desk
 
 DiGiTerra does not have its own sign-in. `core/security.py` reads the user name from the header named in `DIGITERRA_AUTH_HEADER` (default `X-Forwarded-User`), and only when the request comes from an address in `DIGITERRA_TRUSTED_PROXIES`. A single sign-on proxy, such as the one in front of EDX, sets that header. The header is ignored from any other address, because any client that reaches the port can set the header. For a deployment without a proxy, `DIGITERRA_SHARED_SECRET` sets a token that the server compares in constant time with the `X-DiGiTerra-Token` header.
 
-Neither method provides per-user sessions, a login page, logout, or an audit log. The session cookie identifies a browser, so two people who share one proxy identity share a session's data.
+Neither method provides a login page or logout. The server profile writes an access log with the identity of each request. Where an identity is required, the session cookie is the session id and an HMAC-SHA256 signature over the id and the user name. A request with another user's cookie, or with an id the server did not issue, fails the signature check and receives a new, empty session. The key is `DIGITERRA_SESSION_KEY`, or a file of 32 random bytes with owner-only permissions in the application support directory. With `DIGITERRA_SHARED_SECRET` the users have one identity, so the signature does not separate one user from another. A request that is refused with 401 sets no cookie.
 
-CSRF protection uses a double-submit token. The server sets the cookie `digiterra_csrf`, which page scripts can read, and the page sends the cookie value in the `X-DiGiTerra-CSRF` header with each POST, PUT, PATCH, or DELETE request. `static/js/core.js` wraps `fetch` once, so individual calls do not need to add the header. A form on another site can make the browser send the cookie but cannot read the cookie to set the header.
+CSRF protection uses a token that the server signs. The token is an HMAC-SHA256 signature over the session id under the same key. The server sets the token in the cookie `digiterra_csrf`, which page scripts can read, and the page sends the value in the `X-DiGiTerra-CSRF` header with each POST, PUT, PATCH, or DELETE request. `static/js/core.js` wraps `fetch` once, so individual calls do not need to add the header. The server compares the header with the signature for the session of the request. A form on another site can make the browser send the cookie but cannot read the cookie to set the header. A cookie and header that another party chose do not pass, and the token of one session does not pass in another session.
 
-The rate limit is a token bucket per user name, or per IP address when there is no user name. The defaults are `DIGITERRA_RATE_PER_MINUTE` (120) and `DIGITERRA_RATE_BURST` (40). `/process`, `/predict`, and `/upload` cost ten tokens, and other routes cost one. The buckets are in process memory, so with more than one worker process each process allows the full rate.
+In both profiles, a POST, PUT, PATCH, or DELETE request whose `Origin` header names another site is refused with 403.
+
+`DIGITERRA_ALLOWED_HOSTS` lists the host names the server answers to, and a request with another `Host` header is refused with 400 before a redirect is built. A server without the variable answers to every host name and logs a warning at start. The desktop profile answers to `127.0.0.1`, `localhost`, and `::1` unless the variable is set, which stops a DNS-rebinding page from reaching the local port. `/health` is exempt, because a container probe sends an address.
+
+The rate limit is a token bucket per user name, or per IP address when there is no user name. When the connection comes from an address in `DIGITERRA_TRUSTED_PROXIES`, the IP address is the last entry of `X-Forwarded-For`, which that proxy wrote. From any other peer the header is ignored. The defaults are `DIGITERRA_RATE_PER_MINUTE` (120) and `DIGITERRA_RATE_BURST` (40). `/process`, `/predict`, and `/upload` cost ten tokens, and other routes cost one. The buckets are in process memory, so with more than one worker process each process allows the full rate.
 
 ## Uploads
 
-The accepted file types are `.csv`, `.tsv`, `.txt`, `.xlsx`, `.xlsm`, and `.parquet`. `allowed_file` in `core/helpers.py` checks the extension, and `routes/upload.py` answers any other type with a 400. File names pass through `werkzeug.utils.secure_filename` before the file is written under `UPLOAD_DIR`.
+The accepted file types are `.csv`, `.tsv`, `.txt`, `.xlsx`, `.xlsm`, and `.parquet`. `allowed_file` in `core/helpers.py` checks the extension, and `routes/upload.py` answers any other type with a 400. The file is written under `UPLOAD_DIR` with a generated name of ASCII characters (`upload_disk_name` in `core/helpers.py`). The name that the page shows comes from `clean_upload_name`, which keeps letters and digits, removes markup, quotes, and path parts, and cuts the name at 100 characters.
 
 Three limits apply in order.
 
@@ -28,13 +32,13 @@ Three limits apply in order.
 
 `tests/unit/test_limits.py` compares the peak memory of a refused read with a full parse of the same file.
 
-`desktop_app.py` sets limits for one computer before the application module is imported: `DIGITERRA_MAX_UPLOAD_MB=1024`, `DIGITERRA_MAX_CELLS=200000000`, `DIGITERRA_MAX_FRAME_MB=4096`, and `DIGITERRA_MAX_TOTAL_FRAME_MB=0` (no total across sessions, because there is one session). The desktop launcher no longer disables the limits as early versions did. The launcher also turns on bundle import and the data-check override, described below.
+`desktop_app.py` sets limits for one computer before the application module is imported: `DIGITERRA_MAX_UPLOAD_MB=1024`, `DIGITERRA_MAX_CELLS=10000000`, `DIGITERRA_MAX_FRAME_MB=4096`, and `DIGITERRA_MAX_TOTAL_FRAME_MB=0` (no total across sessions, because there is one session). The desktop launcher no longer disables the limits as early versions did. The launcher also turns on bundle import and the data-check override, described below.
 
 `routes/upload.py` and `python_scripts/app_prediction.py` delete the uploaded file after reading the file, including when the read fails.
 
 `routes/upload.py` shows a note for files larger than `FILE_SIZE_WARNING_MB` (`DIGITERRA_WARN_UPLOAD_MB`, default 1 MB) and for high cell counts. The note does not stop the upload. When `DIGITERRA_ENFORCE_UPLOAD_LIMIT` is on, a second size check against `DIGITERRA_MAX_UPLOAD_MB` runs in the application (`core/constants.py`).
 
-The upload response returns the file name after `secure_filename`, so the name contains no markup. Column names are returned as data, because the page sends them back when columns are selected. `escapeHtml` in `static/js/core.js` escapes `& < > " '`, and the page passes column names and server strings through `escapeHtml` before writing them with `innerHTML`. `tests/unit/test_limits.py` checks the file name, and `tests/integration/test_browser_advanced.py` loads the page in Chromium and checks for uncaught errors.
+The upload response returns the file name after `clean_upload_name`, so the name contains no markup. Column names are returned as data, because the page sends them back when columns are selected. `escapeHtml` in `static/js/core.js` escapes `& < > " '`, and the page passes column names and server strings through `escapeHtml` before writing them with `innerHTML`. `tests/unit/test_limits.py` checks the file name, and `tests/integration/test_browser_advanced.py` loads the page in Chromium and checks for uncaught errors.
 
 ## Downloads
 
@@ -46,7 +50,7 @@ Each browser session has a cookie named `digiterra_session` (`core/state.py`) wh
 
 Generated files are written to a subdirectory per session. `config.set_session_scope` in `python_scripts/config.py` sets a context variable that the request and the training thread both read, so one session's `predictions.csv` does not overwrite another session's file.
 
-The desktop profile keeps session state in process memory, and the server profile writes session state to disk (`core/session_store.py`). `core/state.py` limits the store to `DIGITERRA_MAX_SESSIONS` entries (default 32), protects the store with a lock, and keeps a byte total, described under Session memory. Rate limits and part of the run coordination are in process memory, so gunicorn runs with one worker.
+The desktop profile keeps session state in process memory, and the server profile writes session state to disk (`core/session_store.py`). `core/state.py` limits the store to `DIGITERRA_MAX_SESSIONS` entries (default 32), protects the store with a lock, and keeps a byte total, described under Session memory. Rate limits and part of the run coordination are in process memory, so waitress runs as one process.
 
 `config.sweep_stale_outputs` deletes session output directories and leftover upload files older than `DIGITERRA_STALE_SESSION_HOURS` (default 24; 0 turns the sweep off). A directory is marked as in use when a path is built from the directory, and a session with a run in progress is skipped regardless of age, so a run longer than the age limit keeps its output. The sweep runs on a timer started in `core/flask_app.py` and when a new session cookie is issued.
 
@@ -56,7 +60,7 @@ The sweep and memory eviction do not delete the session record that the server p
 
 `GET /progress/<id>` in `routes/main.py` returns 404 for an id with no tracker and for an id that another browser session started, because each tracker records the session cookie that created the tracker. At most 256 trackers exist at once (`MAX_TRACKED_SESSIONS` in `python_scripts/preprocessing/progress_tracker.py`).
 
-An open stream uses a worker thread. The Dockerfile runs gunicorn with one worker process and `--worker-class gthread --threads 8`, which keeps session state in one process and still answers other requests while a stream is open. The default synchronous worker blocks other requests. `scripts/check_stream_starvation.py` measures both: in the record of 2026-09-03, an unrelated request had no answer within ten seconds under the synchronous worker and was answered in 0.01 s under the threaded worker. A stream closes without an error after `DIGITERRA_PROGRESS_TIMEOUT_SECONDS` (900), and the browser's EventSource reconnects, so a longer run still returns its result.
+An open stream uses a worker thread. The Dockerfile runs waitress with one process and `--threads=8`, which keeps session state in one process and still answers other requests while a stream is open. One thread blocks other requests. `scripts/check_stream_starvation.py` measures both: in the record of 2026-12-21, an unrelated request had no answer within ten seconds with one thread and was answered in under 0.01 s with eight threads. A stream closes without an error after `DIGITERRA_PROGRESS_TIMEOUT_SECONDS` (900), and the browser's EventSource reconnects, so a longer run still returns its result.
 
 Streams take a slot from `core/jobs.py`, one per training id and at most `DIGITERRA_MAX_CONCURRENT_STREAMS` (default 4, half the thread pool) per process. A request over either limit returns 429. The slot is released when the generator ends or the response closes, so a client that stops reading does not keep the slot. `tests/unit/test_capacity.py` opens two streams under a limit of two and checks that a third stream and a duplicate are refused, that an unrelated request is answered, and that closing a stream frees its slot.
 
@@ -77,7 +81,7 @@ Data checks run before the model is fit (`python_scripts/preprocessing/guardrail
 
 ## Session memory
 
-`core/state.py` keeps at most `DIGITERRA_MAX_SESSIONS` (32) sessions. For each session the store records the `memory_usage(deep=True)` size of the table and the serialized size of the fitted objects, measured by a counting joblib dump after each run. An upload is accepted only when the total across sessions stays within `DIGITERRA_MAX_TOTAL_FRAME_MB` (default 1024; 0 turns the limit off, as the desktop launcher does).
+`core/state.py` keeps at most `DIGITERRA_MAX_SESSIONS` (32) sessions. For each session the store records the `memory_usage(deep=True)` size of the table and the serialized size of the fitted objects, measured from the skops output after each run, with a counting joblib dump when skops cannot write the object. An upload is accepted only when the total across sessions stays within `DIGITERRA_MAX_TOTAL_FRAME_MB` (default 1024; 0 turns the limit off, as the desktop launcher does).
 
 The total is checked twice. Before parsing, the check uses the decoded size from the file (`core.helpers.estimate_decoded_bytes`): the file size for CSV, the sum of the unzipped member sizes for Excel, and the sum of row-group byte sizes for Parquet. After parsing, the check uses the measured table. Idle sessions are evicted oldest first. When only sessions with runs in progress remain, the upload is refused with 429. Eviction by session count also skips sessions with a run in progress.
 
@@ -101,7 +105,7 @@ A queued job stores the request, not the data. The table stays in the session st
 
 ## Session storage
 
-`core/session_store.py` has two backends. `memory`, the desktop default, is a dictionary in the process. `disk`, the server default, writes one directory per session in the application support directory: the table as Parquet, the fitted objects in the artifact format, and other values as JSON. Each file is written to a temporary name and renamed into place, so a reader sees either the old or the new version. A session id that is not 32 hex characters is refused before a path is built from the id. `DIGITERRA_SESSION_BACKEND` overrides the profile's choice.
+`core/session_store.py` has two backends. `memory`, the desktop default, is a dictionary in the process. `disk`, the server default, writes one directory per session in the application support directory: the table as Parquet, the fitted objects in the artifact format, and other values as JSON. Each file is written to a temporary name and renamed into place, so a reader sees either the old or the new version. The request layer refuses a session id that is not 32 lowercase hex characters. The disk backend accepts hexadecimal characters, hyphens, and underscores in an id. `DIGITERRA_SESSION_BACKEND` overrides the profile's choice.
 
 Callers use the same mapping with either backend. The mapping records changes, and `core.state.flush` writes the changes at the end of a request and at the end of a run rather than after each key, which would rewrite the Parquet file for a small change. `tests/unit/test_session_store.py` starts a second interpreter and reads a session that the first interpreter wrote.
 
@@ -127,9 +131,9 @@ The desktop profile does not use the child process, so the platform check does n
 
 Each run writes `manifest.json`, `model_card.json`, and `model_card.html` into the session directory (`python_scripts/reporting/bundle.py`). The HTML card escapes all values and contains no script. `GET /export-bundle` zips these files with the fitted objects, written by skops as `model.skops`, and records the SHA-256 of `model.skops` in the manifest.
 
-The signature can be checked only after the model file is read, so the zip is checked first. `core.helpers.preflight_zip` reads the central directory and refuses more than 32 members, any file name outside the six that a bundle may contain, a member over `DIGITERRA_MAX_BUNDLE_MEMBER_MB` (512), a total over `DIGITERRA_MAX_BUNDLE_TOTAL_MB` (1024), or a compression ratio over 200. The central directory can be falsified, so `read_zip_member_bounded` stops reading each member at the same limit. The manifest is read the same way with a 4 MB limit. The workbook reader uses the same preflight.
+The signature can be checked only after the model file is read, so the zip is checked first. `core.helpers.preflight_zip` reads the central directory and refuses more than 32 members, any file name outside the seven that a bundle may contain, a member over `DIGITERRA_MAX_BUNDLE_MEMBER_MB` (512), a total over `DIGITERRA_MAX_BUNDLE_TOTAL_MB` (1024), or a compression ratio over 200. The central directory can be falsified, so `read_zip_member_bounded` stops reading each member at the same limit. The manifest is read the same way with a 4 MB limit. The workbook reader uses the same preflight.
 
-`python_scripts/reporting/artifact.py` writes the fitted objects with skops, which stores objects as data with their type names and rebuilds only allowed types. The allowed types are those in the scikit-learn, NumPy, SciPy, and pandas packages, together with two DiGiTerra names: `apply_group_map`, which a fitted preprocessor references, and the RadiusNeighbors fallback estimator. A file that names any other type is refused before any object is built, and the message names the type.
+`python_scripts/reporting/artifact.py` writes the fitted objects with skops, which stores objects as data with their type names and rebuilds only allowed types. The allowed types are those in the scikit-learn, NumPy, SciPy, and pandas packages, together with the seven DiGiTerra names in `OWN_TRUSTED_TYPES`. The names are `apply_group_map`, which a fitted preprocessor references, the RadiusNeighbors fallback estimator, the polynomial regression estimator, the Birch centroid record, the log target transform, and the records of the novelty score and the prediction interval. A file that names any other type is refused before any object is built, and the message names the type.
 
 `scripts/check_artifact_roundtrip.py` trains each registered estimator, writes and reads the fitted objects, and compares the predictions, or the labels for clustering models without `predict`. Each row of the record names the dataset and its SHA-256, the seed, the estimator class, the SHA-256 of the artifact, and the first eight predictions before and after the round trip at full precision, compared for equality. `docs/artifact_roundtrip_2026-09-25c.json` records 69 of 69 estimators with equal predictions. skops cannot write a fitted `Birch` model, so a Birch run is written as `BirchCentroids` (`python_scripts/reporting/birch_centroids.py`), which contains the arrays that `Birch.predict` uses and predicts the same labels.
 
@@ -153,9 +157,11 @@ The signature and the type allowlist are separate checks. The signature refuses 
 
 ## Container
 
-`deploy/docker/Dockerfile` builds from `python:3.11-slim`, creates an `app` user, and switches to that user before `CMD`. Gunicorn binds `0.0.0.0:5000` with one worker. The image is Linux, which enforces `RLIMIT_AS`. The application refuses to run the server profile directly on a macOS host.
+`deploy/docker/Dockerfile` builds from `python:3.11-slim`, creates an `app` user, and switches to that user before `CMD`. waitress listens on `0.0.0.0:5000` with one process. The image is Linux, which enforces `RLIMIT_AS`. The application refuses to run the server profile directly on a macOS host.
 
 The image and the Helm chart set `DIGITERRA_PROFILE=server`. Before 0.1.1 neither set the profile, so a container started in the desktop profile with no sign-in, CSRF token, or rate limit. In the server profile with no identity source, all requests except `/health` and static files return 401. The Helm probes use `/health`. Secrets reach the pod from the Kubernetes Secret named in `existingSecret`.
+
+A reverse proxy in front of the container is recommended. Under gunicorn with the threaded worker, eight connections that did not finish their headers stopped every other request, `/health` included, in the test of 2026-12-21. The web server is now waitress, which reads a request in its input loop and gives a thread only to a complete request. In the same test under waitress with the Dockerfile settings, `/health` answered in 0.002 s with 8, 50, and 150 such connections open, and a model run with its progress stream finished. A slow connection still counts toward `--connection-limit` (1000): with the waitress default of 100, `/health` had no answer once 150 slow connections were open. A proxy that reads the whole request before passing the request on, with time limits for the header and the body, removes this remaining exposure. nginx does so by default (`proxy_request_buffering on`, `client_header_timeout`, `client_body_timeout`).
 
 ## Response headers
 

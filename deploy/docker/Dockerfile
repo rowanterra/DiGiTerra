@@ -28,10 +28,14 @@ USER app
 
 EXPOSE 5000
 
-# One worker process, because session state and trained models are in process
-# memory; a second process would not see them. Threads within that process let a
-# held-open progress stream coexist with other requests, which the default
-# synchronous worker does not allow. --timeout is the worker-silence timeout and
-# does not apply to a thread serving a request, so a long training run is safe.
-# Bind to 0.0.0.0 to accept connections from outside the container.
-CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--worker-class", "gthread", "--threads", "8", "--timeout", "120", "--access-logfile", "-", "--error-logfile", "-", "app:app"]
+# waitress runs one process, which session state and trained models in process
+# memory need. Eight threads let an open progress stream coexist with other requests.
+# waitress reads a request in its input loop and gives a thread only to a complete
+# request, so a connection that sends its request slowly does not occupy a thread.
+# Such a connection still counts toward --connection-limit, so a reverse proxy that
+# buffers requests remains the recommended front (see deploy/README.md).
+# waitress removes X-Forwarded-For and X-Forwarded-Host unless told otherwise.
+# --no-clear-untrusted-proxy-headers keeps them. The application reads the two
+# headers only from an address listed in DIGITERRA_TRUSTED_PROXIES.
+# Listen on 0.0.0.0 to accept connections from outside the container.
+CMD ["waitress-serve", "--listen=0.0.0.0:5000", "--threads=8", "--connection-limit=1000", "--channel-timeout=60", "--no-clear-untrusted-proxy-headers", "app:app"]

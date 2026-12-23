@@ -121,6 +121,45 @@ def built_estimator(name: str):
     The trainer runs on an eight-row frame with the seed RUN_SEED; the pipeline stops
     at its first line. Returns the inner estimator of a multi-output wrapper.
     """
+    return _captured_estimator(name, {}, False)
+
+
+def form_estimator_params(name: str, hyperparameters: dict | None, estimator_params: dict | None) -> dict:
+    """The estimator parameters of a run: the guided page's values and the Advanced form's values.
+
+    A value of the Advanced form whose name is a parameter of the estimator reaches
+    the estimator, with the More options switch on or off. The trainers of some models
+    read no value of the form, and without this step a typed value was ignored and the
+    model trained with the default. A value from the guided page takes precedence.
+    """
+    merged = dict(estimator_params or {})
+    if hyperparameters:
+        valid = set(built_estimator(name).get_params(deep=False))
+        for key, value in hyperparameters.items():
+            if key in valid and key not in merged and value is not None:
+                merged[key] = value
+        # scikit-learn 1.9 takes the number of alphas in `alphas`. The form names the field n_alphas.
+        count = hyperparameters.get("n_alphas")
+        if count is not None and "alphas" in valid and "n_alphas" not in valid and "alphas" not in merged:
+            merged["alphas"] = int(count)
+    return merged
+
+
+def planned_estimator(name: str, hyperparameters: dict | None = None, nonreq: bool = False, estimator_params=None):
+    """The estimator a run builds for these form values, not fitted."""
+    merged = form_estimator_params(name, hyperparameters, estimator_params)
+    model = _captured_estimator(name, hyperparameters or {}, nonreq, unwrap=False)
+    token = set_estimator_params(merged)
+    try:
+        model = apply_estimator_params(model)
+    finally:
+        reset_estimator_params(token)
+    if isinstance(model, (MultiOutputRegressor, MultiOutputClassifier)):
+        return model.estimator
+    return model
+
+
+def _captured_estimator(name: str, hyperparameters: dict, nonreq: bool, unwrap: bool = True):
     import pandas as pd
 
     from python_scripts.model_registry import MODEL_REGISTRY, get_model_kwargs
@@ -129,7 +168,7 @@ def built_estimator(name: str):
     X = pd.DataFrame({"a": [1.0, 2, 3, 4, 5, 6, 7, 8], "b": [2.0, 1, 4, 3, 6, 5, 8, 7]})
     y = pd.DataFrame({"t": [0, 1, 0, 1, 0, 1, 0, 1]})
     bins = {"quantile": 0, "bin": 0, "binsLabel": ""}
-    kwargs = get_model_kwargs(name, {}, False, RUN_SEED)
+    kwargs = get_model_kwargs(name, hyperparameters, nonreq, RUN_SEED)
     common = dict(
         units="",
         X_scaler_type="none",
@@ -164,6 +203,6 @@ def built_estimator(name: str):
         raise RuntimeError(f"The trainer for {name} did not reach its pipeline.")
     finally:
         _CAPTURE.reset(token)
-    if isinstance(model, (MultiOutputRegressor, MultiOutputClassifier)):
+    if unwrap and isinstance(model, (MultiOutputRegressor, MultiOutputClassifier)):
         return model.estimator
     return model

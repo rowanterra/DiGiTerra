@@ -213,3 +213,18 @@ def test_a_full_slot_queues_the_run_instead_of_refusing_it(monkeypatch, tmp_path
     finally:
         jobs.release(sid, "already-running")
         state.clear_session_storage(sid)
+
+
+def test_stop_cancels_the_waiting_runs_of_the_session_and_leaves_other_sessions(monkeypatch, db):
+    from routes.modeling import stop_session_run
+
+    monkeypatch.setenv("DIGITERRA_QUEUE", "1")
+    monkeypatch.setenv("DIGITERRA_PROFILE", "desktop")
+    queue.enqueue("mine", "session-a", {"models": "Linear"})
+    queue.enqueue("theirs", "session-b", {"models": "Linear"})
+    answer = stop_session_run("session-a")
+    assert answer["stopped"] is True
+    assert answer["waiting_cancelled"] == 1
+    assert queue.get("mine")["state"] == queue.CANCELLED
+    assert queue.get("theirs")["state"] == queue.QUEUED
+    assert queue.claim("worker")["id"] == "theirs"

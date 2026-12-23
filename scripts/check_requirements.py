@@ -12,7 +12,7 @@ from pathlib import Path
 # Map requirement names (may have extras []) to import names
 REQUIREMENT_TO_IMPORT = {
     "flask": "flask",
-    "gunicorn": "gunicorn",
+    "waitress": "waitress",
     "matplotlib": "matplotlib",
     "numpy": "numpy",
     "openpyxl": "openpyxl",

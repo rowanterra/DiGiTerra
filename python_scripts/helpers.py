@@ -29,6 +29,20 @@ from python_scripts.preprocessing.utilities import _get_scaler, make_preprocesso
 
 logger = logging.getLogger(__name__)
 
+# The file that the last prediction of this thread wrote, such as predictions_<16 hex>.csv.
+_LAST_PREDICTIONS_FILE: ContextVar = ContextVar("last_predictions_file", default=None)
+
+
+def last_predictions_file() -> str | None:
+    return _LAST_PREDICTIONS_FILE.get()
+
+
+def _update_shared_predictions(own, shared) -> None:
+    """Copy the predictions of one request over predictions.csv."""
+    import shutil
+
+    shutil.copyfile(own, shared)
+
 
 def unpack_classification_result(result_tuple):
     """
@@ -232,6 +246,7 @@ def preprocess_data(
 
 # A text value such as units "=1+1" is written as text, not as a formula.
 _WORKBOOK_OPTIONS = {"nan_inf_to_errors": True, "strings_to_formulas": False}
+XLSX_ERROR_LITERALS = {"#NUM!", "=#NUM!", "#DIV/0!", "=#DIV/0!"}
 
 
 def write_to_excelRegression(
@@ -358,18 +373,18 @@ def write_to_excelRegression(
     file_path = VIS_DIR / "model_performance.xlsx"
 
     with pd.ExcelWriter(file_path, mode="a", engine="openpyxl", if_sheet_exists="replace") as writer:
-        train_results.to_excel(writer, sheet_name="Train Results", index=False)
-        test_results.to_excel(writer, sheet_name="Test Results", index=False)
+        text_cells_as_text(train_results).to_excel(writer, sheet_name="Train Results", index=False)
+        text_cells_as_text(test_results).to_excel(writer, sheet_name="Test Results", index=False)
 
         if isinstance(quantileBin_results, pd.DataFrame):
             logger.debug(f"Quantile bin results:\n{quantileBin_results}")
-            quantileBin_results.to_excel(writer, sheet_name="quantile Bin Results", index=False)
+            text_cells_as_text(quantileBin_results).to_excel(writer, sheet_name="quantile Bin Results", index=False)
 
         # Add Cross Validation sheet if available
         if cross_validation_summary and len(cross_validation_summary) > 0:
             # The fold statistics get 6 decimal places, as the full float has no use in a table.
             cv_df = pd.DataFrame(cross_validation_summary).round(6)
-            cv_df.to_excel(writer, sheet_name="Cross Validation", index=False)
+            text_cells_as_text(cv_df).to_excel(writer, sheet_name="Cross Validation", index=False)
 
         # Add Feature Selection sheet if available
         if feature_selection_info:
@@ -392,7 +407,7 @@ def write_to_excelRegression(
                 ],
             }
             fs_df = pd.DataFrame(fs_data)
-            fs_df.to_excel(writer, sheet_name="Feature Selection", index=False)
+            text_cells_as_text(fs_df).to_excel(writer, sheet_name="Feature Selection", index=False)
 
         # Add Outlier Handling sheet if available
         if outlier_info:
@@ -407,12 +422,12 @@ def write_to_excelRegression(
                 ],
             }
             oi_df = pd.DataFrame(oi_data)
-            oi_df.to_excel(writer, sheet_name="Outlier Handling", index=False)
+            text_cells_as_text(oi_df).to_excel(writer, sheet_name="Outlier Handling", index=False)
             # If any training rows were removed as outliers, list their indices on a separate sheet
             removed = outlier_info.get("removed_row_indices")
             if removed and isinstance(removed, list) and len(removed) > 0:
                 removed_df = pd.DataFrame({"Removed sample index": removed})
-                removed_df.to_excel(writer, sheet_name="Outlier Samples Removed", index=False)
+                text_cells_as_text(removed_df).to_excel(writer, sheet_name="Outlier Samples Removed", index=False)
 
 
 # Backward compatibility: base name no longer assumed to mean regression
@@ -584,7 +599,7 @@ def write_to_excelClassifier(
                         report_data.append({"Metric": f"{key}_{key2}", "Value": value2})
             if report_data:
                 report_df = pd.DataFrame(report_data)
-                report_df.to_excel(writer, sheet_name="Classification Report", index=False)
+                text_cells_as_text(report_df).to_excel(writer, sheet_name="Classification Report", index=False)
 
         # Confusion Matrix as DataFrame
         cm_df = pd.DataFrame(
@@ -592,7 +607,7 @@ def write_to_excelClassifier(
             index=pd.Index(class_labels, name="True class"),
             columns=[f"Predicted {label}" for label in class_labels],
         )
-        cm_df.to_excel(writer, sheet_name="Confusion Matrix", index=True)
+        text_cells_as_text(cm_df).to_excel(writer, sheet_name="Confusion Matrix", index=True)
 
         # Additional Metrics as DataFrame
         if additional_metrics:
@@ -630,7 +645,7 @@ def write_to_excelClassifier(
 
             if metrics_data:
                 metrics_df = pd.DataFrame(metrics_data)
-                metrics_df.to_excel(writer, sheet_name="Additional Metrics", index=False)
+                text_cells_as_text(metrics_df).to_excel(writer, sheet_name="Additional Metrics", index=False)
 
             # Per-class metrics
             if "per_class" in additional_metrics:
@@ -639,7 +654,7 @@ def write_to_excelClassifier(
                     per_class_data.append({"Metric": key.replace("_", " ").title(), "Value": value})
                 if per_class_data:
                     per_class_df = pd.DataFrame(per_class_data)
-                    per_class_df.to_excel(writer, sheet_name="Per-Class Metrics", index=False)
+                    text_cells_as_text(per_class_df).to_excel(writer, sheet_name="Per-Class Metrics", index=False)
 
             if "per_class_roc_auc" in additional_metrics:
                 roc_auc_data = []
@@ -647,7 +662,7 @@ def write_to_excelClassifier(
                     roc_auc_data.append({"Metric": key.replace("_", " ").upper(), "Value": value})
                 if roc_auc_data:
                     roc_auc_df = pd.DataFrame(roc_auc_data)
-                    roc_auc_df.to_excel(writer, sheet_name="Per-Class ROC AUC", index=False)
+                    text_cells_as_text(roc_auc_df).to_excel(writer, sheet_name="Per-Class ROC AUC", index=False)
 
             if "per_class_ap" in additional_metrics:
                 ap_data = []
@@ -655,7 +670,7 @@ def write_to_excelClassifier(
                     ap_data.append({"Metric": key.replace("_", " ").title(), "Value": value})
                 if ap_data:
                     ap_df = pd.DataFrame(ap_data)
-                    ap_df.to_excel(writer, sheet_name="Per-Class Average Precision", index=False)
+                    text_cells_as_text(ap_df).to_excel(writer, sheet_name="Per-Class Average Precision", index=False)
 
         # Outlier Handling sheet (same as regression)
         if outlier_info:
@@ -670,11 +685,11 @@ def write_to_excelClassifier(
                 ],
             }
             oi_df = pd.DataFrame(oi_data)
-            oi_df.to_excel(writer, sheet_name="Outlier Handling", index=False)
+            text_cells_as_text(oi_df).to_excel(writer, sheet_name="Outlier Handling", index=False)
             removed = outlier_info.get("removed_row_indices")
             if removed and isinstance(removed, list) and len(removed) > 0:
                 removed_df = pd.DataFrame({"Removed sample index": removed})
-                removed_df.to_excel(writer, sheet_name="Outlier Samples Removed", index=False)
+                text_cells_as_text(removed_df).to_excel(writer, sheet_name="Outlier Samples Removed", index=False)
 
 
 XLSX_MIN_WIDTH = 8
@@ -716,6 +731,11 @@ def fit_xlsx_column_widths(file_path, preprocessing_rows=None) -> None:
                 for cell in row:
                     if cell.value is None:
                         continue
+                    if cell.data_type == "e" or cell.value in XLSX_ERROR_LITERALS:
+                        # A metric with no value, such as R² on one test row, is written by
+                        # xlsxwriter as an Excel error. The cell states the reason in words.
+                        cell.value = "not available"
+                        cell.data_type = "s"
                     if cell.column == 1 and isinstance(cell.value, str) and cell.value.endswith(":"):
                         # A label is a name, not the start of a sentence.
                         cell.value = cell.value.rstrip(": ")
@@ -882,10 +902,10 @@ def write_cross_validation_results(
 ) -> Path:
     file_path = VIS_DIR / "cross_validation.xlsx"
     with pd.ExcelWriter(file_path, engine="openpyxl") as writer:
-        summary_df.to_excel(writer, sheet_name="Summary", index=False)
-        fold_df.to_excel(writer, sheet_name="Fold Scores", index=False)
+        text_cells_as_text(summary_df).to_excel(writer, sheet_name="Summary", index=False)
+        text_cells_as_text(fold_df).to_excel(writer, sheet_name="Fold Scores", index=False)
         meta_df = pd.DataFrame([{"CV Type": cv_type, "Folds": cv_folds}])
-        meta_df.to_excel(writer, sheet_name="Settings", index=False)
+        text_cells_as_text(meta_df).to_excel(writer, sheet_name="Settings", index=False)
     fit_xlsx_column_widths(file_path)
     return file_path
 
@@ -1076,6 +1096,20 @@ def _model_for_inference_attrs(model):
     return model
 
 
+def no_predict_step_message(model) -> str | None:
+    """The refusal for a cluster model that cannot assign new rows, or None."""
+    if hasattr(model, "predict") and callable(getattr(model, "predict", None)):
+        return None
+    inner = _model_for_inference_attrs(model)
+    if hasattr(inner, "predict") and callable(getattr(inner, "predict", None)):
+        return None
+    return (
+        f"The {type(inner).__name__} cluster model has no prediction step, so new rows cannot be assigned "
+        "to its clusters. Cluster models with a prediction step, such as KMeans and Gaussian Mixture, "
+        "assign new rows."
+    )
+
+
 def prediction(
     df_clean,
     best_model,
@@ -1202,6 +1236,10 @@ def prediction(
     # is not enough to identify a scaled regression target. The training run records
     # its problem type on the model; anything else leaves the prediction alone.
     problem_type = getattr(model_for_attrs, "_digiterra_problem_type", None)
+    # A model read from a bundle can lack the mark of the training run. A Birch model is
+    # stored as its prediction state, and its column was named Predicted_Target.
+    if problem_type is None and model_type in ("regression", "classification", "cluster"):
+        problem_type = model_type
     if y_scaler is not None and problem_type in (None, "regression") and int_to_label is None:
         if np.issubdtype(y_pred.dtype, np.floating) or np.issubdtype(y_pred.dtype, np.integer):
             y_pred = y_scaler.inverse_transform(y_pred)
@@ -1304,6 +1342,22 @@ def prediction(
         df_clean["capped_columns"] = capped_names
 
     # --- 10. Save ---
-    text_cells_as_text(df_clean).to_csv(VIS_DIR / "predictions.csv", index=False)
+    # The rows go into a file of this request first. predictions.csv is the shared copy
+    # of the newest prediction. Another program can have the shared copy open, and the
+    # prediction then still succeeds and the routes stop serving the older shared copy.
+    import secrets
+
+    from python_scripts import config as _config
+
+    own = VIS_DIR / f"predictions_{secrets.token_hex(8)}.csv"
+    text_cells_as_text(df_clean).to_csv(own, index=False)
+    _LAST_PREDICTIONS_FILE.set(own.name)
+    session_dir = VIS_DIR.session_dir()
+    try:
+        _update_shared_predictions(own, VIS_DIR / "predictions.csv")
+        _config.set_stale(session_dir, "predictions.csv", False)
+    except OSError as e:
+        logger.warning("predictions.csv was not updated (%s). The prediction has its own file.", e)
+        _config.set_stale(session_dir, "predictions.csv", True)
 
     logger.info("Predictions complete. Saved to predictions.csv")

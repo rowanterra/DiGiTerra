@@ -130,6 +130,45 @@ def _o(h: dict, k: str) -> Any | None:
     return v
 
 
+# Regression models whose scikit-learn estimator takes one target column. The other
+# regression models take several. Each name was trained with two targets on 2026-12-22.
+ONE_TARGET_REGRESSION = frozenset(
+    {
+        "ARDRegression",
+        "AdaBoost",
+        "BayesianRidge",
+        "ElasticNetCV",
+        "HistGradientBoosting",
+        "Huber",
+        "LARSCV",
+        "LassoCV",
+        "PassiveAggressive",
+        "Quantile",
+        "SGD",
+        "TheilSen",
+    }
+)
+
+
+def check_target_count(problem_type: str, model_name: str, n_targets: int) -> None:
+    """Refuse a run with more target columns than the model takes, with a message for the page.
+
+    Before 2026-12-22 such a run failed inside scikit-learn with a message about array shapes.
+    """
+    if n_targets <= 1:
+        return
+    if problem_type == "classification":
+        raise ValueError(
+            f"Classification takes one target column, and the request has {n_targets}. "
+            "Select one target column, then train again."
+        )
+    if problem_type == "regression" and model_name in ONE_TARGET_REGRESSION:
+        raise ValueError(
+            f"{model_name} takes one target column, and the request has {n_targets}. Select one target "
+            "column, or select a model that takes several, such as Linear or Random Forest, then train again."
+        )
+
+
 MODEL_REGISTRY: dict[str, tuple[Callable | None, str]] = {
     # Regression
     "Linear": (train_linear, "regression"),
@@ -302,7 +341,8 @@ def _model_kwargs(
     if modelName in _PASSTHROUGH_CLASSIFIERS:
         return _passthrough(h or {})
     if modelName == "Linear":
-        return {}
+        # Both settings are on the Advanced page with no More options switch.
+        return {"fit_intercept": _b(h, "fit_intercept"), "positive": _b(h, "positive")}
     if modelName == "BayesianRidge":
         return {}
     if modelName == "ARDRegression":
@@ -313,7 +353,6 @@ def _model_kwargs(
                 "alpha": h.get("alpha"),
                 "solver": h.get("solver"),
                 "RidgeFitIntersept": _b(h, "RidgeFitIntersept"),
-                "RidgeNormalize": _b(h, "RidgeNormalize"),
                 "RidgeCopyX": _b(h, "RidgeCopyX"),
                 "RidgePositive": _b(h, "RidgePositive"),
                 "RidgeMaxIter": h.get("RidgeMaxIter"),
@@ -348,14 +387,10 @@ def _model_kwargs(
                     {
                         "coef0": h.get("SVMcoef0"),
                         "shrinking": _b(h, "SVMshrinking"),
-                        "probability": _b(h, "SVMprobability"),
                         "tol": h.get("SVMtol"),
                         "cache_size": h.get("SVMCacheSize"),
-                        "class_weight": h.get("SVMClassWeight"),
                         "verbose": _b(h, "SVMverbose"),
                         "max_iter": h.get("SVMmaxIter"),
-                        "decision_function_shape": h.get("SVMdecisionFunctionShape"),
-                        "break_ties": _b(h, "SVMBreakTies"),
                     }
                 )
         elif kernel == "poly":
@@ -366,14 +401,10 @@ def _model_kwargs(
                     {
                         "coef0": h.get("SVMcoef0"),
                         "shrinking": _b(h, "SVMshrinking"),
-                        "probability": _b(h, "SVMprobability"),
                         "tol": h.get("SVMtol"),
                         "cache_size": h.get("SVMCacheSize"),
-                        "class_weight": h.get("SVMClassWeight"),
                         "verbose": _b(h, "SVMverbose"),
                         "max_iter": h.get("SVMmaxIter"),
-                        "decision_function_shape": h.get("SVMdecisionFunctionShape"),
-                        "break_ties": _b(h, "SVMBreakTies"),
                     }
                 )
         elif n:
@@ -381,14 +412,10 @@ def _model_kwargs(
                 {
                     "coef0": h.get("SVMcoef0"),
                     "shrinking": _b(h, "SVMshrinking"),
-                    "probability": _b(h, "SVMprobability"),
                     "tol": h.get("SVMtol"),
                     "cache_size": h.get("SVMCacheSize"),
-                    "class_weight": h.get("SVMClassWeight"),
                     "verbose": _b(h, "SVMverbose"),
                     "max_iter": h.get("SVMmaxIter"),
-                    "decision_function_shape": h.get("SVMdecisionFunctionShape"),
-                    "break_ties": _b(h, "SVMBreakTies"),
                 }
             )
         return base
@@ -552,7 +579,6 @@ def _model_kwargs(
                 "Class_LogisticFitIntercept": _b(h, "Class_LogisticFitIntercept"),
                 "Class_LogisticWarmStart": _b(h, "Class_LogisticWarmStart"),
                 "Class_LogisticSolver": h.get("Class_LogisticSolver"),
-                "Class_LogisticMultiClass": h.get("Class_LogisticMultiClass"),
                 "Class_CLogistic": h.get("Class_CLogistic"),
                 "Class_Logistic_penalty": h.get("Class_Logistic_penalty"),
                 "Class_LogisticTol": h.get("Class_LogisticTol"),

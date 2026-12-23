@@ -52,3 +52,10 @@ Saved outputs
   predictions.csv, model_performance.xlsx, bundle.zip, model_card.md. Size limit 50 MB per
   file; a larger file is listed in not_saved.txt.
   Per run: design.csv, values.csv, comparison.csv, env.json, NOTEBOOK.txt, RESULT_<date>.txt.
+
+Correction of 2026-12-21 (the plan above is unchanged)
+  c040  The expected response changed with the data check numbers_read_as_text, added on
+        2026-12-21. A column that has numbers and a few text cells now stops the run. The
+        run fails at training, and the message names column b and the replacement rule in
+        Model Preprocessing. The earlier expected response (the run finishes with the
+        warning text_feature_left_out) no longer applies.

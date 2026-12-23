@@ -14,6 +14,77 @@ class FrameTooLarge(ValueError):
     """The file is larger than the reader is allowed to parse or keep."""
 
 
+class TableRefused(FrameTooLarge):
+    """The file is not a table DiGiTerra reads, and the message says why.
+
+    A subclass of FrameTooLarge so that the upload and prediction routes show the
+    message as written, as for a file over the size limits.
+    """
+
+
+# A column name longer than this is not a name. The limit also bounds the labels of
+# every figure and table that prints the name.
+MAX_COLUMN_NAME_CHARS = 500
+
+
+def _check_column_names(columns) -> None:
+    for position, name in enumerate(columns, start=1):
+        length = len(str(name))
+        if length > MAX_COLUMN_NAME_CHARS:
+            raise TableRefused(
+                f"Column {position} has a name of {length:,} characters. The limit is {MAX_COLUMN_NAME_CHARS}. "
+                "Shorten the name in the file, then upload the file again."
+            )
+
+
+def parser_error_sentence(error) -> str:
+    """A pandas parser error as a sentence about the file, without the library's wording."""
+    import re
+
+    text = str(error)
+    fields = re.search(r"Expected (\d+) fields in line (\d+), saw (\d+)", text)
+    if fields:
+        expected, line, saw = fields.groups()
+        return (
+            f"DiGiTerra cannot parse the file. Line {line} has {saw} values and the header has {expected} columns. "
+            "Correct the line, then upload the file again."
+        )
+    quote = re.search(r"EOF inside string starting at row (\d+)", text)
+    if quote:
+        return (
+            f"DiGiTerra cannot parse the file. A quotation mark opens near row {int(quote.group(1)) + 1} "
+            "and has no closing mark. Correct the row, then upload the file again."
+        )
+    return "DiGiTerra cannot parse the file. Save the file again as CSV from a spreadsheet program."
+
+
+def text_encoding_note(filepath) -> str | None:
+    """A note for a text file that is not UTF-8, which is read as Windows-1252.
+
+    Windows-1252 gives a character to almost every byte, so a file in another encoding,
+    such as Shift-JIS, is read without an error and its non-Latin text comes out wrong.
+    The note states the assumption so the reader can see the cause.
+    """
+    import codecs
+
+    if str(filepath).rsplit(".", 1)[-1].lower() not in TEXT_EXTENSIONS:
+        return None
+    decoder = codecs.getincrementaldecoder("utf-8")()
+    try:
+        with open(filepath, "rb") as fh:
+            while block := fh.read(1024 * 1024):
+                decoder.decode(block)
+            decoder.decode(b"", final=True)
+    except UnicodeDecodeError:
+        return (
+            "The file is not UTF-8 text. DiGiTerra read it as Windows-1252, the Western European encoding of Excel. "
+            "If names or text look wrong, save the file as CSV UTF-8 and upload it again."
+        )
+    except OSError:
+        return None
+    return None
+
+
 TABLE_EXTENSIONS = {"csv", "tsv", "txt", "xlsx", "xlsm", "parquet"}
 # Delimited text. A .tsv file is read with tabs. The separator of a .csv or .txt file
 # is detected from the first lines (comma, semicolon, tab, or vertical bar).
@@ -274,8 +345,14 @@ def _read_excel(filepath, max_cells: int, max_decoded_bytes: int = 0):
         # pandas reads such a column and names it "Unnamed".
         filled = [i for i, v in enumerate(first or ()) if v is not None]
         n_cols = filled[-1] + 1 if filled else 0
+        n_sheets = len(book.worksheets)
     finally:
         book.close()
+    if n_cols == 0 and n_sheets > 1:
+        raise TableRefused(
+            f"The first sheet of the workbook has no header row. DiGiTerra reads the first sheet only, "
+            f"and the workbook has {n_sheets} sheets. Move the data to the first sheet, then upload the file again."
+        )
     _check_width(n_cols, max_cells)
     if not max_cells:
         return pd.read_excel(filepath, sheet_name=0, engine="openpyxl")
@@ -300,6 +377,15 @@ def _read_parquet(filepath, max_cells: int, max_decoded_bytes: int = 0):
     import pyarrow.parquet as pq
 
     pf = pq.ParquetFile(filepath)
+    # A list, struct or map column has several values in one cell. The app reads one value per cell.
+    nested = [field.name for field in pf.schema_arrow if pa.types.is_nested(field.type)]
+    if nested:
+        names = ", ".join(f"'{str(n)[:60]}'" for n in nested[:5])
+        raise TableRefused(
+            f"These columns of the Parquet file have a list or a record in each cell. {names}. "
+            "DiGiTerra reads one value per cell. Remove the columns or write one column per value, "
+            "then upload the file again."
+        )
     n_cols = pf.metadata.num_columns
     _check_width(n_cols, max_cells)
     _preflight_parquet(pf, max_decoded_bytes)
@@ -341,6 +427,7 @@ def read_table_bounded(filepath, max_cells: int = 0, max_frame_mb: float = 0):
 
     # The readers cap the rows from the width of the header. The parsed frame is
     # counted again, so a width that the header did not show cannot pass the budget.
+    _check_column_names(data.columns)
     if max_cells and int(data.shape[0]) * int(data.shape[1]) > max_cells:
         cols = int(data.shape[1])
         del data
@@ -350,6 +437,18 @@ def read_table_bounded(filepath, max_cells: int = 0, max_frame_mb: float = 0):
     # addresses a column by its name as text, and the session record stores names as text.
     if any(not isinstance(name, str) for name in data.columns):
         data.columns = [str(name) for name in data.columns]
+
+    # A Parquet file can store row labels, and the labels can repeat, for example after
+    # two tables were joined end to end. The split selects rows by label, so a repeated
+    # label put copies of a row in the training rows and in the test rows. Each table
+    # leaves this function with the labels 0, 1, 2 and so on.
+    if (
+        list(data.index[:1]) != [0]
+        or not data.index.is_monotonic_increasing
+        or not data.index.is_unique
+        or data.index[-1] != len(data) - 1
+    ):
+        data = data.reset_index(drop=True)
 
     if max_frame_mb:
         frame_mb = float(data.memory_usage(index=True, deep=True).sum()) / (1024 * 1024)
@@ -372,6 +471,53 @@ def with_prefix(path: str) -> str:
     return f"{config.URL_PREFIX}{normalized}"
 
 
+UPLOAD_NAME_STEM_LENGTH = 100
+
+
+def clean_upload_name(filename: str) -> str:
+    """The name of an uploaded file as the app shows and records it.
+
+    Letters and digits of every script are kept, with ".", "_" and "-". A space becomes
+    "_". Markup, quotes, path parts and a leading "=" are removed. The part before
+    the extension is cut to UPLOAD_NAME_STEM_LENGTH characters. The name is for display
+    and for the run record. The copy on disk has a generated name (see upload_disk_name).
+    """
+    import re
+    import unicodedata
+
+    name = unicodedata.normalize("NFC", str(filename or ""))
+    name = re.split(r"[\\/]", name)[-1]
+    stem, dot, ext = name.rpartition(".")
+    if not dot:
+        stem, ext = name, ""
+
+    def keep(text: str) -> str:
+        out = []
+        for ch in text:
+            if unicodedata.category(ch)[0] in "LNM" or ch in "._-":
+                out.append(ch)
+            elif ch.isspace():
+                out.append("_")
+        return "".join(out)
+
+    stem = re.sub(r"_+", "_", keep(stem)).strip("._-")[:UPLOAD_NAME_STEM_LENGTH] or "file"
+    ext = keep(ext).strip("._-").lower()
+    return f"{stem}.{ext}" if ext else stem
+
+
+def upload_disk_name(filename: str) -> str:
+    """A generated name for the copy on disk, with the extension of the uploaded file.
+
+    The uploaded name is not part of the path, so a name in any script and a name of
+    any length are stored the same way.
+    """
+    import uuid
+
+    ext = filename.rsplit(".", 1)[1].lower() if "." in filename else ""
+    ext = "".join(ch for ch in ext if ch.isascii() and ch.isalnum())
+    return f"{uuid.uuid4().hex[:16]}.{ext}" if ext else uuid.uuid4().hex[:16]
+
+
 def allowed_file(filename: str) -> bool:
     """Return True when the filename extension is one of ALLOWED_EXTENSIONS (csv, tsv, txt, xlsx, xlsm, parquet)."""
     from core.constants import ALLOWED_EXTENSIONS
@@ -384,3 +530,24 @@ def normalize_predict_preprocess_mode(mode: str) -> str:
     if mode in {"target", "indicatorAndTarget"}:
         return "indicator"
     return mode
+
+
+def make_console_streams_tolerant() -> None:
+    """Let stdout and stderr write a character that their encoding does not have.
+
+    On Windows the console streams of a built application use Windows-1252. A log
+    line with a character outside that set, such as the minus sign U+2212 in a column
+    name, raised UnicodeEncodeError inside the logging call. The error left the run
+    without a result, and the page waited with no end. The streams now write such a
+    character as an escape sequence.
+    """
+    import sys
+
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(errors="backslashreplace")
+        except (ValueError, OSError):
+            continue

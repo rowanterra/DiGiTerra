@@ -47,6 +47,9 @@ def train_logistic_classifier(
         "l1_ratio": kwargs.get("Class_Logisticl1Ratio", sk_default(LogisticRegression, "l1_ratio")),
         "random_state": seed,
     }
+    # The form sends the text "None" for no penalty. The estimator takes the value None.
+    if isinstance(model_params["penalty"], str) and model_params["penalty"].lower() == "none":
+        model_params["penalty"] = None
 
     # sklearn >= 1.8 rejects multi_class; older versions accept the argument
     try:
@@ -89,4 +92,5 @@ def train_logistic_classifier(
         search_cv_folds=search_cv_folds,
         search_n_iter=search_n_iter,
         modeling_mode=kwargs.get("modeling_mode", "simple"),
+        progress_tracker=kwargs.get("progress_tracker"),
     )

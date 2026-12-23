@@ -131,15 +131,9 @@ processForm.addEventListener('submit', async (e) => {
         }
     }
 
-    // Clear old results only after validation passes
-    // Hide all result divs - processModelResult will show the appropriate one based on output type
-    NumericResultDiv.innerHTML = '';
-    ClusterResultDiv.innerHTML = '';
-    ClassifierResultDiv.innerHTML = '';
-    NumericResultDiv.classList.add('hidden');
-    ClusterResultDiv.classList.add('hidden');
-    ClassifierResultDiv.classList.add('hidden');
-    
+    // The earlier results stay on the page until this run has a result. A run that is
+    // stopped or fails leaves the earlier model on the server, so its results stay usable.
+    // processModelResult clears the results of every mode when the new result arrives.
     // Show placeholder when clearing results - use mode-specific placeholder
     let resultsPlaceholder = null;
     if (currentMode === 'simple') {
@@ -149,7 +143,7 @@ processForm.addEventListener('submit', async (e) => {
     } else if (currentMode === 'automl') {
         resultsPlaceholder = document.getElementById('automlResultsPlaceholder');
     }
-    if (resultsPlaceholder) resultsPlaceholder.style.display = 'block';
+    if (resultsPlaceholder && !modeHasResults(currentMode)) resultsPlaceholder.style.display = 'block';
     
     //loading graphic - will be replaced by detailed progress bars
     // Always show and reset loading when starting a new model run
@@ -282,7 +276,12 @@ processForm.addEventListener('submit', async (e) => {
 
     } 
     else if (selectedModel === "Linear") {
-        
+        // The two settings are on the Advanced page. Simple mode sends none, and the
+        // trainer then uses the scikit-learn defaults.
+        const fitIntercept = isAdvancedPage ? document.getElementById('advancedLinearFitIntercept') : null;
+        const positive = isAdvancedPage ? document.getElementById('advancedLinearPositive') : null;
+        if (fitIntercept) hyperparameters['fit_intercept'] = fitIntercept.value === 'true';
+        if (positive) hyperparameters['positive'] = positive.value === 'true';
     } 
     else if (selectedModel === "Ridge") {
         // Get essential hyperparameters - check advanced page first, then regular
@@ -300,7 +299,6 @@ processForm.addEventListener('submit', async (e) => {
         if (nonreqRidgeSlider && nonreqRidgeSlider.checked){
             nonreq=true
             let RidgeFitIntersept = getModeScopedElement('RidgeFitIntersept').value
-            let RidgeNormalize = getModeScopedElement('RidgeNormalize').value
             let RidgeCopyX = getModeScopedElement('RidgeCopyX').value
             let RidgePositive = getModeScopedElement('RidgePositive').value
             let RidgeMaxIter = getModeScopedElement('RidgeMaxIter').value
@@ -309,7 +307,6 @@ processForm.addEventListener('submit', async (e) => {
             hyperparameters['solver'] = solver.value
             //let RidgeRandomState = document.getElementById('RidgeRandomState').value
             hyperparameters['RidgeFitIntersept'] = RidgeFitIntersept
-            hyperparameters['RidgeNormalize'] = RidgeNormalize
             hyperparameters['RidgeCopyX'] = RidgeCopyX
             hyperparameters['RidgePositive'] = RidgePositive
             hyperparameters['RidgeMaxIter'] = parseInt(RidgeMaxIter)
@@ -320,7 +317,9 @@ processForm.addEventListener('submit', async (e) => {
     } 
     else if (selectedModel === "Lasso") {
         // Get essential hyperparameters - check both pages
-        const alpha = document.getElementById('LassoAlpha');
+        // Advanced mode has its own field. The Simple field was read in both modes, so a
+        // value typed in Advanced mode was not sent.
+        const alpha = getModeScopedElement('LassoAlpha');
         if (alpha) {
             hyperparameters['alpha'] = parseFloat(alpha.value);
         }
@@ -363,7 +362,6 @@ processForm.addEventListener('submit', async (e) => {
             let LogisticDual = getModeScopedElement('LogisticDual').value
             let LogisticFitIntercept = getModeScopedElement('LogisticFitIntercept').value
             let LogisticSolver = getModeScopedElement('LogisticSolver').value
-            let LogisticMultiClass = getModeScopedElement('LogisticMultiClass').value
             let LogisticWarmStart = getModeScopedElement('LogisticWarmStart').value
             let LogisticTol = getModeScopedElement('LogisticTol').value
             let Logisticintercept_scaling = getModeScopedElement('Logisticintercept_scaling').value
@@ -382,7 +380,6 @@ processForm.addEventListener('submit', async (e) => {
             hyperparameters['LogisticDual'] = LogisticDual
             hyperparameters['LogisticFitIntercept'] = LogisticFitIntercept
             hyperparameters['LogisticSolver'] = LogisticSolver
-            hyperparameters['LogisticMultiClass'] = LogisticMultiClass
             hyperparameters['LogisticWarmStart'] = LogisticWarmStart
             hyperparameters['LogisticTol'] = parseFloat(LogisticTol)
             hyperparameters['Logisticintercept_scaling'] = parseFloat(Logisticintercept_scaling)
@@ -458,27 +455,19 @@ processForm.addEventListener('submit', async (e) => {
         if (nonreqSVMSlider && nonreqSVMSlider.checked){
             nonreq=true
             let SVMshrinking = getModeScopedElement('SVMshrinking').value
-            let SVMprobability = getModeScopedElement('SVMprobability').value
-            let SVMBreakTies = getModeScopedElement('SVMBreakTies').value
             let SVMverbose = getModeScopedElement('SVMverbose').value
             let SVMcoef0 = getModeScopedElement('SVMcoef0').value
             let SVMtol = getModeScopedElement('SVMtol').value
             let SVMCacheSize = getModeScopedElement('SVMCacheSize').value
-            let SVMClassWeight = getModeScopedElement('SVMClassWeight').value
             let SVMmaxIter = getModeScopedElement('SVMmaxIter').value
-            let SVMdecisionFunctionShape = getModeScopedElement('SVMdecisionFunctionShape').value
             //let SVMrandomState = document.getElementById('SVMrandomState').value
             
             hyperparameters['SVMshrinking'] = SVMshrinking
-            hyperparameters['SVMprobability'] = SVMprobability
-            hyperparameters['SVMBreakTies'] = SVMBreakTies
             hyperparameters['SVMverbose'] = SVMverbose
             hyperparameters['SVMcoef0'] = parseFloat(SVMcoef0)
             hyperparameters['SVMtol'] = parseFloat(SVMtol)
             hyperparameters['SVMCacheSize'] = parseFloat(SVMCacheSize)
-            hyperparameters['SVMClassWeight'] = SVMClassWeight
             hyperparameters['SVMmaxIter'] = parseInt(SVMmaxIter)
-            hyperparameters['SVMdecisionFunctionShape'] = SVMdecisionFunctionShape
             //hyperparameters['SVMrandomState'] = SVMrandomState
             
         }
@@ -723,7 +712,6 @@ processForm.addEventListener('submit', async (e) => {
             let Class_LogisticDual = getModeScopedElement('Class_LogisticDual').value
             let Class_LogisticFitIntercept = getModeScopedElement('Class_LogisticFitIntercept').value
             let Class_LogisticSolver = getModeScopedElement('Class_LogisticSolver').value
-            let Class_LogisticMultiClass = getModeScopedElement('Class_LogisticMultiClass').value
             let Class_LogisticWarmStart = getModeScopedElement('Class_LogisticWarmStart').value
             let Class_CLogistic = getModeScopedElement('Class_CLogistic').value
             let Class_Logistic_penalty = getModeScopedElement('Class_Logistic_penalty').value
@@ -738,7 +726,6 @@ processForm.addEventListener('submit', async (e) => {
             hyperparameters['Class_LogisticDual'] = Class_LogisticDual
             hyperparameters['Class_LogisticFitIntercept'] = Class_LogisticFitIntercept
             hyperparameters['Class_LogisticSolver'] = Class_LogisticSolver
-            hyperparameters['Class_LogisticMultiClass'] = Class_LogisticMultiClass
             hyperparameters['Class_LogisticWarmStart'] = Class_LogisticWarmStart
             hyperparameters['Class_CLogistic'] = parseFloat(Class_CLogistic)
             hyperparameters['Class_Logistic_penalty'] = Class_Logistic_penalty
@@ -1282,7 +1269,6 @@ processForm.addEventListener('submit', async (e) => {
             const nIterNoChange = document.getElementById('PassiveAggressiveNIterNoChange');
             const warmStart = document.getElementById('PassiveAggressiveWarmStart');
             const average = document.getElementById('PassiveAggressiveAverage');
-            const nJobs = document.getElementById('PassiveAggressiveNJobs');
             if (loss) hyperparameters['loss'] = loss.value;
             if (fitIntercept) hyperparameters['fit_intercept'] = fitIntercept.value === 'true';
             if (maxIter) hyperparameters['max_iter'] = parseInt(maxIter.value);
@@ -1294,7 +1280,6 @@ processForm.addEventListener('submit', async (e) => {
             if (nIterNoChange) hyperparameters['n_iter_no_change'] = parseInt(nIterNoChange.value);
             if (warmStart) hyperparameters['warm_start'] = warmStart.value === 'true';
             if (average) hyperparameters['average'] = average.value === 'true';
-            if (nJobs && nJobs.value) hyperparameters['n_jobs'] = parseInt(nJobs.value);
         }
     }
     else if (selectedModel === "RANSAC") {
@@ -2192,6 +2177,7 @@ processForm.addEventListener('submit', async (e) => {
         targetTransform: (document.getElementById('targetTransform') || {}).value || 'none',
         hyperparameters: hyperparameters,
         nonreq: nonreq,
+        estimatorParams: currentMode === 'advanced' ? estimatorFieldValues(selectedModel) : {},
         units: unitStr,
         sigfig: parseInt(sigfig),
         stratifyColumn: stratifyColumnNumber,
@@ -2254,10 +2240,17 @@ processForm.addEventListener('submit', async (e) => {
         
         const eventSource = new EventSource(`/progress/${sessionId}`);
         progressEventSource = eventSource;
+        syncRunLock();
         
         eventSource.onmessage = function(event) {
             try {
                 const progress = JSON.parse(event.data);
+
+                // A run that was stopped, from this page or by Restart, ends here.
+                if (progress.cancelled || (progress.type === 'result' && progress.data && progress.data.cancelled)) {
+                    showRunStopped();
+                    return;
+                }
                 
                 // Handle result message - process the result data
                 if (progress.type === 'result' && progress.data) {
@@ -2281,6 +2274,7 @@ processForm.addEventListener('submit', async (e) => {
                         // Only close event source in fallback case (callback not set)
                         eventSource.close();
                         progressEventSource = null;
+                        syncRunLock();
                         // Determine which loading div to use based on current mode
                         const simpleMode = document.getElementById('simpleMode');
                         const advancedMode = document.getElementById('advancedMode');
@@ -2372,6 +2366,7 @@ processForm.addEventListener('submit', async (e) => {
                     
                     eventSource.close();
                     progressEventSource = null;
+                    syncRunLock();
                     return;
                 }
                 
@@ -2451,10 +2446,12 @@ processForm.addEventListener('submit', async (e) => {
             
             eventSource.close();
             progressEventSource = null;
+            syncRunLock();
         };
     }
     
     // Function to update progress display
+    const STEP_TIME_NOTE_SECONDS = 10;
     function updateProgressDisplay(progress, container) {
         if (typeof narrativeSetStages === 'function') narrativeSetStages(progress);
         if (!container || !progress) return;
@@ -2478,6 +2475,15 @@ processForm.addEventListener('submit', async (e) => {
             return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
         };
         
+        // One long fit or search sends no update until it returns. The running stage
+        // then shows how long the step has taken, so the page does not look stopped.
+        const secondsInStep = progress.seconds_in_step || 0;
+        const stepTimeNote = (stageName, stage) => {
+            if (stage.status !== 'running' || stageName !== progress.current_stage) return '';
+            if (secondsInStep < STEP_TIME_NOTE_SECONDS || overallProgress >= 100) return '';
+            return `<div class="progress-stage-message progress-stage-time">This step has run for ${formatTime(secondsInStep)}. The percentage changes when the step ends.</div>`;
+        };
+
         // Generate HTML for stages
         let stagesHtml = '';
         for (const [stageName, stage] of Object.entries(stages)) {
@@ -2496,6 +2502,7 @@ processForm.addEventListener('submit', async (e) => {
                         <span class="progress-stage-percent">${Math.round(stage.progress)}%</span>
                     </div>
                     <div class="progress-stage-message">${stage.message || ''}</div>
+                    ${stepTimeNote(stageName, stage)}
                 </div>
             `;
         }
@@ -2528,13 +2535,20 @@ processForm.addEventListener('submit', async (e) => {
     let isAsyncProcessing = false;
     if (typeof narrativeSetStep === 'function') narrativeSetStep('run');
     try {
-        const response = await fetch('/process', {
+        const startRun = () => fetch('/process', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify(requestData),
         });
+        let response = await startRun();
+        // The server holds a run that this page does not show, for example a run left
+        // by a reload. That run is stopped and the request is sent once more.
+        if (response.status === 429 && !progressEventSource) {
+            const stop = await fetch('/stop-run', { method: 'POST' }).then((r) => r.json()).catch(() => ({}));
+            if (stop && stop.stopped) response = await startRun();
+        }
         let data = await response.json();
         
         // Check if this is an async processing response (202 Accepted)
@@ -2561,6 +2575,7 @@ processForm.addEventListener('submit', async (e) => {
                 if (progressEventSource) {
                     progressEventSource.close();
                     progressEventSource = null;
+                    syncRunLock();
                 }
                 
                 // Re-enable appropriate button based on current mode
@@ -2616,6 +2631,7 @@ processForm.addEventListener('submit', async (e) => {
         if (progressEventSource) {
             progressEventSource.close();
             progressEventSource = null;
+            syncRunLock();
         }
         showError(errorDiv, 'The run failed. Open the browser console for the details.');
         
@@ -2666,6 +2682,7 @@ processForm.addEventListener('submit', async (e) => {
             if (progressEventSource) {
                 progressEventSource.close();
                 progressEventSource = null;
+                syncRunLock();
             }
             // Hide the correct loading region (unified advanced tab uses #advancedLoading, legacy panel uses #advancedOptimizationLegacyLoading)
             const _smFin = document.getElementById('simpleMode');
@@ -2793,7 +2810,7 @@ function renderRunNotes(data) {
     if (base && base.metric) {
         const better = base.model_beats_baseline;
         if (better === false) {
-            boxes.push(`<p class="run-note run-note-warn"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(base.baseline_value))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(base.model_value))} for the model. The model scores no better than the baseline, so the score contains no information beyond the target distribution.</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(base.baseline_value))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(base.model_value))} for the model. ${escapeHtml(base.verdict || 'The model scores no better than the baseline, so the score contains no information beyond the target distribution.')}</p>`);
         } else {
             const what = base.kind === 'classification' && base.majority_class !== undefined
                 ? `most common class (${escapeHtml(String(base.majority_class))})`
@@ -2807,12 +2824,43 @@ function renderRunNotes(data) {
 
 // The model card and model bundle sit with the other downloads, as matching buttons.
 function runFileButtons(data) {
+    // A run of some models writes no graphics PDF. The button is hidden for such a run.
+    document.body.classList.toggle('no-graphics-pdf', !!data && data.graphics_pdf === false);
     if (!data || !data.model_card_url) return '';
     return `<a href="${escapeHtml(data.model_card_url)}" target="_blank" rel="noopener"><button type="button" class="export-button">Model Card</button></a>`
         + (data.bundle_url ? `<a href="${escapeHtml(data.bundle_url)}"><button type="button" class="export-button">Model ZIP</button></a>` : '');
 }
 
-function processModelResult(data, unitStr = '', predictorCols = [], hyperparameters = {}) {
+const RESULT_PANELS = {
+    simple: { ids: ['NumericResultDiv', 'ClusterResultDiv', 'ClassifierResultDiv'], placeholder: 'resultsPlaceholder' },
+    advanced: { ids: ['AdvancedNumericResultDiv', 'AdvancedClusterResultDiv', 'AdvancedClassifierResultDiv'], placeholder: 'advancedResultsPlaceholder' },
+    automl: { ids: ['AutoMLNumericResultDiv', 'AutoMLClusterResultDiv', 'AutoMLClassifierResultDiv'], placeholder: 'automlResultsPlaceholder' },
+};
+
+function modeHasResults(mode) {
+    const panels = RESULT_PANELS[mode];
+    return !!panels && panels.ids.some((id) => {
+        const el = document.getElementById(id);
+        return el && el.innerHTML.trim() !== '' && !el.classList.contains('hidden');
+    });
+}
+
+// The server keeps the files of one run. The pictures and file buttons of results that
+// are on the page read those files, so results of an earlier run in any mode would show
+// the newest run's pictures. This empties the result panels of every mode. The caller
+// then draws the newest result in its own mode.
+function clearModelResults() {
+    Object.values(RESULT_PANELS).forEach((panels) => {
+        panels.ids.forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) { el.innerHTML = ''; el.classList.add('hidden'); }
+        });
+        const placeholder = document.getElementById(panels.placeholder);
+        if (placeholder) placeholder.style.display = 'block';
+    });
+}
+
+function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperparameters = {}) {
     // The units are text that a person typed. They go into table HTML below, so the
     // markup characters are escaped here, once, for every use in this function.
     unitStr = escapeHtml(unitStr);
@@ -2870,20 +2918,17 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
             if (errorDiv) showError(errorDiv, `Error: ${data.error}`);
             return;
         }
+        clearModelResults();
         
         // Use predictorCols from data if available, otherwise use passed parameter
         const actualPredictorCols = data.predictors && data.predictors.length > 0 ? data.predictors : predictorCols;
         
-        // Merge form hyperparameters with model params to show all hyperparameters actually used
-        // Model params include all parameters (essential and non-essential) with their actual values
-        // Form hyperparameters include non-essential ones only if toggle was enabled
-        // Merge them: model params take precedence (they're what was actually used), but form hyperparameters
-        // fill in any gaps (like non-essential ones that weren't in model params)
-        let allHyperparameters = {...hyperparameters};
+        // The table lists the parameters of the fitted model, which the server reports.
+        // Before 2026-12-22 the table also listed the values that the page sent, so a
+        // value that the model did not take was shown as used.
+        let allHyperparameters = {};
         if (data.model_params && typeof data.model_params === 'object') {
-            // Merge model params - these include all parameters actually used by the model
-            // This ensures non-essential hyperparameters are shown even if toggle was off
-            allHyperparameters = {...allHyperparameters, ...data.model_params};
+            allHyperparameters = {...data.model_params};
         }
         
         if (errorDiv) errorDiv.innerHTML = '';
@@ -3784,3 +3829,109 @@ function showInferenceForward() {
         return
     }
 }
+
+
+// --- Settings read from the estimator -----------------------------------------
+// These models have no fixed fields on the Advanced form. Their parameter names and
+// defaults come from /model-defaults/<name>, as on the guided page, and a changed
+// value goes to the route as estimatorParams under its scikit-learn name. The seed,
+// the core count and the log level are set elsewhere and are left out.
+const ESTIMATOR_FIELD_MODELS = [
+    'ARDRegression', 'BayesianRidge', 'ExtraTrees', 'LassoLars',
+    'ExtraTrees_classifier', 'GaussianNB_classifier', 'SGD_classifier',
+    'dbscan', 'birch', 'spectral',
+];
+const ESTIMATOR_FIELD_SKIP = ['random_state', 'n_jobs', 'verbose'];
+let estimatorFieldModel = '';
+let estimatorFieldEdits = {};
+
+/** The model selected on the Advanced form: the select of the task that is on show. */
+function advancedSelectedModel() {
+    const pairs = [['advancedNumericModels', 'advancedNModels'], ['advancedClusterModels', 'advancedClModels'], ['advancedClassifierModels', 'advancedClassModels']];
+    for (const [wrapId, selectId] of pairs) {
+        const wrap = document.getElementById(wrapId);
+        const select = document.getElementById(selectId);
+        if (wrap && select && !wrap.classList.contains('hidden')) return select.value || '';
+    }
+    return '';
+}
+
+/** Values typed into the drawn fields, for the model they were drawn for. */
+function estimatorFieldValues(model) {
+    return model && model === estimatorFieldModel ? Object.assign({}, estimatorFieldEdits) : {};
+}
+
+async function drawEstimatorFields() {
+    const host = document.getElementById('advancedEstimatorFields');
+    if (!host) return;
+    const model = advancedSelectedModel();
+    if (model === estimatorFieldModel) return;
+    estimatorFieldModel = model;
+    estimatorFieldEdits = {};
+    host.innerHTML = '';
+    host.classList.add('hidden');
+    if (!ESTIMATOR_FIELD_MODELS.includes(model)) return;
+    let info = null;
+    try {
+        const response = await fetch(`${API_ROOT}/model-defaults/${encodeURIComponent(model)}`);
+        info = response.ok ? await response.json() : null;
+    } catch (e) {
+        info = null;
+    }
+    // A later choice has taken over; that call draws the fields.
+    if (model !== estimatorFieldModel || !info || !info.editable) return;
+    const note = document.createElement('p');
+    note.className = 'field-note';
+    note.textContent = `${info.estimator} parameters, from scikit-learn. A blank field keeps the default shown.`;
+    host.appendChild(note);
+    const grid = document.createElement('div');
+    grid.className = 'estimator-field-grid';
+    info.params.filter((p) => !ESTIMATOR_FIELD_SKIP.includes(p.name)).forEach((p) => {
+        const id = `advancedEstimator_${p.name}`;
+        const label = document.createElement('label');
+        label.htmlFor = id;
+        label.textContent = p.name;
+        const shown = p.default === null ? 'None' : String(p.default);
+        let input;
+        if (p.kind === 'bool') {
+            input = document.createElement('select');
+            [['', `${shown === 'true' ? 'True' : 'False'}`], ['true', 'True'], ['false', 'False']].forEach(([value, text], index) => {
+                const option = document.createElement('option');
+                option.value = value;
+                option.textContent = index === 0 ? `Default, ${text}` : text;
+                input.appendChild(option);
+            });
+        } else {
+            input = document.createElement('input');
+            input.type = p.kind === 'int' || p.kind === 'float' ? 'number' : 'text';
+            if (input.type === 'number') input.step = 'any';
+            input.placeholder = shown;
+        }
+        input.id = id;
+        input.name = id;
+        input.addEventListener('change', () => {
+            const raw = String(input.value).trim();
+            if (raw === '') { delete estimatorFieldEdits[p.name]; return; }
+            if (p.kind === 'bool') estimatorFieldEdits[p.name] = raw === 'true';
+            else if (input.type === 'number') estimatorFieldEdits[p.name] = Number(raw);
+            else estimatorFieldEdits[p.name] = raw;
+        });
+        // The label has its own cell, because the explanation is inserted after the label.
+        const cell = document.createElement('div');
+        cell.appendChild(label);
+        grid.appendChild(cell);
+        grid.appendChild(input);
+        if (window.attachParameterHelp) {
+            window.attachParameterHelp(label, p.name, input, `Parameter ${p.name} of ${info.estimator}. The default is ${shown}.`);
+        }
+    });
+    host.appendChild(grid);
+    host.classList.remove('hidden');
+}
+
+// A change of the model, the task or the mode can change the selected model, so one
+// listener on the page covers them. The draw returns at once when the model is the same.
+document.addEventListener('change', () => { setTimeout(drawEstimatorFields, 0); });
+document.addEventListener('click', (ev) => {
+    if (ev.target.closest && ev.target.closest('[data-tab], .tab-button, input[name="modelingMode"], #narrativeNext')) setTimeout(drawEstimatorFields, 50);
+});

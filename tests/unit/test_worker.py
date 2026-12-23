@@ -164,3 +164,30 @@ def test_a_parse_over_the_child_budget_is_refused_without_touching_the_parent(tm
     with pytest.raises(worker.WorkerError):
         worker.read_table_isolated(path, max_cells=0, max_frame_mb=1)
     assert os.getpid() > 0
+
+
+def _raise_tokenizer_out_of_memory():
+    import pandas as pd
+
+    raise pd.errors.ParserError("Error tokenizing data. C error: out of memory")
+
+
+def _raise_tokenizer_bad_line():
+    import pandas as pd
+
+    raise pd.errors.ParserError("Error tokenizing data. C error: Expected 3 fields in line 7, saw 5")
+
+
+def test_a_tokenizer_that_runs_out_of_memory_is_a_memory_outcome_and_not_a_file_refusal(tmp_path):
+    import pickle
+
+    # On Linux the address-space limit makes the C tokenizer of pandas fail an
+    # allocation, and pandas reports that as a ParserError. The CI runs of 2026-12-21
+    # on Ubuntu showed this class where the test expects a WorkerError.
+    out = tmp_path / "out.pkl"
+    worker._child(_raise_tokenizer_out_of_memory, (), {}, str(out), 0)
+    assert pickle.loads(out.read_bytes())["kind"] == "memory"
+    worker._child(_raise_tokenizer_bad_line, (), {}, str(out), 0)
+    payload = pickle.loads(out.read_bytes())
+    assert payload["kind"] == "refused"
+    assert payload["refusal"] == "ParserError"

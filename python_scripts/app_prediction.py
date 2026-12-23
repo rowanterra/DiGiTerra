@@ -7,14 +7,21 @@ Invoked by app.py predict route. Receives store, request, and helpers to avoid c
 import json
 import logging
 import os
-import uuid
+import secrets
+import shutil
+import threading
 from pathlib import Path
 
 import pandas as pd
-from werkzeug.utils import secure_filename
 
 from core.constants import MAX_CELLS, MAX_FRAME_MB
-from core.helpers import FrameTooLarge, estimate_decoded_bytes
+from core.helpers import (
+    FrameTooLarge,
+    clean_upload_name,
+    estimate_decoded_bytes,
+    parser_error_sentence,
+    upload_disk_name,
+)
 from core.state import MemoryBudgetExceeded, get_session_id, reserve_transient
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
 from python_scripts.helpers import prediction, preprocess_data
@@ -24,7 +31,59 @@ from python_scripts.plotting.plot_predictor_spread import SPREAD_FILE, plot_pred
 logger = logging.getLogger(__name__)
 
 
-def run_predict(
+_PREDICT_LOCKS: dict = {}
+_PREDICT_LOCKS_GUARD = threading.Lock()
+KEPT_PREDICTION_FILES = 5
+
+
+def _session_predict_lock(session_id) -> threading.Lock:
+    with _PREDICT_LOCKS_GUARD:
+        return _PREDICT_LOCKS.setdefault(str(session_id), threading.Lock())
+
+
+def _own_predictions_file(user_vis_dir: Path) -> str:
+    """Copy predictions.csv to a name of this request and return the name.
+
+    predictions.csv is the file of the newest prediction of the session. A second
+    request of the session replaces it, so the download link of a response names a
+    copy that no later request writes. The oldest copies are deleted.
+    """
+    from python_scripts.helpers import last_predictions_file
+
+    name = last_predictions_file()
+    if not name or not (user_vis_dir / name).is_file():
+        name = f"predictions_{secrets.token_hex(8)}.csv"
+        shutil.copyfile(user_vis_dir / "predictions.csv", user_vis_dir / name)
+    copies = sorted(user_vis_dir.glob("predictions_*.csv"), key=lambda path: path.stat().st_mtime)
+    for old in copies[:-KEPT_PREDICTION_FILES]:
+        if old.name != name:
+            old.unlink(missing_ok=True)
+    return name
+
+
+def run_predict(store: dict, request, upload_folder: str, user_vis_dir: Path, *args, **kwargs):
+    """Run one prediction of a session at a time.
+
+    The prediction writes predictions.csv in the session folder and reads the file to
+    build the response. Before 2026-12-22 two requests of one session at the same time
+    could both answer with the rows of the request that wrote last.
+    """
+    with _session_predict_lock(getattr(store, "session_id", None) or get_session_id()):
+        from python_scripts import helpers as _helpers
+
+        _helpers._LAST_PREDICTIONS_FILE.set(None)
+        result, status = _run_predict(store, request, upload_folder, user_vis_dir, *args, **kwargs)
+        if status == 200 and isinstance(result, dict) and "results" in result:
+            try:
+                name = _own_predictions_file(Path(user_vis_dir))
+                result["results_file"] = name
+                result["results"] = result["results"].replace("predictions.csv", name)
+            except OSError as e:
+                logger.warning("No copy of the predictions file was written: %s", e)
+        return result, status
+
+
+def _run_predict(
     store: dict,
     request,
     upload_folder: str,
@@ -47,11 +106,8 @@ def run_predict(
             {"error": "DiGiTerra cannot read this file type. Use a .csv, .tsv, .txt, .xlsx, .xlsm, or .parquet file."},
             400,
         )
-    safe_filename_str = secure_filename(file.filename)
-    if not safe_filename_str:
-        return ({"error": "The file name is not valid. Rename the file and upload it again."}, 400)
-    unique_prefix = uuid.uuid4().hex[:8]
-    stored_filename = f"{unique_prefix}_{safe_filename_str}"
+    safe_filename_str = clean_upload_name(file.filename)
+    stored_filename = upload_disk_name(file.filename)
     filepath = os.path.join(upload_folder, stored_filename)
     file.save(filepath)
     # The total held by the server is checked before the parse, as for an upload.
@@ -82,10 +138,10 @@ def run_predict(
         return ({"error": "The file is empty. Upload a file that contains data."}, 400)
     except pd.errors.ParserError as e:
         logger.error("Parsing error: %s", e)
-        return ({"error": f"DiGiTerra cannot parse the file. {str(e)}"}, 400)
+        return ({"error": parser_error_sentence(e)}, 400)
     except Exception as e:
         logger.error("Error reading file: %s", e, exc_info=True)
-        return ({"error": f"DiGiTerra cannot read the file. {str(e)}"}, 400)
+        return ({"error": "DiGiTerra cannot read the file. Save the file again from a spreadsheet program."}, 400)
     finally:
         # Read once into memory; the copy on disk has no further use.
         try:
@@ -98,6 +154,11 @@ def run_predict(
     # column, so "<0.5" means the same number in both files. A feature column that had
     # no such cell in the training file follows the same rule. The rule comes from the
     # inference settings, which a bundle also stores.
+    # Cells such as "#DIV/0!" or "--" in a column of numbers are read as blanks, as at upload.
+    from python_scripts.preprocessing.missing_codes import blank_missing_codes, describe_missing_codes
+
+    data, missing_codes = blank_missing_codes(data)
+    missing_codes_note = describe_missing_codes(missing_codes)
     training_limits = store.get("detection_limits") or {}
     limit_rule = (store.get("inference_config") or {}).get("detection_limit_rule") or training_limits.get("rule")
     detection_limits_note = None
@@ -127,18 +188,13 @@ def run_predict(
             {"error": "DiGiTerra has no recorded feature order. Train a model, then run the prediction again."},
             400,
         )
-    # Cluster models: only some support assigning new points to clusters (e.g. KMeans, GMM). Spectral, DBSCAN, OPTICS,
-    # etc. do not.
+    # A cluster model without a prediction step cannot assign new rows. The message names the model.
     if store.get("model_type") == "cluster":
-        m = store["model"]
-        if not (hasattr(m, "predict") and callable(getattr(m, "predict", None))):
-            return (
-                {
-                    "error": "This cluster model (Spectral, DBSCAN, or OPTICS) has no predict method. KMeans and GMM "
-                    "assign new rows to clusters."
-                },
-                400,
-            )
+        from python_scripts.helpers import no_predict_step_message
+
+        refusal = no_predict_step_message(store["model"])
+        if refusal:
+            return ({"error": refusal}, 400)
     infer_cfg = store.get("inference_config", {})
     indicator_names = infer_cfg.get("indicator_names")
     drop_missing = normalize_preprocess_mode_fn(infer_cfg.get("drop_missing", "none"))
@@ -169,6 +225,15 @@ def run_predict(
         fill_values=store.get("impute_fill_values") or None,
         zero_fill_values=store.get("zero_fill_values") or None,
     )
+    if len(df) == 0:
+        return (
+            {
+                "error": "No rows of the prediction file can be scored. Each row has a blank in a feature of the "
+                "model, and the settings of the training run remove such a row. "
+                "Fill the blanks, then upload the file again."
+            },
+            400,
+        )
     try:
         required_features = list(store["feature_order"])
         missing = sorted(set(required_features) - set(df.columns))
@@ -208,6 +273,8 @@ def run_predict(
 
         # Notes on how the predictions of this request were made. Each is one sentence.
         prediction_notes = []
+        if missing_codes_note:
+            prediction_notes.append(missing_codes_note)
         if limited_count():
             prediction_notes.append(
                 f"The conversion from the logarithm limited {limited_count()} predicted values to 1e300 or 1e-300. "
@@ -226,7 +293,11 @@ def run_predict(
             if capped_cells
             else None
         )
-        pred_path = user_vis_dir / "predictions.csv"
+        from python_scripts.helpers import last_predictions_file
+
+        # The file of this request. predictions.csv is not read, because another program
+        # can have it open, and it then has the rows of an earlier request.
+        pred_path = user_vis_dir / (last_predictions_file() or "predictions.csv")
         applicability_summary = None
         uncertainty_summary = None
         summary = []

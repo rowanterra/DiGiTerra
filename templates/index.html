@@ -160,7 +160,7 @@
 
                     <h4>4. Train the model</h4>
                     <p class="doc-step">Click <strong>Continue to Modeling</strong>, then <strong>Run This Model</strong>.</p>
-                    <p class="doc-note">Random Forest reaches an accuracy near 0.99, compared with 0.44 for a baseline that predicts Adelie for all rows. The values change with the seed.</p>
+                    <p class="doc-note">Random Forest reaches an accuracy near 0.99, compared with 0.43 for a baseline that predicts Adelie for all rows. The values change with the seed.</p>
 
                     <h4>5. Predict on new rows</h4>
                     <p class="doc-step">Click <strong>Continue to Inference on New Data</strong>, then <strong>Use the Example Rows</strong>.</p>
@@ -177,7 +177,8 @@
                     </ul>
 
                     <h4>Data checks</h4>
-                    <p>Data checks stop a run that contains a misleading result, for example when a column is a copy of the target. The message identifies the column. The desktop build can override a check under <strong>Advanced</strong>, <strong>Data Checks</strong>, with a written reason, and the run is then recorded as less valid for conclusion making.</p>
+                    <p>Data checks stop a run with a recognized blocking problem, such as a feature that is a copy of the target. The message identifies the column. The desktop build can override a check under <strong>Advanced</strong>, <strong>Data Checks</strong>, with a written reason, and the run is then recorded as less valid for conclusion making.</p>
+                    <p>Other checks display a warning and do not stop the run. One warning appears when the test R² is 0.95 or more, or the test accuracy is 0.99 or more. Such a score is uncommon for measured data, and the warning lists the columns and the split as items to check. A good model can also produce the score. A second warning appears when a column looks like the site or sample name of repeated rows, and the warning names the <strong>Group Column</strong> under <strong>Train/Test Split</strong>.</p>
                 </div>
             </details>
         </div>
@@ -206,7 +207,7 @@
                 <div class="doc-tip-item">
                     <div>
                         <strong>Features and targets</strong>
-                        <p>Features are the input columns, such as geochemical or environmental measurements. The target is the column to predict, such as species or concentration. Regression accepts more than one target column, as in <code>C-D</code>. Each target gets its own predictions and scores.</p>
+                        <p>Features are the input columns, such as geochemical or environmental measurements. The target is the column to predict, such as species or concentration. Of the 33 regression models, 21 accept more than one target column, as in <code>C-D</code>, and each target gets its own predictions and scores. The other 12 regression models and the classification models take one target column, and a run with more is refused with a message.</p>
                     </div>
                 </div>
                 <div class="doc-tip-item">
@@ -253,7 +254,7 @@
                     </tr>
                     <tr>
                         <td>Reports</td>
-                        <td>R&sup2;, MSE, RMSE, MAE, plus predicted-vs-actual and residual plots</td>
+                        <td>R&sup2;, RMSE, MAE, plus predicted-vs-actual and residual plots</td>
                         <td>Accuracy, precision, recall, F1, plus ROC curves and confusion matrix</td>
                         <td>Silhouette, Calinski-Harabasz, Davies-Bouldin, plus clusters on PCA axes and in CSV</td>
                     </tr>
@@ -333,7 +334,7 @@
                     <h3>Advanced Options</h3>
                 </summary>
                 <div class="doc-section-body">
-            <p class="doc-intro-text">Advanced mode adds cross-validation, feature selection, outlier handling, and SHAP, and all of these options increase run time.</p>
+            <p class="doc-intro-text">Advanced mode adds cross-validation, feature selection, and outlier handling, and these options increase run time. Simple runs of supported models also draw a SHAP summary.</p>
             
             <div class="doc-advanced-features">
                 <div class="doc-feature-card">
@@ -463,7 +464,7 @@
                     </div>
                     <div class="doc-method-card">
                         <strong>Bayesian Optimization</strong>
-                        <p>Selects the next combination from a probabilistic model of the earlier scores and usually needs fewer fits than grid search. Requires an extra dependency.</p>
+                        <p>Selects the next combination from a probabilistic model of the earlier scores and usually needs fewer fits than grid search. Uses scikit-optimize, which is in <code>requirements.txt</code>.</p>
                     </div>
                 </div>
                 <div class="doc-warning-box">
@@ -650,7 +651,7 @@
                             <div class="cleaning-scope-checkboxes" style="display: flex; flex-wrap: nowrap; gap: 10px; align-items: center; margin-bottom: 8px; font-size: 0.82rem; white-space: nowrap;">
                                 <label style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="missScopeInd"> Features</label>
                                 <label id="missScopeTgtLabel" style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="missScopeTgt"> Targets</label>
-                                <label style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="missScopeAll"> All numeric</label>
+                                <label style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="missScopeAll"> All columns of the file</label>
                             </div>
                             <select name="dropMissing" id="dropMissing" class="sr-only" aria-hidden="true" tabindex="-1">
                                 <option value="none">Don't apply</option>
@@ -782,7 +783,7 @@
                             </div>
                         </div>
                         <div class="scaling-container">
-                            <label for="groupSplitColumn" data-help="Use this field when several rows come from one site, well or sample. All rows of one group go to the same side of the split, so repeated measurements do not raise the test score.">Group Column (optional)</label>
+                            <label for="groupSplitColumn" data-help="The column that names the site, well or sample of a row. The rows of one group go to the same side of the split.">Group Column (optional)</label>
                             <input type="text" id="groupSplitColumn" name="groupSplitColumn" placeholder="Ex: B" maxlength="3" autocomplete="off">
                         </div>
                         <p class="field-note">Type the column letter of the site or sample id. Leave the field empty for a random split.</p>
@@ -912,7 +913,7 @@
                         <option value="GradientBoosting_classifier">Gradient Boosting Classifier</option>
                         <option value="KNeighbors_classifier">K-Neighbors Classifier</option>
                     </optgroup>
-                    <optgroup label="Multi-Output Models (Multiple Targets)">
+                    <optgroup label="Naive Bayes Models">
                         <option value="GaussianNB_classifier">Gaussian Naive Bayes</option>
                         <option value="BernoulliNB_classifier">Bernoulli Naive Bayes</option>
                         <option value="CategoricalNB_classifier">Categorical Naive Bayes</option>
@@ -1015,7 +1016,7 @@
                         <option value="GradientBoosting_classifier">Gradient Boosting Classifier</option>
                         <option value="KNeighbors_classifier">K-Neighbors Classifier</option>
                     </optgroup>
-                    <optgroup label="Multi-Output Models (Multiple Targets)">
+                    <optgroup label="Naive Bayes Models">
                         <option value="GaussianNB_classifier">Gaussian Naive Bayes</option>
                         <option value="BernoulliNB_classifier">Bernoulli Naive Bayes</option>
                         <option value="CategoricalNB_classifier">Categorical Naive Bayes</option>
@@ -1118,7 +1119,7 @@
                         <option value="GradientBoosting_classifier">Gradient Boosting Classifier</option>
                         <option value="KNeighbors_classifier">K-Neighbors Classifier</option>
                     </optgroup>
-                    <optgroup label="Multi-Output Models (Multiple Targets)">
+                    <optgroup label="Naive Bayes Models">
                         <option value="GaussianNB_classifier">Gaussian Naive Bayes</option>
                         <option value="BernoulliNB_classifier">Bernoulli Naive Bayes</option>
                         <option value="CategoricalNB_classifier">Categorical Naive Bayes</option>
@@ -1240,7 +1241,7 @@
                             <option value="GradientBoosting_classifier">Gradient Boosting Classifier</option>
                             <option value="KNeighbors_classifier">K-Neighbors Classifier</option>
                         </optgroup>
-                        <optgroup label="Multi-Output Models (Multiple Targets)">
+                        <optgroup label="Naive Bayes Models">
                             <option value="GaussianNB_classifier">Gaussian Naive Bayes</option>
                             <option value="BernoulliNB_classifier">Bernoulli Naive Bayes</option>
                             <option value="CategoricalNB_classifier">Categorical Naive Bayes</option>
@@ -1270,7 +1271,7 @@
             <!-- Regression Hyperparameters -->
             <div id="ridgeFields" class="hidden">
                 <label for="RidgeAlpha">Alpha - regularization strength (float >=0):</label>
-                <input type="number" value=1.0 placeholder=1 min=0 id="RidgeAlpha" name="alpha">
+                <input type="number" step="any" value=1.0 placeholder=1 min=0 id="RidgeAlpha" name="alpha">
                 
 
                 <div class="nonreqHyperparams">
@@ -1289,12 +1290,6 @@
                             <option value="false">False</option>
                         </select>
 
-                        <label for="RidgeNormalize">Normalize:</label>
-                        <select name="RidgeNormalize" id="RidgeNormalize">
-                            <option value="false">False</option>
-                            <option value="true">True</option>
-                        </select>
-                        <br>
                         <label for="RidgeCopyX">Copy X:</label>
                         <select name="RidgeCopyX" id="RidgeCopyX">
                             <option value="true">True</option>
@@ -1335,7 +1330,7 @@
             
             <div id="lassoFields" class="hidden">
                 <label for="LassoAlpha">Alpha - regularization strength (float >=0):</label>
-                <input type="number" value=1 min=0 placeholder=1 id="LassoAlpha" name="alpha" >
+                <input type="number" step="any" value=1 min=0 placeholder=1 id="LassoAlpha" name="alpha" >
                 
                 <div class="nonreqHyperparams">
                     <div><br></div>
@@ -1429,12 +1424,6 @@
                             <option value="saga">saga</option>
                         </select>
                         <div><br></div>
-                        <label for="LogisticMultiClass">Multi Class:</label>
-                        <select name="LogisticMultiClass" id="LogisticMultiClass">
-                            <option value="auto">auto</option>
-                            <option value="ovr">ovr</option>
-                            <option value="multinomial">multinomial</option>
-                        </select>
                         <label for="LogisticWarmStart">Warm Start:</label>
                         <select name="LogisticWarmStart" id="LogisticWarmStart">
                             <option value="false">False</option>
@@ -1487,7 +1476,7 @@
 
             <div id="elasticNetFields" class="hidden">
                 <label for="ENAlpha">Alpha - regularization strength (float >=0):</label>
-                <input type="number" value=1 placeholder=1 min=0 id="ENAlpha" name="alpha" >
+                <input type="number" step="any" value=1 placeholder=1 min=0 id="ENAlpha" name="alpha" >
                 <div><br></div>
                 <label for="l1_ratio">l1 Ratio - ratio between lasso and ridge penalties <br>      (float [0.0, 1.0]):</label>
                 <input type="number" value=.5 placeholder=.5 min="0.0000001" step="any" max=1 id="l1_ratio" name="l1_ratio">
@@ -1531,17 +1520,6 @@
                             <option value="true">True</option>
                             <option value="false">False</option>
                         </select>
-                        <label for="SVMprobability">Probability:</label>
-                        <select name="SVMprobability" id="SVMprobability">
-                            <option value="false">False</option>
-                            <option value="true">True</option>
-                        </select>
-                        <br>
-                        <label for="SVMBreakTies">Break Ties:</label>
-                        <select name="SVMBreakTies" id="SVMBreakTies">
-                            <option value="false">False</option>
-                            <option value="true">True</option>
-                        </select>
                         <label for="SVMverbose">Verbose:</label>
                         <select name="SVMverbose" id="SVMverbose">
                             <option value="false">False</option>
@@ -1557,17 +1535,8 @@
                         <label for="SVMCacheSize">Cache Size (float):</label>
                         <input type="number" step="any" value=200 placeholder=200 id="SVMCacheSize" name="SVMCacheSize">
                         <div><br></div>
-                        <label for="SVMClassWeight">Class Weight (enter a dictionary or 'balanced')</label>
-                        <input type="text" id="SVMClassWeight" name="SVMClassWeight">
-                        <div><br></div>
                         <label for="SVMmaxIter">Max Iterations (int):</label>
                         <input type="number" step=1 value=-1 placeholder=-1 id="SVMmaxIter" name="SVMmaxIter">
-                        <div><br></div>
-                        <label for="SVMdecisionFunctionShape">Decision Function Shape:</label>
-                        <select name="SVMdecisionFunctionShape" id="SVMdecisionFunctionShape">
-                            <option value="ovr">ovr</option>
-                            <option value="ovo">ovo</option>
-                        </select>
                         <div><br></div>
                         <!-- <label for="SVMrandomState">Random State (an integer or leave blank for None):</label>
                         <input type="number" step=1 id="SVMrandomState" name="SVMrandomState">
@@ -1651,7 +1620,7 @@
                 <input type="number" step=1 value=1000 placeholder=1000 id="PercMax_iter" name="max_iter">
                 <div><br></div>
                 <label for="eta0">eta0 - learning rate (float):</label>
-                <input type="number" value=1 placeholder="1" id="eta0" name="eta0">
+                <input type="number" step="any" min="0" value=1 placeholder="1" id="eta0" name="eta0">
 
                 <div class="nonreqHyperparams">
                     <div><br></div>
@@ -1988,12 +1957,6 @@
                             <option value="saga">saga</option>
                         </select>
                         <div><br></div>
-                        <label for="Class_LogisticMultiClass">Multi Class:</label>
-                        <select name="Class_LogisticMultiClass" id="Class_LogisticMultiClass">
-                            <option value="auto">auto</option>
-                            <option value="ovr">ovr</option>
-                            <option value="multinomial">multinomial</option>
-                        </select>
                         <label for="Class_LogisticWarmStart">Warm Start:</label>
                         <select name="Class_LogisticWarmStart" id="Class_LogisticWarmStart">
                             <option value="false">False</option>
@@ -2618,7 +2581,7 @@
                                         <option value="GradientBoosting_classifier">Gradient Boosting Classifier</option>
                                         <option value="KNeighbors_classifier">K-Neighbors Classifier</option>
                                     </optgroup>
-                                    <optgroup label="Multi-Output Models (Multiple Targets)">
+                                    <optgroup label="Naive Bayes Models">
                                         <option value="GaussianNB_classifier">Gaussian Naive Bayes</option>
                                         <option value="BernoulliNB_classifier">Bernoulli Naive Bayes</option>
                                         <option value="CategoricalNB_classifier">Categorical Naive Bayes</option>
@@ -2648,11 +2611,29 @@
                                 
                                 <!-- Hyperparameter blocks are mirrored in #advancedOptimization (legacy panel) for cloning; active advanced run uses this section + #advancedOptimizationForm / #advancedOptimizationSubmitButton -->
                                 
+                            <!-- Settings drawn from the estimator's own parameter list (static/js/modeling.js) -->
+                            <div id="advancedEstimatorFields" class="hidden"></div>
+
+                            <!-- Linear Hyperparameters -->
+                            <div id="advancedLinearFields" class="hidden">
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Linear fits ordinary least squares with no penalty. The standard scaler centers the target, and the intercept setting then leaves the fit unchanged.</p>
+                                <label for="advancedLinearFitIntercept">Fit Intercept:</label>
+                                <select name="advancedLinearFitIntercept" id="advancedLinearFitIntercept">
+                                    <option value="true">True</option>
+                                    <option value="false">False</option>
+                                </select>
+                                <label for="advancedLinearPositive">Positive:</label>
+                                <select name="advancedLinearPositive" id="advancedLinearPositive">
+                                    <option value="false">False</option>
+                                    <option value="true">True</option>
+                                </select>
+                            </div>
+
                             <!-- Ridge Hyperparameters -->
                             <div id="advancedRidgeFields" class="hidden">
                                 <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Ridge adds an L2 penalty. Alpha scales the penalty.</p>
                                 <label for="advancedRidgeAlpha">Alpha - regularization strength (float >=0):</label>
-                                <input type="number" value=1.0 placeholder=1 min=0 id="advancedRidgeAlpha" name="advancedRidgeAlpha">
+                                <input type="number" step="any" value=1.0 placeholder=1 min=0 id="advancedRidgeAlpha" name="advancedRidgeAlpha">
                                 <div class="nonreqHyperparams">
                                     <div><br></div>
                                     <div class="toggle-container">
@@ -2668,12 +2649,6 @@
                                             <option value="true">True</option>
                                             <option value="false">False</option>
                                         </select>
-                                        <label for="advancedRidgeNormalize">Normalize:</label>
-                                        <select name="advancedRidgeNormalize" id="advancedRidgeNormalize">
-                                            <option value="false">False</option>
-                                            <option value="true">True</option>
-                                        </select>
-                                        <br>
                                         <label for="advancedRidgeCopyX">Copy X:</label>
                                         <select name="advancedRidgeCopyX" id="advancedRidgeCopyX">
                                             <option value="true">True</option>
@@ -2710,7 +2685,7 @@
                             <div id="advancedLassoFields" class="hidden">
                                 <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Lasso adds an L1 penalty, which can set coefficients to zero.</p>
                                 <label for="advancedLassoAlpha">Alpha - regularization strength (float >=0):</label>
-                                <input type="number" value=1 min=0 placeholder=1 id="advancedLassoAlpha" name="advancedLassoAlpha">
+                                <input type="number" step="any" value=1 min=0 placeholder=1 id="advancedLassoAlpha" name="advancedLassoAlpha">
                                 <div class="nonreqHyperparams">
                                     <div><br></div>
                                     <div class="toggle-container">
@@ -2793,12 +2768,6 @@
                                             <option value="saga">saga</option>
                                         </select>
                                         <div><br></div>
-                                        <label for="advancedLogisticMultiClass">Multi Class:</label>
-                                        <select name="advancedLogisticMultiClass" id="advancedLogisticMultiClass">
-                                            <option value="auto">auto</option>
-                                            <option value="ovr">ovr</option>
-                                            <option value="multinomial">multinomial</option>
-                                        </select>
                                         <label for="advancedLogisticWarmStart">Warm Start:</label>
                                         <select name="advancedLogisticWarmStart" id="advancedLogisticWarmStart">
                                             <option value="false">False</option>
@@ -2878,17 +2847,6 @@
                                             <option value="true">True</option>
                                             <option value="false">False</option>
                                         </select>
-                                        <label for="advancedSVMprobability">Probability:</label>
-                                        <select name="advancedSVMprobability" id="advancedSVMprobability">
-                                            <option value="false">False</option>
-                                            <option value="true">True</option>
-                                        </select>
-                                        <br>
-                                        <label for="advancedSVMBreakTies">Break Ties:</label>
-                                        <select name="advancedSVMBreakTies" id="advancedSVMBreakTies">
-                                            <option value="false">False</option>
-                                            <option value="true">True</option>
-                                        </select>
                                         <label for="advancedSVMverbose">Verbose:</label>
                                         <select name="advancedSVMverbose" id="advancedSVMverbose">
                                             <option value="false">False</option>
@@ -2904,17 +2862,9 @@
                                         <label for="advancedSVMCacheSize">Cache Size (float):</label>
                                         <input type="number" step="any" value=200 placeholder=200 id="advancedSVMCacheSize" name="advancedSVMCacheSize">
                                         <div><br></div>
-                                        <label for="advancedSVMClassWeight">Class Weight (enter a dictionary or 'balanced')</label>
-                                        <input type="text" id="advancedSVMClassWeight" name="advancedSVMClassWeight">
-                                        <div><br></div>
                                         <label for="advancedSVMmaxIter">Max Iterations (int):</label>
                                         <input type="number" step=1 value=-1 placeholder=-1 id="advancedSVMmaxIter" name="advancedSVMmaxIter">
                                         <div><br></div>
-                                        <label for="advancedSVMdecisionFunctionShape">Decision Function Shape:</label>
-                                        <select name="advancedSVMdecisionFunctionShape" id="advancedSVMdecisionFunctionShape">
-                                            <option value="ovr">ovr</option>
-                                            <option value="ovo">ovo</option>
-                                        </select>
                                     </div>
                                 </div>
                             </div>
@@ -3274,12 +3224,6 @@
                                             <option value="saga">saga</option>
                                         </select>
                                         <div><br></div>
-                                        <label for="advancedClass_LogisticMultiClass">Multi Class:</label>
-                                        <select name="advancedClass_LogisticMultiClass" id="advancedClass_LogisticMultiClass">
-                                            <option value="auto">auto</option>
-                                            <option value="ovr">ovr</option>
-                                            <option value="multinomial">multinomial</option>
-                                        </select>
                                         <label for="advancedClass_LogisticWarmStart">Warm Start:</label>
                                         <select name="advancedClass_LogisticWarmStart" id="advancedClass_LogisticWarmStart">
                                             <option value="false">False</option>
@@ -4217,8 +4161,6 @@
                                             <option value="true">True</option>
                                         </select>
                                         <div><br></div>
-                                        <label for="PassiveAggressiveNJobs">N Jobs (int or None):</label>
-                                        <input type="number" step=1 id="PassiveAggressiveNJobs" name="PassiveAggressiveNJobs">
                                     </div>
                                 </div>
                             </div>
@@ -5752,7 +5694,7 @@
 
                                 <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: #000000;">Train/Test Split</h4>
                                                                 <div class="scaling-container">
-                                    <label for="advancedSplitMethod" data-help="A random split leaks when rows are ordered in time or when several rows come from one site or sample.">Split Method</label>
+                                    <label for="advancedSplitMethod" data-help="A grouped or time-ordered split fits rows that share a site or sample, or that are ordered in time.">Split Method</label>
                                     <select name="advancedSplitMethod" id="advancedSplitMethod">
                                         <option value="random">Random</option>
                                         <option value="time">Time-ordered holdout</option>
@@ -5764,7 +5706,7 @@
                                     <input type="text" id="advancedSplitColumn" name="advancedSplitColumn" placeholder="Ex: A">
                                 </div>
 
-                                <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: #000000;"><span data-help="Before training, the columns are checked for a feature that duplicates the target, constant or identifier columns, heavy missingness, duplicate rows, class imbalance, and too few rows for the requested split. A blocking finding stops the run.">Data Checks</span></h4>
+                                <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: #000000;"><span data-help="Before training, the columns are checked for a feature that duplicates the target, constant or identifier columns, heavy missingness, duplicate rows, class imbalance, numbers stored as text, and too few rows for the requested split. A blocking finding stops the run. After training, the scores are checked for a near-perfect value and for a large difference between training rows and test rows.">Data Checks</span></h4>
                                 {% if allow_unsafe_override %}
                                 <div class="scaling-container">
                                     <label for="advancedAllowUnsafe">Run Despite Blocking Findings</label>
@@ -5971,7 +5913,7 @@
                                         <option value="GradientBoosting_classifier">Gradient Boosting Classifier</option>
                                         <option value="KNeighbors_classifier">K-Neighbors Classifier</option>
                                     </optgroup>
-                                    <optgroup label="Multi-Output Models (Multiple Targets)">
+                                    <optgroup label="Naive Bayes Models">
                                         <option value="GaussianNB_classifier">Gaussian Naive Bayes</option>
                                         <option value="BernoulliNB_classifier">Bernoulli Naive Bayes</option>
                                         <option value="CategoricalNB_classifier">Categorical Naive Bayes</option>
@@ -6080,7 +6022,7 @@
     <div id="resetPopup" class="popup-container">
         <div class="popup-box">
             <h2>Restart and discard the session?</h2>
-            <p>Restart clears the uploaded data and every result.</p>
+            <p>Restart clears the uploaded data and every result. A run in progress is stopped.</p>
             <button onclick="closeResetPopup()">Cancel</button> 
             &nbsp; &nbsp;
             <button class='orangebutton' onclick="fileUploadPage()">Restart</button> 

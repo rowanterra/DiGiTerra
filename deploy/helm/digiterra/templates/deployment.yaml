@@ -34,6 +34,8 @@ spec:
               value: {{ .Values.env.DIGITERRA_TRUSTED_PROXIES | quote }}
             - name: DIGITERRA_AUTH_HEADER
               value: {{ .Values.env.DIGITERRA_AUTH_HEADER | quote }}
+            - name: DIGITERRA_ALLOWED_HOSTS
+              value: {{ .Values.env.DIGITERRA_ALLOWED_HOSTS | quote }}
             - name: DIGITERRA_HOST
               value: {{ .Values.env.DIGITERRA_HOST | quote }}
             - name: DIGITERRA_PORT

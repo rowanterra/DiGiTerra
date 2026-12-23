@@ -252,11 +252,19 @@ def test_the_comparison_receives_the_target_scaling_of_the_run(client, monkeypat
 
 def test_a_text_feature_column_that_the_model_does_not_read_is_named(client):
     df = _linear(200)
-    df["b"] = df["b"].round(3).astype(str)
-    df.loc[0, "b"] = "<5x"
+    numbers_as_text = df.copy()
+    numbers_as_text["b"] = numbers_as_text["b"].round(3).astype(str)
+    numbers_as_text.loc[0, "b"] = "<5x"
+    df["b"] = [f"site {n % 7}" for n in range(len(df))]
     res = _run(client, df, [0, 1, 2], [3], "Linear")
     finding = next(f for f in res["data_checks"]["warnings"] if f["code"] == "text_feature_left_out")
     assert finding["columns"] == ["b"]
+    # A text column that is numbers with one other cell stops the run, with the cell named.
+    stopped = _run(client, numbers_as_text, [0, 1, 2], [3], "Linear", expect_error=True)
+    assert (
+        "199 numbers and 1 cell that is not a number or a detection limit that DiGiTerra knows, such as <5x"
+        in stopped["error"]
+    )
 
 
 # --- the detection-limit rule goes with Model Preprocessing ------------------------

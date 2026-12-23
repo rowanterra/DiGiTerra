@@ -1,5 +1,7 @@
 """User visualizations, download, and additional info."""
 
+import io
+import re
 import uuid
 import zipfile
 
@@ -10,16 +12,26 @@ from werkzeug.utils import secure_filename
 from core.constants import HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND
 from core.helpers import ensure_user_vis_dir
 from core.state import get_session_storage
-from python_scripts.helpers import _as_text_cell
+from python_scripts.helpers import _as_text_cell, text_cells_as_text
 
 bp = Blueprint("assets", __name__)
 logger = __import__("logging").getLogger(__name__)
+
+
+def _is_stale(vis_dir, filename: str) -> bool:
+    """True for a file of an earlier run that could not be deleted when a later run finished."""
+    from python_scripts.config import stale_outputs
+
+    names = stale_outputs(vis_dir)
+    return bool(names) and str(filename).replace("\\", "/").lstrip("/") in names
 
 
 @bp.route("/user-visualizations/<path:filename>")
 def user_visualizations(filename):
     """Serve user-generated visualization files."""
     vis_dir = ensure_user_vis_dir()
+    if _is_stale(vis_dir, filename):
+        return jsonify({"error": "File not found."}), HTTP_NOT_FOUND
     response = send_from_directory(str(vis_dir), filename)
     if response.status_code == 200:
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
@@ -37,33 +49,48 @@ def download_visualization(filename):
         file_path.relative_to(base_resolved)
     except ValueError:
         return jsonify({"error": "File not found."}), HTTP_NOT_FOUND
-    if not file_path.is_file():
+    if not file_path.is_file() or _is_stale(vis_dir, file_path.relative_to(base_resolved).as_posix()):
         return jsonify({"error": "File not found."}), HTTP_NOT_FOUND
     requested_name = request.args.get("download_name", filename)
     download_name = secure_filename(requested_name) or filename
     return send_file(file_path, as_attachment=True, download_name=download_name)
 
 
+_PREDICTION_COPY = re.compile(r"^predictions_[0-9a-f]{16}\.csv$")
+
+
 @bp.route("/download/predictions.xlsx")
 def download_predictions_xlsx():
-    """Write this session's predictions.csv as a workbook and serve the workbook.
+    """Serve the predictions of this session as a workbook.
 
-    The CSV is converted with openpyxl on each request, so the workbook is
-    current with the last inference run. 404 when no predictions.csv exists.
+    `file` names the copy of one response (`results_file` of /predict), so the workbook
+    has the rows of that response after a later prediction. Without `file` the workbook
+    has the newest prediction of the session. The workbook is built in memory for each
+    request, so two requests do not write one file. 404 when the CSV does not exist.
     """
     vis_dir = ensure_user_vis_dir()
-    csv_path = vis_dir / "predictions.csv"
-    if not csv_path.is_file():
-        return jsonify({"error": "No predictions have been written for this session."}), HTTP_NOT_FOUND
-    xlsx_path = vis_dir / "predictions.xlsx"
+    requested = request.args.get("file", "")
+    if requested and not _PREDICTION_COPY.match(requested):
+        return jsonify({"error": "File not found."}), HTTP_NOT_FOUND
+    csv_path = vis_dir / (requested or "predictions.csv")
+    if not csv_path.is_file() or _is_stale(vis_dir, csv_path.name):
+        message = "File not found." if requested else "No predictions have been written for this session."
+        return jsonify({"error": message}), HTTP_NOT_FOUND
+    buffer = io.BytesIO()
     try:
         frame = pd.read_csv(csv_path)
-        with pd.ExcelWriter(xlsx_path, engine="openpyxl") as writer:
-            frame.to_excel(writer, sheet_name="Predictions", index=False)
+        with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+            text_cells_as_text(frame).to_excel(writer, sheet_name="Predictions", index=False)
     except Exception as e:
         logger.error("Error writing predictions workbook: %s", str(e))
         return jsonify({"error": "The predictions workbook could not be written."}), HTTP_INTERNAL_SERVER_ERROR
-    return send_file(xlsx_path, as_attachment=True, download_name="predictions.xlsx")
+    buffer.seek(0)
+    return send_file(
+        buffer,
+        as_attachment=True,
+        download_name="predictions.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
 
 
 @bp.route("/downloadAdditionalInfo", methods=["POST"])
@@ -89,7 +116,7 @@ def download_additional_info():
         filename = f"additional_info_{uuid.uuid4().hex[:8]}.xlsx"
         file_path = ensure_user_vis_dir() / filename
         with pd.ExcelWriter(file_path, engine="openpyxl") as writer:
-            df.to_excel(writer, sheet_name=sheet_name, index=False)
+            text_cells_as_text(df).to_excel(writer, sheet_name=sheet_name, index=False)
         return jsonify({"filename": filename})
     except Exception as e:
         logger.error("Error generating additional info Excel: %s", str(e))
@@ -112,6 +139,14 @@ def export_bundle():
         return jsonify({"error": "The bundle could not be written."}), HTTP_INTERNAL_SERVER_ERROR
     model_name = secure_filename(str(store.get("model_name") or "model")) or "model"
     return send_file(path, as_attachment=True, download_name=f"digiterra_{model_name}_bundle.zip")
+
+
+@bp.route("/import-bundle", methods=["GET"])
+def import_bundle_allowed():
+    """Whether this deployment accepts a bundle, so the page can show or hide the form."""
+    from python_scripts.reporting.bundle import import_allowed
+
+    return jsonify({"allowed": bool(import_allowed())})
 
 
 @bp.route("/import-bundle", methods=["POST"])
@@ -153,6 +188,17 @@ def import_bundle():
         store[key] = objects.get(key)
     store["model_name"] = (manifest.get("model") or {}).get("name")
     store["imported_manifest"] = manifest
+    # The files of the earlier run describe another model. The page drew the plots of
+    # that run beside the loaded model's predictions, and an export wrote the earlier
+    # run's record around the loaded model. The folder now has the loaded model's record.
+    from python_scripts import config as _config
+    from python_scripts.reporting.bundle import MODEL_BOUND_FILES, write_run_record
+
+    _config.remove_run_outputs(vis_dir, also=MODEL_BOUND_FILES)
+    write_run_record(vis_dir, manifest)
+    # The session and the folder take the run name of the loaded record, so the three agree.
+    store["run_id"] = manifest.get("run_id")
+    _config.write_run_id(vis_dir, manifest.get("run_id"))
     drift = package_drift(manifest)
     return jsonify(
         {

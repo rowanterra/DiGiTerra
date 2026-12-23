@@ -40,7 +40,7 @@ import pandas as pd  # noqa: E402
 
 from core.helpers import normalize_predict_preprocess_mode, read_table_bounded  # noqa: E402
 from python_scripts import config  # noqa: E402
-from python_scripts.helpers import prediction, preprocess_data  # noqa: E402
+from python_scripts.helpers import prediction, preprocess_data, text_cells_as_text  # noqa: E402
 from python_scripts.reporting.bundle import load_bundle, package_drift, read_manifest  # noqa: E402
 
 
@@ -50,6 +50,12 @@ def score(bundle_path: str, rows_path: str, trust_unsigned: bool = False) -> pd.
     if drift:
         print(f"note: installed versions differ from the bundle for {', '.join(drift)}", file=sys.stderr)
     data = read_table_bounded(rows_path, max_cells=0, max_frame_mb=0)
+    # Cells such as "#DIV/0!" or "--" in a column of numbers are read as blanks, as in the app.
+    from python_scripts.preprocessing.missing_codes import blank_missing_codes, describe_missing_codes
+
+    data, missing_codes = blank_missing_codes(data)
+    if missing_codes:
+        print(f"note: {describe_missing_codes(missing_codes)}", file=sys.stderr)
     cfg = objects.get("inference_config") or {}
     # Cells such as "<0.5" in the feature columns follow the rule of the training file.
     limit_rule = cfg.get("detection_limit_rule")
@@ -88,6 +94,12 @@ def score(bundle_path: str, rows_path: str, trust_unsigned: bool = False) -> pd.
     targets = objects.get("predictor_names")
     if targets is not None and hasattr(targets, "tolist"):
         targets = targets.tolist()
+    if objects.get("model_type") == "cluster":
+        from python_scripts.helpers import no_predict_step_message
+
+        refusal = no_predict_step_message(objects["model"])
+        if refusal:
+            raise SystemExit(refusal)
     # prediction() writes predictions.csv into the session output directory.
     out_dir = config.VIS_DIR.current()
     prediction(
@@ -117,7 +129,7 @@ def main() -> int:
         print(json.dumps(read_manifest(args.bundle), indent=2))
         return 0
     frame = score(args.bundle, args.rows, trust_unsigned=args.trust_unsigned)
-    frame.to_csv(args.out, index=False)
+    text_cells_as_text(frame).to_csv(args.out, index=False)
     print(f"wrote {len(frame)} rows to {args.out}")
     return 0
 

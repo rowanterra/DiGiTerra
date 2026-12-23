@@ -122,3 +122,74 @@ def test_the_backend_follows_the_profile(monkeypatch):
     monkeypatch.setenv("DIGITERRA_SESSION_BACKEND", "memory")
     assert session_store.backend_name() == "memory"
     session_store.reset_backend()
+
+
+def test_a_save_that_stops_at_any_step_leaves_the_earlier_save_whole(disk, monkeypatch):
+    """A full disk or a stopped process during a save. The reader gets the earlier save.
+
+    The record was written first, so a failure after it left new settings with the
+    earlier table.
+    """
+    disk = session_store.backend()
+    sid = uuid.uuid4().hex
+    first = pd.DataFrame({"a": [1.0, 2.0, 3.0]})
+    disk.save(sid, {"data": first, "filename": "first.csv", "step": 1})
+
+    second = pd.DataFrame({"b": [9.0, 8.0]})
+    real = session_store.DiskBackend._write_atomic
+    for fail_at in range(1, 4):
+        calls = {"n": 0}
+
+        def failing(path, write, fail_at=fail_at, calls=calls):
+            calls["n"] += 1
+            if calls["n"] == fail_at:
+                raise OSError(28, "No space left on device")
+            return real(path, write)
+
+        monkeypatch.setattr(disk, "_write_atomic", failing)
+        try:
+            disk.save(sid, {"data": second, "filename": "second.csv", "step": 2})
+            reached = False
+        except OSError:
+            reached = True
+        monkeypatch.setattr(disk, "_write_atomic", real)
+        loaded = disk.load(sid)
+        if reached:
+            assert loaded["filename"] == "first.csv", fail_at
+            assert loaded["step"] == 1
+            pd.testing.assert_frame_equal(loaded["data"], first)
+
+    disk.save(sid, {"data": second, "filename": "second.csv", "step": 2})
+    loaded = disk.load(sid)
+    assert loaded["filename"] == "second.csv"
+    pd.testing.assert_frame_equal(loaded["data"], second)
+
+
+def test_the_memory_backend_returns_the_mapping_it_was_given():
+    memory = session_store.MemoryBackend()
+    memory.save("abc", {"step": 1})
+    assert memory.load("abc") == {"step": 1}
+    assert memory.load("missing") is None
+
+
+def test_a_reader_between_the_file_writes_of_a_save_gets_one_whole_save(tmp_path):
+    """A reader after the record and before the table got the new record with the old table."""
+    import pandas as pd
+
+    from core.session_store import DiskBackend
+
+    store = DiskBackend(tmp_path)
+    sid = "a" * 32
+    store.save(sid, {"epoch": 1, "data": pd.DataFrame({"epoch": [1]})})
+    original = store._write_atomic
+    seen = []
+
+    def read_after_each_write(path, write):
+        original(path, write)
+        got = store.load(sid)
+        seen.append((got["epoch"], int(got["data"]["epoch"].iloc[0])))
+
+    store._write_atomic = read_after_each_write
+    store.save(sid, {"epoch": 2, "data": pd.DataFrame({"epoch": [2]})})
+    assert len(seen) >= 2
+    assert set(seen) <= {(1, 1), (2, 2)} and seen[-1] == (2, 2)

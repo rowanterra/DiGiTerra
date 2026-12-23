@@ -20,11 +20,11 @@
   const HELP = {
     modeGroup: 'Guided uses default settings. Full shows additional model and preprocessing options in the same four steps. The choice is stored in this browser.',
     file: 'A table with one header row. CSV, tab-separated text (.tsv), delimited text (.txt), Excel (.xlsx, .xlsm) and Parquet are read. Nothing is sent anywhere except this server.',
-    detectionLimitRule: 'A laboratory reports a value below its detection limit as text, such as <0.5. Each such value is replaced with a number by this rule, so the column stays numeric. New rows at prediction follow the same rule.',
-    target: 'The column the model predicts. A text column or a number with few distinct values is treated as a class. Other numbers are treated as a quantity to regress.',
+    detectionLimitRule: 'A laboratory reports a value below its detection limit as text, such as <0.5. The rule replaces these values with a number, so the column stays numeric. With Do not replace, the column is read as text. New rows at prediction follow the same rule.',
+    target: 'The column to predict. The page proposes classification for a text column or a number with few distinct values, and regression for other numbers.',
     predictors: 'Columns used as model inputs. All columns except the target are used unless changed here. Identifier columns and anything that leaks the target should be removed.',
     task: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The page proposes a task from the target column, and a different task can be selected.',
-    model: 'The estimator to fit, from scikit-learn. The Guided default is a random forest, which needs little tuning.',
+    model: 'The estimator to fit, from scikit-learn. The Guided default is a random forest for regression and classification and k-means for clustering.',
     hyperTable: 'The parameters of the chosen estimator, as defined in scikit-learn. A blank field keeps the scikit-learn default shown in the table, and a blank random_state takes the run seed. A typed value is passed to the estimator and recorded in the run manifest.',
     splitMethod: 'How rows are divided into training and test halves. Random is the usual choice. Time-ordered keeps the latest rows for the test. Grouped keeps every row of a group on one side, for data where several rows come from one site or sample.',
     splitColumn: 'The column used for a time-ordered or grouped split. Not used by the random split.',
@@ -34,7 +34,7 @@
     scaler: 'Rescales the features before fitting. Tree models do not need scaling, and distance and linear models often do. Standard centers to mean zero and unit variance, and min-max maps to 0 to 1. Robust uses the median and quartiles, and quantile maps to a uniform distribution.',
     dropMissing: 'Rows with a blank in a modeling column are removed, or the blank is filled with the column mean, median, or mode. Fill values are computed on the training rows only.',
     zeroHandle: 'Treatment of zeros in the modeling columns, for data where zero means "not measured". The zeros are kept, the rows are removed, or the zeros are filled with the column mean or median.',
-    seed: 'The seed controls the split and the other randomized steps, and is written to the run record. A refit reproduces a result only with the same data, package versions, and processor type.',
+    seed: 'The seed controls the split and the other randomized steps, and is written to the run record. A refit reproduces a result only with the same data, package versions, and processor type. A blank field draws a random seed, and the run record states the seed.',
     sigfig: 'Decimal places shown for the metrics. The predictions file is written at full precision.',
     featureSelection: 'Keeps a subset of features before fitting: the k with the strongest univariate score, recursive elimination, or the ones a model weights. The chosen columns are named in the result.',
     featureK: 'How many features to keep when feature selection is on.',
@@ -50,12 +50,12 @@
   const MODEL_HELP = {
     classification: 'Predicts a class label from the features.',
     regression: 'Predicts a number from the features.',
-    cluster: 'Groups rows by similarity. The number of groups is a setting of the model.',
+    cluster: 'Groups rows by similarity. Some methods take the number of groups as a setting, and other methods find the number.',
   };
   const PARAM_HELP = {
-    n_estimators: 'Number of trees or rounds. More is slower and usually a little better, with diminishing returns.',
+    n_estimators: 'Number of trees or boosting rounds. More trees or rounds take longer.',
     max_depth: 'Deepest a tree may grow. Smaller values fit less closely to the training rows.',
-    n_neighbors: 'How many nearest rows vote for a prediction. Small values follow the training rows closely.',
+    n_neighbors: 'Number of nearest training rows used for a prediction. Small values follow the training rows closely.',
     weights: 'With uniform, all neighbors have one vote. With distance, nearer neighbors have more weight.',
     learning_rate: 'How much each boosting round changes the model. Smaller needs more rounds. For a neural network, the schedule of the step size: constant, invscaling, or adaptive.',
     C: 'Inverse regularization strength. Smaller values regularize more.',
@@ -68,7 +68,7 @@
     min_samples_leaf: 'Fewest rows a leaf may contain. Larger values smooth the tree.',
     min_samples_split: 'Fewest rows a node needs before it can split.',
     kernel: 'The kernel function of the support vector machine.',
-    gamma: 'Kernel width for rbf, poly and sigmoid kernels.',
+    gamma: 'Kernel coefficient for rbf, poly and sigmoid kernels. A larger value for rbf limits the influence of a training row to nearer rows.',
     solver: 'The optimization routine of the estimator.',
     penalty: 'The regularization type.',
     n_jobs: 'CPU cores to use. A blank field uses one core.',
@@ -78,7 +78,9 @@
 
   // ---- helpers
   function csrfHeaders() {
-    const m = document.cookie.match(/(?:^|;\s*)digiterra_csrf=([^;]*)/);
+    const own = location.port ? `digiterra_csrf_${location.port}` : 'digiterra_csrf';
+    const m = document.cookie.match(new RegExp(`(?:^|;\\s*)${own}=([^;]*)`))
+      || document.cookie.match(/(?:^|;\s*)digiterra_csrf=([^;]*)/);
     return m ? { 'X-DiGiTerra-CSRF': decodeURIComponent(m[1]) } : {};
   }
   async function postJSON(path, body) {
@@ -115,7 +117,21 @@
     target.classList.add('tipword');
     if (['LABEL', 'LEGEND', 'H2', 'H3', 'BUTTON'].includes(target.tagName)) target.insertAdjacentElement('afterend', wrap);
     else target.appendChild(wrap);
-    const open = () => { wrap.classList.remove('dismissed'); wrap.classList.add('open'); };
+    // A tooltip that would cross the right or lower edge of the window is moved back inside.
+    const fit = () => {
+        tip.style.transform = '';
+        const box = tip.getBoundingClientRect();
+        const at = target.getBoundingClientRect();
+        const dx = Math.min(0, window.innerWidth - 8 - box.right) + Math.max(0, 8 - box.left);
+        let dy = 0;
+        // Moved sideways onto its label, or below the lower edge: the tooltip goes under
+        // the label when there is room, otherwise above. The label stays clickable.
+        const covers = dx !== 0 && box.left + dx < at.right && box.right + dx > at.left && box.top < at.bottom && box.bottom > at.top;
+        if (covers) dy = at.bottom + 6 - box.top;
+        if (box.bottom + dy > window.innerHeight - 8) dy = at.top - 6 - box.bottom;
+        if (dx || dy) tip.style.transform = 'translate(' + dx + 'px, ' + dy + 'px)';
+    };
+    const open = () => { wrap.classList.remove('dismissed'); wrap.classList.add('open'); fit(); };
     const close = () => wrap.classList.remove('open');
     target.addEventListener('mouseenter', open);
     target.addEventListener('mouseleave', (ev) => { if (!wrap.contains(ev.relatedTarget)) close(); });
@@ -252,9 +268,20 @@
     ensureModels().then(fillModels).catch((e) => { showError('The model list could not be read. ' + e.message); $('runBtn').disabled = true; });
   });
   $('predictors').addEventListener('change', () => {
-    state.predictors = Array.from($('predictors').selectedOptions).map((o) => Number(o.value)).filter((i) => i !== state.target);
+    state.predictors = Array.from($('predictors').selectedOptions).map((o) => Number(o.value)).filter((i) => state.task === 'cluster' || i !== state.target);
   });
-  document.querySelectorAll('input[name=task]').forEach((r) => r.addEventListener('change', () => { state.task = r.value; ensureModels().then(fillModels).catch((e) => showError('The model list could not be read. ' + e.message)); }));
+  // Clustering has no target, so the column proposed as the target is a feature column
+  // that can be selected. A supervised task takes the column out of the features again.
+  function syncTargetColumnForTask() {
+    const cluster = state.task === 'cluster';
+    Array.from($('predictors').options).forEach((o) => {
+      if (Number(o.value) !== state.target) return;
+      o.disabled = !cluster;
+      o.selected = cluster;
+    });
+    state.predictors = Array.from($('predictors').selectedOptions).map((o) => Number(o.value)).filter((i) => cluster || i !== state.target);
+  }
+  document.querySelectorAll('input[name=task]').forEach((r) => r.addEventListener('change', () => { state.task = r.value; syncTargetColumnForTask(); ensureModels().then(fillModels).catch((e) => showError('The model list could not be read. ' + e.message)); }));
 
   // ---- step 3: model, hyperparameters, run
   async function ensureModels() { if (!state.models) state.models = await getJSON('/models'); }
@@ -356,20 +383,52 @@
       // The preprocess route wants a stratify column that is not the target; the
       // first predictor stands in, and the run only stratifies when asked to.
       await postJSON('/preprocess', { indicators: state.predictors, predictors: state.task === 'cluster' ? [] : [state.target], stratify: state.predictors[0] });
-      const j = await postJSON('/process', buildRequest());
+      let j;
+      try { j = await postJSON('/process', buildRequest()); } catch (first) {
+        // A run left by a reload of the page holds the session. The run is stopped and the request is sent once more.
+        const stop = await postJSON('/stop-run', {}).catch(() => ({}));
+        if (!stop.stopped) throw first;
+        j = await postJSON('/process', buildRequest());
+      }
       if (j.status === 'queued') $('progressText').textContent = j.message || 'Queued.';
       listen(j.session_id);
     } catch (e) { showError('The run did not start. ' + e.message); $('runBtn').disabled = false; }
   });
+  let runStream = null;
+  function stopRunOnLeave() {
+    if (!runStream) return;
+    // A beacon is sent even while the page unloads. A beacon has no headers, so the token goes in the form.
+    const form = new FormData();
+    form.append('csrf_token', csrfHeaders()['X-DiGiTerra-CSRF'] || '');
+    navigator.sendBeacon(API + '/stop-run', form);
+    runStream.close();
+    runStream = null;
+  }
+  window.addEventListener('pagehide', stopRunOnLeave);
+  // A click on a download link starts a navigation that does not leave the page, so the
+  // run goes on. Any other navigation away from the page (reload, Back, another address) ends the run.
+  let lastDownloadClickGuided = 0;
+  document.addEventListener('click', (event) => {
+      const link = event.target && event.target.closest ? event.target.closest('a[href]') : null;
+      if (!link) return;
+      if (link.hasAttribute('download') || /\/(download|export-bundle|user-visualizations)(\/|\?|$)/.test(link.getAttribute('href'))) {
+          lastDownloadClickGuided = Date.now();
+      }
+  }, true);
+  window.addEventListener('beforeunload', () => {
+      if (Date.now() - lastDownloadClickGuided > 3000) stopRunOnLeave();
+  });
   function listen(sid) {
     const es = new EventSource(API + '/progress/' + sid);
+    runStream = es;
+    es.addEventListener('error', () => { if (es.readyState === 2) runStream = null; });
     let finished = false;
     es.onmessage = (ev) => {
       let d;
       try { d = JSON.parse(ev.data); } catch (e) { es.close(); showError('The progress stream sent something that is not JSON: ' + e.message); $('runBtn').disabled = false; return; }
-      if (d.error) { finished = true; es.close(); showError(d.error); $('runBtn').disabled = false; return; }
+      if (d.error) { finished = true; runStream = null; es.close(); showError(d.error); $('runBtn').disabled = false; return; }
       if (d.type === 'result') {
-        finished = true; es.close();
+        finished = true; runStream = null; es.close();
         try { showResult(d.data); } catch (e) { showError('The result could not be shown: ' + e.message); $('runBtn').disabled = false; }
         return;
       }
@@ -377,7 +436,11 @@
       $('progress').value = pct;
       const stage = d.current_stage || d.stage || '';
       const msg = d.message || (d.stages && stage && d.stages[stage] && d.stages[stage].message) || '';
-      $('progressText').textContent = pct + '%' + (stage ? ', ' + stage.replace(/_/g, ' ') : '') + (msg ? ': ' + msg : '');
+      const inStep = Math.floor(d.seconds_in_step || 0);
+      const stepTime = inStep >= 10 && pct < 100
+        ? ' This step has run for ' + (inStep >= 60 ? Math.floor(inStep / 60) + 'm ' : '') + (inStep % 60) + 's.'
+        : '';
+      $('progressText').textContent = pct + '%' + (stage ? ', ' + stage.replace(/_/g, ' ') : '') + (msg ? ': ' + msg : '') + stepTime;
     };
     let dropped = 0;
     es.onerror = () => {
@@ -424,7 +487,7 @@
     if (res.detection_limits_note) out.push('<p>' + esc(res.detection_limits_note) + '</p>');
     if (res.baseline) {
       const b = res.baseline;
-      out.push('<p>Baseline (' + esc(b.description || 'baseline') + '): ' + esc(b.metric || '') + ' ' + esc(b.baseline_value) + ' against the model’s ' + esc(b.model_value) + '. ' + (b.model_beats_baseline ? 'The model beat the baseline.' : 'The model did not beat the baseline.') + '</p>');
+      out.push('<p>Baseline (' + esc(b.description || 'baseline') + '): ' + esc(b.metric || '') + ' ' + esc(b.baseline_value) + ' compared with the model’s ' + esc(b.model_value) + '. ' + (b.model_beats_baseline ? 'The model scores higher than the baseline.' : esc(b.verdict || 'The model does not score higher than the baseline.')) + '</p>');
     }
     const dc = res.data_checks;
     if (dc && ((dc.blocking && dc.blocking.length) || (dc.warnings && dc.warnings.length))) {
@@ -460,7 +523,7 @@
       const j = await r.json();
       if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
       const a = j.applicability_summary || {};
-      $('predictStatus').innerHTML = 'Predictions written for ' + esc(a.rows !== undefined ? a.rows : '') + ' rows' + (a.out_of_range ? ', ' + esc(a.out_of_range) + ' outside the training range' : '') + '. <a href="' + API + '/download/predictions.csv">Download predictions.csv</a>';
+      $('predictStatus').innerHTML = 'Predictions written for ' + esc(a.rows !== undefined ? a.rows : '') + ' rows' + (a.out_of_range ? ', ' + esc(a.out_of_range) + ' outside the training range' : '') + '. <a href="' + API + '/download/' + (/^predictions_[0-9a-f]{16}\.csv$/.test(j.results_file || '') ? j.results_file : 'predictions.csv') + '?download_name=predictions.csv">Download predictions.csv</a>';
     } catch (e) { showError('Prediction failed. ' + e.message); $('predictStatus').textContent = ''; }
   });
 

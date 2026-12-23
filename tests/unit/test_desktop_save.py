@@ -80,3 +80,168 @@ def test_the_unsupported_result_message_is_dropped():
     keep = logging.LogRecord("pywebview", logging.ERROR, "", 0, "Some other error", None, None)
     assert not f.filter(drop)
     assert f.filter(keep)
+
+
+# --- the Save dialog (Windows dialog test of 2026-12-21) -------------------------------
+
+
+class _Window:
+    """A window whose Save dialog returns a set answer."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.calls = 0
+
+    def create_file_dialog(self, *args, **kwargs):
+        self.calls += 1
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+def _api(tmp_path, answer):
+    from core.desktop import DesktopApi
+
+    out = tmp_path / "out"
+    out.mkdir(exist_ok=True)
+    (out / "graphics.pdf").write_bytes(b"%PDF-1.4 test")
+    return DesktopApi(out, window=_Window(answer))
+
+
+@pytest.mark.parametrize("answer", [None, (), ""])
+def test_a_cancelled_save_ends_quietly(tmp_path, caplog, answer):
+    import logging
+
+    api = _api(tmp_path, answer)
+    with caplog.at_level(logging.WARNING):
+        result = api.save_file("graphics.pdf")
+    assert result == {"saved": False, "cancelled": True, "path": None, "message": None}
+    assert api._window.calls == 1
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_a_name_that_the_dialog_cut_gets_its_extension_back(tmp_path):
+    chosen = tmp_path / "graphics_long_path"
+    result = _api(tmp_path, (str(chosen),)).save_file("graphics.pdf")
+    saved = tmp_path / "graphics_long_path.pdf"
+    assert result["saved"] is True and result["path"] == str(saved)
+    assert result["message"] == "The file was saved as graphics_long_path.pdf, with its extension."
+    assert saved.read_bytes() == b"%PDF-1.4 test" and not chosen.exists()
+
+
+def test_a_name_with_its_extension_is_saved_as_chosen(tmp_path):
+    chosen = tmp_path / "My Graphics.PDF"
+    result = _api(tmp_path, str(chosen)).save_file("graphics.pdf")
+    assert result == {"saved": True, "cancelled": False, "path": str(chosen), "message": None}
+    assert chosen.is_file()
+
+
+def test_the_corrected_name_does_not_replace_another_file(tmp_path):
+    from core.desktop import destination_with_extension
+
+    (tmp_path / "report.pdf").write_bytes(b"other")
+    assert destination_with_extension(tmp_path / "report", ".pdf") == tmp_path / "report (1).pdf"
+    result = _api(tmp_path, str(tmp_path / "report")).save_file("graphics.pdf")
+    assert result["path"] == str(tmp_path / "report (1).pdf")
+    assert (tmp_path / "report.pdf").read_bytes() == b"other"
+
+
+def test_a_save_that_fails_answers_with_a_sentence_for_the_page(tmp_path):
+    missing = tmp_path / "no_such_folder" / "graphics.pdf"
+    result = _api(tmp_path, str(missing)).save_file("graphics.pdf")
+    assert result["saved"] is False and result["cancelled"] is False
+    assert result["message"].startswith("DiGiTerra could not save graphics.pdf. The folder does not exist")
+    result = _api(tmp_path, RuntimeError("dialog broke")).save_file("graphics.pdf")
+    assert result == {
+        "saved": False,
+        "cancelled": False,
+        "path": None,
+        "message": "DiGiTerra could not open the Save dialog.",
+    }
+    result = _api(tmp_path, str(tmp_path / "x.pdf")).save_file("not_there.pdf")
+    assert result["saved"] is False and "did not find the file" in result["message"]
+
+
+def test_the_page_shows_the_message_of_a_save():
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[2] / "static" / "js" / "core.js").read_text(encoding="utf-8")
+    assert "showSaveNotice(result.message, !result.saved)" in source
+    assert "File save was cancelled or failed" not in source
+
+
+# --- closing the window during a run --------------------------------------------------
+
+
+def test_the_window_asks_before_it_closes_only_while_a_run_is_in_progress():
+    from types import SimpleNamespace
+
+    from core import desktop, jobs
+
+    window = SimpleNamespace(confirm_close=False)
+    desktop.ask_before_close_during_run(window)
+    assert window.confirm_close is False
+
+    jobs.acquire("close-test-session", "close-test-run")
+    try:
+        desktop.ask_before_close_during_run(window)
+        assert window.confirm_close is True
+    finally:
+        jobs.release("close-test-session", "close-test-run")
+    desktop.ask_before_close_during_run(window)
+    assert window.confirm_close is False
+
+
+def test_the_close_question_reaches_the_window_library_and_names_the_run():
+    import inspect
+
+    from core import desktop
+
+    source = inspect.getsource(desktop.main)
+    assert '"global.quitConfirmation": CLOSE_DURING_RUN_QUESTION' in source
+    assert "window.events.closing +=" in source
+    assert "run is in progress" in desktop.CLOSE_DURING_RUN_QUESTION
+
+
+def test_the_closing_event_runs_the_handler_before_the_library_reads_the_setting():
+    # The handler has to finish before the platform code reads confirm_close.
+    from webview.window import Window
+
+    window = Window("uid", "DiGiTerra", "about:blank", localization={"global.quitConfirmation": "q"})
+    seen = []
+    window.events.closing += lambda: seen.append("handler")
+    cancelled = window.events.closing.set()
+    assert seen == ["handler"] and cancelled is False
+    assert window.localization_override == {"global.quitConfirmation": "q"}
+
+
+def test_on_the_macos_alert_the_return_key_goes_to_cancel():
+    from core import desktop
+
+    class Button:
+        def __init__(self, key):
+            self.key = key
+
+        def setKeyEquivalent_(self, key):  # noqa: N802  the AppKit name
+            self.key = key
+
+    class Alert:
+        def __init__(self):
+            self.items = [Button("\r"), Button("\x1b")]
+
+        def buttons(self):
+            return self.items
+
+    alert = Alert()
+    desktop.cancel_is_the_default_button(alert)
+    assert [b.key for b in alert.items] == ["", "\r"]
+
+
+def test_the_close_question_is_replaced_on_macos_only(monkeypatch):
+    import inspect
+
+    from core import desktop
+
+    monkeypatch.setattr(desktop.sys, "platform", "linux")
+    assert desktop.install_macos_close_question() is False
+    assert "install_macos_close_question()" in inspect.getsource(desktop.main)

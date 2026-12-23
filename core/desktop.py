@@ -112,10 +112,15 @@ class DesktopApi:
             logging.error("Error in test_api: %s", error)
             return "API error"
 
-    def save_file(self, filename: str, download_name: str | None = None) -> bool:
+    def save_file(self, filename: str, download_name: str | None = None) -> dict:
+        """Ask where to save a file of this session and copy the file there.
+
+        Returns {"saved": bool, "cancelled": bool, "path": str or None, "message": str or None}.
+        The page shows the message, so a save that fails does not end without a word.
+        """
         if self._saving:
             logging.info("save_file called while another save is in progress; ignoring")
-            return False
+            return _save_answer(False, cancelled=True)
 
         self._saving = True
         try:
@@ -126,7 +131,7 @@ class DesktopApi:
 
             source_path = resolve_download_source(self._output_dir, filename, config.last_session_scope())
             if source_path is None:
-                return False
+                return _save_answer(False, message="DiGiTerra did not find the file to save. Run the step again.")
 
             window = self._window
             if window is None:
@@ -137,43 +142,75 @@ class DesktopApi:
                 except (AttributeError, IndexError) as e:
                     logging.warning("Could not access webview.windows: %s", e)
 
-            result = None
-            if window:
-                try:
-                    result = window.create_file_dialog(
-                        webview.SAVE_DIALOG,
-                        directory=default_save_directory(),
-                        save_filename=download_name or filename,
-                    )
-                    logging.debug("File dialog opened using window instance")
-                except Exception as e:
-                    logging.warning("Window-based file dialog failed, trying module-level: %s", e)
+            if window is None:
+                logging.error("No window is available for the Save dialog")
+                return _save_answer(False, message="DiGiTerra could not open the Save dialog.")
+            try:
+                result = window.create_file_dialog(
+                    webview.SAVE_DIALOG,
+                    directory=default_save_directory(),
+                    save_filename=download_name or filename,
+                )
+            except Exception as e:
+                logging.error("The Save dialog failed: %s", e)
+                return _save_answer(False, message="DiGiTerra could not open the Save dialog.")
 
-            if result is None:
-                try:
-                    result = webview.create_file_dialog(
-                        webview.SAVE_DIALOG,
-                        directory=default_save_directory(),
-                        save_filename=download_name or filename,
-                    )
-                    logging.debug("File dialog opened using module-level function")
-                except Exception as e:
-                    logging.error("Both file dialog methods failed: %s", e)
-                    return False
-
+            # A dialog that the user cancels returns nothing. That is not an error.
             if not result:
                 logging.info("User cancelled file save dialog")
-                return False
+                return _save_answer(False, cancelled=True)
 
-            destination = result[0] if isinstance(result, (list, tuple)) else result
-            shutil.copyfile(source_path, destination)
+            chosen = Path(result[0] if isinstance(result, (list, tuple)) else result)
+            destination = destination_with_extension(chosen, source_path.suffix)
+            try:
+                shutil.copyfile(source_path, destination)
+            except OSError as error:
+                _log_exception("Failed to save file", error)
+                return _save_answer(False, message=_save_failure_sentence(destination, error))
             logging.info("File saved successfully: %s -> %s", source_path, destination)
-            return True
+            message = None
+            if destination != chosen:
+                message = f"The file was saved as {destination.name}, with its extension."
+            return _save_answer(True, path=str(destination), message=message)
         except Exception as error:
             _log_exception("Failed to save file", error)
-            return False
+            return _save_answer(False, message="DiGiTerra could not save the file. The log has the details.")
         finally:
             self._saving = False
+
+
+def _save_answer(saved: bool, cancelled: bool = False, path: str | None = None, message: str | None = None) -> dict:
+    return {"saved": saved, "cancelled": cancelled, "path": path, "message": message}
+
+
+def destination_with_extension(chosen: Path, extension: str) -> Path:
+    """The path to write: the chosen path, with the extension of the file when the name has lost it.
+
+    A Save dialog cuts a name that makes the path too long, and the cut removes the
+    extension. A file with no extension does not open in its program. When the corrected
+    name exists already, a number is added, because the dialog asked about the other name.
+    """
+    if not extension or chosen.suffix.lower() == extension.lower():
+        return chosen
+    fixed = chosen.with_name(chosen.name + extension)
+    counter = 1
+    while fixed.exists():
+        fixed = chosen.with_name(f"{chosen.name} ({counter}){extension}")
+        counter += 1
+    return fixed
+
+
+def _save_failure_sentence(destination: Path, error: OSError) -> str:
+    """Why the copy failed, in words about the folder and the file."""
+    if isinstance(error, PermissionError):
+        reason = "The folder does not allow writing, or the file is open in another program."
+    elif isinstance(error, FileNotFoundError):
+        reason = "The folder does not exist, or the path is longer than the system allows."
+    elif getattr(error, "errno", None) == 28:
+        reason = "The disk is full."
+    else:
+        reason = "The system refused to write the file."
+    return f"DiGiTerra could not save {destination.name}. {reason} Select another folder and save again."
 
 
 def _configure_logging(debug: bool) -> None:
@@ -184,6 +221,9 @@ def _configure_logging(debug: bool) -> None:
     returns without doing anything, so DIGITERRA_DEBUG=1 changes nothing and
     LOG_FILE stays empty.
     """
+    from core.helpers import make_console_streams_tolerant
+
+    make_console_streams_tolerant()
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     level = logging.DEBUG if debug else logging.INFO
     logging.basicConfig(
@@ -248,6 +288,75 @@ def _show_error_window(message: str) -> None:
     webview.start()
 
 
+# The question the window asks when it is closed while a model run is in progress.
+CLOSE_DURING_RUN_QUESTION = "A model run is in progress. Closing the window ends the run. Close the window?"
+
+
+def ask_before_close_during_run(window) -> None:
+    """Closing handler. The window asks for confirmation only while a run is in progress.
+
+    The window library reads confirm_close after the closing handlers return, so the
+    value set here decides whether the question appears for this close.
+    """
+    try:
+        from core import jobs
+
+        window.confirm_close = jobs.active_count() > 0
+    except Exception as error:
+        logging.warning("The run state could not be read at window close: %s", error)
+        window.confirm_close = False
+
+
+def cancel_is_the_default_button(alert) -> None:
+    """On a macOS alert with two buttons, give the Return key to the second button.
+
+    The window library adds Quit first, and macOS gives Return to the first button, so
+    Return closed the window and ended the run. Escape and Return now both cancel.
+    """
+    buttons = alert.buttons()
+    buttons[0].setKeyEquivalent_("")
+    buttons[1].setKeyEquivalent_("\r")
+
+
+def install_macos_close_question() -> bool:
+    """Replace the close confirmation of the window library on macOS. True when replaced.
+
+    The library has no setting for the default button. The replacement builds the
+    same alert and moves the Return key to Cancel. On an error the library's own
+    alert is shown.
+    """
+    if sys.platform != "darwin":
+        return False
+    try:
+        import AppKit
+        from webview.platforms import cocoa
+
+        original = cocoa.BrowserView.display_confirmation_dialog
+
+        def display_confirmation_dialog(first_button, second_button, message):
+            try:
+                AppKit.NSApplication.sharedApplication()
+                AppKit.NSRunningApplication.currentApplication().activateWithOptions_(
+                    AppKit.NSApplicationActivateIgnoringOtherApps
+                )
+                alert = AppKit.NSAlert.alloc().init()
+                alert.addButtonWithTitle_(first_button)
+                alert.addButtonWithTitle_(second_button)
+                alert.setMessageText_(message)
+                alert.setAlertStyle_(AppKit.NSWarningAlertStyle)
+                cancel_is_the_default_button(alert)
+            except Exception as error:
+                logging.warning("The close question of the application could not be shown: %s", error)
+                return original(first_button, second_button, message)
+            return alert.runModal() == AppKit.NSAlertFirstButtonReturn
+
+        cocoa.BrowserView.display_confirmation_dialog = staticmethod(display_confirmation_dialog)
+        return True
+    except Exception as error:
+        logging.warning("The close question keeps the default button of the window library: %s", error)
+        return False
+
+
 def main():
     debug = os.environ.get("DIGITERRA_DEBUG") == "1"
     _configure_logging(debug)
@@ -290,8 +399,11 @@ def main():
             height=860,
             min_size=(1024, 768),
             resizable=True,
+            localization={"global.quitConfirmation": CLOSE_DURING_RUN_QUESTION},
         )
         api._window = window
+        window.events.closing += lambda: ask_before_close_during_run(window)
+        install_macos_close_question()
         # Fallback for Save: let the web view hand a download to the system when
         # the js_api bridge is not available.
         webview.settings["ALLOW_DOWNLOADS"] = True

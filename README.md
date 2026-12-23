@@ -1,4 +1,4 @@
-# DiGiTerra 0.2.2
+# DiGiTerra 0.3.0
 
 [![tests](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml/badge.svg)](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-forestgreen.svg)](https://github.com/rowanterra/DiGiTerra/blob/main/LICENSE)
@@ -11,10 +11,34 @@ DiGiTerra is written for researchers who would like to produce predictive models
 
 ## Install and run
 
-From the project root (the directory with `app.py` and `requirements.txt`):
+DiGiTerra runs on Python 3.11 and 3.12. Python 3.13 and later are not supported yet, because the pinned NumPy and SHAP versions do not install on them.
+
+From the project root (the directory with `app.py` and `requirements.txt`), on macOS or a Linux system that has Python 3.11 or 3.12 with pip:
 
 ```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
+```
+
+On Ubuntu 24.04 the `venv` module is a separate package. `sudo apt install python3.12-venv` installs the package before the first command.
+
+On Windows, where a newer Python can be the default, the `py` launcher selects the version. With Python 3.14 as the default, `pip install` fails while it builds NumPy.
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+```
+
+These commands call the Python of the environment by path, because a default PowerShell does not run the activation script. On Windows the commands in the table below start the same way, for example `.venv\Scripts\python app.py`.
+
+Ubuntu 26.04 includes Python 3.14 and no pip, so the commands above fail there. [uv](https://docs.astral.sh/uv/) installs Python 3.12 and the packages beside the system Python:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+uv venv --python 3.12 .venv
+source .venv/bin/activate
+uv pip install -r requirements.txt
 ```
 
 | Goal | Command |
@@ -23,11 +47,23 @@ pip install -r requirements.txt
 | Guided page | `python app.py`, then open http://127.0.0.1:5000/guided |
 | Desktop window | `python desktop_app.py` |
 
+The commands in the table run inside the environment made above, where `python` is the Python of that environment. Outside an environment, macOS has `python3` and no `python`.
+
+On macOS, AirPlay Receiver uses port 5000, and `python app.py` then stops with "Port 5000 is in use by another program". `DIGITERRA_PORT` selects another port: `DIGITERRA_PORT=5050 python app.py`, then open http://127.0.0.1:5050.
+
 The desktop window uses the web view of the operating system (pywebview). Windows needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes. Linux needs GTK 3, WebKit2GTK, and PyGObject (`docs/BUILD_INSTRUCTIONS.md` lists the packages). macOS and the browser commands need no extra package.
 
 The guided page has four steps: upload a table, choose the target, train a model, and read the result. Full mode shows additional model and preprocessing options.
 
-Tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`, or with `make test`. `make check` runs lint, tests, bundle check, and requirements check.
+Tests need the packages in `requirements-dev.txt`, which include pytest. On macOS and Linux, tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`, or with `make test`. `make check` runs lint, tests, bundle check, and requirements check.
+
+In Windows PowerShell, which has no `make`:
+
+```powershell
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+$env:MPLBACKEND = "Agg"
+.venv\Scripts\python -m pytest tests/ -q
+```
 
 ## First run
 
@@ -35,7 +71,7 @@ Tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg py
 2. Select Try an Example on the welcome screen and choose Penguins, which is a classification example.
 3. Open Data Exploration and select Evaluate to read the descriptive statistics and figures.
 4. Open Model Preprocessing, keep the suggested settings, and continue to Modeling.
-5. Select Run This Model in Simple mode. The results page shows the metrics, figures, and download buttons.
+5. Select Run This Model in Simple mode. The results page shows the metrics, figures, and download buttons. The page also shows a data-check warning that the test accuracy is close to 1. The warning is expected for this example, because the three penguin species differ clearly in the measured features. The warning appears for every score that high and asks for a check of the features and the split.
 6. Continue to Inference on New Data and select Use the Example Rows to predict new rows.
 
 The Documentation tab in the application has a screen recording of these steps.

@@ -3,6 +3,16 @@
 import threading
 import time
 
+STOPPED_MESSAGE = "The run was stopped."
+
+
+class RunCancelled(BaseException):
+    """Raised inside a run that the user stopped.
+
+    A BaseException, so that an `except Exception` around a plot or a workbook in
+    the pipelines does not swallow the stop.
+    """
+
 
 class ProgressTracker:
     """Thread-safe progress tracker for model training."""
@@ -29,6 +39,14 @@ class ProgressTracker:
         self.estimated_time_remaining = None
         self.failed = False
         self.error = None
+        # Set by cancel(). The run stops at its next progress update and writes nothing
+        # into the session. committed is set when the run starts to write its results,
+        # after which a stop comes too late.
+        self.cancelled = False
+        self.committed = False
+        # When the stage, its progress, or its message last changed. One long fit sends
+        # no update until it returns, and the page shows the time since this moment.
+        self.last_change_time = None
 
     def start(self):
         """Mark the start of processing."""
@@ -36,15 +54,44 @@ class ProgressTracker:
             self.start_time = time.time()
             self.overall_progress = 0
 
+    def cancel(self) -> bool:
+        """Stop the run. False when the run has already started to write its results."""
+        with self.lock:
+            if self.committed:
+                return False
+            self.cancelled = True
+            self.failed = True
+            self.error = STOPPED_MESSAGE
+            self.overall_progress = 100
+            self.estimated_time_remaining = 0
+            return True
+
+    def checkpoint(self) -> None:
+        """Raise RunCancelled in the run's thread when the user stopped the run."""
+        if self.cancelled:
+            raise RunCancelled(STOPPED_MESSAGE)
+
+    def begin_commit(self) -> None:
+        """Mark the point after which the run writes its results; a stopped run ends here."""
+        with self.lock:
+            if self.cancelled:
+                raise RunCancelled(STOPPED_MESSAGE)
+            self.committed = True
+
     def update_stage(self, stage: str, status: str, progress: float, message: str = None):
         """Update a specific stage's progress."""
+        self.checkpoint()
         with self.lock:
             if stage in self.stages:
-                self.stages[stage]["status"] = status
-                self.stages[stage]["progress"] = max(0, min(100, progress))
+                entry = self.stages[stage]
+                before = (self.current_stage, entry["status"], entry["progress"], entry["message"])
+                entry["status"] = status
+                entry["progress"] = max(0, min(100, progress))
                 if message:
-                    self.stages[stage]["message"] = message
+                    entry["message"] = message
                 self.current_stage = stage
+                if before != (stage, entry["status"], entry["progress"], entry["message"]):
+                    self.last_change_time = time.time()
                 self._update_overall_progress()
 
     def set_stage_enabled(self, stage: str, enabled: bool):
@@ -107,12 +154,14 @@ class ProgressTracker:
             return {
                 "session_id": self.session_id,
                 "failed": self.failed,
+                "cancelled": self.cancelled,
                 "error": self.error,
                 "overall_progress": round(self.overall_progress, 1),
                 "current_stage": self.current_stage,
                 "stages": self.stages.copy(),
                 "estimated_time_remaining": self.estimated_time_remaining,
                 "elapsed_time": time.time() - self.start_time if self.start_time else 0,
+                "seconds_in_step": time.time() - self.last_change_time if self.last_change_time else 0,
             }
 
     def fail(self, message: str):
@@ -123,6 +172,8 @@ class ProgressTracker:
         one-hour timeout and the error never reaches the client.
         """
         with self.lock:
+            if self.cancelled:
+                return
             self.failed = True
             self.error = message
             stage = self.current_stage or "model_training"

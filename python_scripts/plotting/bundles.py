@@ -503,10 +503,20 @@ def plot_classification_bundle(art: dict, svctrue: bool):
             # column, so only the columns both arrays have are drawn (probe of
             # 2026-12-18: a 5-row file stopped here with an index error).
             fitted = list(getattr(getattr(model, "best_estimator_", model), "classes_", classes))
+            # The model can hold class numbers where the report holds class names. The
+            # numbers are read as names here, by the label record of the model or by
+            # position, so the two lists are compared in one form.
+            names = [str(cls) for cls in classes]
+            if int_to_label is not None:
+                fitted = [str(int_to_label.get(int(c), c)) if str(c).lstrip("-").isdigit() else str(c) for c in fitted]
+            else:
+                fitted = [str(c) for c in fitted]
+            if not set(names) & set(fitted) and len(names) == len(fitted):
+                fitted = list(names)
             pairs = [
-                (i, fitted.index(cls), cls)
-                for i, cls in enumerate(classes)
-                if cls in fitted and i < y_bin.shape[1] and fitted.index(cls) < y_score.shape[1]
+                (i, fitted.index(name), classes[i])
+                for i, name in enumerate(names)
+                if name in fitted and i < y_bin.shape[1] and fitted.index(name) < y_score.shape[1]
             ]
             for i, (col_true, col_prob, cls) in enumerate(pairs):
                 fig_cal, ax_cal = plt.subplots(figsize=(6, 5))

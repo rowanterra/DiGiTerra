@@ -1,6 +1,6 @@
 # Desktop build instructions
 
-This page covers the desktop build on macOS, Windows, and Linux, and the web deployment with Docker or gunicorn.
+This page covers the desktop build on macOS, Windows, and Linux, and the web deployment with Docker or waitress.
 
 Build commands run from the project root (the directory with `app.py`, `requirements.txt`, and `build/`), because the PyInstaller spec files resolve paths relative to the project root.
 
@@ -10,8 +10,8 @@ Build commands run from the project root (the directory with `app.py`, `requirem
 |-----|---------|-----------|
 | Desktop app (macOS, Windows, Linux) | PyInstaller build, then distribute the `.app` or the `DiGiTerra/` folder | this file |
 | Web app, development | `python app.py` at http://127.0.0.1:5000 | README.md |
-| Web app, production | gunicorn with one worker (session state is in process memory) | docs/CONFIGURATION.md |
-| Web app, container | Docker or Helm, with gunicorn inside the image | deploy/README.md |
+| Web app, production | waitress with one process (session state is in process memory) | docs/CONFIGURATION.md |
+| Web app, container | Docker or Helm, with waitress inside the image | deploy/README.md |
 
 Under a URL prefix (`URL_PREFIX=digiterra` in Docker), the app serves both `/` and `/digiterra/`, so health checks and reverse-proxy mounts work at either path.
 
@@ -23,6 +23,8 @@ The page loads `static/js/init.js`, `core.js`, `upload.js`, `preprocess.js`, `mo
 
 The build needs Python 3.11 or 3.12, pip, and the packages in `requirements.txt` (`docs/DEPENDENCIES.md` lists the pins). Support for Python 3.13 is planned.
 
+The build scripts use the Python of the project environment that the README install steps make, `.venv/bin/python` on macOS and Linux and `.venv\Scripts\python.exe` on Windows. `DIGITERRA_PYTHON` names another Python. Without a `.venv` folder, the macOS and Linux scripts use the `python` of the active environment. The scripts stop when the selected Python is not version 3.11 or 3.12 or does not have the DiGiTerra packages.
+
 macOS: macOS 10.13 or later and the Xcode Command Line Tools.
 
 Windows: Windows 10 or later. Some packages need the Visual C++ Redistributable. The desktop window needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes and which Microsoft provides as a separate installer for Windows 10.
@@ -31,7 +33,7 @@ Linux: a current distribution (Ubuntu 20.04 or later, Fedora 32 or later), `buil
 
 ```bash
 sudo apt-get install build-essential pkg-config libcairo2-dev libgirepository-2.0-dev gir1.2-webkit2-4.1
-pip3 install PyGObject
+.venv/bin/python -m pip install PyGObject
 ```
 
 Running the built app on Ubuntu needs `gir1.2-webkit2-4.1`. The browser tests (`tests/integration/test_browser_*.py`) need `libnss3`, `libnspr4`, and `libasound2t64`, or `playwright install --with-deps chromium`, which installs them.
@@ -48,9 +50,9 @@ chmod +x build/build_macos.sh
 Manual:
 
 ```bash
-pip install -r requirements.txt
-pip install pyinstaller
-pyinstaller build/DiGiTerra.spec
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install pyinstaller
+.venv/bin/python -m PyInstaller build/DiGiTerra.spec
 ```
 
 Icon (optional): macOS needs an `.icns` file. Create `static/Terra_Axe_Logo.icns` with an online converter, the Image2icon app, or `iconutil -c icns Terra_Axe_Logo.iconset`, then set `icon="static/Terra_Axe_Logo.icns"` in `build/DiGiTerra.spec` in place of `icon=None`.
@@ -68,9 +70,9 @@ build\build_windows.bat
 Manual:
 
 ```cmd
-pip install -r requirements.txt
-pip install pyinstaller
-pyinstaller build\DiGiTerra_Windows.spec
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m pip install pyinstaller
+.venv\Scripts\python -m PyInstaller build\DiGiTerra_Windows.spec
 ```
 
 Icon (optional): Windows uses `.ico`. Create `static/Terra_Axe_Logo.ico` from the PNG logo with an online converter or `magick convert Terra_Axe_Logo.png Terra_Axe_Logo.ico`. The spec uses the file when the file exists.
@@ -89,9 +91,9 @@ chmod +x build/build_linux.sh
 Manual:
 
 ```bash
-pip3 install -r requirements.txt
-pip3 install pyinstaller
-pyinstaller build/DiGiTerra_Linux.spec
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install pyinstaller
+.venv/bin/python -m PyInstaller build/DiGiTerra_Linux.spec
 ```
 
 Icon (optional): the spec uses `static/Terra_Axe_Logo.png` when the file exists.
@@ -106,7 +108,7 @@ Executable size: PyInstaller includes the interpreter and the dependencies. DiGi
 
 Crash at startup: set `DIGITERRA_DEBUG=1` (`set DIGITERRA_DEBUG=1` on Windows) and read the log file listed in README.md. Building with `console=True` in the spec file shows the error in a terminal.
 
-Linux "No module named 'webview'": install the GTK 3 development libraries, then `pip3 install --force-reinstall pywebview`.
+Linux "No module named 'webview'": install the GTK 3 development libraries, then `.venv/bin/python -m pip install --force-reinstall pywebview`.
 
 Antivirus on Windows: some antivirus programs report PyInstaller executables as suspicious. A signed executable or an allowlist entry stops the report.
 

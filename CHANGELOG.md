@@ -5,6 +5,143 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+### Changed
+
+- The default for rows with a blank covers the selected feature and target columns. The default covered all columns of the file, so a blank in a column that the model does not use removed the row. A file with partly empty columns outside the selection can give other row counts and other scores than version 0.2.2. The box for all columns is labeled "All columns of the file".
+
+### Added
+
+- A warning when the test R² is 0.95 or more, or the test accuracy is 0.99 or more. The warning lists the features and the split as items to check, and the run finishes. In the test of 2026-12-22 (`scripts/oat/oat_e6_score_warnings.py`) the warning appeared in 12 of 75 runs on five example files, where no leak is known. The 12 runs are classification runs on the iris, penguins, and wine files.
+- A warning that names the Group Column when a text or whole-number column has values that repeat in small sets of rows, with a random split. For a numeric target, the rows of one value also have to be alike in the target.
+- Advanced mode shows the two settings of the Linear model, the intercept and non-negative coefficients.
+- Advanced mode shows the scikit-learn parameters of ten models that had no settings on the main page: ARD Regression, Bayesian Ridge, Extra Trees for regression and classification, LassoLars, Gaussian Naive Bayes, the SGD classifier, DBSCAN, BIRCH, and Spectral Clustering. A changed value is sent under its scikit-learn name.
+
+### Security
+
+- The container runs waitress in place of gunicorn. waitress gives a thread only to a complete request, so connections that send their request slowly no longer stop the server. In the test of 2026-12-21, `/health` answered with 150 such connections open, where gunicorn with eight threads gave no answer with 8.
+- In the server profile the application writes one access line for each request, with the identity, to the `digiterra.access` logger. `DIGITERRA_ACCESS_LOG=0` turns the line off.
+- Where an identity is required, the session cookie has a signature over the session id and the user name. Another user's cookie, or an id the server did not issue, gets a new session. A request refused with 401 sets no cookie.
+- The CSRF token is a signature over the session id. A cookie and header that another party chose do not pass.
+- `DIGITERRA_ALLOWED_HOSTS` lists the host names the server answers to. The desktop profile answers only to a loopback host name.
+- A write whose `Origin` header names another site is refused.
+- Behind a listed proxy, the rate limit counts the client address that the proxy wrote in `X-Forwarded-For`.
+- The deployment notes recommend a reverse proxy with request buffering in front of the server.
+
+### Fixed
+
+- The results list a data check with the number of rows that the cleaning settings removed and the number of rows that the run used.
+- Model Preprocessing keeps the settings of the last visit. Each visit set the defaults for blanks, stratification, and text columns again, so a second run with no change dropped the rows with a blank and did not stratify. The defaults are set when the file, the columns, or the task change. Version 0.2.2 has the same defect for blanks.
+- The sentence on rows with a blank states the selected setting. With a median fill selected, the sentence stated that the rows are removed.
+- In Advanced mode, a value typed for a model reaches the estimator with the More options switch off. Twelve regression models trained with the scikit-learn defaults in that case: AdaBoost, Bagging, ElasticNetCV, HistGradientBoosting, Huber, LinearSVR, NuSVR, PassiveAggressive, Quantile, RadiusNeighbors, RANSAC, and SGD. A quantile of 0.75 gave a model with a quantile of 0.5. The run record listed the values of the fitted model under `model.params`. Versions up to 0.2.2 have the same defect. One test sends each form value alone for each model.
+- In Advanced mode, the Lasso alpha field of the Advanced page is the alpha of the fitted model. The page read the Simple field in both modes, so a run with alpha 2 typed in Advanced mode fitted alpha 1. Versions up to 0.2.2 have the same defect. A browser test types the value and reads the fitted model's alpha.
+- The Number of Alphas value for LassoCV and ElasticNetCV reaches the estimator as `alphas`.
+- Seven settings that the scikit-learn 1.9 estimators do not have are removed from the page: Ridge Normalize, logistic regression Multi Class, the PassiveAggressive regression N Jobs field, and the SVM regression Probability, Break Ties, Class Weight, and Decision Function Shape fields.
+- The hyperparameter table of the results lists the parameters of the fitted model. The table also listed values that the page sent and the model did not take.
+- A new result replaces the results of every mode on the page, and loading a saved model clears them. Results of an earlier run in another mode stayed on the page, and their pictures and file buttons read the files of the newest run. The result panels of two modes also had the same element ids. The results of the earlier run stay on the page while a run is in progress and after a run that is stopped or fails.
+- One prediction of a session runs at a time, and the download link of a response names a file of that response (`predictions_<id>.csv`, the newest five are kept). Two predictions of one session at the same time, such as from two browser tabs, could both answer with the rows of the request that wrote `predictions.csv` last. Versions up to 0.2.2 have the same defect.
+- Radius Neighbors regression fills blanks with the chosen fill, as the other models do. The trainer removed the rows with a blank before the fill, so a run used fewer rows than its record stated. Versions up to 0.2.2 have the same defect.
+- A run of Multinomial, Complement, or Categorical Naive Bayes with the standard or robust scaler uses the MinMax scaler, and the workbook states MinMax. The run record keeps the request as sent and states the scaler of the run under `preprocessing.feature_scaler`. The records stated only the requested scaler, and a run with cross-validation failed. The run reports the warning `scaler_changed`.
+- Categorical Naive Bayes no longer fails with "index out of bounds" for a test row or a new row above the training range. The scaler limits such a value to the training range, and the model counts two categories for a scaled column. The warning for feature columns with decimals is reported. The check compared the model name with a name that the run does not use.
+- The None option of the penalty setting of the logistic classifier and of Perceptron fits a model with no penalty. The run failed, because the page sent the text "None".
+- A text column of whole-number codes with one suffix, such as `100 A` to `159 A`, keeps its labels and gets the warning `digits_with_text`. The run was stopped with advice to remove the suffix. A number with a known unit, a unit with a slash or percent sign, or decimals still stops the run.
+- No sheet of a run's workbooks has a formula cell from a column name, class name, or unit. A target named `=1+1` was written to the Train Results and Test Results sheets as a formula. The cross-validation workbook, the AutoML comparison file, and the file of `scripts/score_bundle.py` have the same guard.
+- Guided clustering can use the column that the page proposed as the target. The column stayed disabled, so a file of four feature columns was clustered on three.
+- The Helm chart passes `DIGITERRA_ALLOWED_HOSTS` to the container. The value was in `values.yaml` and not in the template, so the host name check was off.
+- The question on a click of the logo states that the data and the model are kept and that Restart clears them. The earlier text said that the session is reset.
+- The regression baseline comparison states that the model scores higher than the baseline only when R² is above the baseline and above 0 and a one-sided correlation test of the predictions and the measured values on the test rows gives p below 0.05. With fewer than 10 test rows and a p of 0.05 or more, the result states that the test set is too small to tell. R² above 0 alone gave the statement for 185 of 1,800 fits on random targets, and the test gives it for 65, which is 3.6 percent. On the measured target of the diabetes example the statement appears in 300 of 300 fits with 89 test rows and in 210 of 300 fits with 12 test rows. A paired t test of the squared errors was tried first and called 54 percent of models with a strong relation chance on 8 test rows. A model with a higher score that fails the test gets the sentence that the difference could be chance. The texts of the page, guided page, and model card say "scores higher than the baseline".
+- A run with more target columns than the model takes is refused with a message. Twelve regression models and the classification models take one target column, and such a run failed inside scikit-learn with a message about array shapes. The Documentation tab states the count, and the menu group of the Naive Bayes classifiers is named Naive Bayes Models. The group was named as models for multiple targets.
+- `scripts/score_bundle.py` reads a missing-value code such as `--` in a column of numbers as a blank, as the app does. The script raised an error for a row that the app predicted.
+- A move of the staged files of a run that fails partway puts the earlier files back. The folder had new and earlier files together after such a failure.
+- `docs/CONFIGURATION.md` states that disk sessions are for one server process.
+- Help texts and documents corrected where a statement was false: target field, clustering group count, nearest neighbors, out-of-bag score, gamma, epsilon, warm start, damping, the Guided default model, the grouped and time-ordered split notes, Bayesian search dependency, SHAP in Simple runs, the access log, the session id check, the artifact size measure, the development packages, and the round-trip row of `docs/VERIFICATION.md`.
+- The number of alphas typed for ElasticNetCV and LassoCV reaches the estimator.
+- A finished run removes each file that the earlier run wrote and the new run did not write. The Graphics PDF button and the exported ZIP gave the PDF of an earlier model, and the cluster pages showed pictures of an earlier cluster model. One test trains each classifier and each cluster model in one session and checks the files after each run. Version 0.2.2 has the same defect.
+- The Graphics PDF button is hidden after a run that wrote no PDF.
+- The calibration curve is drawn when the classes are text. The plot compared class names with class numbers and drew no picture.
+- The security review states the current handling of upload file names, the web server, and the seven DiGiTerra types that a model file may name.
+- The overfitting warning, the near-perfect score warning, and the log-target warning read the scores before rounding. With 0 decimal places, Ridge on the diabetes example warned that the training R² is 1.000 and the test R² is 0.000, where the values are 0.53 and 0.45.
+- A Parquet file with repeated row labels is read with one label per row. The split selects rows by label, so copies of a row were in the training rows and in the test rows, and the scores were too high. Shuffled species in the Penguins example scored 0.85 with a random forest and score under 0.6 now. Version 0.2.2 has the same defect for classification.
+- The run record states the file that the model was trained on when another file is uploaded during the run.
+- `GET /download/predictions.xlsx?file=<results_file>` serves the workbook of one prediction response. Without `file` the workbook has the newest prediction of the session, as before. The workbook is built in memory, so two requests of one session do not write one file.
+- `scripts/score_bundle.py` refuses a cluster model without a prediction step with a message, and the message names the model. The script ended with a traceback for Agglomerative, DBSCAN, HDBSCAN, OPTICS, and Spectral models. The message in the application named Spectral, DBSCAN, or OPTICS for each of them. The script names the column of a Birch model `Predicted_Cluster`, as the application does.
+- The README states the `python3.12-venv` package that Ubuntu 24.04 needs for the `venv` command. The Documentation tab lists the regression scores that the page shows (R², RMSE, MAE). The Tutorial states the Penguins baseline as 0.43. The Seed help states that a blank field draws a random seed. The Data Checks help names the check for numbers stored as text and the checks after training.
+- Model Preprocessing sets its defaults again for each upload. A corrected file with the same column names kept the settings of the earlier file, so the sentences of the page and the run disagreed.
+- A run that fails while its files move puts back the name of the earlier run, so the earlier model can be exported. A file of the earlier run that cannot be deleted, such as a picture that is open in another program on Windows, no longer reports the finished run as failed. The file is not served or put in a bundle, and the next run deletes the file.
+- The guided page links the predictions file of its own response. The page read the file name from the wrong place of the response and linked `predictions.csv`, which a later prediction of the session replaces.
+- A column of sample codes such as "100 A" gets the warning for digits with text when codes repeat, as the codes of replicate samples do. Repeated codes stopped the run. A number with a known unit or with a decimal part stops the run as before.
+- Flow, volume, time, and rotation units such as cfs, gpm, mgd, gal, days, and rpm are known units. A column such as "120 cfs" stops the run with the message for numbers stored as text. The column was used as text with a warning.
+- The alpha fields of Ridge, Lasso, and ElasticNet and the eta0 field accept decimal values. The fields had no step, so the browser refused a value such as 0.5 and the form was not sent. The guided page accepts a test fraction from 0.05 to 0.90 in steps of 0.01 and a seed up to 4294967295, the same limits as the server.
+- A file of the earlier run that is open in another program, such as the workbook in a spreadsheet program on Windows, ends the next run before the fit with a message that names the file. The move of the finished files waits up to 5 seconds for a file that another program has open for a moment. A prediction succeeds when predictions.csv is open elsewhere, and the routes then do not serve the older predictions.csv. The result offers no graphics PDF when the PDF on disk is from an earlier run.
+- A run names itself in the session folder, in the session, and in the run record (`run_id`). The bundle export refuses a session where the three names differ. The names differ when the server stops while a run writes its results, and when the run record could not be written. The export then zipped the model of one run with the workbook, plots, or record of another run.
+- Seventeen tests compare scores, cross-validation folds, fill values, the interquartile limit, feature selection, and the fill values of a reloaded bundle with the same calculation in scikit-learn.
+- In the server profile, a session save that stops before its end leaves the earlier save in place. The table and the fitted objects are written first under new names, and the record is written last. The code for this order was in the memory store, which did not call the code, since 2026-12-21.
+- A bundle loaded after another run replaces the record, plots, and workbook of that run. The Inference page showed the earlier run's plots beside the loaded model's predictions, and an export wrote the loaded model inside the earlier run's record with a valid signature. Versions 0.2.0 to 0.2.2 have the same defect.
+- A run that writes no feature map removes the feature map of the earlier run. The Inference page showed the earlier model's map after a second run on one numeric feature. The same rule covers each file that a run writes only for some data.
+- On a server with the run queue, Stop cancels the waiting run of the session. The waiting run started later and replaced the model.
+- The container command starts waitress with `--no-clear-untrusted-proxy-headers`. waitress removed `X-Forwarded-For` and `X-Forwarded-Host`, so behind a proxy that replaces `Host`, each write got a 403 answer and the rate limit counted the proxy as one client. The application reads both headers only from an address in `DIGITERRA_TRUSTED_PROXIES`.
+- The build scripts use the Python of the project environment (`.venv`) or `DIGITERRA_PYTHON`, and stop when that Python is not version 3.11 or 3.12 or lacks the DiGiTerra packages. The Windows script called a bare `python`, `pip`, and `pyinstaller`, which on a computer with a newer default Python would build without the packages.
+- The randomized and Bayesian searches of the logistic classifier finish. The search grid paired the l1 penalty with the lbfgs solver, which the estimator refuses, and the grid now has the liblinear and saga solvers.
+- The Bayesian search of both multilayer perceptrons finishes. The Bayesian search does not take the hidden layer sizes, so a randomized search with the same number of candidates runs, and the split note states this.
+- One test runs each search type for each regression and classification model through the routes (`tests/unit/test_every_search_route.py`).
+- A finished run is saved where Windows refuses a rename inside the data folder with WinError 17. One helper (`core/files.py`) moves each file of a run and each session file. The helper renames, then copies beside the target and renames, then copies over the target.
+- The SHAP summary is limited by its estimated time (`DIGITERRA_SHAP_MAX_SECONDS`, 180 seconds). The step times one row. A file of 600 rows with a text column of 100 values spent about 25 minutes in this step, below the feature limit. Above the limit a note takes the place of the plot. The values of a computed plot are unchanged.
+- The README states the macOS port conflict with AirPlay Receiver and the `DIGITERRA_PORT` setting.
+- A run that ends with an error reports the error to the page when the console cannot write the message. In the built Windows application, a message with a character outside Windows-1252, such as the minus sign U+2212 in a column name, raised an error inside the log call, and the page waited at 33% with no end. The console streams now write such a character as an escape sequence, and the run sets its result before the log line.
+- A number with a unit and no space, such as 12.5mg/L, and an accounting negative such as (12.5) stop the run as numbers read as text.
+- The check for numbers written with other characters no longer stops a run for a text column of dates, sample codes, labels, plot names, version numbers, or identifiers. A unit counts when one unit is on at least 80% of the cells with text after the number. A column of digits with other text gets the warning `digits_with_text`.
+- The model card of a regression run states that the novelty score cannot verify the assumption of the prediction interval, as the Documentation tab does. The card stated the opposite.
+- A table parse that reaches the memory limit of the worker process is reported as the memory limit. On Linux the parser of pandas reported the failed allocation as a parser error, and the upload answered with a message about the file.
+- The README states the supported Python versions and the install steps for Ubuntu 26.04, which includes Python 3.14 and no pip.
+- The check for known vulnerabilities in the pinned packages is a separate CI job, so the tests run when an advisory has no fixed release.
+- Gradient boosting regression trains. Since 2026-12-21 the run stopped after the fit with a NumPy truth-value error, in versions 0.2.0 to 0.2.2.
+- A bundle of an Advanced run with a hyperparameter search loads. The bundle now contains the fitted best estimator in place of the search object. The loader's list of allowed types is unchanged. The export of a Bayesian search no longer fails.
+- The classification baseline comparison reports that the model scores higher than the baseline only when the accuracy is above the baseline, above one divided by the class count, and above the largest class share of the test rows, and an exact binomial test on the test rows gives p below 0.05. On 300 runs of a random forest on the iris features with shuffled labels, the claim appeared in 4 runs. A regression model with an R² at or below 0 is not reported as scoring higher than the baseline.
+- The data check for a small test set states the row count that the split uses. For 36 rows and a test size of 0.20, the check stated 7 rows and the split used 8.
+- The message to select a detection-limit rule stays beside the rule when the page redraws the Model Preprocessing findings.
+- A help tip that would cross the right or lower edge of the window opens inside the window.
+- The guided help for the detection-limit rule describes the Do not replace option.
+- The sentence for one text column on Model Preprocessing says "the column".
+- CONTRIBUTING gives the path of the code of conduct and the registry value `"cluster"`. CONFIGURATION states where each profile stores session data.
+- Stop ends the run on the server. A stopped run writes nothing into the session, so predictions use the model of the last finished run. A run that fails leaves that model in place as well.
+- A new run can start at once after Stop. A stopped run that is inside a long fit ends when that fit returns.
+- Restart stops a run in progress and starts a session with no data and no model. A session folder on disk is kept.
+- A reload of the page, Back, or a new address ends the page's run. A run that the page does not show no longer blocks the next run.
+- The mode cannot change while a run is in progress.
+- A file whose name has only non-Latin letters, such as `日本.csv`, is read. The name is shown with its own letters.
+- A file name of 300 characters is read. The copy on disk has a generated name.
+- In the desktop profile the cookie names end with the port, so two copies of the app on one computer have separate sessions and output folders.
+- A bundle refused in the desktop app is described without an environment variable or a command-line option.
+- The page asks whether a bundle can be loaded with a GET request, so the console shows no 400 response at start.
+- A cell such as `#DIV/0!`, `--` or `?` in a column of numbers is read as a blank, at upload and at prediction, and a note states the column and the count. The column stays numeric. Before, one such cell made the column text, and each number became a category.
+- A text feature that is mostly numbers, with cells such as `12 mg/L` or `<-1`, stops the run at the data checks with the cells named.
+- The SHAP summary is computed for at most 200 features after encoding (`DIGITERRA_SHAP_MAX_FEATURES`). Above the limit the plot states the limit and the run goes on. Before, a table of 3,000 columns kept the run in this step for 22 minutes.
+- When the cleaning leaves no rows, the message names the columns that are blank. A workbook gets a sentence on formula cells with no saved result. Prediction on such a file answers 400 with a sentence, where it answered 500.
+- A text feature with a value longer than 200 characters stops the run at the data checks. A column name longer than 500 characters is refused at upload.
+- A Parquet file with list or record columns is refused at upload with the column names.
+- The desktop limit for one file is 10 million cells, where it was 200 million.
+- Refusals of a file state the line or the cause in the app's words, at upload and at prediction, without the text of the parsing library.
+- A file larger than the whole memory budget of the server is refused with its size, without "Try again shortly".
+- A text file that is not UTF-8 gets a note that it was read as Windows-1252.
+- A workbook whose first sheet is empty gets a message that only the first sheet is read.
+- A bundle whose model was changed under this installation's key is described as changed after export.
+- A metric with no value is written in the performance workbook as "not available", where the cell had an Excel error.
+- `CITATION.cff` lists the three affiliations of Rowan R. Terra that the paper and the Zenodo record list.
+- The desktop Save dialog keeps the file extension. A name that the dialog cut, or a name typed without the extension, is saved with the extension of the file, and a message on the page gives the saved name.
+- A cancelled Save dialog writes no error into the log.
+- A save that fails shows a message on the page with the reason.
+- A run that is stopped or that fails leaves the plots and files of the earlier run in place. A run writes its files into a staging folder inside the session folder, and the files move into the session folder when the run finishes.
+- A classification run reports its training and plot stages. The Model Training stage stayed at 0% until the run ended.
+- A step that has run for 10 seconds or more shows its running time under the stage, so one long fit does not look stopped.
+- The desktop window asks for confirmation when the window is closed while a model run is in progress.
+- A column in which each cell is a number written with other characters stops the run at the data checks. Examples are `1,234.5`, `12,5`, `12.5 mg/L`, a number with a non-breaking space, and a number with a Unicode minus sign. Such a column was one-hot encoded, and the run finished with warnings alone.
+- The data check for numbers read as text names the cells that no rule reads, such as `<-1`. The advice to select a detection-limit rule appears only when the rule can replace each such cell.
+- The files of a finished run move into the session folder where the staging folder and the session folder are on different disk volumes.
+- A staging folder that a closed copy of the application left is removed when the application starts and when a run starts. The staging folder of a run in a second open copy stays.
+- Each stopped run counts toward the limit of two runs until its current step ends, in the desktop profile as in the server profile. Stop and Run again works once. A further run waits with the message "A stopped run is still finishing its current step."
+- On macOS, the Return key selects Cancel in the question that the window asks when it is closed during a run.
+
 ## [0.2.2] - 2026-12-21
 
 ### Changed

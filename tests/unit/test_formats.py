@@ -282,3 +282,29 @@ def test_upload_tsv_and_txt(client):
 def test_binary_file_named_txt_is_refused(client):
     r = client.post("/upload", data={"file": (io.BytesIO(b"\x00\x01\x02PK\x00\x00"), "d.txt")})
     assert r.status_code == 400
+
+
+def test_the_workbook_of_one_response_keeps_its_rows_after_a_later_prediction(client):
+    """The workbook read predictions.csv, which the newest prediction of the session replaces."""
+    import uuid
+
+    sid = uuid.uuid4().hex
+    client.set_cookie("digiterra_session", sid)
+    token = config.set_session_scope(sid)
+    try:
+        vis_dir = config.VIS_DIR.current()
+        first = "predictions_" + "a" * 16 + ".csv"
+        pd.DataFrame({"row": [1, 2], "prediction": [10.0, 20.0]}).to_csv(vis_dir / first, index=False)
+        pd.DataFrame({"row": [7, 8, 9], "prediction": [70.0, 80.0, 90.0]}).to_csv(
+            vis_dir / "predictions.csv", index=False
+        )
+    finally:
+        config.reset_session_scope(token)
+
+    of_first = pd.read_excel(io.BytesIO(client.get("/download/predictions.xlsx?file=" + first).data))
+    assert of_first["prediction"].tolist() == [10.0, 20.0]
+    newest = pd.read_excel(io.BytesIO(client.get("/download/predictions.xlsx").data))
+    assert newest["prediction"].tolist() == [70.0, 80.0, 90.0]
+    assert not (vis_dir / "predictions.xlsx").exists()
+    for name in ("manifest.json", "../predictions.csv", "predictions_" + "b" * 16 + ".csv"):
+        assert client.get("/download/predictions.xlsx?file=" + name).status_code == 404

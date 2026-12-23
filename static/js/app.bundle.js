@@ -107,7 +107,11 @@ const API_ROOT = (window.API_ROOT || '').replace(/\/+$/, '');
 // cannot read it, so it cannot set the header. On a desktop build the server does
 // not check the header, and sending it costs nothing.
 function csrfToken() {
-    const match = document.cookie.match(/(?:^|;\s*)digiterra_csrf=([^;]*)/);
+    // The desktop app names the cookie after its port, so two copies of the app on
+    // one computer do not read each other's token.
+    const own = location.port ? `digiterra_csrf_${location.port}` : 'digiterra_csrf';
+    const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${own}=([^;]*)`))
+        || document.cookie.match(/(?:^|;\s*)digiterra_csrf=([^;]*)/);
     return match ? decodeURIComponent(match[1]) : '';
 }
 
@@ -805,6 +809,33 @@ if (document.readyState === 'loading') {
     }, 1000);
 }
 
+// A short message about a save in the desktop app, at the lower edge of the window.
+// A failed save stays until it is closed; a note on the saved name goes after 8 seconds.
+function showSaveNotice(text, isError) {
+    let box = document.getElementById('saveNotice');
+    if (!box) {
+        box = document.createElement('div');
+        box.id = 'saveNotice';
+        box.className = 'save-notice';
+        box.setAttribute('role', 'status');
+        box.setAttribute('aria-live', 'polite');
+        const words = document.createElement('span');
+        words.className = 'save-notice-text';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'save-notice-close';
+        close.textContent = 'Close';
+        close.addEventListener('click', () => { box.hidden = true; });
+        box.append(words, close);
+        document.body.appendChild(box);
+    }
+    box.querySelector('.save-notice-text').textContent = text;
+    box.classList.toggle('is-error', Boolean(isError));
+    box.hidden = false;
+    clearTimeout(showSaveNotice.timer);
+    if (!isError) showSaveNotice.timer = setTimeout(() => { box.hidden = true; }, 8000);
+}
+
 document.addEventListener('click', (event) => {
     if (event.defaultPrevented) {
         return;
@@ -830,13 +861,7 @@ document.addEventListener('click', (event) => {
             const downloadName = requestedName ? decodeURIComponent(requestedName) : sourceFilename;
             console.log('Intercepting download link, calling pywebview API:', sourceFilename, downloadName);
             window.pywebview.api.save_file(sourceFilename, downloadName)
-            .then((success) => {
-                if (success) {
-                    console.log('File saved successfully via pywebview API');
-                } else {
-                    console.warn('File save was cancelled or failed');
-                }
-            })
+            .then(showSaveAnswer)
             .catch((error) => {
                 console.error('Error saving file via pywebview API:', error);
                 // If API fails, navigate directly to the download URL to trigger server-side download
@@ -1604,12 +1629,22 @@ function formatDateTimeForFilename(date = new Date()) {
     return `${year}${month}${day}_${hours}${minutes}${seconds}`;
 }
 
+// The desktop app answers a save with an object. An older build answered true or false.
+function showSaveAnswer(answer) {
+    const result = (answer && typeof answer === 'object') ? answer : { saved: Boolean(answer), cancelled: !answer };
+    if (result.message) {
+        showSaveNotice(result.message, !result.saved);
+    } else if (!result.saved && !result.cancelled) {
+        showSaveNotice('DiGiTerra could not save the file. Select another folder and save again.', true);
+    }
+}
+
 function downloadFile(filename, downloadName = filename) {
     try {
         if (window.pywebview?.api?.save_file) {
             pywebviewReady = true;
             window.pywebview.api.save_file(filename, downloadName)
-                .then((success) => { if (success) {} else {} })
+                .then(showSaveAnswer)
                 .catch((error) => { console.error('Error saving file via pywebview API:', error); });
             return false;
         }
@@ -1784,7 +1819,8 @@ function applyExamplePrefill(key = 'penguins') {
 
     if (key === 'penguins') {
         // Remove the rows with a blank: the scope first, then the action.
-        setExampleField('missScopeAll', true);
+        setExampleField('missScopeInd', true);
+        setExampleField('missScopeTgt', true);
         setExampleField('imputeStrategy', prefill.imputeStrategy);
 
         // island and sex are text, so the transformer section has to open first.
@@ -2242,6 +2278,10 @@ uploadForm.addEventListener('submit', async (e) => {
         uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
         // The rail names the column behind a letter, so it needs the header row.
         window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
+        // Each upload has a number. Model Preprocessing sets its defaults again for a new
+        // upload, so a corrected file with the same column names does not keep the settings
+        // of the earlier file.
+        window.uploadSerial = (window.uploadSerial || 0) + 1;
         // Model Preprocessing repeats this note, because the page leaves Upload after the file is read.
         window.uploadDetectionLimitNote = data.detection_limits_note || '';
         // Cells such as <0.5 wait for a rule chosen on Model Preprocessing.
@@ -2790,6 +2830,9 @@ async function handlePreprocessFormSubmit(e) {
                 const ruleSelect = document.getElementById('preprocessDetectionLimitRule');
                 const ruleError = document.getElementById('preprocessDetectionLimitError');
                 const message = 'Select a rule for values below a detection limit.';
+                // The line is redrawn when a column field changes, so the message is
+                // kept and written again by detectionLimitLine().
+                pendingDetectionLimitError = message;
                 if (ruleError) ruleError.textContent = message;
                 else if (stratErrorDiv || errorDiv) showError(stratErrorDiv || errorDiv, message, false);
                 if (ruleSelect) {
@@ -3464,7 +3507,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             let outputType = this.value;
             
             // Hide all fields initially (both regular and advanced)
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -3560,7 +3603,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
             toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
             toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -3615,7 +3658,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
         toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
         toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
         toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-        toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+        toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
         toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
         toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
         toggleFieldVisibility('polynomialFields', null, false);
@@ -3688,7 +3731,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
             toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
             toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -4083,7 +4126,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             let selectedModel = this.value;
             
             // Hide all fields (both regular and advanced)
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -4116,7 +4159,9 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility(null, 'advancedRidgeCVFields', false);
 
             // Show fields based on selection (both regular and advanced)
-            if (selectedModel === "Ridge") {
+            if (selectedModel === "Linear") {
+                toggleFieldVisibility(null, 'advancedLinearFields', true);
+            } else if (selectedModel === "Ridge") {
                 toggleFieldVisibility(null, 'advancedRidgeFields', true);
             } else if (selectedModel === "Lasso") {
                 toggleFieldVisibility(null, 'advancedLassoFields', true);
@@ -4193,7 +4238,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
             toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
             toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -4265,7 +4310,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
             toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
             toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -4501,7 +4546,8 @@ function syncPreprocessLinks() {
 /* Values such as <0.5 need a replacement rule before the run. The choice starts
    empty, so no rule is applied without a person picking one. */
 let chosenDetectionLimitRule = '';
-window.resetDetectionLimitRule = () => { chosenDetectionLimitRule = ''; };
+let pendingDetectionLimitError = '';
+window.resetDetectionLimitRule = () => { chosenDetectionLimitRule = ''; pendingDetectionLimitError = ''; };
 function detectionLimitLine() {
     // The findings are drawn again after a change on this page, such as another
     // scaler. The chosen rule is kept in chosenDetectionLimitRule across the redraw.
@@ -4522,8 +4568,14 @@ function detectionLimitLine() {
     select.setAttribute('aria-describedby', 'preprocessDetectionLimitError');
     select.value = keep;
     if (!select.value) select.selectedIndex = 0;
+    if (select.value) pendingDetectionLimitError = '';
+    if (pendingDetectionLimitError) {
+        line.querySelector('#preprocessDetectionLimitError').textContent = pendingDetectionLimitError;
+        select.setAttribute('aria-invalid', 'true');
+    }
     select.addEventListener('change', () => {
         chosenDetectionLimitRule = select.value;
+        pendingDetectionLimitError = '';
         line.querySelector('#preprocessDetectionLimitError').textContent = '';
         select.removeAttribute('aria-invalid');
     });
@@ -4616,12 +4668,33 @@ async function runPreprocessDetection() {
         found = true;
         host.appendChild(detectionLimitLine());
     }
+    // The defaults are set when the upload, the columns or the task change. A person who
+    // opens this page again finds the settings of the last visit. Before 2026-12-22 each
+    // visit set the defaults again, and the next run dropped the rows with a blank.
+    const defaultsKey = JSON.stringify([
+        window.uploadSerial || 0, window.uploadedColumnNames || [], window.uploadDetectionLimitCount || 0, indicators, target,
+        (document.getElementById('outputType1') || {}).value || '',
+    ]);
+    const setDefaults = defaultsKey !== lastPreprocessDefaultsKey;
+    lastPreprocessDefaultsKey = defaultsKey;
     if (clean && clean.blank_rows) {
         found = true;
-        const rows = clean.blank_rows === 1 ? '1 row has a blank.' : `${clean.blank_rows} rows have a blank.`;
-        host.appendChild(preprocessSentence(`${rows} DiGiTerra will remove them.`, 'cleaning'));
-        setPreprocessDefault('missScopeAll', true);
-        setPreprocessDefault('imputeStrategy', 'none');
+        if (setDefaults) {
+            // The sentence counts the rows with a blank in the selected columns, so the
+            // default covers those columns. The box for all columns also removed rows
+            // with a blank in a column that the model does not use.
+            setPreprocessDefault('missScopeAll', false);
+            setPreprocessDefault('missScopeInd', true);
+            if (!isCluster) setPreprocessDefault('missScopeTgt', true);
+            setPreprocessDefault('imputeStrategy', 'none');
+        }
+        const line = preprocessSentence('', 'cleaning');
+        const words = document.createElement('span');
+        words.id = 'blankRowsSentence';
+        words.dataset.rows = String(clean.blank_rows);
+        line.insertBefore(words, line.firstChild);
+        host.appendChild(line);
+        syncBlankRowsSentence();
     }
     if (clean && clean.zero_columns && clean.zero_columns.length) {
         found = true;
@@ -4632,10 +4705,15 @@ async function runPreprocessDetection() {
         found = true;
         const names = window.uploadedColumnNames || [];
         const labels = text.transformer_indices.map((i) => names[i] || indexToColumn(i)).join(' and ');
-        const verb = text.transformer_indices.length === 1 ? 'is text' : 'are text';
-        host.appendChild(preprocessSentence(`${labels} ${verb}. DiGiTerra will one-hot encode them.`, 'text'));
-        setPreprocessDefault('useTransformer', 'Yes');
-        setPreprocessDefault('transformerColumn', text.transformer_indices.map(indexToColumn).join(', '));
+        const one = text.transformer_indices.length === 1;
+        const sentence = one
+            ? `${labels} is text. DiGiTerra will one-hot encode the column.`
+            : `${labels} are text. DiGiTerra will one-hot encode the columns.`;
+        host.appendChild(preprocessSentence(sentence, 'text'));
+        if (setDefaults) {
+            setPreprocessDefault('useTransformer', 'Yes');
+            setPreprocessDefault('transformerColumn', text.transformer_indices.map(indexToColumn).join(', '));
+        }
     }
     if (!found) {
         host.appendChild(preprocessSentence('No blanks or zeros in the selected columns.', 'cleaning'));
@@ -4648,7 +4726,26 @@ async function runPreprocessDetection() {
         seatFindingPanel(host, key);
     });
     syncPreprocessLinks();
-    applyStratifyDefault();
+    if (setDefaults) applyStratifyDefault();
+    else updateQuantileBinVisibility();
+}
+
+let lastPreprocessDefaultsKey = null;
+
+/* The sentence on rows with a blank states the setting that is selected now. */
+function syncBlankRowsSentence() {
+    const words = document.getElementById('blankRowsSentence');
+    if (!words) return;
+    const count = Number(words.dataset.rows);
+    const rows = count === 1 ? '1 row has a blank.' : `${count} rows have a blank.`;
+    const strategy = (document.getElementById('imputeStrategy') || {}).value || 'none';
+    const actions = {
+        none: count === 1 ? 'DiGiTerra will remove the row.' : 'DiGiTerra will remove the rows.',
+        mean: 'DiGiTerra will fill each blank with the column mean.',
+        median: 'DiGiTerra will fill each blank with the column median.',
+    };
+    const action = actions[strategy] || `DiGiTerra will fill each blank with ${strategy}.`;
+    words.textContent = `${rows} ${action} `;
 }
 
 function setPreprocessDefault(id, value) {
@@ -4734,6 +4831,8 @@ function initPreprocessPage() {
         const el = document.getElementById(id);
         if (el) el.addEventListener('change', updateQuantileBinVisibility);
     });
+    const strategy = document.getElementById('imputeStrategy');
+    if (strategy) strategy.addEventListener('change', syncBlankRowsSentence);
 }
 
 document.addEventListener('DOMContentLoaded', initPreprocessPage);
@@ -4998,15 +5097,9 @@ processForm.addEventListener('submit', async (e) => {
         }
     }
 
-    // Clear old results only after validation passes
-    // Hide all result divs - processModelResult will show the appropriate one based on output type
-    NumericResultDiv.innerHTML = '';
-    ClusterResultDiv.innerHTML = '';
-    ClassifierResultDiv.innerHTML = '';
-    NumericResultDiv.classList.add('hidden');
-    ClusterResultDiv.classList.add('hidden');
-    ClassifierResultDiv.classList.add('hidden');
-    
+    // The earlier results stay on the page until this run has a result. A run that is
+    // stopped or fails leaves the earlier model on the server, so its results stay usable.
+    // processModelResult clears the results of every mode when the new result arrives.
     // Show placeholder when clearing results - use mode-specific placeholder
     let resultsPlaceholder = null;
     if (currentMode === 'simple') {
@@ -5016,7 +5109,7 @@ processForm.addEventListener('submit', async (e) => {
     } else if (currentMode === 'automl') {
         resultsPlaceholder = document.getElementById('automlResultsPlaceholder');
     }
-    if (resultsPlaceholder) resultsPlaceholder.style.display = 'block';
+    if (resultsPlaceholder && !modeHasResults(currentMode)) resultsPlaceholder.style.display = 'block';
     
     //loading graphic - will be replaced by detailed progress bars
     // Always show and reset loading when starting a new model run
@@ -5149,7 +5242,12 @@ processForm.addEventListener('submit', async (e) => {
 
     } 
     else if (selectedModel === "Linear") {
-        
+        // The two settings are on the Advanced page. Simple mode sends none, and the
+        // trainer then uses the scikit-learn defaults.
+        const fitIntercept = isAdvancedPage ? document.getElementById('advancedLinearFitIntercept') : null;
+        const positive = isAdvancedPage ? document.getElementById('advancedLinearPositive') : null;
+        if (fitIntercept) hyperparameters['fit_intercept'] = fitIntercept.value === 'true';
+        if (positive) hyperparameters['positive'] = positive.value === 'true';
     } 
     else if (selectedModel === "Ridge") {
         // Get essential hyperparameters - check advanced page first, then regular
@@ -5167,7 +5265,6 @@ processForm.addEventListener('submit', async (e) => {
         if (nonreqRidgeSlider && nonreqRidgeSlider.checked){
             nonreq=true
             let RidgeFitIntersept = getModeScopedElement('RidgeFitIntersept').value
-            let RidgeNormalize = getModeScopedElement('RidgeNormalize').value
             let RidgeCopyX = getModeScopedElement('RidgeCopyX').value
             let RidgePositive = getModeScopedElement('RidgePositive').value
             let RidgeMaxIter = getModeScopedElement('RidgeMaxIter').value
@@ -5176,7 +5273,6 @@ processForm.addEventListener('submit', async (e) => {
             hyperparameters['solver'] = solver.value
             //let RidgeRandomState = document.getElementById('RidgeRandomState').value
             hyperparameters['RidgeFitIntersept'] = RidgeFitIntersept
-            hyperparameters['RidgeNormalize'] = RidgeNormalize
             hyperparameters['RidgeCopyX'] = RidgeCopyX
             hyperparameters['RidgePositive'] = RidgePositive
             hyperparameters['RidgeMaxIter'] = parseInt(RidgeMaxIter)
@@ -5187,7 +5283,9 @@ processForm.addEventListener('submit', async (e) => {
     } 
     else if (selectedModel === "Lasso") {
         // Get essential hyperparameters - check both pages
-        const alpha = document.getElementById('LassoAlpha');
+        // Advanced mode has its own field. The Simple field was read in both modes, so a
+        // value typed in Advanced mode was not sent.
+        const alpha = getModeScopedElement('LassoAlpha');
         if (alpha) {
             hyperparameters['alpha'] = parseFloat(alpha.value);
         }
@@ -5230,7 +5328,6 @@ processForm.addEventListener('submit', async (e) => {
             let LogisticDual = getModeScopedElement('LogisticDual').value
             let LogisticFitIntercept = getModeScopedElement('LogisticFitIntercept').value
             let LogisticSolver = getModeScopedElement('LogisticSolver').value
-            let LogisticMultiClass = getModeScopedElement('LogisticMultiClass').value
             let LogisticWarmStart = getModeScopedElement('LogisticWarmStart').value
             let LogisticTol = getModeScopedElement('LogisticTol').value
             let Logisticintercept_scaling = getModeScopedElement('Logisticintercept_scaling').value
@@ -5249,7 +5346,6 @@ processForm.addEventListener('submit', async (e) => {
             hyperparameters['LogisticDual'] = LogisticDual
             hyperparameters['LogisticFitIntercept'] = LogisticFitIntercept
             hyperparameters['LogisticSolver'] = LogisticSolver
-            hyperparameters['LogisticMultiClass'] = LogisticMultiClass
             hyperparameters['LogisticWarmStart'] = LogisticWarmStart
             hyperparameters['LogisticTol'] = parseFloat(LogisticTol)
             hyperparameters['Logisticintercept_scaling'] = parseFloat(Logisticintercept_scaling)
@@ -5325,27 +5421,19 @@ processForm.addEventListener('submit', async (e) => {
         if (nonreqSVMSlider && nonreqSVMSlider.checked){
             nonreq=true
             let SVMshrinking = getModeScopedElement('SVMshrinking').value
-            let SVMprobability = getModeScopedElement('SVMprobability').value
-            let SVMBreakTies = getModeScopedElement('SVMBreakTies').value
             let SVMverbose = getModeScopedElement('SVMverbose').value
             let SVMcoef0 = getModeScopedElement('SVMcoef0').value
             let SVMtol = getModeScopedElement('SVMtol').value
             let SVMCacheSize = getModeScopedElement('SVMCacheSize').value
-            let SVMClassWeight = getModeScopedElement('SVMClassWeight').value
             let SVMmaxIter = getModeScopedElement('SVMmaxIter').value
-            let SVMdecisionFunctionShape = getModeScopedElement('SVMdecisionFunctionShape').value
             //let SVMrandomState = document.getElementById('SVMrandomState').value
             
             hyperparameters['SVMshrinking'] = SVMshrinking
-            hyperparameters['SVMprobability'] = SVMprobability
-            hyperparameters['SVMBreakTies'] = SVMBreakTies
             hyperparameters['SVMverbose'] = SVMverbose
             hyperparameters['SVMcoef0'] = parseFloat(SVMcoef0)
             hyperparameters['SVMtol'] = parseFloat(SVMtol)
             hyperparameters['SVMCacheSize'] = parseFloat(SVMCacheSize)
-            hyperparameters['SVMClassWeight'] = SVMClassWeight
             hyperparameters['SVMmaxIter'] = parseInt(SVMmaxIter)
-            hyperparameters['SVMdecisionFunctionShape'] = SVMdecisionFunctionShape
             //hyperparameters['SVMrandomState'] = SVMrandomState
             
         }
@@ -5590,7 +5678,6 @@ processForm.addEventListener('submit', async (e) => {
             let Class_LogisticDual = getModeScopedElement('Class_LogisticDual').value
             let Class_LogisticFitIntercept = getModeScopedElement('Class_LogisticFitIntercept').value
             let Class_LogisticSolver = getModeScopedElement('Class_LogisticSolver').value
-            let Class_LogisticMultiClass = getModeScopedElement('Class_LogisticMultiClass').value
             let Class_LogisticWarmStart = getModeScopedElement('Class_LogisticWarmStart').value
             let Class_CLogistic = getModeScopedElement('Class_CLogistic').value
             let Class_Logistic_penalty = getModeScopedElement('Class_Logistic_penalty').value
@@ -5605,7 +5692,6 @@ processForm.addEventListener('submit', async (e) => {
             hyperparameters['Class_LogisticDual'] = Class_LogisticDual
             hyperparameters['Class_LogisticFitIntercept'] = Class_LogisticFitIntercept
             hyperparameters['Class_LogisticSolver'] = Class_LogisticSolver
-            hyperparameters['Class_LogisticMultiClass'] = Class_LogisticMultiClass
             hyperparameters['Class_LogisticWarmStart'] = Class_LogisticWarmStart
             hyperparameters['Class_CLogistic'] = parseFloat(Class_CLogistic)
             hyperparameters['Class_Logistic_penalty'] = Class_Logistic_penalty
@@ -6149,7 +6235,6 @@ processForm.addEventListener('submit', async (e) => {
             const nIterNoChange = document.getElementById('PassiveAggressiveNIterNoChange');
             const warmStart = document.getElementById('PassiveAggressiveWarmStart');
             const average = document.getElementById('PassiveAggressiveAverage');
-            const nJobs = document.getElementById('PassiveAggressiveNJobs');
             if (loss) hyperparameters['loss'] = loss.value;
             if (fitIntercept) hyperparameters['fit_intercept'] = fitIntercept.value === 'true';
             if (maxIter) hyperparameters['max_iter'] = parseInt(maxIter.value);
@@ -6161,7 +6246,6 @@ processForm.addEventListener('submit', async (e) => {
             if (nIterNoChange) hyperparameters['n_iter_no_change'] = parseInt(nIterNoChange.value);
             if (warmStart) hyperparameters['warm_start'] = warmStart.value === 'true';
             if (average) hyperparameters['average'] = average.value === 'true';
-            if (nJobs && nJobs.value) hyperparameters['n_jobs'] = parseInt(nJobs.value);
         }
     }
     else if (selectedModel === "RANSAC") {
@@ -7059,6 +7143,7 @@ processForm.addEventListener('submit', async (e) => {
         targetTransform: (document.getElementById('targetTransform') || {}).value || 'none',
         hyperparameters: hyperparameters,
         nonreq: nonreq,
+        estimatorParams: currentMode === 'advanced' ? estimatorFieldValues(selectedModel) : {},
         units: unitStr,
         sigfig: parseInt(sigfig),
         stratifyColumn: stratifyColumnNumber,
@@ -7121,10 +7206,17 @@ processForm.addEventListener('submit', async (e) => {
         
         const eventSource = new EventSource(`/progress/${sessionId}`);
         progressEventSource = eventSource;
+        syncRunLock();
         
         eventSource.onmessage = function(event) {
             try {
                 const progress = JSON.parse(event.data);
+
+                // A run that was stopped, from this page or by Restart, ends here.
+                if (progress.cancelled || (progress.type === 'result' && progress.data && progress.data.cancelled)) {
+                    showRunStopped();
+                    return;
+                }
                 
                 // Handle result message - process the result data
                 if (progress.type === 'result' && progress.data) {
@@ -7148,6 +7240,7 @@ processForm.addEventListener('submit', async (e) => {
                         // Only close event source in fallback case (callback not set)
                         eventSource.close();
                         progressEventSource = null;
+                        syncRunLock();
                         // Determine which loading div to use based on current mode
                         const simpleMode = document.getElementById('simpleMode');
                         const advancedMode = document.getElementById('advancedMode');
@@ -7239,6 +7332,7 @@ processForm.addEventListener('submit', async (e) => {
                     
                     eventSource.close();
                     progressEventSource = null;
+                    syncRunLock();
                     return;
                 }
                 
@@ -7318,10 +7412,12 @@ processForm.addEventListener('submit', async (e) => {
             
             eventSource.close();
             progressEventSource = null;
+            syncRunLock();
         };
     }
     
     // Function to update progress display
+    const STEP_TIME_NOTE_SECONDS = 10;
     function updateProgressDisplay(progress, container) {
         if (typeof narrativeSetStages === 'function') narrativeSetStages(progress);
         if (!container || !progress) return;
@@ -7345,6 +7441,15 @@ processForm.addEventListener('submit', async (e) => {
             return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
         };
         
+        // One long fit or search sends no update until it returns. The running stage
+        // then shows how long the step has taken, so the page does not look stopped.
+        const secondsInStep = progress.seconds_in_step || 0;
+        const stepTimeNote = (stageName, stage) => {
+            if (stage.status !== 'running' || stageName !== progress.current_stage) return '';
+            if (secondsInStep < STEP_TIME_NOTE_SECONDS || overallProgress >= 100) return '';
+            return `<div class="progress-stage-message progress-stage-time">This step has run for ${formatTime(secondsInStep)}. The percentage changes when the step ends.</div>`;
+        };
+
         // Generate HTML for stages
         let stagesHtml = '';
         for (const [stageName, stage] of Object.entries(stages)) {
@@ -7363,6 +7468,7 @@ processForm.addEventListener('submit', async (e) => {
                         <span class="progress-stage-percent">${Math.round(stage.progress)}%</span>
                     </div>
                     <div class="progress-stage-message">${stage.message || ''}</div>
+                    ${stepTimeNote(stageName, stage)}
                 </div>
             `;
         }
@@ -7395,13 +7501,20 @@ processForm.addEventListener('submit', async (e) => {
     let isAsyncProcessing = false;
     if (typeof narrativeSetStep === 'function') narrativeSetStep('run');
     try {
-        const response = await fetch('/process', {
+        const startRun = () => fetch('/process', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify(requestData),
         });
+        let response = await startRun();
+        // The server holds a run that this page does not show, for example a run left
+        // by a reload. That run is stopped and the request is sent once more.
+        if (response.status === 429 && !progressEventSource) {
+            const stop = await fetch('/stop-run', { method: 'POST' }).then((r) => r.json()).catch(() => ({}));
+            if (stop && stop.stopped) response = await startRun();
+        }
         let data = await response.json();
         
         // Check if this is an async processing response (202 Accepted)
@@ -7428,6 +7541,7 @@ processForm.addEventListener('submit', async (e) => {
                 if (progressEventSource) {
                     progressEventSource.close();
                     progressEventSource = null;
+                    syncRunLock();
                 }
                 
                 // Re-enable appropriate button based on current mode
@@ -7483,6 +7597,7 @@ processForm.addEventListener('submit', async (e) => {
         if (progressEventSource) {
             progressEventSource.close();
             progressEventSource = null;
+            syncRunLock();
         }
         showError(errorDiv, 'The run failed. Open the browser console for the details.');
         
@@ -7533,6 +7648,7 @@ processForm.addEventListener('submit', async (e) => {
             if (progressEventSource) {
                 progressEventSource.close();
                 progressEventSource = null;
+                syncRunLock();
             }
             // Hide the correct loading region (unified advanced tab uses #advancedLoading, legacy panel uses #advancedOptimizationLegacyLoading)
             const _smFin = document.getElementById('simpleMode');
@@ -7660,7 +7776,7 @@ function renderRunNotes(data) {
     if (base && base.metric) {
         const better = base.model_beats_baseline;
         if (better === false) {
-            boxes.push(`<p class="run-note run-note-warn"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(base.baseline_value))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(base.model_value))} for the model. The model scores no better than the baseline, so the score contains no information beyond the target distribution.</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(base.baseline_value))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(base.model_value))} for the model. ${escapeHtml(base.verdict || 'The model scores no better than the baseline, so the score contains no information beyond the target distribution.')}</p>`);
         } else {
             const what = base.kind === 'classification' && base.majority_class !== undefined
                 ? `most common class (${escapeHtml(String(base.majority_class))})`
@@ -7674,12 +7790,43 @@ function renderRunNotes(data) {
 
 // The model card and model bundle sit with the other downloads, as matching buttons.
 function runFileButtons(data) {
+    // A run of some models writes no graphics PDF. The button is hidden for such a run.
+    document.body.classList.toggle('no-graphics-pdf', !!data && data.graphics_pdf === false);
     if (!data || !data.model_card_url) return '';
     return `<a href="${escapeHtml(data.model_card_url)}" target="_blank" rel="noopener"><button type="button" class="export-button">Model Card</button></a>`
         + (data.bundle_url ? `<a href="${escapeHtml(data.bundle_url)}"><button type="button" class="export-button">Model ZIP</button></a>` : '');
 }
 
-function processModelResult(data, unitStr = '', predictorCols = [], hyperparameters = {}) {
+const RESULT_PANELS = {
+    simple: { ids: ['NumericResultDiv', 'ClusterResultDiv', 'ClassifierResultDiv'], placeholder: 'resultsPlaceholder' },
+    advanced: { ids: ['AdvancedNumericResultDiv', 'AdvancedClusterResultDiv', 'AdvancedClassifierResultDiv'], placeholder: 'advancedResultsPlaceholder' },
+    automl: { ids: ['AutoMLNumericResultDiv', 'AutoMLClusterResultDiv', 'AutoMLClassifierResultDiv'], placeholder: 'automlResultsPlaceholder' },
+};
+
+function modeHasResults(mode) {
+    const panels = RESULT_PANELS[mode];
+    return !!panels && panels.ids.some((id) => {
+        const el = document.getElementById(id);
+        return el && el.innerHTML.trim() !== '' && !el.classList.contains('hidden');
+    });
+}
+
+// The server keeps the files of one run. The pictures and file buttons of results that
+// are on the page read those files, so results of an earlier run in any mode would show
+// the newest run's pictures. This empties the result panels of every mode. The caller
+// then draws the newest result in its own mode.
+function clearModelResults() {
+    Object.values(RESULT_PANELS).forEach((panels) => {
+        panels.ids.forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) { el.innerHTML = ''; el.classList.add('hidden'); }
+        });
+        const placeholder = document.getElementById(panels.placeholder);
+        if (placeholder) placeholder.style.display = 'block';
+    });
+}
+
+function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperparameters = {}) {
     // The units are text that a person typed. They go into table HTML below, so the
     // markup characters are escaped here, once, for every use in this function.
     unitStr = escapeHtml(unitStr);
@@ -7737,20 +7884,17 @@ function processModelResult(data, unitStr = '', predictorCols = [], hyperparamet
             if (errorDiv) showError(errorDiv, `Error: ${data.error}`);
             return;
         }
+        clearModelResults();
         
         // Use predictorCols from data if available, otherwise use passed parameter
         const actualPredictorCols = data.predictors && data.predictors.length > 0 ? data.predictors : predictorCols;
         
-        // Merge form hyperparameters with model params to show all hyperparameters actually used
-        // Model params include all parameters (essential and non-essential) with their actual values
-        // Form hyperparameters include non-essential ones only if toggle was enabled
-        // Merge them: model params take precedence (they're what was actually used), but form hyperparameters
-        // fill in any gaps (like non-essential ones that weren't in model params)
-        let allHyperparameters = {...hyperparameters};
+        // The table lists the parameters of the fitted model, which the server reports.
+        // Before 2026-12-22 the table also listed the values that the page sent, so a
+        // value that the model did not take was shown as used.
+        let allHyperparameters = {};
         if (data.model_params && typeof data.model_params === 'object') {
-            // Merge model params - these include all parameters actually used by the model
-            // This ensures non-essential hyperparameters are shown even if toggle was off
-            allHyperparameters = {...allHyperparameters, ...data.model_params};
+            allHyperparameters = {...data.model_params};
         }
         
         if (errorDiv) errorDiv.innerHTML = '';
@@ -8653,6 +8797,112 @@ function showInferenceForward() {
 }
 
 
+// --- Settings read from the estimator -----------------------------------------
+// These models have no fixed fields on the Advanced form. Their parameter names and
+// defaults come from /model-defaults/<name>, as on the guided page, and a changed
+// value goes to the route as estimatorParams under its scikit-learn name. The seed,
+// the core count and the log level are set elsewhere and are left out.
+const ESTIMATOR_FIELD_MODELS = [
+    'ARDRegression', 'BayesianRidge', 'ExtraTrees', 'LassoLars',
+    'ExtraTrees_classifier', 'GaussianNB_classifier', 'SGD_classifier',
+    'dbscan', 'birch', 'spectral',
+];
+const ESTIMATOR_FIELD_SKIP = ['random_state', 'n_jobs', 'verbose'];
+let estimatorFieldModel = '';
+let estimatorFieldEdits = {};
+
+/** The model selected on the Advanced form: the select of the task that is on show. */
+function advancedSelectedModel() {
+    const pairs = [['advancedNumericModels', 'advancedNModels'], ['advancedClusterModels', 'advancedClModels'], ['advancedClassifierModels', 'advancedClassModels']];
+    for (const [wrapId, selectId] of pairs) {
+        const wrap = document.getElementById(wrapId);
+        const select = document.getElementById(selectId);
+        if (wrap && select && !wrap.classList.contains('hidden')) return select.value || '';
+    }
+    return '';
+}
+
+/** Values typed into the drawn fields, for the model they were drawn for. */
+function estimatorFieldValues(model) {
+    return model && model === estimatorFieldModel ? Object.assign({}, estimatorFieldEdits) : {};
+}
+
+async function drawEstimatorFields() {
+    const host = document.getElementById('advancedEstimatorFields');
+    if (!host) return;
+    const model = advancedSelectedModel();
+    if (model === estimatorFieldModel) return;
+    estimatorFieldModel = model;
+    estimatorFieldEdits = {};
+    host.innerHTML = '';
+    host.classList.add('hidden');
+    if (!ESTIMATOR_FIELD_MODELS.includes(model)) return;
+    let info = null;
+    try {
+        const response = await fetch(`${API_ROOT}/model-defaults/${encodeURIComponent(model)}`);
+        info = response.ok ? await response.json() : null;
+    } catch (e) {
+        info = null;
+    }
+    // A later choice has taken over; that call draws the fields.
+    if (model !== estimatorFieldModel || !info || !info.editable) return;
+    const note = document.createElement('p');
+    note.className = 'field-note';
+    note.textContent = `${info.estimator} parameters, from scikit-learn. A blank field keeps the default shown.`;
+    host.appendChild(note);
+    const grid = document.createElement('div');
+    grid.className = 'estimator-field-grid';
+    info.params.filter((p) => !ESTIMATOR_FIELD_SKIP.includes(p.name)).forEach((p) => {
+        const id = `advancedEstimator_${p.name}`;
+        const label = document.createElement('label');
+        label.htmlFor = id;
+        label.textContent = p.name;
+        const shown = p.default === null ? 'None' : String(p.default);
+        let input;
+        if (p.kind === 'bool') {
+            input = document.createElement('select');
+            [['', `${shown === 'true' ? 'True' : 'False'}`], ['true', 'True'], ['false', 'False']].forEach(([value, text], index) => {
+                const option = document.createElement('option');
+                option.value = value;
+                option.textContent = index === 0 ? `Default, ${text}` : text;
+                input.appendChild(option);
+            });
+        } else {
+            input = document.createElement('input');
+            input.type = p.kind === 'int' || p.kind === 'float' ? 'number' : 'text';
+            if (input.type === 'number') input.step = 'any';
+            input.placeholder = shown;
+        }
+        input.id = id;
+        input.name = id;
+        input.addEventListener('change', () => {
+            const raw = String(input.value).trim();
+            if (raw === '') { delete estimatorFieldEdits[p.name]; return; }
+            if (p.kind === 'bool') estimatorFieldEdits[p.name] = raw === 'true';
+            else if (input.type === 'number') estimatorFieldEdits[p.name] = Number(raw);
+            else estimatorFieldEdits[p.name] = raw;
+        });
+        // The label has its own cell, because the explanation is inserted after the label.
+        const cell = document.createElement('div');
+        cell.appendChild(label);
+        grid.appendChild(cell);
+        grid.appendChild(input);
+        if (window.attachParameterHelp) {
+            window.attachParameterHelp(label, p.name, input, `Parameter ${p.name} of ${info.estimator}. The default is ${shown}.`);
+        }
+    });
+    host.appendChild(grid);
+    host.classList.remove('hidden');
+}
+
+// A change of the model, the task or the mode can change the selected model, so one
+// listener on the page covers them. The draw returns at once when the model is the same.
+document.addEventListener('change', () => { setTimeout(drawEstimatorFields, 0); });
+document.addEventListener('click', (ev) => {
+    if (ev.target.closest && ev.target.closest('[data-tab], .tab-button, input[name="modelingMode"], #narrativeNext')) setTimeout(drawEstimatorFields, 50);
+});
+
+
 // === narrative.js ===
 /**
  * The application as a narrative: one rail down the left carrying navigation, the
@@ -9483,6 +9733,8 @@ predictionForm.addEventListener('submit', async (e) => {
             ` : '<p class="field-note">No graphic for this run.</p>';
             const rowCount = summary.length && summary[0].n != null ? summary[0].n : null;
 
+            // The file of this response. A later prediction of the session writes another file.
+            const predictionFile = /^predictions_[0-9a-f]{16}\.csv$/.test(data.results_file || '') ? data.results_file : 'predictions.csv';
             predictionResults.innerHTML = `
                 <div class="model-card inference-card">
                     <h2>Inference Results</h2>
@@ -9490,7 +9742,7 @@ predictionForm.addEventListener('submit', async (e) => {
                         <p class="run-note field-note" id="inferenceNoteLine"><span>${rowCount != null ? `${rowCount} rows` : 'Rows'} of <strong>${escapeHtml(data.filename || 'file')}</strong> predicted (${escapeHtml(modelTypeLabel.toLowerCase())}).</span></p>
                     </div>
                     <div class="inference-actions">
-                        <a href="${withApiRoot('/download/predictions.csv')}?download_name=${encodeURIComponent(predictionDownloadName)}" onclick="return downloadFile('predictions.csv', '${predictionDownloadName}')">
+                        <a href="${withApiRoot('/download/' + predictionFile)}?download_name=${encodeURIComponent(predictionDownloadName)}" onclick="return downloadFile('${predictionFile}', '${predictionDownloadName}')">
                             <button type="button" class="predictionresultButton export-button">Predictions CSV</button>
                         </a>
                         <button type="button" class="secondary-button" onclick="newPredict()">Predict another file</button>
@@ -9678,12 +9930,13 @@ wireAdvancedOptimizationFormSubmit(document.getElementById('advancedOptimization
 
 
 // Bundle import is available where the server allows it (desktop builds). The
-// form stays hidden until a probe of /import-bundle says the route accepts uploads.
+// form stays hidden until GET /import-bundle says the route accepts uploads.
 (function wireBundleImport() {
     const form = document.getElementById('importBundleForm');
     if (!form) return;
-    fetch('/import-bundle', { method: 'POST', body: new FormData() })
-        .then(r => { if (r.status !== 403) form.classList.remove('hidden'); })
+    fetch('/import-bundle')
+        .then(r => r.json())
+        .then(answer => { if (answer && answer.allowed) form.classList.remove('hidden'); })
         .catch(() => {});
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -9696,6 +9949,8 @@ wireAdvancedOptimizationFormSubmit(document.getElementById('advancedOptimization
                 status.textContent = data.error || 'DiGiTerra cannot load the bundle.';
                 return;
             }
+            // The files of the earlier run are removed on the server, so its results go too.
+            if (typeof clearModelResults === 'function') clearModelResults();
             const model = data.model || {};
             const features = Array.isArray(model.features) ? model.features.join(', ') : '';
             status.textContent = `Loaded ${model.name || 'model'} (${model.problem_type || ''}) trained ${data.created_at || ''}. Features: ${features}. ${data.note || ''}`;
@@ -10052,6 +10307,10 @@ function setupStartModelingButton() {
     }
 }
 
+// The welcome screen changes the view only. The server keeps the data and the model,
+// and a run in progress continues. Restart is the control that clears them.
+const LOGO_QUESTION = 'Return to the welcome screen? The data and the model are kept. Restart clears them.';
+
 // Function to reset to welcome screen (full restart when user clicks logo)
 function resetToWelcomeScreen() {
     // Show welcome screen
@@ -10113,7 +10372,7 @@ function setupHeaderLogoClick() {
     const headerLogo = document.getElementById('headerLogo');
     if (headerLogo) {
         headerLogo.addEventListener('click', function() {
-            if (confirm('Returning to the welcome screen resets the current session. Continue?')) {
+            if (confirm(LOGO_QUESTION)) {
                 resetToWelcomeScreen();
             }
         });
@@ -10122,7 +10381,7 @@ function setupHeaderLogoClick() {
         headerLogo.addEventListener('keydown', function(e) {
             if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                if (confirm('Returning to the welcome screen resets the current session. Continue?')) {
+                if (confirm(LOGO_QUESTION)) {
                     resetToWelcomeScreen();
                 }
             }
@@ -10282,7 +10541,8 @@ function differentColumns(){
 /* Called from HTML (onclick) */
 /* eslint-disable-next-line no-unused-vars */
 function fileUploadPage(){
-    location.reload();
+    // The server stops a run in progress and starts a session with no data and no model.
+    fetch('/restart-session', { method: 'POST' }).catch(() => {}).finally(() => location.reload());
 }
 
 // function runModelAgain(){
@@ -10422,14 +10682,14 @@ function copyHyperparametersToAdvanced(selectedModel, _outputType) {
         // Copy non-essential hyperparameters (they share the same IDs between Simple and Advanced)
         // List of common non-essential field IDs that are shared
         const sharedFieldIds = [
-            'RidgeFitIntersept', 'RidgeNormalize', 'RidgeCopyX', 'RidgePositive', 'RidgeMaxIter', 'RidgeTol', 'RidgeSolver',
+            'RidgeFitIntersept', 'RidgeCopyX', 'RidgePositive', 'RidgeMaxIter', 'RidgeTol', 'RidgeSolver',
             'LassoFitIntersept', 'LassoPrecompute', 'LassoCopyX', 'LassoWarmStart', 'LassoSelection', 'LassoMaxIter', 'LassoTol',
-            'SVMcoef0', 'SVMCacheSize', 'SVMClassWeight', 'SVMdecisionFunctionShape', 'SVMprobability', 'SVMBreakTies', 'SVMverbose', 'SVMtol',
+            'SVMcoef0', 'SVMCacheSize', 'SVMverbose', 'SVMtol',
             'RFoobScore', 'RFCriterion', 'RFmin_weight_fraction_leaf', 'RFMinImpurityDecrease', 'RFMax_depth', 'RFMin_samples_split', 'RFMin_samples_leaf',
             'MLPAlpha', 'MLPBatchSize', 'MLPValidationFraction', 'MLPLearningRate', 'MLPLearningRateInit',
             'metric', 'KNearestMetricParams',
             'GBCriterion', 'GBMax_depth', 'GBMinWeightFractionLeaf', 'GBMinImpurityDecrease', 'GBAlpha',
-            'Class_LogisticDual', 'Class_LogisticFitIntercept', 'Class_LogisticSolver', 'Class_LogisticMultiClass', 'Class_LogisticWarmStart', 'Class_CLogistic', 'Class_Logistic_penalty', 'Class_LogisticTol', 'Class_Logisticintercept_scaling', 'Class_LogisticClassWeight',
+            'Class_LogisticDual', 'Class_LogisticFitIntercept', 'Class_LogisticSolver', 'Class_LogisticWarmStart', 'Class_CLogistic', 'Class_Logistic_penalty', 'Class_LogisticTol', 'Class_Logisticintercept_scaling', 'Class_LogisticClassWeight',
             'Class_MLPAlpha', 'Class_MLPBatchSize', 'Class_MLPValidationFraction', 'Class_MLPLearningRate', 'Class_MLPLearningRateInit',
             'Class_RFoobScore', 'Class_RFCriterion', 'Class_RFmin_weight_fraction_leaf', 'Class_RFMinImpurityDecrease', 'Class_RFMax_depth', 'Class_RFMin_samples_split', 'Class_RFMin_samples_leaf',
             'Class_SVMcoef0', 'Class_SVMCacheSize', 'Class_SVMClassWeight', 'Class_SVMdecisionFunctionShape', 'Class_SVMprobability', 'Class_SVMBreakTies', 'Class_SVMverbose', 'Class_SVMtol', 'Class_SVMdegree'
@@ -10552,22 +10812,44 @@ let sessionId = null;
 /* eslint-disable-next-line no-unused-vars */
 let processResultData = null;
 
-// Function to stop current model run (called from modeling.js stop buttons)
+// The mode cannot change while a run is in progress: the Stop button and the
+// progress display belong to the mode that started the run.
+function syncRunLock() {
+    const running = Boolean(progressEventSource);
+    document.querySelectorAll('input[name="modelingMode"]').forEach((radio) => {
+        radio.disabled = running;
+        const label = radio.closest('.modeling-mode-option');
+        if (label) label.title = running ? 'Stop the run or wait for the result before changing the mode.' : '';
+    });
+}
+
+// Stop button, and a change of model during a run. The server ends the run; the
+// session keeps the model of the last finished run.
 /* eslint-disable-next-line no-unused-vars */
 function stopModelRun() {
-    // Close EventSource connection
+    fetch('/stop-run', { method: 'POST' })
+        .then((response) => response.json())
+        .catch(() => ({}))
+        .then((answer) => {
+            // A run that is already writing its results cannot be stopped. The result arrives in a moment.
+            if (answer && answer.running) return;
+            showRunStopped();
+        });
+}
+
+// Put the page back into the state before the run, with a note that the run was stopped.
+function showRunStopped() {
     if (progressEventSource) {
         progressEventSource.close();
         progressEventSource = null;
     }
-    
-    // Determine current mode
+    syncRunLock();
+
     const simpleMode = document.getElementById('simpleMode');
     const advancedMode = document.getElementById('advancedMode');
     const automlMode = document.getElementById('automlMode');
     const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
-    
-    // Hide stop button and show appropriate loading message
+
     let stopButton, runButton, loadingDiv;
     if (currentMode === 'automl') {
         stopButton = document.getElementById('stopAutomlButton');
@@ -10582,7 +10864,7 @@ function stopModelRun() {
         runButton = getCachedElement('processButton');
         loadingDiv = getCachedElement('loading');
     }
-    
+
     if (stopButton) stopButton.style.display = 'none';
     if (runButton) {
         runButton.disabled = false;
@@ -10594,14 +10876,41 @@ function stopModelRun() {
             runButton.textContent = 'Run This Model';
         }
     }
-    
+
     if (loadingDiv) {
+        loadingDiv.classList.remove('hidden');
         loadingDiv.innerHTML = `
-            <p style="color: #d32f2f; font-weight: 600; margin-bottom: 8px;">Model Run Stopped</p>
-            <p style="color: #666;">The model training has been cancelled. You can start a new model run.</p>
+            <p style="color: #d32f2f; font-weight: 600; margin-bottom: 8px;">Model run stopped</p>
+            <p style="color: #666;">The run was stopped. The session keeps the model of the last finished run.</p>
         `;
     }
 }
+
+// Leaving the page (reload, Back, closing the window) ends the page's run. Without
+// this the run would go on with no page to show the progress or the result.
+function stopRunOnLeave() {
+    if (!progressEventSource) return;
+    // A beacon is sent even while the page unloads. A beacon has no headers, so the token goes in the form.
+    const form = new FormData();
+    form.append('csrf_token', csrfToken());
+    navigator.sendBeacon('/stop-run', form);
+    progressEventSource.close();
+    progressEventSource = null;
+}
+window.addEventListener('pagehide', stopRunOnLeave);
+// A click on a download link starts a navigation that does not leave the page, so the
+// run goes on. Any other navigation away from the page (reload, Back, another address) ends the run.
+let lastDownloadClick = 0;
+document.addEventListener('click', (event) => {
+    const link = event.target && event.target.closest ? event.target.closest('a[href]') : null;
+    if (!link) return;
+    if (link.hasAttribute('download') || /\/(download|export-bundle|user-visualizations)(\/|\?|$)/.test(link.getAttribute('href'))) {
+        lastDownloadClick = Date.now();
+    }
+}, true);
+window.addEventListener('beforeunload', () => {
+    if (Date.now() - lastDownloadClick > 3000) stopRunOnLeave();
+});
 
 // Handle column selection and processing
 
@@ -10628,7 +10937,7 @@ function stopModelRun() {
         exploreZeroHandle: 'What to do with zeros in the explored columns, for data where zero means not measured.',
         outputType1: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The example sets this choice. Change it if the proposal does not fit the data.',
         indicators: 'Columns used as model inputs, as spreadsheet letters: "B-G" or "B,C,E". Identifier columns and anything that leaks the target should be left out.',
-        predictors: 'The column the model predicts, as a letter. A text column or a number with few distinct values is treated as a class. Other numbers are treated as a quantity.',
+        predictors: 'The target column, as a spreadsheet letter. Regression takes several columns for most models, as in "C-D". The selected task sets regression or classification.',
         useTransformer: 'Text columns cannot enter an estimator as they are. One-hot encoding turns each text value into its own 0/1 column. The page detects text columns itself. This setting overrides the detection.',
         transformerColumn: 'The text columns to one-hot encode, as letters.',
         imputeStrategy: 'What to do with a blank in a modeling column. The row is removed, or the blank is filled with the column mean or median of the training rows, with 0, or with 0.01.',
@@ -10637,20 +10946,20 @@ function stopModelRun() {
         specificVariableSelect: 'The column whose mix the split preserves.',
         quantileBins: 'A numeric column is stratified by binning it first: equal-count quantiles, or thresholds typed in the box.',
         scaler: 'Rescales the features before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, quantile maps the values to a uniform distribution, and robust uses the median and quartiles.',
-        seedValue: 'The seed for random steps, written to the run record. The same seed, settings, data and package versions give the same split.',
+        seedValue: 'The seed for random steps, written to the run record. The same seed, settings, data and package versions give the same split. A blank field draws a random seed, and the run record states the seed.',
         trainSize: 'The fraction of rows the model is fitted on. The rest is held out as the test set. 0.80 keeps one row in five for testing.',
         testSize: 'The fraction held out for the test score. It follows the train size.',
         simpleClassModels: 'The estimator to fit, from scikit-learn. Every model in the list is trained through the same route.',
         simpleNModels: 'The estimator to fit, from scikit-learn. Every model in the list is trained through the same route.',
-        simpleClModels: 'The clustering method. The number of groups is a setting of the model.',
+        simpleClModels: 'The clustering method. Some methods take the number of groups as a setting, and other methods find the number.',
         unitName: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
         sigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
         predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
     };
     const PARAM_HELP = {
-        n_estimators: 'Number of trees or rounds. More is slower and usually a little better, with diminishing returns.',
+        n_estimators: 'Number of trees or boosting rounds. More trees or rounds take longer.',
         max_depth: 'Deepest a tree may grow. Smaller values fit less closely to the training rows.',
-        n_neighbors: 'How many nearest rows vote for a prediction. Small values follow the training rows closely.',
+        n_neighbors: 'Number of nearest training rows used for a prediction. Small values follow the training rows closely.',
         weights: 'With uniform, every neighbor has one vote. With distance, nearer neighbors count more.',
         learning_rate: 'How much each boosting round changes the model. Smaller needs more rounds. For a neural network, the schedule of the step size: constant, invscaling, or adaptive.',
         learning_rate_init: 'The starting step size of the optimizer.',
@@ -10671,17 +10980,17 @@ function stopModelRun() {
         min_impurity_decrease: 'A split must reduce impurity by at least this much.',
         ccp_alpha: 'Cost-complexity pruning strength. Larger values prune more.',
         bootstrap: 'Whether each tree is fitted on a resample of the rows.',
-        oob_score: 'Scores each tree on the rows its resample left out. This gives a validation estimate without a separate split.',
+        oob_score: 'Scores the ensemble on each training row with the trees whose resample left the row out.',
         kernel: 'The kernel function of the support vector machine.',
-        gamma: 'Kernel width for rbf, poly and sigmoid kernels.',
+        gamma: 'Kernel coefficient for rbf, poly and sigmoid kernels. A larger value for rbf limits the influence of a training row to nearer rows.',
         degree: 'Degree of the polynomial kernel or features.',
-        solver: 'The optimization routine. The default suits most data.',
+        solver: 'The optimization routine that fits the estimator.',
         penalty: 'The regularization type.',
         n_jobs: 'CPU cores to use. Blank means one.',
         p: 'Power of the Minkowski distance: 1 is Manhattan, 2 is Euclidean.',
         metric: 'The distance measure between rows.',
         hidden_layer_sizes: 'Neurons in each hidden layer, one box per layer. Blank boxes are unused layers.',
-        activation: 'The nonlinearity between layers. The relu option suits most data.',
+        activation: 'The function applied between the layers of the network.',
         batch_size: 'Rows per optimizer step. The auto option uses min(200, rows).',
         momentum: 'Momentum of the sgd solver.',
         nesterovs_momentum: 'Uses the Nesterov form of momentum with the sgd solver.',
@@ -10689,9 +10998,9 @@ function stopModelRun() {
         validation_fraction: 'The fraction of training rows set aside for early stopping.',
         beta_1: 'Decay rate of the first-moment estimate in adam.',
         beta_2: 'Decay rate of the second-moment estimate in adam.',
-        epsilon: 'Numerical stability term of adam, or the tube width of epsilon-insensitive loss.',
+        epsilon: 'Numerical stability term of adam, the tube width of epsilon-insensitive loss, or the residual limit of Huber regression.',
         shuffle: 'Whether rows are shuffled each iteration.',
-        warm_start: 'Continues from the previous fit instead of starting over.',
+        warm_start: 'Reuses the fitted state of an estimator in a later fit. DiGiTerra builds a new estimator for each run, so the setting changes no result.',
         verbose: 'Prints solver progress to the server log. The result is unchanged.',
         power_t: 'Exponent of the inverse-scaling learning rate schedule.',
         n_clusters: 'Number of groups to form.',
@@ -10704,7 +11013,7 @@ function stopModelRun() {
         fit_intercept: 'Whether an intercept is fitted.',
         positive: 'Constrains the coefficients to be non-negative.',
         subsample: 'Fraction of rows each round is fitted on. Values below 1 add randomness.',
-        damping: 'Damping factor of affinity propagation, between 0.5 and 1.',
+        damping: 'Damping factor of affinity propagation, from 0.5 to below 1.',
         linkage: 'How the distance between clusters is measured when they merge.',
         threshold: 'Radius of a subcluster in Birch.',
         branching_factor: 'Maximum subclusters per node in Birch.',
@@ -10732,9 +11041,25 @@ function stopModelRun() {
         wrap.appendChild(tip);
         target.classList.add('tipword');
         target.insertAdjacentElement('afterend', wrap);
+        // A tooltip that would cross the right edge of the window is moved back inside.
+        // Below the lower edge, the tooltip opens above its label instead.
+        const fit = () => {
+            tip.style.transform = '';
+            const box = tip.getBoundingClientRect();
+            const at = target.getBoundingClientRect();
+            const dx = Math.min(0, window.innerWidth - 8 - box.right) + Math.max(0, 8 - box.left);
+            let dy = 0;
+            // Moved sideways onto its label, or below the lower edge: the tooltip goes under
+            // the label when there is room, otherwise above. The label stays clickable.
+            const covers = dx !== 0 && box.left + dx < at.right && box.right + dx > at.left && box.top < at.bottom && box.bottom > at.top;
+            if (covers) dy = at.bottom + 6 - box.top;
+            if (box.bottom + dy > window.innerHeight - 8) dy = at.top - 6 - box.bottom;
+            if (dx || dy) tip.style.transform = 'translate(' + dx + 'px, ' + dy + 'px)';
+        };
         const open = () => {
             wrap.classList.remove('dismissed');
             wrap.classList.add('open');
+            fit();
         };
         const close = () => wrap.classList.remove('open');
         target.addEventListener('mouseenter', open);
@@ -10791,6 +11116,8 @@ function stopModelRun() {
             attachHelp(label, text, ctl);
         });
     }
+    // A parameter field that the page draws after the load takes its explanation here.
+    window.attachParameterHelp = (label, name, control, fallback) => attachHelp(label, PARAM_HELP[name] || fallback || '', control);
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 })();

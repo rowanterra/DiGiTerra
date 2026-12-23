@@ -24,7 +24,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 MPLBACKEND=Agg pytest tests/ -q
 ```
 
-`make test` runs the same command. Integration tests under `tests/integration/` use the Flask test client and are skipped when `examples/iris.csv` is missing.
+`make test` runs the same command. Integration tests under `tests/integration/` use the Flask test client and, for the browser tests, Playwright. The test of the example flow is skipped when `examples/iris.csv` is missing.
 
 `tests/conftest.py` sets `DIGITERRA_APP_SUPPORT_DIR` and `DIGITERRA_OUTPUT_DIR` to a directory under the system temp directory before the app is imported, so uploads and generated files stay out of the real app-support directory. The log directory is not redirected. A test run writes to `LOG_DIR` from `python_scripts/config.py` (on Linux `~/.cache/DiGiTerra/logs`, on macOS `~/Library/Logs/DiGiTerra`, on Windows `%APPDATA%\DiGiTerra\Logs`).
 
@@ -54,7 +54,7 @@ Training runs in `python_scripts/app_model_training.py`, which looks up the mode
 
 ## Adding a model
 
-1. Add an entry to `MODEL_REGISTRY` in `python_scripts/model_registry.py`. The key is the model name the page sends (for example `"Ridge"`), and the value is the tuple `(train_function, problem_type)`, where `problem_type` is `"regression"`, `"classification"`, or `"clustering"`.
+1. Add an entry to `MODEL_REGISTRY` in `python_scripts/model_registry.py`. The key is the model name the page sends (for example `"Ridge"`), and the value is the tuple `(train_function, problem_type)`, where `problem_type` is `"regression"`, `"classification"`, or `"cluster"`.
 2. Extend `get_model_kwargs(model_key, ...)` to return the constructor kwargs for the key, including `random_state` where the estimator accepts one.
 3. Add a unit test in `tests/unit/test_model_registry.py` for the key and the kwargs.
 
@@ -74,4 +74,4 @@ The JSON response shape is described in `docs/API_RESPONSES.md`.
 
 ## Code of conduct
 
-Contributors follow the Contributor Covenant, version 2.1, in `CODE_OF_CONDUCT.md`.
+Contributors follow the Contributor Covenant, version 2.1, in `.github/CODE_OF_CONDUCT.md`.

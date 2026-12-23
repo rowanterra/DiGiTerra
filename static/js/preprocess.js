@@ -128,6 +128,9 @@ async function handlePreprocessFormSubmit(e) {
                 const ruleSelect = document.getElementById('preprocessDetectionLimitRule');
                 const ruleError = document.getElementById('preprocessDetectionLimitError');
                 const message = 'Select a rule for values below a detection limit.';
+                // The line is redrawn when a column field changes, so the message is
+                // kept and written again by detectionLimitLine().
+                pendingDetectionLimitError = message;
                 if (ruleError) ruleError.textContent = message;
                 else if (stratErrorDiv || errorDiv) showError(stratErrorDiv || errorDiv, message, false);
                 if (ruleSelect) {
@@ -802,7 +805,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             let outputType = this.value;
             
             // Hide all fields initially (both regular and advanced)
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -898,7 +901,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
             toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
             toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -953,7 +956,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
         toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
         toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
         toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-        toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+        toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
         toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
         toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
         toggleFieldVisibility('polynomialFields', null, false);
@@ -1026,7 +1029,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
             toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
             toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -1421,7 +1424,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             let selectedModel = this.value;
             
             // Hide all fields (both regular and advanced)
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -1454,7 +1457,9 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility(null, 'advancedRidgeCVFields', false);
 
             // Show fields based on selection (both regular and advanced)
-            if (selectedModel === "Ridge") {
+            if (selectedModel === "Linear") {
+                toggleFieldVisibility(null, 'advancedLinearFields', true);
+            } else if (selectedModel === "Ridge") {
                 toggleFieldVisibility(null, 'advancedRidgeFields', true);
             } else if (selectedModel === "Lasso") {
                 toggleFieldVisibility(null, 'advancedLassoFields', true);
@@ -1531,7 +1536,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
             toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
             toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -1603,7 +1608,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
             toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
             toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
             toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false);
+            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
             toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
             toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
             toggleFieldVisibility('polynomialFields', null, false);
@@ -1839,7 +1844,8 @@ function syncPreprocessLinks() {
 /* Values such as <0.5 need a replacement rule before the run. The choice starts
    empty, so no rule is applied without a person picking one. */
 let chosenDetectionLimitRule = '';
-window.resetDetectionLimitRule = () => { chosenDetectionLimitRule = ''; };
+let pendingDetectionLimitError = '';
+window.resetDetectionLimitRule = () => { chosenDetectionLimitRule = ''; pendingDetectionLimitError = ''; };
 function detectionLimitLine() {
     // The findings are drawn again after a change on this page, such as another
     // scaler. The chosen rule is kept in chosenDetectionLimitRule across the redraw.
@@ -1860,8 +1866,14 @@ function detectionLimitLine() {
     select.setAttribute('aria-describedby', 'preprocessDetectionLimitError');
     select.value = keep;
     if (!select.value) select.selectedIndex = 0;
+    if (select.value) pendingDetectionLimitError = '';
+    if (pendingDetectionLimitError) {
+        line.querySelector('#preprocessDetectionLimitError').textContent = pendingDetectionLimitError;
+        select.setAttribute('aria-invalid', 'true');
+    }
     select.addEventListener('change', () => {
         chosenDetectionLimitRule = select.value;
+        pendingDetectionLimitError = '';
         line.querySelector('#preprocessDetectionLimitError').textContent = '';
         select.removeAttribute('aria-invalid');
     });
@@ -1954,12 +1966,33 @@ async function runPreprocessDetection() {
         found = true;
         host.appendChild(detectionLimitLine());
     }
+    // The defaults are set when the upload, the columns or the task change. A person who
+    // opens this page again finds the settings of the last visit. Before 2026-12-22 each
+    // visit set the defaults again, and the next run dropped the rows with a blank.
+    const defaultsKey = JSON.stringify([
+        window.uploadSerial || 0, window.uploadedColumnNames || [], window.uploadDetectionLimitCount || 0, indicators, target,
+        (document.getElementById('outputType1') || {}).value || '',
+    ]);
+    const setDefaults = defaultsKey !== lastPreprocessDefaultsKey;
+    lastPreprocessDefaultsKey = defaultsKey;
     if (clean && clean.blank_rows) {
         found = true;
-        const rows = clean.blank_rows === 1 ? '1 row has a blank.' : `${clean.blank_rows} rows have a blank.`;
-        host.appendChild(preprocessSentence(`${rows} DiGiTerra will remove them.`, 'cleaning'));
-        setPreprocessDefault('missScopeAll', true);
-        setPreprocessDefault('imputeStrategy', 'none');
+        if (setDefaults) {
+            // The sentence counts the rows with a blank in the selected columns, so the
+            // default covers those columns. The box for all columns also removed rows
+            // with a blank in a column that the model does not use.
+            setPreprocessDefault('missScopeAll', false);
+            setPreprocessDefault('missScopeInd', true);
+            if (!isCluster) setPreprocessDefault('missScopeTgt', true);
+            setPreprocessDefault('imputeStrategy', 'none');
+        }
+        const line = preprocessSentence('', 'cleaning');
+        const words = document.createElement('span');
+        words.id = 'blankRowsSentence';
+        words.dataset.rows = String(clean.blank_rows);
+        line.insertBefore(words, line.firstChild);
+        host.appendChild(line);
+        syncBlankRowsSentence();
     }
     if (clean && clean.zero_columns && clean.zero_columns.length) {
         found = true;
@@ -1970,10 +2003,15 @@ async function runPreprocessDetection() {
         found = true;
         const names = window.uploadedColumnNames || [];
         const labels = text.transformer_indices.map((i) => names[i] || indexToColumn(i)).join(' and ');
-        const verb = text.transformer_indices.length === 1 ? 'is text' : 'are text';
-        host.appendChild(preprocessSentence(`${labels} ${verb}. DiGiTerra will one-hot encode them.`, 'text'));
-        setPreprocessDefault('useTransformer', 'Yes');
-        setPreprocessDefault('transformerColumn', text.transformer_indices.map(indexToColumn).join(', '));
+        const one = text.transformer_indices.length === 1;
+        const sentence = one
+            ? `${labels} is text. DiGiTerra will one-hot encode the column.`
+            : `${labels} are text. DiGiTerra will one-hot encode the columns.`;
+        host.appendChild(preprocessSentence(sentence, 'text'));
+        if (setDefaults) {
+            setPreprocessDefault('useTransformer', 'Yes');
+            setPreprocessDefault('transformerColumn', text.transformer_indices.map(indexToColumn).join(', '));
+        }
     }
     if (!found) {
         host.appendChild(preprocessSentence('No blanks or zeros in the selected columns.', 'cleaning'));
@@ -1986,7 +2024,26 @@ async function runPreprocessDetection() {
         seatFindingPanel(host, key);
     });
     syncPreprocessLinks();
-    applyStratifyDefault();
+    if (setDefaults) applyStratifyDefault();
+    else updateQuantileBinVisibility();
+}
+
+let lastPreprocessDefaultsKey = null;
+
+/* The sentence on rows with a blank states the setting that is selected now. */
+function syncBlankRowsSentence() {
+    const words = document.getElementById('blankRowsSentence');
+    if (!words) return;
+    const count = Number(words.dataset.rows);
+    const rows = count === 1 ? '1 row has a blank.' : `${count} rows have a blank.`;
+    const strategy = (document.getElementById('imputeStrategy') || {}).value || 'none';
+    const actions = {
+        none: count === 1 ? 'DiGiTerra will remove the row.' : 'DiGiTerra will remove the rows.',
+        mean: 'DiGiTerra will fill each blank with the column mean.',
+        median: 'DiGiTerra will fill each blank with the column median.',
+    };
+    const action = actions[strategy] || `DiGiTerra will fill each blank with ${strategy}.`;
+    words.textContent = `${rows} ${action} `;
 }
 
 function setPreprocessDefault(id, value) {
@@ -2072,6 +2129,8 @@ function initPreprocessPage() {
         const el = document.getElementById(id);
         if (el) el.addEventListener('change', updateQuantileBinVisibility);
     });
+    const strategy = document.getElementById('imputeStrategy');
+    if (strategy) strategy.addEventListener('change', syncBlankRowsSentence);
 }
 
 document.addEventListener('DOMContentLoaded', initPreprocessPage);

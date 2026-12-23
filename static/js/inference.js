@@ -135,6 +135,8 @@ predictionForm.addEventListener('submit', async (e) => {
             ` : '<p class="field-note">No graphic for this run.</p>';
             const rowCount = summary.length && summary[0].n != null ? summary[0].n : null;
 
+            // The file of this response. A later prediction of the session writes another file.
+            const predictionFile = /^predictions_[0-9a-f]{16}\.csv$/.test(data.results_file || '') ? data.results_file : 'predictions.csv';
             predictionResults.innerHTML = `
                 <div class="model-card inference-card">
                     <h2>Inference Results</h2>
@@ -142,7 +144,7 @@ predictionForm.addEventListener('submit', async (e) => {
                         <p class="run-note field-note" id="inferenceNoteLine"><span>${rowCount != null ? `${rowCount} rows` : 'Rows'} of <strong>${escapeHtml(data.filename || 'file')}</strong> predicted (${escapeHtml(modelTypeLabel.toLowerCase())}).</span></p>
                     </div>
                     <div class="inference-actions">
-                        <a href="${withApiRoot('/download/predictions.csv')}?download_name=${encodeURIComponent(predictionDownloadName)}" onclick="return downloadFile('predictions.csv', '${predictionDownloadName}')">
+                        <a href="${withApiRoot('/download/' + predictionFile)}?download_name=${encodeURIComponent(predictionDownloadName)}" onclick="return downloadFile('${predictionFile}', '${predictionDownloadName}')">
                             <button type="button" class="predictionresultButton export-button">Predictions CSV</button>
                         </a>
                         <button type="button" class="secondary-button" onclick="newPredict()">Predict another file</button>
@@ -330,12 +332,13 @@ wireAdvancedOptimizationFormSubmit(document.getElementById('advancedOptimization
 
 
 // Bundle import is available where the server allows it (desktop builds). The
-// form stays hidden until a probe of /import-bundle says the route accepts uploads.
+// form stays hidden until GET /import-bundle says the route accepts uploads.
 (function wireBundleImport() {
     const form = document.getElementById('importBundleForm');
     if (!form) return;
-    fetch('/import-bundle', { method: 'POST', body: new FormData() })
-        .then(r => { if (r.status !== 403) form.classList.remove('hidden'); })
+    fetch('/import-bundle')
+        .then(r => r.json())
+        .then(answer => { if (answer && answer.allowed) form.classList.remove('hidden'); })
         .catch(() => {});
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -348,6 +351,8 @@ wireAdvancedOptimizationFormSubmit(document.getElementById('advancedOptimization
                 status.textContent = data.error || 'DiGiTerra cannot load the bundle.';
                 return;
             }
+            // The files of the earlier run are removed on the server, so its results go too.
+            if (typeof clearModelResults === 'function') clearModelResults();
             const model = data.model || {};
             const features = Array.isArray(model.features) ? model.features.join(', ') : '';
             status.textContent = `Loaded ${model.name || 'model'} (${model.problem_type || ''}) trained ${data.created_at || ''}. Features: ${features}. ${data.note || ''}`;
