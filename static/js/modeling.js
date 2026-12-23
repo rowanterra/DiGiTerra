@@ -2828,7 +2828,7 @@ function runFileButtons(data) {
     document.body.classList.toggle('no-graphics-pdf', !!data && data.graphics_pdf === false);
     if (!data || !data.model_card_url) return '';
     return `<a href="${escapeHtml(data.model_card_url)}" target="_blank" rel="noopener"><button type="button" class="export-button">Model Card</button></a>`
-        + (data.bundle_url ? `<a href="${escapeHtml(data.bundle_url)}"><button type="button" class="export-button">Model ZIP</button></a>` : '');
+        + (data.bundle_url ? `<a href="${escapeHtml(data.bundle_url)}"><button type="button" class="export-button">Model ZIP</button></a><button type="button" class="export-button share-model-button">Share This Model</button>` : '');
 }
 
 const RESULT_PANELS = {

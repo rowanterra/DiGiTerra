@@ -74,6 +74,9 @@
                         </button>
                     </div>
                 </div>
+                <div class="welcome-action hidden" id="openSharedModelAction">
+                    <button type="button" class="welcomebutton welcomebutton--secondary" id="openSharedModelButton">Open a Shared Model</button>
+                </div>
             </div>
         </div>
         <div class="welcomesection logos">
@@ -165,6 +168,19 @@
                     <h4>5. Predict on new rows</h4>
                     <p class="doc-step">Click <strong>Continue to Inference on New Data</strong>, then <strong>Use the Example Rows</strong>.</p>
                     <p class="doc-note">DiGiTerra predicts a species for 22 synthetic rows and reports how many rows the novelty detector marks as unusual.</p>
+
+                    <h4>Share a model</h4>
+                    <p class="doc-note">A trained model goes to another person as one file. The person opens the file in a copy of DiGiTerra and predicts on new rows. The model development data is not needed and is not in the file.</p>
+                    <p class="doc-step">Sender: on the results page of a run, click <strong>Share This Model</strong>, type a note, and click <strong>Save the Model File</strong>.</p>
+                    <p class="doc-step">Recipient: on the welcome screen, click <strong>Open a Shared Model</strong>, choose the file, read the summary, and click <strong>Open This Model</strong>. Then upload a file of new rows.</p>
+                    <ul class="doc-list">
+                        <li>The summary comes from the run record in the file. The summary states the target and its units, the scores of the run, the baseline, and the data check messages.</li>
+                        <li>The summary lists each column that a prediction file needs, with the range of the column in the model development file. <strong>Download a blank template</strong> gives a CSV with the column names.</li>
+                        <li>The file states the name of the model development file, its row count, and the column names. The file also states the range of each column and the mean and spread of each feature. The dialog lists these items before the file is written.</li>
+                        <li>K-Nearest, Radius Neighbors, the SVM, NuSVR, SVC, and NuSVC models, DBSCAN, HDBSCAN, and Affinity Propagation keep rows of the training data inside the model. The dialog states the count for such a model. Linear, tree, and boosting models keep no rows.</li>
+                        <li>DiGiTerra cannot confirm who wrote a file from another computer, and the summary is what the file states. The model is read through a list of allowed model types, and a type outside the list is refused.</li>
+                        <li>The Inference page draws no map of the training rows for a loaded model, because the file does not contain those rows.</li>
+                    </ul>
 
                     <h4>Columns in the prediction file</h4>
                     <ul class="doc-list">
@@ -6019,6 +6035,23 @@
         </div>
     </div>
 
+    <div id="sharePopup" class="popup-container" role="dialog" aria-modal="true" aria-labelledby="sharePopupTitle">
+        <div class="popup-box share-box">
+            <h2 id="sharePopupTitle">Share This Model</h2>
+            <p>The model file opens in another copy of DiGiTerra with Open a Shared Model. The person who receives the file predicts on new rows and does not need the model development data.</p>
+            <div id="shareRowsWarning" class="share-warning hidden" role="alert"></div>
+            <p class="share-subhead">The file states:</p>
+            <ul id="shareReveals" class="share-reveals"></ul>
+            <label for="shareNote">Note for the person who receives the model (optional)</label>
+            <textarea id="shareNote" maxlength="600" rows="3" placeholder="What the model is for, the units of the columns, and the limits of its use."></textarea>
+            <label class="share-check" id="sharePlotsLabel"><input type="checkbox" id="sharePlots"> Include the graphics PDF. The PDF has plots of training and test rows.</label>
+            <div class="share-actions">
+                <a id="shareDownloadLink" href="/export-bundle?share=1" download><button type="button" class="export-button">Save the Model File</button></a>
+                <button type="button" id="shareCloseButton">Close</button>
+            </div>
+        </div>
+    </div>
+
     <div id="resetPopup" class="popup-container">
         <div class="popup-box">
             <h2>Restart and discard the session?</h2>
@@ -6034,6 +6067,20 @@
 
     <div id="predictionDiv" class="hidden">
         <!-- Navigation is the rail. -->
+        <section id="sharedModelPanel" class="shared-model hidden" aria-labelledby="sharedModelHeading">
+            <details id="sharedModelDetails">
+                <summary><h3 id="sharedModelHeading">Open a Shared Model</h3></summary>
+                <p class="field-note">A model file (.zip) contains a trained model and its run record. A model file is written on the results page of a run, with Share This Model or Model ZIP. A loaded model replaces the model of this session, and predictions on new rows need no model development data. DiGiTerra shows the run record first. The model is read when Open This Model is clicked.</p>
+                <form id="importBundleForm" enctype="multipart/form-data">
+                    <label for="bundleFile" class="shared-model-label">Model file</label>
+                    <input type="file" name="bundle" id="bundleFile" accept=".zip">
+                </form>
+                <div id="importBundleStatus" class="field-note" role="status" aria-live="polite"></div>
+                <div id="sharedModelPreview"></div>
+            </details>
+            <div id="loadedModelCard" class="hidden"></div>
+        </section>
+        <p id="noModelNote" class="field-note hidden">This session has no model. A run on the Modeling page or a model file gives one.</p>
         <form id="uploadPredictDf" enctype="multipart/form-data">
             <h3 id="predictFileHeading">Upload New Data File to Predict With</h3>
             <input type="file" name="predictFile" id="predictFile" aria-labelledby="predictFileHeading" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.parquet" required>
@@ -6050,15 +6097,6 @@
         </div>
         <div id="predictionErrorDiv" class="hidden"></div>
 
-        <form id="importBundleForm" enctype="multipart/form-data" class="hidden">
-            <h3>Load a Saved Model Bundle</h3>
-            <p class="field-note">A bundle (.zip) exported from an earlier run replaces the model in this session. Only bundles exported by this installation, or by one that shares its signing key, are accepted. DiGiTerra checks the signature before it reads the model. The prediction file then needs the same feature columns the bundle lists.</p>
-            <input type="file" name="bundle" id="bundleFile" accept=".zip" required>
-            <div>
-                <button type="submit">Load Bundle</button>
-            </div>
-            <div id="importBundleStatus" class="field-note"></div>
-        </form>
     </div>
 
 

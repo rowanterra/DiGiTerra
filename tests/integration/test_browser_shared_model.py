@@ -1,0 +1,207 @@
+"""Browser test: a model shared from one copy of the app opens in a second copy with no data.
+
+Two app instances run with separate support folders, so each has its own signing key,
+as two computers have. The sender trains the regression example, writes the file with
+Share This Model, and the recipient opens it from the welcome screen and predicts.
+Skipped automatically when Playwright or the browser is unavailable.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+import zipfile
+
+import pytest
+
+from tests.integration.test_browser_advanced import (  # noqa: F401
+    ROOT,
+    _free_port,
+    browser,
+)
+
+EXAMPLES = os.path.join(ROOT, "examples")
+REQUEST = dict(
+    hyperparameters={},
+    nonreq=False,
+    scaler="standard",
+    units="score",
+    sigfig=3,
+    seedValue=33,
+    testSize="0.20",
+    stratifyBool=False,
+    dropMissing="rows",
+    imputeStrategy="none",
+    dropZero="none",
+    quantileBinDict={"quantile": 0, "bin": 0, "binsLabel": ""},
+    useTransformer="No",
+    transformerCols=[],
+    filename="diabetes_example.csv",
+    crossValidationType="None",
+    modelingMode="simple",
+    indicators=list(range(10)),
+    predictors=[10],
+    models="Linear",
+    outputType="Numeric",
+)
+TRAIN = """async (d) => {
+    const post = async (url, body) => (await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).status;
+    return [await post('/preprocess', { ...d, stratify: 0 }), await post('/process', d)];
+}"""
+
+
+def _wait_for_the_model(page):
+    for _ in range(120):
+        if page.evaluate("async () => (await fetch('/share-info')).status") == 200:
+            return
+        page.wait_for_timeout(1000)
+    raise AssertionError("the sender's run did not finish")
+
+
+def _start(support, other_bundles=True):
+    port = _free_port()
+    env = dict(
+        os.environ,
+        DIGITERRA_APP_SUPPORT_DIR=str(support),
+        DIGITERRA_OUTPUT_DIR=str(support / "vis"),
+        DIGITERRA_PORT=str(port),
+        DIGITERRA_ALLOW_BUNDLE_IMPORT="1",
+        MPLBACKEND="Agg",
+    )
+    if other_bundles:
+        env["DIGITERRA_ALLOW_OTHER_BUNDLES"] = "1"
+    proc = subprocess.Popen(
+        [sys.executable, os.path.join(ROOT, "app.py")],
+        cwd=ROOT,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    url = f"http://127.0.0.1:{port}"
+    for _ in range(60):
+        try:
+            urllib.request.urlopen(url + "/", timeout=1)
+            return proc, url
+        except Exception:
+            time.sleep(0.5)
+    proc.kill()
+    pytest.skip("app did not start")
+
+
+@pytest.fixture(scope="module")
+def two_apps(tmp_path_factory):
+    sender, sender_url = _start(tmp_path_factory.mktemp("sender"))
+    recipient, recipient_url = _start(tmp_path_factory.mktemp("recipient"))
+    yield sender_url, recipient_url
+    sender.kill()
+    recipient.kill()
+
+
+def _page(browser, url):  # noqa: F811
+    context = browser.new_context(accept_downloads=True, viewport={"width": 1280, "height": 900})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(url + "/")
+    page.wait_for_load_state("networkidle")
+    return page, errors
+
+
+def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_apps, tmp_path):  # noqa: F811
+    sender_url, recipient_url = two_apps
+
+    page, errors = _page(browser, sender_url)
+    page.click("#tryExampleMenu")
+    page.click("#tryRegressionExample")
+    page.wait_for_function("() => typeof uploadedFileName === 'string' && uploadedFileName.length > 0")
+    assert page.evaluate(TRAIN, REQUEST) == [200, 202]
+    _wait_for_the_model(page)
+    # The results panel of this page was not drawn by the two requests above, so the
+    # test adds the button that the results panel draws.
+    page.evaluate(
+        "() => { const b = document.createElement('button'); b.className = 'export-button share-model-button';"
+        " b.textContent = 'Share This Model'; document.body.appendChild(b); b.click(); }"
+    )
+    page.wait_for_selector("#sharePopup", state="visible")
+    page.wait_for_selector("#shareReveals li")
+    assert page.locator("#shareReveals li").count() == 6
+    assert page.is_hidden("#shareRowsWarning")
+    page.fill("#shareNote", "Progression score. For teaching.")
+    with page.expect_download() as download:
+        page.click("#shareDownloadLink button")
+    path = tmp_path / "shared.zip"
+    download.value.save_as(path)
+    assert download.value.suggested_filename == "digiterra_Linear_shared_model.zip"
+    with zipfile.ZipFile(path) as z:
+        assert sorted(z.namelist()) == ["manifest.json", "model.skops", "model_card.html", "model_card.json"]
+        assert json.loads(z.read("manifest.json"))["share"]["note"] == "Progression score. For teaching."
+    page.keyboard.press("Escape")
+    assert page.is_hidden("#sharePopup")
+    assert not errors
+
+    page, errors = _page(browser, recipient_url)
+    page.click("#openSharedModelButton")
+    page.wait_for_selector("#sharedModelPanel", state="visible")
+    # No model in the session: the prediction upload is not offered.
+    assert page.is_hidden("#uploadPredictDf")
+    page.set_input_files("#bundleFile", str(path))
+    page.wait_for_selector("#openSharedModelConfirm")
+    text = page.inner_text("#sharedModelPreview")
+    assert "Progression score. For teaching." in text
+    assert "progression (score), a number for each new row" in text
+    assert "From another copy of DiGiTerra" in text
+    assert "R² (test set)" in text and "(validation)" not in text
+    assert page.locator(".shared-model-columns tbody tr").count() == 10
+    assert "18 to 42.2" in page.inner_text(".shared-model-columns")
+    page.click("#openSharedModelConfirm")
+    page.wait_for_selector("#loadedModelCard:not(.hidden)")
+    assert page.is_visible("#uploadPredictDf")
+    with page.expect_download() as download:
+        page.click(".shared-model-template a")
+    template = tmp_path / "template.csv"
+    download.value.save_as(template)
+    assert template.read_text(encoding="utf-8-sig").strip() == "age,sex,bmi,bp,tc,ldl,hdl,tch,ltg,glu"
+    page.set_input_files("#predictFile", os.path.join(EXAMPLES, "diabetes_new.csv"))
+    page.click("#uploadPredictDFButton button[type=submit]")
+    page.wait_for_selector("#predictionResults:not(.hidden)")
+    results = page.inner_text("#predictionResults")
+    assert "20 rows of diabetes_new.csv predicted (regression)" in results
+    assert "does not contain the training rows" in results
+    # A reload keeps the loaded model and its summary.
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    page.click("#openSharedModelButton")
+    page.wait_for_selector("#loadedModelCard:not(.hidden)")
+    assert not errors
+
+
+def test_a_copy_without_the_switch_shows_the_summary_and_does_not_open_the_file(
+    browser,  # noqa: F811
+    two_apps,
+    tmp_path_factory,
+    tmp_path,
+):
+    sender_url, _ = two_apps
+    page, _errors = _page(browser, sender_url)
+    page.click("#tryExampleMenu")
+    page.click("#tryRegressionExample")
+    page.wait_for_function("() => typeof uploadedFileName === 'string' && uploadedFileName.length > 0")
+    assert page.evaluate(TRAIN, REQUEST) == [200, 202]
+    _wait_for_the_model(page)
+    path = tmp_path / "shared.zip"
+    path.write_bytes(page.request.get(sender_url + "/export-bundle?share=1").body())
+
+    closed, closed_url = _start(tmp_path_factory.mktemp("closed"), other_bundles=False)
+    try:
+        page, errors = _page(browser, closed_url)
+        page.click("#openSharedModelButton")
+        page.set_input_files("#bundleFile", str(path))
+        page.wait_for_selector(".shared-model-summary")
+        assert page.locator("#openSharedModelConfirm").count() == 0
+        assert "is not opened" in page.inner_text("#importBundleStatus")
+        assert not errors
+    finally:
+        closed.kill()

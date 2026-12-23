@@ -7794,7 +7794,7 @@ function runFileButtons(data) {
     document.body.classList.toggle('no-graphics-pdf', !!data && data.graphics_pdf === false);
     if (!data || !data.model_card_url) return '';
     return `<a href="${escapeHtml(data.model_card_url)}" target="_blank" rel="noopener"><button type="button" class="export-button">Model Card</button></a>`
-        + (data.bundle_url ? `<a href="${escapeHtml(data.bundle_url)}"><button type="button" class="export-button">Model ZIP</button></a>` : '');
+        + (data.bundle_url ? `<a href="${escapeHtml(data.bundle_url)}"><button type="button" class="export-button">Model ZIP</button></a><button type="button" class="export-button share-model-button">Share This Model</button>` : '');
 }
 
 const RESULT_PANELS = {
@@ -9730,7 +9730,9 @@ predictionForm.addEventListener('submit', async (e) => {
                 </select>
                 <img id="inferenceGraphic" src="${graphicChoices[0].url}" alt="${escapeHtml(graphicChoices[0].alt)}" class="inference-model-graphic-img">
                 <p class="field-note" id="inferenceGraphicNote">${escapeHtml(graphicChoices[0].note)}</p>
-            ` : '<p class="field-note">No graphic for this run.</p>';
+            ` : (document.body.classList.contains('model-from-file')
+                ? '<p class="field-note">No graphic. The model file does not contain the training rows that the graphics draw.</p>'
+                : '<p class="field-note">No graphic for this run.</p>');
             const rowCount = summary.length && summary[0].n != null ? summary[0].n : null;
 
             // The file of this response. A later prediction of the session writes another file.
@@ -9929,34 +9931,297 @@ wireAdvancedOptimizationFormSubmit(document.getElementById('advancedOptimization
 wireAdvancedOptimizationFormSubmit(document.getElementById('advancedOptimizationLegacyForm'));
 
 
-// Bundle import is available where the server allows it (desktop builds). The
-// form stays hidden until GET /import-bundle says the route accepts uploads.
-(function wireBundleImport() {
-    const form = document.getElementById('importBundleForm');
-    if (!form) return;
-    fetch('/import-bundle')
-        .then(r => r.json())
-        .then(answer => { if (answer && answer.allowed) form.classList.remove('hidden'); })
+/* A model file is opened in two steps where the server allows it (desktop builds).
+   The first step sends the file to POST /inspect-bundle, which reads the run record
+   alone, and the page shows what the record states. The second step, on the click of
+   Open This Model, sends the file to POST /import-bundle, which reads the model. A
+   file from another copy of DiGiTerra is read only when the page sends accept_other. */
+const SHARED_MODEL_TASK = { regression: 'a number', classification: 'a class', cluster: 'a cluster number' };
+
+function sharedModelNumber(value) {
+    if (typeof value !== 'number' || !isFinite(value)) return String(value);
+    return String(Number(value.toPrecision(4)));
+}
+
+function sharedModelColumnRow(input) {
+    let kind = '';
+    let values = '';
+    if (input.kind === 'number') {
+        kind = 'Number';
+        values = `${sharedModelNumber(input.min)} to ${sharedModelNumber(input.max)}`;
+    } else if (input.kind === 'category') {
+        kind = 'Category';
+        const listed = (input.levels || []).join(', ');
+        const more = input.level_count > (input.levels || []).length ? `, and ${input.level_count - input.levels.length} more` : '';
+        values = listed + more;
+    } else {
+        kind = 'Not stated';
+    }
+    return `<tr><th scope="row">${escapeHtml(String(input.name))}</th><td>${escapeHtml(kind)}</td><td>${escapeHtml(values)}</td></tr>`;
+}
+
+/* The summary of a run record as HTML. Every value from the file is escaped. */
+function sharedModelSummaryHtml(summary, loaded) {
+    const targets = (summary.targets || []).join(', ');
+    const units = summary.units ? ` (${summary.units})` : '';
+    const task = SHARED_MODEL_TASK[summary.problem_type] || 'a value';
+    const rows = [];
+    const row = (term, text) => rows.push(`<dt>${escapeHtml(term)}</dt><dd>${text}</dd>`);
+    const predicts = summary.problem_type === 'cluster'
+        ? 'A cluster number for each new row'
+        : `${escapeHtml(targets || 'the target')}${escapeHtml(units)}, ${escapeHtml(task)} for each new row`;
+    row('Predicts', predicts);
+    const outputs = (summary.outputs || []).filter((o) => o && o.kind);
+    outputs.forEach((o) => {
+        if (o.kind === 'category') {
+            const more = o.level_count > (o.levels || []).length ? `, and ${o.level_count - o.levels.length} more` : '';
+            row(`Classes of ${o.name}`, escapeHtml((o.levels || []).join(', ') + more));
+        } else if (o.kind === 'number') {
+            row(`Range of ${o.name}`, `${escapeHtml(sharedModelNumber(o.min))} to ${escapeHtml(sharedModelNumber(o.max))}${escapeHtml(units)} in the model development file`);
+        }
+    });
+    row('Model', `${escapeHtml(String(summary.estimator || summary.name || ''))}`);
+    const trained = [];
+    if (summary.training_rows) trained.push(`${Number(summary.training_rows).toLocaleString()} training rows`);
+    if (summary.file_name) trained.push(`file ${summary.file_name}`);
+    if (summary.created_at) trained.push(String(summary.created_at).slice(0, 10));
+    if (summary.digiterra) trained.push(`DiGiTerra ${summary.digiterra}`);
+    if (trained.length) row('Trained', escapeHtml(trained.join(', ')));
+    const scores = (summary.metrics || []).filter((m) => m && m.value !== null && m.value !== undefined && !/rows/i.test(m.label));
+    if (scores.length) {
+        row('Scores of the run', escapeHtml(scores.map((m) => `${m.label} ${m.value}`).join('; ')));
+    }
+    const base = summary.baseline;
+    if (base && base.metric) {
+        row('Baseline', `${escapeHtml(String(base.description || 'The baseline'))} scores ${escapeHtml(String(base.baseline_value))} ${escapeHtml(String(base.metric))} on the test set. The model scores ${escapeHtml(String(base.model_value))}.`);
+    }
+    if (summary.target_transform && summary.target_transform !== 'none') {
+        row('Target scale', `The model was fitted to the ${escapeHtml(String(summary.target_transform))} of the target. Predictions are in the units of the target.`);
+    }
+    const boxes = [];
+    if (summary.note) {
+        boxes.push(`<div class="shared-model-note"><strong>Note from the sender.</strong> ${escapeHtml(summary.note)}</div>`);
+    }
+    if (summary.forced || (summary.blocking || []).length) {
+        boxes.push(`<div class="run-note-box shared-model-block"><strong>Trained past a blocking data check.</strong> ${escapeHtml((summary.blocking || []).join(' '))}</div>`);
+    }
+    if ((summary.warnings || []).length) {
+        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Warnings of the run.</strong> ${escapeHtml(summary.warnings.join(' '))}</div>`);
+    }
+    if ((summary.package_drift || []).length) {
+        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Package versions differ.</strong> The installed versions differ from the versions of the run for: ${escapeHtml(summary.package_drift.join(', '))}. Predictions can differ in the last digits.</div>`);
+    }
+    const inputs = summary.inputs || [];
+    const stated = inputs.some((i) => i.kind === 'number' || i.kind === 'category');
+    const table = inputs.length ? `
+        <h4>Columns that a prediction file needs (${inputs.length})</h4>
+        <div class="shared-model-columns" tabindex="0" role="region" aria-label="Columns that a prediction file needs">
+        <table>
+            <thead><tr><th scope="col">Column name</th><th scope="col">Kind</th><th scope="col">Values in the model development file</th></tr></thead>
+            <tbody>${inputs.map(sharedModelColumnRow).join('')}</tbody>
+        </table></div>
+        <p class="field-note">${stated ? 'The column names must match. A row outside these ranges is predicted and is reported as outside the range.' : 'The column names must match. The file is from a version of DiGiTerra that does not state the kinds and ranges.'} Other columns in the file are kept and not read.</p>` : '';
+    const origin = summary.origin === 'other'
+        ? `<p class="shared-model-origin"><strong>From another copy of DiGiTerra.</strong> DiGiTerra cannot confirm who wrote this file, and the text here is what the file states. DiGiTerra reads the model through the list of allowed model types and refuses a type outside the list. DiGiTerra then checks the index arrays of the model.</p>`
+        : `<p class="shared-model-origin">This copy of DiGiTerra wrote the file, and the file is unchanged.</p>`;
+    const title = loaded ? 'Model in use' : 'What the file states';
+    return `
+        <div class="shared-model-summary">
+            <h4 class="shared-model-title">${title}</h4>
+            ${boxes.join('')}
+            <dl class="run-summary">${rows.join('')}</dl>
+            ${table}
+            ${loaded ? '' : origin}
+        </div>`;
+}
+
+(function wireSharedModel() {
+    const panel = document.getElementById('sharedModelPanel');
+    const details = document.getElementById('sharedModelDetails');
+    const input = document.getElementById('bundleFile');
+    const preview = document.getElementById('sharedModelPreview');
+    const status = document.getElementById('importBundleStatus');
+    const card = document.getElementById('loadedModelCard');
+    const predictForm = document.getElementById('uploadPredictDf');
+    const noModel = document.getElementById('noModelNote');
+    const welcomeAction = document.getElementById('openSharedModelAction');
+    const welcomeButton = document.getElementById('openSharedModelButton');
+    if (!panel || !input) return;
+    let allowed = false;
+
+    const post = (url, extra) => {
+        const body = new FormData();
+        body.append('bundle', input.files[0]);
+        Object.keys(extra || {}).forEach((k) => body.append(k, extra[k]));
+        const headers = typeof csrfToken === 'function' ? { 'X-DiGiTerra-CSRF': csrfToken() } : {};
+        return fetch(url, { method: 'POST', body, headers });
+    };
+
+    // The page shows the prediction upload when the session has a model, and the
+    // model file panel alone when it has none.
+    const showState = (state) => {
+        const hasModel = !!(state && state.has_model);
+        const loaded = !!(state && state.loaded);
+        if (predictForm) predictForm.classList.toggle('hidden-no-model', !hasModel);
+        if (noModel) noModel.classList.toggle('hidden', hasModel || allowed);
+        if (card) {
+            card.classList.toggle('hidden', !loaded);
+            card.innerHTML = loaded ? sharedModelSummaryHtml(state.summary, true)
+                + '<p class="shared-model-template"><a href="/model-template.csv" download>Download a blank template (CSV)</a> with the column names of this model.</p>' : '';
+        }
+        if (details && !hasModel) details.open = true;
+        document.body.classList.toggle('model-from-file', loaded);
+    };
+
+    const refresh = () => fetch('/loaded-model')
+        .then((r) => r.json())
+        .then(showState)
         .catch(() => {});
-    form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const status = document.getElementById('importBundleStatus');
-        status.textContent = 'Loading bundle...';
+    window.refreshSharedModelState = refresh;
+
+    fetch('/import-bundle')
+        .then((r) => r.json())
+        .then((answer) => {
+            allowed = !!(answer && answer.allowed);
+            if (!allowed) return;
+            panel.classList.remove('hidden');
+            if (welcomeAction) welcomeAction.classList.remove('hidden');
+        })
+        .catch(() => {})
+        .finally(refresh);
+
+    // The state is read again each time the Inference view opens, because a run on
+    // the Modeling page gives the session a model.
+    const host = document.getElementById('predictionDiv');
+    if (host) {
+        new MutationObserver(() => { if (!host.classList.contains('hidden')) refresh(); })
+            .observe(host, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    if (welcomeButton) {
+        welcomeButton.addEventListener('click', () => {
+            if (typeof showTab === 'function') showTab('historic');
+            if (details) details.open = true;
+            input.focus();
+        });
+    }
+
+    input.addEventListener('change', async () => {
+        preview.innerHTML = '';
+        status.textContent = '';
+        if (!input.files || !input.files.length) return;
+        status.textContent = 'Reading the run record...';
         try {
-            const response = await fetch('/import-bundle', { method: 'POST', body: new FormData(form) });
+            const response = await post('/inspect-bundle');
             const data = await response.json();
             if (!response.ok) {
-                status.textContent = data.error || 'DiGiTerra cannot load the bundle.';
+                status.textContent = data.error || 'DiGiTerra cannot read the model file.';
+                return;
+            }
+            status.textContent = '';
+            if (data.summary.origin === 'other' && !data.other_allowed) {
+                preview.innerHTML = sharedModelSummaryHtml(data.summary, false);
+                status.textContent = 'This installation opens model files of its own signing key alone, so this file is not opened.';
+                return;
+            }
+            preview.innerHTML = sharedModelSummaryHtml(data.summary, false)
+                + '<div class="shared-model-actions"><button type="button" class="success-button" id="openSharedModelConfirm">Open This Model</button></div>';
+            const confirm = document.getElementById('openSharedModelConfirm');
+            confirm.dataset.origin = data.summary.origin || '';
+            confirm.focus();
+        } catch (err) {
+            status.textContent = 'DiGiTerra cannot read the model file.';
+        }
+    });
+
+    preview.addEventListener('click', async (event) => {
+        const button = event.target.closest('#openSharedModelConfirm');
+        if (!button || !input.files || !input.files.length) return;
+        button.disabled = true;
+        status.textContent = 'Loading the model...';
+        try {
+            const response = await post('/import-bundle', button.dataset.origin === 'other' ? { accept_other: '1' } : {});
+            const data = await response.json();
+            if (!response.ok) {
+                status.textContent = data.error || 'DiGiTerra cannot load the model file.';
+                button.disabled = false;
                 return;
             }
             // The files of the earlier run are removed on the server, so its results go too.
             if (typeof clearModelResults === 'function') clearModelResults();
-            const model = data.model || {};
-            const features = Array.isArray(model.features) ? model.features.join(', ') : '';
-            status.textContent = `Loaded ${model.name || 'model'} (${model.problem_type || ''}) trained ${data.created_at || ''}. Features: ${features}. ${data.note || ''}`;
+            if (typeof resetInferenceUI === 'function') resetInferenceUI();
+            preview.innerHTML = '';
+            input.value = '';
+            status.textContent = '';
+            if (details) details.open = false;
+            showState({ has_model: true, loaded: true, summary: data.summary });
+            const predictInput = document.getElementById('predictFile');
+            if (predictInput) predictInput.focus();
         } catch (err) {
-            status.textContent = 'DiGiTerra cannot load the bundle.';
+            status.textContent = 'DiGiTerra cannot load the model file.';
+            button.disabled = false;
         }
+    });
+})();
+
+
+/* Share This Model: the dialog states what the file gives the person who receives
+   it, takes a note, and links to GET /export-bundle?share=1. */
+(function wireShareModel() {
+    const popup = document.getElementById('sharePopup');
+    if (!popup) return;
+    const link = document.getElementById('shareDownloadLink');
+    const note = document.getElementById('shareNote');
+    const plots = document.getElementById('sharePlots');
+    const plotsLabel = document.getElementById('sharePlotsLabel');
+    const warning = document.getElementById('shareRowsWarning');
+    const reveals = document.getElementById('shareReveals');
+    let opener = null;
+    const setLink = () => {
+        const query = new URLSearchParams({ share: '1' });
+        if (note.value.trim()) query.set('note', note.value.trim());
+        if (plots.checked) query.set('plots', '1');
+        link.setAttribute('href', `/export-bundle?${query.toString()}`);
+    };
+    const close = () => {
+        popup.style.display = 'none';
+        if (opener && document.contains(opener)) opener.focus();
+    };
+    note.addEventListener('input', setLink);
+    plots.addEventListener('change', setLink);
+    document.getElementById('shareCloseButton').addEventListener('click', close);
+    popup.addEventListener('click', (event) => { if (event.target === popup) close(); });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && popup.style.display === 'flex') close();
+    });
+    document.addEventListener('click', async (event) => {
+        const button = event.target.closest ? event.target.closest('.share-model-button') : null;
+        if (!button) return;
+        opener = button;
+        warning.classList.add('hidden');
+        warning.textContent = '';
+        reveals.innerHTML = '';
+        plots.checked = false;
+        setLink();
+        try {
+            const response = await fetch('/share-info');
+            const info = await response.json();
+            if (response.ok) {
+                reveals.innerHTML = (info.reveals || []).map((line) => `<li>${escapeHtml(line)}</li>`).join('');
+                plotsLabel.classList.toggle('hidden', !info.plots_available);
+                const held = info.training_rows_in_model;
+                if (held && held.rows) {
+                    warning.textContent = `This model keeps ${Number(held.rows).toLocaleString()} rows of the training data inside the model file. `
+                        + 'A person who receives the file can read the feature values of those rows. '
+                        + 'Linear, tree and boosting models keep no rows.';
+                    warning.classList.remove('hidden');
+                }
+            }
+        } catch (err) {
+            // The dialog still opens; the file is written on the click of the link.
+        }
+        popup.style.display = 'flex';
+        note.focus();
     });
 })();
 
@@ -10954,6 +11219,8 @@ window.addEventListener('beforeunload', () => {
         simpleClModels: 'The clustering method. Some methods take the number of groups as a setting, and other methods find the number.',
         unitName: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
         sigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
+        bundleFile: 'A model file (.zip) that DiGiTerra wrote with Share This Model or Model ZIP. The run record is shown first. The model is read after the click on Open This Model.',
+        shareNote: 'Text for the person who receives the model, up to 600 characters. The note is written into the run record of the file and is shown before the model is opened.',
         predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
     };
     const PARAM_HELP = {
