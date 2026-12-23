@@ -27,6 +27,7 @@ from python_scripts.helpers import (
     write_to_excelRegression,
 )
 from python_scripts.model_registry import CLUSTER_MODELS, MODEL_REGISTRY, check_target_count, get_model_kwargs
+from python_scripts.nn.trainers import small_table_message
 from python_scripts.preprocessing.applicability import get_applicability, set_applicability
 from python_scripts.preprocessing.detection_limits import describe as describe_detection_limits
 from python_scripts.preprocessing.guardrails import (
@@ -1709,7 +1710,13 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     "Correct the cells, or encode the column as categories.",
                     columns=text_features[:20],
                 )
+        network_note = None
+        _network_rows = shapes.get("X_train", (0,))[0] if isinstance(shapes, dict) and "X_train" in shapes else None
+        _network_text = small_table_message(modelName, _network_rows)
+        if _network_text:
+            network_note = Finding("network_small_table", "warn", _network_text)
         for finding in (
+            network_note,
             gap,
             back,
             too_good,

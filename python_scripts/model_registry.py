@@ -93,6 +93,7 @@ from python_scripts.models.regression_models.train_ridge_cv import train_ridge_c
 from python_scripts.models.regression_models.train_sgd_regressor import train_sgd_regressor
 from python_scripts.models.regression_models.train_svr import train_svr
 from python_scripts.models.regression_models.train_theilsen_regressor import train_theilsen_regressor
+from python_scripts.nn.trainers import registry_entries as _nn_registry_entries
 
 
 def _b(h: dict, k: str, default: bool | None = None) -> bool | None:
@@ -244,6 +245,12 @@ MODEL_REGISTRY: dict[str, tuple[Callable | None, str]] = {
     "optics": (train_optics, "cluster"),
 }
 
+# The optional neural networks (requirements-nn.txt). Without PyTorch the set is empty
+# and the registry holds the 69 scikit-learn models.
+_NN_ENTRIES = _nn_registry_entries()
+NN_MODELS: frozenset = frozenset(_NN_ENTRIES)
+MODEL_REGISTRY.update(_NN_ENTRIES)
+
 CLUSTER_MODELS: frozenset = frozenset(name for name, (_, pt) in MODEL_REGISTRY.items() if pt == "cluster")
 
 
@@ -340,6 +347,9 @@ def _model_kwargs(
 
     if modelName in _PASSTHROUGH_CLASSIFIERS:
         return _passthrough(h or {})
+    if modelName in NN_MODELS:
+        # The settings of a network reach the estimator by their own names (estimatorParams).
+        return {"random_state": seed}
     if modelName == "Linear":
         # Both settings are on the Advanced page with no More options switch.
         return {"fit_intercept": _b(h, "fit_intercept"), "positive": _b(h, "positive")}

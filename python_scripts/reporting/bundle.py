@@ -61,7 +61,18 @@ CARD_JSON_NAME = "model_card.json"
 MODEL_NAME = "model.skops"
 LEGACY_MODEL_NAME = "model.joblib"
 BUNDLE_NAME = "model_bundle.zip"
-TRACKED_PACKAGES = ("numpy", "pandas", "scikit-learn", "scipy", "shap", "xgboost", "lightgbm", "catboost", "joblib")
+TRACKED_PACKAGES = (
+    "numpy",
+    "pandas",
+    "scikit-learn",
+    "scipy",
+    "shap",
+    "xgboost",
+    "lightgbm",
+    "catboost",
+    "joblib",
+    "torch",
+)
 
 # Keys of the training request with no reproducibility value, or that
 # the manifest records under another name.

@@ -48,9 +48,18 @@ OWN_TRUSTED_TYPES = (
     "python_scripts.preprocessing.target_transform.LogTarget",
 )
 
+# The optional networks (requirements-nn.txt). Their state is settings and NumPy arrays;
+# no PyTorch type is written, and check_stored_state compares the arrays with the settings.
+NN_TRUSTED_TYPES = (
+    "python_scripts.nn.estimators.TorchMLPRegressor",
+    "python_scripts.nn.estimators.TorchMLPClassifier",
+    "python_scripts.nn.estimators.TorchResNetRegressor",
+    "python_scripts.nn.estimators.TorchResNetClassifier",
+)
+
 
 def _read_allowlist() -> frozenset[str]:
-    names = set(OWN_TRUSTED_TYPES)
+    names = set(OWN_TRUSTED_TYPES) | set(NN_TRUSTED_TYPES)
     try:
         with open(_ALLOWLIST_FILE, encoding="utf-8") as f:
             for line in f:
@@ -170,7 +179,25 @@ def loads(data: bytes) -> dict:
         raise ArtifactError(f"The artifact could not be read: {e}") from e
     if not isinstance(objects, dict) or "model" not in objects:
         raise ArtifactError("The artifact does not hold DiGiTerra fitted objects.")
+    _check_network(objects["model"])
     return objects
+
+
+def _check_network(model) -> None:
+    """A network model: PyTorch is installed, and the stored arrays fit the stored settings.
+
+    An array of another shape, or a file opened on an installation without PyTorch, is
+    refused here with a message, before any prediction is asked for.
+    """
+    check = getattr(model, "check_stored_state", None)
+    if check is None or not type(model).__module__.startswith("python_scripts.nn."):
+        return
+    try:
+        check()
+    except RuntimeError as e:  # PyTorch is not installed
+        raise ArtifactError(str(e)) from e
+    except Exception as e:
+        raise ArtifactError(f"The network in the artifact could not be read: {e}") from e
 
 
 def loads_legacy(data: bytes) -> dict:
