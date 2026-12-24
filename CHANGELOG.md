@@ -40,6 +40,7 @@ Inference and model files
 - The desktop application opens a model file from another copy of DiGiTerra, which version 0.3.0 refused. `DIGITERRA_ALLOW_OTHER_BUNDLES` allows this on a server.
 - A shared model file has the signature of the sender (Ed25519). The recipient can compare the sender code by phone or in person and add the sender to a trusted list. A file that was changed after the signature is refused.
 - What If: Predict One Row on the Inference page predicts one row from sliders and number fields, with the 90 percent interval or class probabilities, and draws the prediction across the range of one column. Routes: `GET /what-if` and `POST /what-if`. A slider at the smallest or the largest value of its column is inside the range, and a page that shows the columns of an earlier model reads the columns again.
+- A regression prediction outside the measured range of the target in the model development file gets a one-sentence warning, for a prediction file and in What If.
 - The run record lists each feature column with its range or categories (`inputs`), each target (`outputs`), and the SHA-256 hash of each file in the zip (`members`).
 - A prediction file has the column `unseen_category_columns` when a row has a category that the training rows do not have. The encoder reads such a value as none of its categories, and version 0.3.0 had no warning.
 

@@ -11938,6 +11938,9 @@ function whatIfChart(options) {
         if ((data.unseen_categories || []).length) {
             cautions.push(`Category not in the training rows: ${data.unseen_categories.join(', ')}. The model reads the value as none of its categories.`);
         }
+        (data.outside_target || []).forEach((t) => {
+            cautions.push(`The prediction of ${t.name} is outside the range of the model development file (${whatIfNumber(t.min)} to ${whatIfNumber(t.max)}).`);
+        });
         if (data.novel_row) cautions.push('The novelty detector marks this row as unlike the training rows.');
         if ((data.capped_columns || []).length) {
             cautions.push(`Outlier capping limited the value of: ${data.capped_columns.join(', ')}. The model uses the limit in place of the typed value.`);

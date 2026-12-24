@@ -63,6 +63,40 @@ def _manifest(store: dict, vis_dir: Path | None) -> dict | None:
     return record
 
 
+def target_ranges(store: dict, vis_dir: Path | None) -> dict:
+    """{target: (smallest, largest)} of a regression model, from the run record.
+
+    The range is of the measured target in the model development file. A record
+    without the range of a target has no entry for it.
+    """
+    if (store.get("model_type") or "regression") != "regression":
+        return {}
+    out = {}
+    for record in (_manifest(store, vis_dir) or {}).get("outputs") or []:
+        if not isinstance(record, dict) or record.get("kind") != "number":
+            continue
+        low, high = _finite(record.get("min")), _finite(record.get("max"))
+        if low is not None and high is not None:
+            out[str(record.get("name"))] = (low, high)
+    return out
+
+
+def outside_target_range(pred: pd.DataFrame, ranges: dict) -> list[dict]:
+    """The targets with predictions outside their range: name, min, max and the count of such rows."""
+    out = []
+    columns = [c for c in pred.columns if str(c).startswith("Predicted_")]
+    for column in columns:
+        name = str(column)[len("Predicted_") :]
+        if name not in ranges:
+            continue
+        low, high = ranges[name]
+        values = pd.to_numeric(pred[column], errors="coerce")
+        count = int(((values < low) | (values > high)).sum())
+        if count:
+            out.append({"name": name, "min": low, "max": high, "rows": count})
+    return out
+
+
 def _own_table(store: dict):
     """The table of the session, or None for a model that came from a file."""
     if store.get("imported_manifest") is not None:
@@ -575,6 +609,7 @@ def predict_row(
         "outputs": _first_row(_outputs(pred, problem_type)),
         "outside": [c for c in _outside(fields, row) if c not in unseen],
         "unseen_categories": unseen,
+        "outside_target": outside_target_range(pred, target_ranges(store, vis_dir)),
         "novel_row": bool(pred["novel_row"].iloc[0]) if "novel_row" in pred.columns else None,
         "capped_columns": capped,
         "notes": notes,

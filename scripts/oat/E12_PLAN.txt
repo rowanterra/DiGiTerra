@@ -26,6 +26,8 @@ Method
   c100_above_range    bmi set to the largest value of the file x 1.10
   c101_below_range    age set to the smallest value of the file / 1.10
   c102_at_maximum     bmi set to the largest value of the file
+  c103_target_outside bmi set to the largest value of the file x 4 (case added 2026-12-24, with
+                      the mark for a prediction outside the range of the target)
   c110_curve_column   column of the curve bmi to bp
   c120_unread_column  a value for a column that is not a feature of the model (weight 70 to 77)
   c130_text           bmi set to the text high
@@ -53,6 +55,10 @@ Measure
                         Ridge has a coefficient for each feature column.
   c100, c101            predicted; equal to the file; the changed column is the one marked column.
   c102                  predicted; equal to the file; no column marked.
+  c103                  predicted; equal to the file; bmi marked; the prediction is above the
+                        largest measured target, and outside_target names the target with the
+                        smallest and the largest measured value. The base and the x 1.10 cases
+                        have an empty outside_target.
   c110                  prediction equal to the base; the curve has the column bp and differs
                         from the base curve.
   c120                  prediction equal to the base; no column marked.

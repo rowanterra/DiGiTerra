@@ -550,3 +550,33 @@ def test_a_page_with_the_fields_of_an_earlier_model_is_told_that_the_model_chang
     r = client.post("/what-if", json={"values": values, "token": fields["token"]})
     assert r.status_code == 409 and r.get_json()["model_changed"] is True
     assert "has changed" in r.get_json()["error"]
+
+
+def test_a_prediction_outside_the_range_of_the_target_gets_a_warning(client):
+    """The run record has the smallest and the largest measured target of the model development file."""
+    _diabetes(client)
+    fields = _fields(client)
+    values = _start(fields)
+    assert _ask(client, values)["outside_target"] == []
+    table = pd.read_csv(EXAMPLES / "diabetes.csv")
+    target = table.columns[10]
+    low, high = float(table[target].min()), float(table[target].max())
+    bmi = fields["inputs"][2]
+    far = dict(values, **{bmi["name"]: bmi["max"] * 4})
+    answer = _ask(client, far)
+    assert answer["outputs"][0]["value"] > high
+    assert answer["outside_target"] == [{"name": target, "min": low, "max": high, "rows": 1}]
+
+    # A prediction file with the two rows gets one sentence with the count and the range.
+    data = pd.DataFrame([values, far]).to_csv(index=False).encode()
+    r = client.post("/predict", data={"predictFile": (io.BytesIO(data), "two_rows.csv")})
+    assert r.status_code == 200, r.get_json()
+    notes = [n for n in r.get_json()["prediction_notes"] if "outside the range of the model development file" in n]
+    assert notes == [
+        f"1 of 2 predictions of {target} is outside the range of the model development file ({low:.6g} to {high:.6g})."
+    ]
+
+
+def test_a_class_prediction_has_no_target_range(client):
+    _penguins(client)
+    assert _ask(client, _start(_fields(client)))["outside_target"] == []

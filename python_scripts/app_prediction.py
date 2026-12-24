@@ -336,6 +336,14 @@ def _run_predict(
                             "categories. The column unseen_category_columns of the file names the columns of each row."
                         )
                         prediction_notes.append(unseen_note)
+                from python_scripts.what_if import outside_target_range, target_ranges
+
+                for entry in outside_target_range(pred_df, target_ranges(store, user_vis_dir)):
+                    prediction_notes.append(
+                        f"{entry['rows']} of {len(pred_df)} predictions of {entry['name']} "
+                        f"{'is' if entry['rows'] == 1 else 'are'} outside the range of "
+                        f"the model development file ({entry['min']:.6g} to {entry['max']:.6g})."
+                    )
                 # How many of these predictions rest on data the model has seen.
                 if "novel_row" in pred_df.columns:
                     out_of_range = pred_df.get("out_of_range_columns")

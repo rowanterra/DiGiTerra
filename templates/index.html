@@ -203,7 +203,7 @@
                     </ul>
 
                     <h4>What If: predict one row</h4>
-                    <p><strong>What If: Predict One Row</strong> on the Inference page has a slider and a number field for each feature column, or a list for a category column. The prediction updates after each change, and no file is saved.</p>
+                    <p><strong>What If: Predict One Row</strong> on the Inference page has a slider and a number field for each feature column, or a list for a category column. The prediction updates after each change, and no file is saved. What If and a prediction file both state when a predicted number is outside the measured range of the target in the model development file.</p>
                     <ul class="doc-list">
                         <li>The start values are the column medians. <strong>Start From This Row</strong> takes the values of one file row and shows the measured target of that row. A model from a file starts at the middle of each range.</li>
                         <li>A slider reaches 10 percent of the range past each end. A value outside the range of the model development file is marked, because the prediction is then an extrapolation.</li>
@@ -6253,7 +6253,7 @@
         window.STATIC_ROOT = "{{ static_root }}";
     </script>
     {% if use_js_bundle %}
-    <script src="{{ static_root }}/js/app.bundle.js?v=14"></script>
+    <script src="{{ static_root }}/js/app.bundle.js?v=15"></script>
     {% else %}
     <script src="{{ static_root }}/js/core.js?v=6"></script>
     <script src="{{ static_root }}/js/upload.js?v=7"></script>
@@ -6264,7 +6264,7 @@
     <script src="{{ static_root }}/js/narrative.js?v=5"></script>
     <script src="{{ static_root }}/js/inference.js?v=7"></script>
     <script src="{{ static_root }}/js/run_code.js?v=3"></script>
-    <script src="{{ static_root }}/js/what_if.js?v=4"></script>
+    <script src="{{ static_root }}/js/what_if.js?v=5"></script>
     <script src="{{ static_root }}/js/system_check.js?v=1"></script>
     <script src="{{ static_root }}/js/app.js?v=6"></script>
     {% endif %}
