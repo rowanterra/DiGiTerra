@@ -88,7 +88,9 @@ class PastValuesSpec:
             )
         if self.step is not None:
             self.step = float(self.step)
-            if not math.isfinite(self.step) or self.step <= 0:
+            if not math.isfinite(self.step):
+                raise ValueError("The time between readings is too large to use. Enter a smaller number.")
+            if self.step <= 0:
                 raise ValueError("The time between readings has to be a number above 0.")
 
     @property
@@ -166,7 +168,9 @@ def time_keys(values: pd.Series, column: str) -> tuple[np.ndarray, str]:
 
 
 # A zone counts only right after a clock time, so the day of "06:00 2024-01-05" is not read as one.
-_ZONE_AT_END = re.compile(r"\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(Z|UTC|GMT|[+-]\d{2}(?::?\d{2})?)\s*$", re.IGNORECASE)
+_ZONE_AT_END = re.compile(
+    r"\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(Z|[A-Z]{3,5}|[+-]\d{2}(?::?\d{2})?)\s*$", re.IGNORECASE
+)
 _HAS_CLOCK = re.compile(r"\d{1,2}:\d{2}")
 
 
@@ -185,7 +189,11 @@ def time_zones(values: pd.Series) -> list[str]:
         match = _ZONE_AT_END.search(cell)
         if match:
             zone = match.group(1).upper()
-            found.add("Z" if zone in {"Z", "UTC", "GMT", "+00:00", "+0000", "+00", "-00:00"} else zone)
+            if zone[0] in "+-":
+                # +0530, +05:30 and +05 are one way each of writing an offset.
+                digits = zone[1:].replace(":", "").ljust(4, "0")
+                zone = f"{zone[0]}{digits[:2]}:{digits[2:]}"
+            found.add("Z" if zone in {"Z", "UTC", "GMT", "+00:00", "-00:00"} else zone)
         else:
             found.add("none")
     return sorted(found)
@@ -194,6 +202,13 @@ def time_zones(values: pd.Series) -> list[str]:
 def check_time_zones(values: pd.Series, column: str) -> str:
     """Stop for a column that mixes times with and without a zone. Returns a note for several zones."""
     zones = time_zones(values)
+    named = [z for z in zones if z.isalpha() and z not in ("Z", "none")]
+    if named:
+        raise ValueError(
+            f"The time column '{column}' has times with a time zone written as letters ({', '.join(named)}). "
+            "DiGiTerra does not read such a name. Write the zone as an offset, such as 06:00-05:00, "
+            "then upload the file again."
+        )
     if "none" in zones and len(zones) > 1:
         stated = ", ".join(z for z in zones if z != "none")
         raise ValueError(
@@ -203,8 +218,9 @@ def check_time_zones(values: pd.Series, column: str) -> str:
         )
     if len(zones) > 1:
         return (
-            f" The time column has times in {len(zones)} time zones ({', '.join(zones)}). DiGiTerra compares "
-            "them as the same clock (UTC), so readings at one local hour in two zones are hours apart."
+            f" The times of the column state {len(zones)} offsets from UTC ({', '.join(zones)}), as two time "
+            "zones or a daylight-saving change give. DiGiTerra places each time by its offset, so readings "
+            "at one local hour are not always one step apart."
         )
     return ""
 
@@ -221,7 +237,7 @@ def parse_time_step(value) -> tuple[float | None, bool]:
     if isinstance(value, (int, float)):
         return float(value), False
     text = str(value).strip()
-    match = re.fullmatch(r"([0-9]*\.?[0-9]+(?:[eE][+-]?[0-9]+)?)\s*([A-Za-z]*)", text)
+    match = re.fullmatch(r"([-+]?[0-9]*\.?[0-9]+(?:[eE][+-]?[0-9]+)?)\s*([A-Za-z]*)", text)
     units = {"s": 1.0, "sec": 1.0, "second": 1.0, "min": 60.0, "minute": 60.0, "h": 3600.0, "hr": 3600.0}
     units.update({"hour": 3600.0, "d": 86400.0, "day": 86400.0, "w": 604800.0, "week": 604800.0})
     if match:
@@ -338,7 +354,7 @@ def _window_mean(times, values, low, high, need: int) -> np.ndarray:
     return mean
 
 
-def add_past_values(df: pd.DataFrame, spec: PastValuesSpec) -> tuple[pd.DataFrame, dict]:
+def add_past_values(df: pd.DataFrame, spec: PastValuesSpec, stop_when_empty: bool = False) -> tuple[pd.DataFrame, dict]:
     """Return a copy of df with the past-value columns added, and a summary.
 
     The rows keep their order and their labels. spec.step and spec.time_kind are filled
@@ -347,6 +363,7 @@ def add_past_values(df: pd.DataFrame, spec: PastValuesSpec) -> tuple[pd.DataFram
     for name in [spec.time_column, *spec.columns] + ([spec.site_column] if spec.site_column else []):
         if name not in df.columns:
             raise ValueError(f"The table has no column '{name}'.")
+    typed_step = spec.step is not None
     zone_note = check_time_zones(df[spec.time_column], spec.time_column)
     zone_note += date_order_note(df[spec.time_column], spec.time_column)
     keys, kind = time_keys(df[spec.time_column], spec.time_column)
@@ -438,6 +455,13 @@ def add_past_values(df: pd.DataFrame, spec: PastValuesSpec) -> tuple[pd.DataFram
         "step_text": duration_text(1, step, kind) if kind == "datetime" else f"{step:g}",
         "horizon_text": duration_text(horizon, step, kind),
     }
+    # The page stops here. A prediction file goes on, and its rows without history get their own message.
+    if stop_when_empty and len(df) and not complete.any():
+        typed = " Leave the time between readings empty to use the most common one." if typed_step else ""
+        raise ValueError(
+            f"No row has an earlier reading for every new column with {summary['step_text']} between readings. "
+            f"Check the time column, the site column and the steps back.{typed}{zone_note}"
+        )
     summary["time_zone_note"] = zone_note.strip() or None
     summary["note"] = describe(summary)
     return out, summary

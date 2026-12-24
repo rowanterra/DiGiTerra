@@ -585,10 +585,10 @@ def test_several_zones_are_named_and_one_zone_is_not():
 
     table = _zone_table(["T06:00:00Z", "T06:00:00+05:00"])
     _out, summary = add_past_values(table, PastValuesSpec("time", ["v"], [1], []))
-    assert "times in 2 time zones (+05:00, Z)" in summary["note"]
+    assert "state 2 offsets from UTC (+05:00, Z)" in summary["note"]
     for stamps in ([" 06:00:00"], ["T06:00:00-05:00"], [""], ["T06:00Z", "T06:00:00+00:00"]):
         _out, summary = add_past_values(_zone_table(stamps), PastValuesSpec("time", ["v"], [1], []))
-        assert summary["time_zone_note"] is None and "time zones" not in summary["note"], stamps
+        assert summary["time_zone_note"] is None and "offsets from UTC" not in summary["note"], stamps
         assert summary["step_text"] == "1 d"
     # A date that ends in a day number has no zone.
     assert time_zones(pd.Series(["06:00 2024-01-05", "2024-01-05", "1/5/2024 6:00"])) == ["none"]
@@ -738,3 +738,36 @@ def test_past_value_settings_that_cannot_be_read_give_a_message(client):
         )
         assert r.status_code == 400, (nonsense, r.get_json())
         assert "past-value" in r.get_json()["error"] or "past values" in r.get_json()["error"], r.get_json()
+
+
+def test_offsets_are_counted_once_and_zone_names_stop_the_request():
+    # Windows recheck, N4 and N6.
+    from python_scripts.preprocessing.past_values import time_zones
+
+    assert time_zones(pd.Series(["2024-01-03 06:00 +05", "2024-01-03 06:00 +0500"])) == ["+05:00"]
+    assert time_zones(pd.Series(["2024-01-01T06:00+0530", "2024-01-02T06:00+05:30"])) == ["+05:30"]
+    assert time_zones(pd.Series(["1/5/2024 6:00 PM", "1/6/2024 6:00 am"])) == ["none"]
+    with pytest.raises(ValueError) as stop:
+        add_past_values(_zone_table([" 06:00 EST", " 06:00 UTC", " 06:00 PST"]), PastValuesSpec("time", ["v"], [1], []))
+    assert "written as letters (EST, PST)" in str(stop.value) and "no time zone" not in str(stop.value).split(".")[0]
+    # A daylight-saving change is two offsets of one zone, and the note allows for it.
+    _out, summary = add_past_values(
+        _zone_table(["T06:00:00-05:00", "T06:00:00-04:00"]), PastValuesSpec("time", ["v"], [1], [])
+    )
+    assert "as two time zones or a daylight-saving change give" in summary["note"]
+
+
+def test_a_request_that_leaves_no_complete_row_stops(client):
+    # Windows recheck, N3 and N5. A time step of "1" on a date column is 1 second.
+    frame = _series(n=60)
+    assert _upload(client, frame).status_code == 200
+    r = client.post("/past-values", json={**PAST, "timeStep": "1"})
+    assert r.status_code == 400, r.get_json()
+    message = r.get_json()["error"]
+    assert "No row has an earlier reading for every new column with 1 s between readings" in message
+    assert "Leave the time between readings empty" in message
+    r = client.post("/past-values", json={**PAST, "timeStep": "1e400"})
+    assert r.status_code == 400 and "too large" in r.get_json()["error"]
+    r = client.post("/past-values", json={**PAST, "timeStep": "-1"})
+    assert r.status_code == 400 and "above 0" in r.get_json()["error"]
+    assert client.post("/past-values", json=PAST).status_code == 200

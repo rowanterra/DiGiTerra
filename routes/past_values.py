@@ -13,6 +13,7 @@ from python_scripts.preprocessing.past_values import (
     parse_steps,
     parse_time_step,
     remove_past_columns,
+    time_keys,
 )
 
 bp = Blueprint("past_values", __name__)
@@ -74,6 +75,7 @@ def past_values():
         if not isinstance(chosen, (list, tuple)):
             chosen = [chosen] if chosen not in (None, "") else []
         typed_step, step_has_unit = parse_time_step(body.get("timeStep"))
+        time_name = _column_name(body.get("timeColumn"), names) or ""
         spec = PastValuesSpec(
             time_column=_column_name(body.get("timeColumn"), names) or "",
             site_column=_column_name(body.get("siteColumn"), names),
@@ -82,12 +84,12 @@ def past_values():
             windows=parse_steps(body.get("meanOver"), "Mean over"),
             step=typed_step,
         )
-        frame, summary = add_past_values(base, spec)
-        if step_has_unit and summary["spec"].get("time_kind") != "datetime":
+        if step_has_unit and time_keys(base[time_name], time_name)[1] != "datetime":
             raise ValueError(
-                f"The time column '{spec.time_column}' holds numbers. Enter the time between readings as a "
+                f"The time column '{time_name}' holds numbers. Enter the time between readings as a "
                 "number in the units of that column, without s, min, h or d."
             )
+        frame, summary = add_past_values(base, spec, stop_when_empty=True)
     except (ValueError, TypeError) as e:
         return jsonify({"error": str(e)}), HTTP_BAD_REQUEST
     try:
