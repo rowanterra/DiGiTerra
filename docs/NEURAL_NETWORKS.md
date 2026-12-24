@@ -1,10 +1,10 @@
-# Optional neural network models
+# Optional neural network models and TabICL
 
-DiGiTerra has two neural network models that train with PyTorch, which is an optional install.
+DiGiTerra has two neural network models that train with PyTorch, and the pretrained model TabICL 2. Both are one optional install.
 
 ## Install
 
-The install adds PyTorch 2.16.0 to the environment that `requirements.txt` made. PyTorch has packages for Python 3.11 and 3.12 on Windows, on Linux, and on macOS with Apple silicon. PyTorch has no package for a Mac with an Intel processor, so the network models are not available there.
+The install adds PyTorch 2.16.0 and tabicl 2.2.1 to the environment that `requirements.txt` made. PyTorch has packages for Python 3.11 and 3.12 on Windows, on Linux, and on macOS with Apple silicon. PyTorch has no package for a Mac with an Intel processor, so the network models are not available there.
 
 On Windows and macOS:
 
@@ -16,11 +16,12 @@ On Linux the same command also downloads the NVIDIA libraries for a graphics car
 
 ```bash
 pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+pip install tabicl==2.2.1
 ```
 
-After a restart of DiGiTerra, Advanced mode lists the models under Neural Networks, for regression and for classification. Simple mode, AutoML mode, and the guided page do not list them.
+After a restart of DiGiTerra, Advanced mode lists the models under Neural Networks and TabICL, for regression and for classification. Simple mode, AutoML mode, and the guided page do not list them. With PyTorch and without the tabicl package, the list has the two networks.
 
-The desktop build files exclude PyTorch, so a desktop application does not list the network models.
+The desktop build files exclude PyTorch and tabicl, so a desktop application does not list these models.
 
 ## Models
 
@@ -72,6 +73,57 @@ The model file of a network contains the settings, the scaling values, and the w
 When the file is opened, DiGiTerra builds the network from the settings and refuses a file whose stored arrays do not match in name and shape. The file opens only on an installation with PyTorch.
 
 The run record lists the PyTorch version with the other package versions.
+
+## TabICL 2
+
+TabICL 2 is a pretrained model for tables (Qu and others, 2025, "TabICL: A Tabular Foundation Model for In-Context Learning on Large Data", https://arxiv.org/abs/2502.05564). DiGiTerra uses the version 2 weights, dated 2026-02-12. The authors of TabICL trained the weights once, on synthetic tables. DiGiTerra does not train weights for TabICL. For a prediction, the model reads the training rows of the run together with the new rows.
+
+| Name in the list | Task |
+|------------------|------|
+| TabICL 2 (pretrained) | Regression, one or more target columns. Each target column is one TabICL model. |
+| TabICL 2 Classifier (pretrained) | Classification, one target column |
+
+A TabICL run uses the same steps as a run of another model: the data checks, the split, the fill and scaling settings, the run record, the baseline comparison, the model card, and the model file. TabICL runs on the CPU.
+
+### Weights file
+
+The weights are two files of the Hugging Face repository `jingang/TabICL`, one for regression (114 MB) and one for classification (110 MB). The repository states the BSD 3-Clause license and asks for no account. The first run of a task downloads its file from huggingface.co into the Hugging Face cache folder of the user. Later runs read the file from that folder and need no connection.
+
+DiGiTerra asks for one fixed revision of the repository and computes the SHA-256 of the file before the file is read. A file with another hash is not read, and the message names the file.
+
+For a computer with no connection, download the two files on another computer, put them in one folder, and set `DIGITERRA_TABICL_WEIGHTS` to that folder. The message of a failed download gives the address of the file. `DIGITERRA_TABICL_DOWNLOAD=0` stops DiGiTerra from downloading.
+
+### Setting
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `n_estimators` | 8 | Number of passes over the table, each with another order of the columns and another scaling. The prediction is the mean of the passes. From 1 to 32. |
+
+A table with few feature columns has few distinct passes. With 3 feature columns there are 6, and 6 or more passes give the same predictions (`scripts/oat/oat_e16_tabicl.py`). With 10 feature columns, 8 and 9 passes gave different predictions.
+
+A hyperparameter search on TabICL tries `n_estimators` 4, 8 and 16. The seed of the run sets the column orders. Two runs with one seed on one computer give the same predictions.
+
+### Model file and training rows
+
+The model file of a TabICL run contains the settings, the training rows after preprocessing, and the name and SHA-256 of the weights file. The weights are not in the model file, so the file is small. A person who receives the model file receives the training rows. The run states this in the data checks, and the Share This Model dialog states the count of rows.
+
+A computer that opens the model file needs the tabicl package and the weights file. A model file opens without a download, and the first prediction reads the weights file. A reloaded model gives the predictions of the first fit.
+
+### Size limit, memory, and time
+
+A TabICL run takes at most 5,000 training rows and at most 100,000 training cells, which is rows times feature columns after encoding. A larger run stops with a message that states both counts. TabICL itself accepts larger tables. The limit is for a CPU and the memory of a personal computer.
+
+DiGiTerra keeps the prepared training rows in memory between predictions, so a prediction of a few rows takes less than a second. The memory grows with the rows and with the columns. The process used 2.2 GB for 2,000 training rows of 8 columns, 3.9 GB for 5,000 rows of 8 columns, and 3.6 GB for 2,000 rows of 40 columns. Without the prepared rows, each prediction call at 8,000 training rows took 84 seconds, and a run asks the model for predictions many times.
+
+The preparation took 12 seconds for 2,000 rows of 8 columns and 42 seconds for 5,000 rows of 8 columns on 4 CPU cores. A cross-validation or a hyperparameter search prepares the rows once for each fold.
+
+On a table with 128 training rows and 3 features, a run with the SHAP plot took about 2.5 minutes, and about 15 seconds without the plot. The SHAP plot calls the model for many rows. When the estimate for the plot is above the limit (`DIGITERRA_SHAP_MAX_SECONDS`, 180 seconds), the plot is left out and a note takes its place, as for any model. With the 10 features of the diabetes example the plot is left out.
+
+### Result in the comparison
+
+TabICL 2 was run with the 14 cases of the comparison below, outside the application and with default settings. The six larger cases have more training rows than the limit above, so their scores do not describe a run in DiGiTerra. TabICL 2 had the highest mean score of the compared models in 10 of the 14 cases, one of them a tie, and was within 0.003 of the highest in 2 more. It scored above the best of the three tree models in 37 of 58 runs, and the median difference was +0.011. On the five larger tables with a random split, its mean score was 0.005 to 0.056 above the best tree model. On the grouped California housing case its mean score (0.634) was 0.004 below the best tree model and 0.038 below the Neural Network (PyTorch). The comparison has three grouped cases and no case with a split by time, so it does not show how TabICL scores on such splits in general.
+
+Mean test score of TabICL 2: wine 1.000, penguins 0.994, diabetes 0.427, breast cancer 0.984, AMD REE 0.929, AMD REE classes 0.830, AMD REE grouped 0.864, AMD REE classes grouped 0.778, wine quality 0.547, cpu_act 0.989, covertype 0.856, California housing 0.862, electricity 0.848, California housing grouped 0.634.
 
 ## Comparison with the other models
 

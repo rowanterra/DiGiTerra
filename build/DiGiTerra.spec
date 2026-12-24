@@ -60,7 +60,7 @@ a = Analysis(
     # The optional installs (requirements-nn.txt, requirements-boost.txt) stay out of the
     # desktop application, also when the build environment has them. The application then
     # lists the 69 base models. PyTorch alone adds about 1 GB to the build.
-    excludes=["torch", "torchvision", "torchaudio", "lightgbm", "catboost"],
+    excludes=["torch", "torchvision", "torchaudio", "tabicl", "huggingface_hub", "lightgbm", "catboost"],
     noarchive=False,
 )
 

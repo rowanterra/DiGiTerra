@@ -92,7 +92,9 @@ A dense network and a residual network need PyTorch, which is an optional instal
 pip install -r requirements-nn.txt
 ```
 
-The desktop builds do not include the network models. `docs/NEURAL_NETWORKS.md` has a smaller CPU-only install for Linux, the settings, and a comparison of the networks with the other models.
+The same command installs TabICL 2, a pretrained model for tables. Advanced mode lists TabICL for regression and for classification. The first TabICL run downloads a weights file of about 110 MB from huggingface.co.
+
+The desktop builds do not include the network models or TabICL. `docs/NEURAL_NETWORKS.md` has a smaller CPU-only install for Linux, the settings, and a comparison of the networks with the other models.
 
 ## First run
 
