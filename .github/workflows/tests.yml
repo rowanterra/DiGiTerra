@@ -9,6 +9,13 @@ on:
   pull_request:
     branches: [main, master]
 
+# On post-0.3.0-updates one run is in progress and one waits. A newer push replaces the
+# waiting run, and the run in progress finishes. A run for main or for a pull request
+# has its own group, so no such run is dropped.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/post-0.3.0-updates' && 'tests-post-0.3.0-updates' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   audit:
     # A separate job, so that an advisory with no fixed release yet is reported here
