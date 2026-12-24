@@ -275,7 +275,30 @@ def serialized_size(objects: dict) -> int:
 _MAX_WALK_OBJECTS = 2_000_000
 
 
-def _tree_problem(tree) -> str | None:
+def _feature_count(obj) -> int | None:
+    """The feature count that an estimator states, as scikit-learn compares it with X."""
+    width = getattr(obj, "n_features_in_", None)
+    if isinstance(width, bool) or not isinstance(width, (int, np_integer())):
+        return None
+    return int(width) if int(width) > 0 else None
+
+
+def np_integer():
+    import numpy as np
+
+    return np.integer
+
+
+def _tree_problem(tree, owner=None, parents=()) -> str | None:
+    """Problems of one decision tree.
+
+    The compiled prediction code reads X[row, feature] with no bounds check, and the
+    feature count inside the tree comes from the file. The limit for a feature index
+    is therefore the feature count of the estimator that owns the tree, which
+    scikit-learn compares with the width of X in Python before the compiled code
+    runs. An ensemble calls its trees without that comparison, so the count of a
+    tree's estimator may not exceed the count of the ensemble.
+    """
     import numpy as np
 
     n = int(tree.node_count)
@@ -292,19 +315,30 @@ def _tree_problem(tree) -> str | None:
     for child in (left, right):
         if np.any((child[inner] <= index[inner]) | (child[inner] >= n)):
             return "a tree with a child index outside the node array"
-    if np.any((feature[inner] < 0) | (feature[inner] >= int(tree.n_features))):
+    width = _feature_count(owner) if owner is not None else None
+    if width is None:
+        return "a tree with no estimator that states a feature count"
+    if int(tree.n_features) != width:
+        return "a tree whose feature count differs from the count of its estimator"
+    for parent in parents:
+        outer = _feature_count(parent)
+        if outer is None or width > outer:
+            return "a tree that reads more features than its ensemble has"
+    if np.any((feature[inner] < 0) | (feature[inner] >= width)):
         return "a tree that reads a feature the model does not have"
     if np.asarray(tree.value).shape[0] != n:
         return "a tree whose value array does not match its nodes"
     return None
 
 
-def _hist_nodes_problem(nodes, n_features: int | None) -> str | None:
+def _hist_nodes_problem(nodes, n_features: int | None, predictor=None, mapper=None) -> str | None:
     import numpy as np
 
     names = nodes.dtype.names or ()
     if not {"left", "right", "is_leaf", "feature_idx"} <= set(names):
         return "a gradient boosting tree without its node fields"
+    if n_features is None:
+        return "a gradient boosting tree in a model that states no feature count"
     n = len(nodes)
     index = np.arange(n)
     inner = nodes["is_leaf"] == 0
@@ -312,8 +346,36 @@ def _hist_nodes_problem(nodes, n_features: int | None) -> str | None:
         child = nodes[field].astype(np.int64)
         if np.any((child[inner] <= index[inner]) | (child[inner] >= n)):
             return "a gradient boosting tree with a child index outside the node array"
-    if n_features is not None and np.any(nodes["feature_idx"][inner].astype(np.int64) >= n_features):
+    features = nodes["feature_idx"][inner].astype(np.int64)
+    if np.any((features < 0) | (features >= n_features)):
         return "a gradient boosting tree that reads a feature the model does not have"
+    if "is_categorical" in names:
+        categorical = inner & (nodes["is_categorical"] != 0)
+        if np.any(categorical):
+            # A category split reads one row of two bitset tables by index.
+            raw = getattr(predictor, "raw_left_cat_bitsets", None)
+            rows = int(np.asarray(raw).shape[0]) if raw is not None else 0
+            if "bitset_idx" not in names or np.any(nodes["bitset_idx"][categorical].astype(np.int64) >= rows):
+                return "a gradient boosting tree with a category split outside its category table"
+            marked = np.asarray(getattr(mapper, "is_categorical_", []), dtype=bool)
+            known = getattr(mapper, "bin_thresholds_", None)
+            if len(marked) != n_features or known is None or len(known) != n_features:
+                return "a gradient boosting tree with a category split and no category record"
+            if not np.all(marked[nodes["feature_idx"][categorical].astype(np.int64)]):
+                return "a gradient boosting tree with a category split on a number feature"
+    return None
+
+
+def _metric_problem(metric, width: int) -> str | None:
+    """A distance object keeps optional weight arrays that compiled code reads by feature."""
+    import numpy as np
+
+    if metric is None:
+        return None
+    state = metric.__getstate__()
+    vec, mat = np.asarray(state[1]), np.asarray(state[2])
+    if vec.size not in (0, width) or (mat.size and mat.shape != (width, width)):
+        return "a neighbor tree whose distance weights do not match its features"
     return None
 
 
@@ -321,20 +383,29 @@ def _neighbor_tree_problem(tree) -> str | None:
     import numpy as np
 
     data, idx_array, node_data, node_bounds = tree.get_arrays()
-    n = int(np.asarray(data).shape[0])
+    data = np.asarray(data)
+    n = int(data.shape[0])
     idx_array = np.asarray(idx_array)
     if len(idx_array) != n or (n and (idx_array.min() < 0 or idx_array.max() >= n)):
         return "a neighbor tree whose row index points outside its rows"
     node_data = np.asarray(node_data)
+    nodes = len(node_data)
     start, end = node_data["idx_start"].astype(np.int64), node_data["idx_end"].astype(np.int64)
-    if np.any((start < 0) | (end > n) | (start > end)):
+    if nodes < 1 or np.any((start < 0) | (end > n) | (start > end)):
         return "a neighbor tree whose node points outside its rows"
-    if np.asarray(node_bounds).shape[1] != len(node_data):
+    # Node i has the children 2i + 1 and 2i + 2. A node that is not marked as a leaf
+    # must have both inside the node array.
+    inner = np.flatnonzero(node_data["is_leaf"] == 0)
+    if len(inner) and 2 * int(inner.max()) + 2 >= nodes:
+        return "a neighbor tree with a node whose children are outside the node array"
+    bounds = np.asarray(node_bounds)
+    if bounds.ndim != 3 or bounds.shape[1] != nodes or bounds.shape[2] != data.shape[1]:
         return "a neighbor tree whose bounds do not match its nodes"
-    return None
+    return _metric_problem(getattr(tree, "dist_metric", None), int(data.shape[1]))
 
 
 def _libsvm_problem(model) -> str | None:
+    """Array sizes that the libsvm prediction code takes from the model without a check."""
     import numpy as np
 
     vectors = getattr(model, "support_vectors_", None)
@@ -342,15 +413,36 @@ def _libsvm_problem(model) -> str | None:
     counts = getattr(model, "_n_support", None)
     if vectors is None or dual is None or counts is None:
         return None
+    if getattr(model, "_sparse", False) or not isinstance(vectors, np.ndarray) or not isinstance(dual, np.ndarray):
+        return "a support vector model with sparse arrays"
+    if not isinstance(getattr(model, "kernel", "rbf"), str) or model.kernel == "precomputed":
+        return "a support vector model with a kernel that DiGiTerra does not train"
     rows = int(vectors.shape[0])
+    counts = np.asarray(counts).ravel()
     # A classifier counts the vectors of each class. A regressor and the one-class
-    # model have one count, in the first place of the array.
+    # model have one count, in the first place of the array, and two classes in libsvm.
     classes = getattr(model, "_impl", "") in ("c_svc", "nu_svc")
-    counted = int(np.sum(counts)) if classes else int(np.asarray(counts).ravel()[0])
-    if counted != rows or int(dual.shape[1]) != rows:
+    n_class = len(counts) if classes else 2
+    if len(counts) < 1 or np.any(counts < 0) or n_class < 2:
         return "a support vector model whose vector counts do not agree"
-    width = getattr(model, "n_features_in_", None)
-    if width is not None and int(vectors.shape[1]) != int(width):
+    counted = int(np.sum(counts)) if classes else int(counts[0])
+    if counted != rows or dual.ndim != 2 or dual.shape != (n_class - 1, rows):
+        return "a support vector model whose vector counts do not agree"
+    pairs = n_class * (n_class - 1) // 2
+    intercept = np.asarray(getattr(model, "_intercept_", getattr(model, "intercept_", [])))
+    if intercept.ndim != 1 or len(intercept) != pairs:
+        return "a support vector model whose intercepts do not match its classes"
+    support = getattr(model, "support_", None)
+    if support is None or np.asarray(support).shape != (rows,):
+        return "a support vector model whose vector index does not match its vectors"
+    for name in ("_probA", "_probB"):
+        size = np.asarray(getattr(model, name, [])).size
+        if size not in (0, pairs):
+            return "a support vector model whose probability arrays do not match its classes"
+    if classes and len(np.asarray(getattr(model, "classes_", []))) != n_class:
+        return "a support vector model whose classes do not match its vector counts"
+    width = _feature_count(model)
+    if width is None or vectors.ndim != 2 or int(vectors.shape[1]) != width:
         return "a support vector model whose vectors do not match its features"
     return None
 
@@ -365,14 +457,54 @@ def _centers_problem(model) -> str | None:
     return None
 
 
+def _rows_problem(model) -> str | None:
+    """The stored rows of a neighbor model, which compiled distance code reads by feature."""
+    import numpy as np
+
+    rows = getattr(model, "_fit_X", None)
+    if rows is None:
+        return None
+    width = _feature_count(model)
+    if not isinstance(rows, np.ndarray) or rows.ndim != 2 or width is None or int(rows.shape[1]) != width:
+        return "a neighbor model whose stored rows do not match its features"
+    return None
+
+
+def _sparse_problem(matrix) -> str | None:
+    """A sparse matrix is read by its index arrays in compiled code."""
+    import numpy as np
+
+    kind = getattr(matrix, "format", "")
+    if kind in ("csr", "csc"):
+        try:
+            matrix.check_format(full_check=True)
+        except Exception:  # noqa: BLE001 - each failure of the format check is the same finding
+            return "a sparse matrix whose index arrays point outside the matrix"
+        return None
+    if kind == "coo":
+        rows, cols = matrix.shape
+        r, c = np.asarray(matrix.row), np.asarray(matrix.col)
+        if len(r) != len(c) or len(r) != len(matrix.data):
+            return "a sparse matrix whose index arrays differ in length"
+        if len(r) and (r.min() < 0 or r.max() >= rows or c.min() < 0 or c.max() >= cols):
+            return "a sparse matrix whose index arrays point outside the matrix"
+        return None
+    return "a sparse matrix in a format that DiGiTerra does not write"
+
+
 def structure_problem(objects) -> str | None:
     """Name the first fitted object whose index arrays point outside themselves, or None.
 
     The walk covers every object that the fitted objects refer to. The checks apply
-    to the five kinds of object whose prediction code is compiled and reads by index:
+    to the kinds of object whose prediction code is compiled and reads by index:
     decision trees (alone or in a forest, a boosting model or the novelty detector),
-    histogram gradient boosting trees, KD and ball trees of the neighbor models,
-    support vector models, and the centers of the k-means family.
+    histogram gradient boosting trees, KD and ball trees of the neighbor models and
+    their stored rows, support vector models, the centers of the k-means family, and
+    sparse matrices.
+
+    The check is a list of known cases. It is not a proof that no array of a file
+    can end the process: a compiled reader that this list does not name is not
+    checked.
     """
     import numpy as np
 
@@ -390,7 +522,18 @@ def structure_problem(objects) -> str | None:
         from sklearn.svm._base import BaseLibSVM
     except Exception:  # pragma: no cover
         BaseLibSVM = ()
+    try:
+        from scipy.sparse import issparse
+    except Exception:  # pragma: no cover
 
+        def issparse(_):
+            return False
+
+    # First pass: every object, the estimator that owns each tree, and the ensemble
+    # that lists each estimator in `estimators_`.
+    found: list = []
+    owner_of: dict[int, object] = {}
+    parents_of: dict[int, list] = {}
     seen: set[int] = set()
     stack = [objects]
     while stack:
@@ -406,33 +549,56 @@ def structure_problem(objects) -> str | None:
             if obj.dtype == object:
                 stack.extend(obj.ravel().tolist())
             continue
-        problem = None
-        if Tree and isinstance(obj, Tree):
-            problem = _tree_problem(obj)
-        elif neighbor_trees and isinstance(obj, neighbor_trees):
-            problem = _neighbor_tree_problem(obj)
-        else:
-            if BaseLibSVM and isinstance(obj, BaseLibSVM):
-                problem = _libsvm_problem(obj)
-            problem = problem or _centers_problem(obj)
-            predictors = getattr(obj, "_predictors", None)
-            if problem is None and isinstance(predictors, list):
-                width = getattr(obj, "n_features_in_", None)
-                for stage in predictors:
-                    for predictor in stage if isinstance(stage, (list, tuple)) else [stage]:
-                        nodes = getattr(predictor, "nodes", None)
-                        if isinstance(nodes, np.ndarray) and nodes.dtype.names:
-                            problem = problem or _hist_nodes_problem(nodes, width)
-        if problem:
-            return problem
+        found.append(obj)
         if isinstance(obj, dict):
             stack.extend(obj.values())
         elif isinstance(obj, (list, tuple, set, frozenset)):
             stack.extend(obj)
-        else:
+        elif not (Tree and isinstance(obj, Tree)) and not issparse(obj):
             attributes = getattr(obj, "__dict__", None)
             if isinstance(attributes, dict):
+                for name, value in attributes.items():
+                    if Tree and isinstance(value, Tree):
+                        if owner_of.setdefault(id(value), obj) is not obj:
+                            return "a tree that two estimators share"
+                    if name == "estimators_":
+                        members = [value]
+                        while members:
+                            member = members.pop()
+                            if isinstance(member, np.ndarray):
+                                members.extend(member.ravel().tolist())
+                            elif isinstance(member, (list, tuple)):
+                                members.extend(member)
+                            elif member is not None:
+                                parents_of.setdefault(id(member), []).append(obj)
                 stack.extend(attributes.values())
+
+    for obj in found:
+        problem = None
+        if Tree and isinstance(obj, Tree):
+            owner = owner_of.get(id(obj))
+            problem = _tree_problem(obj, owner, parents_of.get(id(owner), ()) if owner is not None else ())
+        elif neighbor_trees and isinstance(obj, neighbor_trees):
+            problem = _neighbor_tree_problem(obj)
+        elif issparse(obj):
+            problem = _sparse_problem(obj)
+        elif not isinstance(obj, (dict, list, tuple, set, frozenset)):
+            if BaseLibSVM and isinstance(obj, BaseLibSVM):
+                problem = _libsvm_problem(obj)
+            problem = problem or _centers_problem(obj) or _rows_problem(obj)
+            predictors = getattr(obj, "_predictors", None)
+            if problem is None and isinstance(predictors, list):
+                width = _feature_count(obj)
+                mapper = getattr(obj, "_bin_mapper", None)
+                for stage in predictors:
+                    for predictor in stage if isinstance(stage, (list, tuple)) else [stage]:
+                        nodes = getattr(predictor, "nodes", None)
+                        if isinstance(nodes, np.ndarray) and nodes.dtype.names:
+                            problem = problem or _hist_nodes_problem(nodes, width, predictor, mapper)
+                        else:
+                            problem = problem or "a gradient boosting tree without its node fields"
+        if problem:
+            return problem
     return None
 
 

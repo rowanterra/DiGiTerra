@@ -26,7 +26,7 @@ The handlers in `core/errors.py` produce this shape for `ApiError`, `RequestEnti
 | `POST /preprocess` | Preprocess result | `{ "error": "..." }` |
 | `POST /process` | Model results (SSE progress, then JSON) | `{ "error": "..." }` |
 | `POST /predict` | Prediction payload | `{ "error": "..." }` |
-| `POST /inspect-bundle` | `{ "summary": {...}, "other_allowed": bool }` from the run record of the uploaded model file | `{ "error": "..." }` |
+| `POST /inspect-bundle` | `{ "summary": {...}, "other_allowed": bool }` from the run record of the uploaded model file; `summary.members` is `{listed, problem}` from the comparison of the zip with the hashes in the record, and `summary.origin` is `this`, `this_altered`, or `other` | `{ "error": "..." }` |
 | `POST /import-bundle` | `{ "model", "data", "created_at", "package_drift", "origin", "summary", "note" }` | `{ "error": "..." }` |
 | `GET /loaded-model` | `{ "has_model": bool, "loaded": bool, "summary": {...} }` | none |
 | `GET /share-info` | `{ "model", "file_name", "training_rows_in_model", "training_rows", "reveals", "plots_available", "sender_code" }` | `{ "error": "..." }` |

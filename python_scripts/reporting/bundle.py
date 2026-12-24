@@ -838,13 +838,76 @@ def _check_one_run(store: dict, vis_dir: Path, manifest: dict) -> None:
 MAX_SHARE_NOTE = 600
 # What a shared model file gives the person who receives it, as the page lists it.
 SHARE_REVEALS = [
-    "The name of the model development file, its row and column counts, and its SHA-256 hash.",
+    "The fitted model: its coefficients, trees or weights, and its settings.",
+    "The name of the model development file, its size, its row and column counts, its SHA-256 hash, "
+    "and the time of the upload.",
     "The names of the feature and target columns.",
     "The lowest and highest value of each number column, and the values of each category column.",
     "The mean and spread of each feature, which the scaler keeps.",
-    "The scores of the run, the baseline, and the data check messages.",
-    "The settings of the run, the seed, the package versions, and the operating system of this computer.",
+    "The scores of the run, the baseline with the mean or the class counts of the target, and the data check messages.",
+    "The settings of the run, the seed, the time of the run, the package versions, "
+    "and the operating system of this computer.",
 ]
+
+
+def _named(names) -> str:
+    return ", ".join(f"'{n}'" for n in names)
+
+
+def share_reveals(manifest: dict) -> list[str]:
+    """The list of the Share This Model dialog for one run record.
+
+    SHARE_REVEALS applies to each run. The lines after it apply to a run whose
+    record has the item: a joined file, past-value columns, a column that the split
+    or the scores name, detection limits, and fill values.
+    """
+    lines = list(SHARE_REVEALS)
+    data = manifest.get("data") if isinstance(manifest.get("data"), dict) else {}
+    for record in data.get("joins") or []:
+        if not isinstance(record, dict):
+            continue
+        second = record.get("second_file") if isinstance(record.get("second_file"), dict) else {}
+        columns = [str(c) for c in (record.get("first_columns") or []) + (record.get("second_columns") or [])]
+        added = [str(c) for c in record.get("added_columns") or []]
+        line = (
+            f"The second file of the join: its name ('{second.get('filename') or 'not recorded'}'), its size, "
+            "its row and column counts, and its SHA-256 hash."
+        )
+        lines.append(line)
+        lines.append(
+            f"The matching columns of the join ({_named(dict.fromkeys(columns))}), the row counts of the join, "
+            f"and the names of the added columns{f' ({_named(added)})' if added else ''}."
+        )
+    prep = manifest.get("preprocessing") if isinstance(manifest.get("preprocessing"), dict) else {}
+    config_ = prep.get("inference_config") if isinstance(prep.get("inference_config"), dict) else {}
+    past = config_.get("past_values") if isinstance(config_.get("past_values"), dict) else {}
+    spec = past.get("spec") if isinstance(past.get("spec"), dict) else {}
+    if spec:
+        site = spec.get("site_column")
+        lines.append(
+            f"The past-value settings: the time column ('{spec.get('time_column')}')"
+            + (f", the site column ('{site}') and the number of sites" if site else "")
+            + f", the source columns ({_named(spec.get('columns') or [])}), and the time between readings."
+        )
+    request = manifest.get("request") if isinstance(manifest.get("request"), dict) else {}
+    named = {k: v for k, v in request.items() if k.endswith("Column") and isinstance(v, str) and v and not v.isdigit()}
+    if named:
+        lines.append(
+            f"The names of the columns that the split and the scores use: {_named(dict.fromkeys(named.values()))}."
+        )
+    limits = prep.get("detection_limits") if isinstance(prep.get("detection_limits"), dict) else {}
+    if limits.get("columns"):
+        lines.append("The detection limit of each column with a limit.")
+    if prep.get("impute_fill_values") or prep.get("zero_fill_values"):
+        lines.append("The fill value of each column with a blank or a zero that the run filled.")
+    return lines
+
+
+# Hashes of the files in the zip, in the run record. The record is signed, so the
+# two signatures cover each listed file. manifest.json is the record itself, and
+# model_card.json is a copy of the record that the reader compares with the record.
+MEMBERS_KEY = "members"
+_UNLISTED_MEMBERS = (MANIFEST_NAME, CARD_JSON_NAME)
 
 
 def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = None, share: dict | None = None) -> Path:
@@ -895,6 +958,22 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
     # The record is signed after it is complete, so a change to any field of it
     # (seed, data hash, metrics, versions) fails the check on import.
     manifest = json.loads(json.dumps(manifest, default=str))
+    # The page of the model card is written from the record before the hashes and the
+    # signatures are added, because the hash of the page is one of the hashes.
+    from python_scripts.config import stale_outputs
+
+    stale = set(stale_outputs(vis_dir))
+    extras = {}
+    for name in extra_files or []:
+        p = vis_dir / name
+        if p.is_file() and name not in stale and name not in (MODEL_NAME, CARD_HTML_NAME, *_UNLISTED_MEMBERS):
+            extras[name] = p.read_bytes()
+    card_html = render_model_card(manifest).encode("utf-8")
+    manifest[MEMBERS_KEY] = {
+        MODEL_NAME: manifest["artifact"]["sha256"],
+        CARD_HTML_NAME: sha256_bytes(card_html),
+        **{name: sha256_bytes(content) for name, content in sorted(extras.items())},
+    }
     if share is not None:
         # The sender signature covers the same bytes as the record signature. Another
         # installation can check it, because the key in the file is a public key.
@@ -911,23 +990,19 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
         else:
             manifest["sender"] = block
     manifest["artifact"]["record_signature"] = sign_bytes(record_bytes(manifest), key) if key else None
-    manifest_path.write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
-    (vis_dir / CARD_JSON_NAME).write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
-    (vis_dir / CARD_HTML_NAME).write_text(render_model_card(manifest), encoding="utf-8")
+    text = json.dumps(manifest, indent=2, default=str)
+    manifest_path.write_text(text, encoding="utf-8")
+    (vis_dir / CARD_JSON_NAME).write_text(text, encoding="utf-8")
+    (vis_dir / CARD_HTML_NAME).write_bytes(card_html)
 
     out = vis_dir / BUNDLE_NAME
     with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as z:
         z.write(manifest_path, MANIFEST_NAME)
         z.write(vis_dir / CARD_JSON_NAME, CARD_JSON_NAME)
-        z.write(vis_dir / CARD_HTML_NAME, CARD_HTML_NAME)
+        z.writestr(CARD_HTML_NAME, card_html)
         z.writestr(MODEL_NAME, model_bytes)
-        from python_scripts.config import stale_outputs
-
-        stale = set(stale_outputs(vis_dir))
-        for name in extra_files or []:
-            p = vis_dir / name
-            if p.is_file() and name not in stale:
-                z.write(p, name)
+        for name, content in extras.items():
+            z.writestr(name, content)
     return out
 
 
@@ -1045,7 +1120,7 @@ def _prediction_file_columns(manifest: dict) -> list[str] | None:
         return None
 
 
-def model_summary(manifest: dict) -> dict:
+def model_summary(manifest: dict, members: dict | None = None) -> dict:
     """What a person who receives a model reads before the model is used.
 
     Every value comes from the run record. The record of a bundle from another
@@ -1095,12 +1170,79 @@ def model_summary(manifest: dict) -> dict:
             "origin": bundle_origin(manifest),
             "key_id": (manifest.get("artifact") or {}).get("key_id"),
             "sender": sender_check(manifest),
+            # member_check of the zip, when the caller has the zip.
+            "members": members
+            if members is not None
+            else {"listed": isinstance(manifest.get(MEMBERS_KEY), dict), "problem": None},
         }
     )
 
 
 OTHER_INSTALLATION = "other"
 THIS_INSTALLATION = "this"
+# The record names the key of this installation, and the record signature does not verify.
+THIS_INSTALLATION_ALTERED = "this_altered"
+
+
+def _member_hash(z: zipfile.ZipFile, name: str) -> str:
+    digest = hashlib.sha256()
+    left = int(MAX_BUNDLE_MEMBER_MB * 1024 * 1024)
+    with z.open(name) as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            left -= len(chunk)
+            if left < 0:
+                raise BundleError(f"{name} in the bundle is larger than {MAX_BUNDLE_MEMBER_MB:g} MB.")
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def member_check(bundle_path, manifest: dict) -> dict:
+    """Compare the files in the zip with the hashes in the run record.
+
+    Returns {"listed": bool, "problem": text or None}. `listed` is False for a file
+    of an earlier version, whose record has the hash of the model alone. For such a
+    file the model is compared, and the other files cannot be compared.
+
+    The comparison shows that the zip agrees with its record. Whether the record
+    is unchanged is the question of the two signatures.
+    """
+    if hasattr(bundle_path, "seek"):
+        bundle_path.seek(0)
+    listed = manifest.get(MEMBERS_KEY)
+    artifact = manifest.get("artifact") if isinstance(manifest.get("artifact"), dict) else {}
+    with zipfile.ZipFile(bundle_path) as z:
+        names = [n for n in z.namelist() if not n.endswith("/")]
+        if len(names) != len(set(names)):
+            return {"listed": isinstance(listed, dict), "problem": "The zip has two files with one name."}
+        if not isinstance(listed, dict):
+            expected = artifact.get("sha256")
+            if MODEL_NAME in names and expected and _member_hash(z, MODEL_NAME) != expected:
+                return {"listed": False, "problem": f"{MODEL_NAME} does not match the hash in the run record."}
+            return {"listed": False, "problem": None}
+        if listed.get(MODEL_NAME) != artifact.get("sha256"):
+            return {"listed": True, "problem": "The run record states two hashes for the model."}
+        for name in names:
+            if name == MANIFEST_NAME:
+                continue
+            if name == CARD_JSON_NAME:
+                try:
+                    same = json.loads(z.read(name)) == manifest
+                except (ValueError, UnicodeDecodeError):
+                    same = False
+                if not same:
+                    return {"listed": True, "problem": f"{name} differs from the run record."}
+                continue
+            if name not in listed:
+                return {"listed": True, "problem": f"{name} is not in the list of files of the run record."}
+            if _member_hash(z, name) != listed[name]:
+                return {"listed": True, "problem": f"{name} does not match the hash in the run record."}
+        missing = sorted(set(listed) - set(names))
+        if missing:
+            return {
+                "listed": True,
+                "problem": f"{missing[0]} is in the list of files of the run record and not in the zip.",
+            }
+    return {"listed": True, "problem": None}
 
 
 def sender_check(manifest: dict) -> dict:
@@ -1111,10 +1253,19 @@ def sender_check(manifest: dict) -> dict:
 
 
 def bundle_origin(manifest: dict) -> str:
-    """Whether the record names this installation's key. A hint for the page; load_bundle verifies."""
+    """Whether this installation wrote the record, by the key id and the record signature.
+
+    A record that names the key of this installation and does not match its
+    signature was changed after the export, or names the key falsely.
+    """
     key = signing_key(create=False)
-    theirs = (manifest.get("artifact") or {}).get("key_id")
-    return THIS_INSTALLATION if key and theirs and theirs == key_id(key) else OTHER_INSTALLATION
+    meta = manifest.get("artifact") if isinstance(manifest.get("artifact"), dict) else {}
+    theirs = meta.get("key_id")
+    if not (key and theirs and theirs == key_id(key)):
+        return OTHER_INSTALLATION
+    if signature_valid(record_bytes(manifest), meta.get("record_signature"), key):
+        return THIS_INSTALLATION
+    return THIS_INSTALLATION_ALTERED
 
 
 def load_shared_bundle(bundle_path: str | Path, *, accept_other: bool = False) -> tuple[dict, dict, str]:
@@ -1233,6 +1384,13 @@ def load_bundle(
                 "The bundle's run record (manifest.json) does not match its signature. The record was altered "
                 "after export. DiGiTerra refused the bundle before it read the artifact."
             )
+    # After the signatures: each file of the zip against the hashes in the record.
+    # trust_unsigned is the choice of the operator to trust the file whole.
+    checked = {"problem": None} if trust_unsigned else member_check(bundle_path, manifest)
+    if checked["problem"]:
+        raise BundleError(
+            f"{checked['problem']} The zip was changed after the file was written. DiGiTerra did not load the model."
+        )
     try:
         objects = artifact_loads(model_bytes) if member == MODEL_NAME else artifact_loads_legacy(model_bytes)
         if member == MODEL_NAME:

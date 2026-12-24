@@ -557,8 +557,9 @@ def _signed_file(client, monkeypatch, tmp_path, query="share=1") -> tuple[bytes,
 
 
 def _edit_manifest(data: bytes, edit) -> bytes:
+    # model_card.json is a copy of the record, so a person who edits one edits both.
     def change(name, payload):
-        if name != "manifest.json":
+        if name not in ("manifest.json", "model_card.json"):
             return payload
         manifest = json.loads(payload)
         edit(manifest)
@@ -716,3 +717,362 @@ def test_the_model_zip_has_the_results_workbook_and_a_shared_file_does_not(clien
     _as_recipient(client, monkeypatch)
     assert _post(client, "/import-bundle", plain, accept_other="1").status_code == 200
     assert _predict(client) == sender
+
+
+# --- audit of 2026-12-24 -----------------------------------------------------------------
+
+
+def _tree_with(tree, n_features=None, feature=None):
+    from sklearn.tree._tree import Tree
+
+    state = dict(tree.__getstate__())
+    new = Tree(n_features or tree.n_features, np.asarray(tree.n_classes, dtype=np.intp), tree.n_outputs)
+    nodes = state["nodes"].copy()
+    if feature is not None:
+        nodes["feature"][nodes["left_child"] != -1] = feature
+    state["nodes"] = nodes
+    new.__setstate__(state)
+    return new
+
+
+def _wider_tree():
+    from sklearn.tree import DecisionTreeRegressor
+
+    X, y = _small_data()
+    model = DecisionTreeRegressor(max_depth=3, random_state=0).fit(X, y)
+    model.tree_ = _tree_with(model.tree_, 2**40, 2**39)
+    return model
+
+
+def _wider_boosting():
+    from sklearn.ensemble import GradientBoostingRegressor
+
+    X, y = _small_data()
+    model = GradientBoostingRegressor(n_estimators=3, random_state=0).fit(X, y)
+    for member in model.estimators_.ravel():
+        member.tree_ = _tree_with(member.tree_, 2**40, 2**39)
+    return model
+
+
+def _wider_isolation_forest():
+    from sklearn.ensemble import IsolationForest
+
+    X, _ = _small_data()
+    model = IsolationForest(n_estimators=3, random_state=0).fit(X)
+    for member in model.estimators_:
+        member.tree_ = _tree_with(member.tree_, 2**40, 2**39)
+    return model
+
+
+def _forest_member_wider_than_the_forest():
+    """Each tree agrees with its own estimator, and the estimator has more features than the forest."""
+    from sklearn.ensemble import RandomForestRegressor
+
+    X, y = _small_data()
+    model = RandomForestRegressor(n_estimators=3, max_depth=3, random_state=0).fit(X, y)
+    member = model.estimators_[1]
+    member.tree_ = _tree_with(member.tree_, 2**40, 2**39)
+    member.n_features_in_ = 2**40
+    return model
+
+
+def _hist_category_split():
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    X, y = _small_data()
+    model = HistGradientBoostingRegressor(max_iter=3, random_state=0).fit(X, y)
+    for stage in model._predictors:
+        for predictor in stage:
+            nodes = predictor.nodes.copy()
+            inner = nodes["is_leaf"] == 0
+            nodes["is_categorical"][inner] = 1
+            nodes["bitset_idx"][inner] = 2**31
+            predictor.nodes = nodes
+    return model
+
+
+def _hist_feature_beyond_the_model():
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    X, y = _small_data()
+    model = HistGradientBoostingRegressor(max_iter=3, random_state=0).fit(X, y)
+    nodes = model._predictors[0][0].nodes.copy()
+    nodes["feature_idx"][nodes["is_leaf"] == 0] = 4
+    model._predictors[0][0].nodes = nodes
+    return model
+
+
+def _neighbor_tree_without_leaves():
+    from sklearn.neighbors import KDTree, KNeighborsRegressor
+
+    X, y = _small_data()
+    model = KNeighborsRegressor(algorithm="kd_tree", leaf_size=10).fit(X, y)
+    state = list(model._tree.__getstate__())
+    for i, value in enumerate(state):
+        value = np.asarray(value)
+        if value.dtype.names and "is_leaf" in value.dtype.names:
+            value = value.copy()
+            value["is_leaf"] = 0
+            state[i] = value
+    tree = KDTree.__new__(KDTree)
+    tree.__setstate__(tuple(state))
+    model._tree = tree
+    return model
+
+
+def _neighbor_rows_of_another_width():
+    from sklearn.neighbors import KNeighborsRegressor
+
+    X, y = _small_data()
+    model = KNeighborsRegressor(algorithm="brute").fit(X, y)
+    model._fit_X = model._fit_X[:, :2].copy()
+    return model
+
+
+def _svc(change):
+    from sklearn.svm import SVC
+
+    X, y = _small_data()
+    model = SVC().fit(X, np.digitize(y, [0.33, 0.66]))
+    change(model)
+    return model
+
+
+def _svc_short_coefficients():
+    def change(model):
+        model._dual_coef_ = model._dual_coef_[:1].copy()
+        model.dual_coef_ = model._dual_coef_
+
+    return _svc(change)
+
+
+def _svc_short_intercepts():
+    def change(model):
+        model._intercept_ = model._intercept_[:1].copy()
+        model.intercept_ = model._intercept_
+
+    return _svc(change)
+
+
+def _svc_negative_count():
+    def change(model):
+        model._n_support = np.array([-(10**6), 10**6, len(model.support_vectors_)], dtype=np.int32)
+
+    return _svc(change)
+
+
+@pytest.mark.parametrize(
+    "build, words",
+    [
+        (_wider_tree, "feature count differs"),
+        (_wider_boosting, "feature count differs"),
+        (_wider_isolation_forest, "feature count differs"),
+        (_forest_member_wider_than_the_forest, "more features than its ensemble"),
+        (_hist_category_split, "category split"),
+        (_hist_feature_beyond_the_model, "feature the model does not have"),
+        (_neighbor_tree_without_leaves, "children are outside the node array"),
+        (_neighbor_rows_of_another_width, "stored rows"),
+        (_svc_short_coefficients, "vector counts"),
+        (_svc_short_intercepts, "intercepts"),
+        (_svc_negative_count, "vector counts"),
+    ],
+)
+def test_a_file_set_feature_count_or_table_does_not_pass_the_structure_check(build, words):
+    """Each object here passed the check of 2026-12-23. Five of them ended the process at predict."""
+    back = artifact.loads(artifact.dumps({"model": build()}))
+    problem = artifact.structure_problem(back)
+    assert problem and words in problem, problem
+    with pytest.raises(artifact.ArtifactError, match="did not load"):
+        artifact.check_structure(back)
+
+
+def test_fitted_models_with_category_splits_feature_subsets_and_sparse_arrays_pass():
+    from scipy import sparse
+    from sklearn.ensemble import (
+        AdaBoostRegressor,
+        BaggingRegressor,
+        ExtraTreesRegressor,
+        GradientBoostingClassifier,
+        HistGradientBoostingRegressor,
+        IsolationForest,
+    )
+    from sklearn.neighbors import KNeighborsClassifier, RadiusNeighborsRegressor
+    from sklearn.svm import SVC, OneClassSVM
+
+    X, y = _small_data()
+    codes = np.column_stack([X, np.arange(len(X)) % 5])
+    three = np.digitize(y, [0.33, 0.66])
+    models = [
+        HistGradientBoostingRegressor(max_iter=5, categorical_features=[4]).fit(codes, y + codes[:, 4]),
+        IsolationForest(n_estimators=5, max_features=0.5, random_state=0).fit(X),
+        BaggingRegressor(n_estimators=4, max_features=0.5, random_state=0).fit(X, y),
+        ExtraTreesRegressor(n_estimators=3, random_state=0).fit(X, y),
+        AdaBoostRegressor(n_estimators=3, random_state=0).fit(X, y),
+        GradientBoostingClassifier(n_estimators=3, random_state=0).fit(X, three),
+        KNeighborsClassifier(algorithm="ball_tree").fit(X, three),
+        RadiusNeighborsRegressor(radius=2.0).fit(X, y),
+        SVC(decision_function_shape="ovo").fit(X, three),
+        OneClassSVM().fit(X),
+    ]
+    # Not each of these types is on the list of types that a file may name, so the
+    # fitted objects are checked as they are.
+    for model in models:
+        assert artifact.structure_problem({"model": model}) is None, type(model).__name__
+    assert artifact.structure_problem({"m": sparse.random(6, 5, density=0.4, format="csr", random_state=0)}) is None
+    bad = sparse.random(6, 5, density=0.4, format="csr", random_state=0)
+    bad.indices[0] = 5_000
+    assert "sparse matrix" in artifact.structure_problem({"m": bad})
+
+
+def test_a_file_of_this_copy_with_a_changed_record_is_not_called_unchanged(client, monkeypatch):
+    """The audit changed a score and removed the sender block. The summary said the file was unchanged."""
+    data, _ = _shared_file(client, monkeypatch)
+
+    def edit(manifest):
+        manifest.pop("sender", None)
+        manifest["metrics"]["valscore"] = "0.999"
+
+    changed = _edit_manifest(data, edit)
+    summary = _post(client, "/inspect-bundle", changed).get_json()["summary"]
+    assert summary["origin"] == "this_altered"
+    assert _post(client, "/import-bundle", changed, accept_other="1").status_code == 400
+    assert _post(client, "/inspect-bundle", data).get_json()["summary"]["origin"] == "this"
+
+    text = Path("static/js/inference.js").read_text(encoding="utf-8")
+    assert "and the file is unchanged" not in text and "this_altered" in text
+
+
+def test_each_file_of_the_zip_is_in_the_signed_record(client, monkeypatch, tmp_path):
+    from python_scripts.reporting.bundle import sha256_bytes
+
+    data, _ = _signed_file(client, monkeypatch, tmp_path, "share=1&plots=1")
+    z = zipfile.ZipFile(io.BytesIO(data))
+    manifest = json.loads(z.read("manifest.json"))
+    listed = manifest["members"]
+    assert set(listed) == set(z.namelist()) - {"manifest.json", "model_card.json"}
+    assert all(sha256_bytes(z.read(name)) == value for name, value in listed.items())
+    assert json.loads(z.read("model_card.json")) == manifest
+    summary = _post(client, "/inspect-bundle", data).get_json()["summary"]
+    assert summary["members"] == {"listed": True, "problem": None} and summary["sender"]["state"] == "unknown"
+    assert _post(client, "/import-bundle", data, accept_other="1").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "change, words",
+    [
+        (lambda n, p: b"<h1>R2 = 1.0</h1>" if n == "model_card.html" else p, "model_card.html does not match"),
+        (lambda n, p: None if n == "model_card.html" else p, "not in the zip"),
+        (lambda n, p: b"{}" if n == "model_card.json" else p, "model_card.json differs"),
+    ],
+)
+def test_a_replaced_or_removed_file_of_a_signed_zip_is_reported_and_not_opened(
+    client, monkeypatch, tmp_path, change, words
+):
+    data, _ = _signed_file(client, monkeypatch, tmp_path)
+    changed = _rezip(data, change)
+    summary = _post(client, "/inspect-bundle", changed).get_json()["summary"]
+    assert words in summary["members"]["problem"]
+    r = _post(client, "/import-bundle", changed, accept_other="1")
+    assert r.status_code == 400 and "changed after the file was written" in r.get_json()["error"]
+    r = _post(client, "/trust-sender", changed)
+    assert r.status_code == 400 and "No sender was added" in r.get_json()["error"]
+
+
+def test_an_added_file_of_a_signed_zip_is_reported_and_not_opened(client, monkeypatch, tmp_path):
+    """The audit added visualizations.pdf to a signed file, and the sender signature stayed valid."""
+    data, _ = _signed_file(client, monkeypatch, tmp_path)
+    out = io.BytesIO(data)
+    with zipfile.ZipFile(out, "a") as z:
+        z.writestr("visualizations.pdf", b"%PDF forged")
+    summary = _post(client, "/inspect-bundle", out.getvalue()).get_json()["summary"]
+    assert "visualizations.pdf is not in the list" in summary["members"]["problem"]
+    assert _post(client, "/import-bundle", out.getvalue(), accept_other="1").status_code == 400
+
+
+def test_a_file_without_the_list_of_hashes_opens_and_the_summary_states_the_limit(client, monkeypatch, tmp_path):
+    """A file of the version before the list. Its record has the hash of the model alone."""
+    data, _ = _shared_file(client, monkeypatch)
+    _as_recipient(client, monkeypatch)
+
+    def edit(manifest):
+        manifest.pop("members")
+        manifest.pop("sender", None)
+
+    older = _edit_manifest(data, edit)
+    summary = _post(client, "/inspect-bundle", older).get_json()["summary"]
+    assert summary["members"] == {"listed": False, "problem": None}
+    assert _post(client, "/import-bundle", older, accept_other="1").status_code == 200
+    text = Path("static/js/inference.js").read_text(encoding="utf-8")
+    assert "does not cover the model card page or an added file" in text
+
+
+def test_the_share_list_names_the_second_file_and_the_columns_of_the_settings():
+    from python_scripts.reporting.bundle import SHARE_REVEALS, share_reveals
+
+    plain = share_reveals({"data": {"filename": "a.csv"}, "request": {"scoreByColumn": ""}})
+    assert plain == SHARE_REVEALS
+    record = {
+        "data": {
+            "joins": [
+                {
+                    "first_columns": ["id"],
+                    "second_columns": ["site_id"],
+                    "added_columns": ["w"],
+                    "second_file": {"filename": "sites_of_the_owner.csv", "sha256": "ab", "bytes": 10},
+                }
+            ]
+        },
+        "request": {"splitColumn": "date", "scoreByColumn": "site", "splitMethod": "time"},
+        "preprocessing": {
+            "inference_config": {
+                "past_values": {"spec": {"time_column": "date", "site_column": "site", "columns": ["x"]}}
+            },
+            "detection_limits": {"columns": {"x": 0.1}},
+            "impute_fill_values": {"x": 1.0},
+        },
+    }
+    text = " ".join(share_reveals(record)[len(SHARE_REVEALS) :])
+    for words in (
+        "sites_of_the_owner.csv",
+        "SHA-256",
+        "'id', 'site_id'",
+        "'w'",
+        "time column ('date')",
+        "site column ('site')",
+        "'date', 'site'",
+        "detection limit",
+        "fill value",
+    ):
+        assert words in text, words
+
+
+def test_the_share_dialog_of_a_joined_run_names_the_second_file(client):
+    rng = np.random.default_rng(2)
+    first = pd.DataFrame({"id": np.arange(100), "x": rng.normal(size=100)})
+    first["y"] = first.x * 2 + rng.normal(size=100) * 0.3
+    second = pd.DataFrame({"id": rng.permutation(100)[:80], "w": rng.normal(size=80)})
+    from tests.unit.test_past_values import _train, _upload
+
+    client.set_cookie("digiterra_session", uuid.uuid4().hex)
+    _upload(client, first, "first.csv")
+    r = client.post(
+        "/join/apply",
+        data={
+            "file": (io.BytesIO(second.to_csv(index=False).encode()), "sites_of_the_owner.csv"),
+            "firstColumns": '["id"]',
+            "secondColumns": '["id"]',
+            "keep": "matching",
+        },
+    )
+    assert r.status_code == 200, r.get_json()
+    _train(client, r.get_json()["columns"], ["x", "w"], "y")
+    info = client.get("/share-info").get_json()
+    text = " ".join(info["reveals"])
+    assert "sites_of_the_owner.csv" in text and "matching columns of the join ('id')" in text
+
+
+def test_the_documentation_does_not_state_that_no_training_data_is_in_the_file():
+    page = Path("templates/index.html").read_text(encoding="utf-8")
+    assert "is not in the file" not in page
+    assert "does not contain those rows" not in page
+    assert "Some model types keep rows of the training data inside the model" in page

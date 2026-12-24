@@ -166,7 +166,7 @@ def export_bundle():
 def share_info():
     """What a shared file of this session's model gives the person who receives it."""
     from python_scripts.reporting.artifact import training_rows_held
-    from python_scripts.reporting.bundle import MANIFEST_NAME, SHARE_REVEALS, fitted_objects
+    from python_scripts.reporting.bundle import MANIFEST_NAME, fitted_objects, share_reveals
 
     store = get_session_storage()
     vis_dir = ensure_user_vis_dir()
@@ -183,7 +183,7 @@ def share_info():
             "file_name": (manifest.get("data") or {}).get("filename"),
             "training_rows_in_model": held,
             "training_rows": (manifest.get("applicability") or {}).get("n_train"),
-            "reveals": SHARE_REVEALS,
+            "reveals": share_reveals(manifest),
             "plots_available": (vis_dir / "visualizations.pdf").is_file(),
         }
     )
@@ -211,6 +211,7 @@ def inspect_bundle():
     from python_scripts.reporting.bundle import (
         BundleError,
         import_allowed,
+        member_check,
         model_summary,
         other_installations_allowed,
         read_manifest,
@@ -225,7 +226,9 @@ def inspect_bundle():
         manifest = read_manifest(tmp)
         if not isinstance(manifest.get("model"), dict):
             raise BundleError("The run record names no model. The zip is not a DiGiTerra model file.")
-        return jsonify({"summary": model_summary(manifest), "other_allowed": other_installations_allowed()})
+        # The files of the zip are hashed and compared with the record. No file is parsed.
+        summary = model_summary(manifest, member_check(tmp, manifest))
+        return jsonify({"summary": summary, "other_allowed": other_installations_allowed()})
     except (BundleError, zipfile.BadZipFile) as e:
         return jsonify({"error": str(e)}), HTTP_BAD_REQUEST
     except Exception as e:
@@ -249,6 +252,7 @@ def trust_sender():
     from python_scripts.reporting import sender_identity
     from python_scripts.reporting.bundle import (
         BundleError,
+        member_check,
         model_summary,
         other_installations_allowed,
         read_manifest,
@@ -262,6 +266,11 @@ def trust_sender():
         return error
     try:
         manifest = read_manifest(tmp)
+        members = member_check(tmp, manifest)
+        if members["problem"]:
+            raise BundleError(
+                f"{members['problem']} The zip was changed after the file was written. No sender was added."
+            )
         state = sender_check(manifest)
         if state["state"] not in (sender_identity.UNKNOWN, sender_identity.TRUSTED):
             return jsonify({"error": "The file has no sender signature that verifies, so no sender was added."}), (
@@ -269,7 +278,7 @@ def trust_sender():
             )
         name = sender_identity.clean_name(request.form.get("name")) or state["name"]
         sender_identity.trust(str(manifest["sender"]["public_key"]), name)
-        return jsonify({"summary": model_summary(manifest), "other_allowed": True})
+        return jsonify({"summary": model_summary(manifest, members), "other_allowed": True})
     except (BundleError, zipfile.BadZipFile, ValueError) as e:
         return jsonify({"error": str(e)}), HTTP_BAD_REQUEST
     except Exception as e:

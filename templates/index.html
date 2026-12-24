@@ -182,19 +182,19 @@
                     </ul>
 
                     <h4>Share a model</h4>
-                    <p class="doc-note">A trained model goes to another person as one file. The person opens the file in a copy of DiGiTerra and predicts on new rows. The model development data is not needed and is not in the file.</p>
+                    <p class="doc-note">A trained model goes to another person as one file. The person opens the file in a copy of DiGiTerra and predicts on new rows. The person does not need the model development file. The file of the model has no copy of that file. Some model types keep rows of the training data inside the model, and the list below names these types.</p>
                     <p class="doc-step">Sender: on the results page of a run, click <strong>Share This Model</strong>, type a note, and click <strong>Save the Model File</strong>.</p>
                     <p class="doc-step">Recipient: on the welcome screen, click <strong>Open a Shared Model</strong>, choose the file, read the summary, and click <strong>Open This Model</strong>. Then upload a file of new rows.</p>
                     <ul class="doc-list">
                         <li>The summary comes from the run record in the file. The summary states the target and its units, the scores of the run, the baseline, and the data check messages.</li>
                         <li>The summary lists each column that a prediction file needs, with the range of the column in the model development file. <strong>Download a blank template</strong> gives a CSV with the column names.</li>
-                        <li>The file states the name of the model development file, its row count, and the column names. The file also states the range of each column and the mean and spread of each feature. The dialog lists these items before the file is written.</li>
+                        <li>The file states the name of the model development file, its row count, and the column names. The file also states the range of each column and the mean and spread of each feature. For a run with a joined file, the file states the name and the hash of the second file and the matching columns. For a run with past-value columns, the file states the time and site columns. The dialog lists these items before the file is written.</li>
                         <li>K-Nearest, Radius Neighbors, the SVM, NuSVR, SVC, and NuSVC models, DBSCAN, HDBSCAN, and Affinity Propagation keep rows of the training data inside the model. The dialog states the count for such a model. Linear, tree, and boosting models keep no rows.</li>
                         <li>The summary is what the file states. The model is read through a list of allowed model types, and a type outside the list is refused.</li>
-                        <li>A shared file is signed with the sender key of the copy that wrote the file. The dialog shows the sender code of that copy, and the summary shows the sender code of the file. The signature proves that the file is unchanged since the holder of the code wrote the file. The signature does not prove who has the code.</li>
+                        <li>A shared file is signed with the sender key of the copy that wrote the file. The dialog shows the sender code of that copy, and the summary shows the sender code of the file. The signed run record lists the hash of each file in the zip. The signature shows that these files are unchanged since the holder of the code wrote the file. The signature does not show who has the code. A file from a version before this list has a signature for the model and the run record alone.</li>
                         <li>After the sender and the recipient compare the two codes by phone or in person, <strong>Trust This Sender</strong> adds the sender to the trusted list. The summary of a later file from that sender states the name from the list. A file from a sender that is not on the list still opens.</li>
-                        <li>A file that was changed after the sender signed the file is not opened.</li>
-                        <li>The Inference page draws no map of the training rows for a loaded model, because the file does not contain those rows.</li>
+                        <li>A file that was changed after the sender signed the file is not opened. A zip with an added, removed, or replaced file is not opened.</li>
+                        <li>The Inference page draws no map of the training rows for a loaded model, because the file does not contain the training table.</li>
                     </ul>
 
                     <h4>Columns in the prediction file</h4>

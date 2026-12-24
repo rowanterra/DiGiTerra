@@ -10873,14 +10873,30 @@ function sharedModelColumnRow(input) {
 
 /* The sender line of a summary. The state comes from the check of the sender
    signature on the server; a name from the file is a claim of the file. */
+/* What a signature of the file covers. A file of the current version lists the
+   hash of each file of the zip in the signed run record. A file of an earlier
+   version lists the hash of the model alone. */
+function sharedModelScope(summary) {
+    return summary.members && summary.members.listed
+        ? { are: 'Each file in the zip is', tail: '' }
+        : { are: 'The model and the run record are', tail: ' The file is from an earlier version of DiGiTerra, and the signature does not cover the model card page or an added file.' };
+}
+
 function sharedModelSenderHtml(summary, loaded) {
     const sender = summary.sender || { state: 'none' };
+    const scope = sharedModelScope(summary);
+    if (summary.members && summary.members.problem) {
+        return `The zip does not agree with its run record. ${escapeHtml(String(summary.members.problem))} The zip was changed after the file was written, and DiGiTerra does not open the file.`;
+    }
+    if (summary.origin === 'this_altered') {
+        return 'The run record names the key of this copy of DiGiTerra and does not match its signature. The record was changed after the file was written, and DiGiTerra does not open the file.';
+    }
     const code = sender.code ? escapeHtml(String(sender.code)) : '';
     const name = sender.name ? escapeHtml(String(sender.name)) : '';
     if (sender.state === 'trusted') {
-        return `<strong>${name || 'Trusted sender'}</strong>, a sender on the trusted list of this copy (code ${code}). The file is unchanged since this sender wrote the file.`;
+        return `<strong>${name || 'Trusted sender'}</strong>, a sender on the trusted list of this copy (code ${code}). ${scope.are} unchanged since this sender wrote the file.${scope.tail}`;
     }
-    if (sender.state === 'own') return `This copy of DiGiTerra wrote the file (sender code ${code}). The file is unchanged.`;
+    if (sender.state === 'own') return `This copy of DiGiTerra wrote the file (sender code ${code}). ${scope.are} unchanged.${scope.tail}`;
     if (sender.state === 'unknown') {
         const stated = name ? ` The file states the name ${name}.` : '';
         const trust = loaded ? '' : `
@@ -10890,7 +10906,7 @@ function sharedModelSenderHtml(summary, loaded) {
                 <button type="button" id="trustSenderButton">Trust This Sender</button>
                 <span class="field-note">The sender reads the sender code from the Share This Model dialog. Trust applies after the two codes are compared by phone or in person.</span>
             </span>`;
-        return `Sender code <strong>${code}</strong>.${stated} The file is unchanged since the holder of this code wrote the file. This copy cannot confirm who has the code.${trust}`;
+        return `Sender code <strong>${code}</strong>.${stated} ${scope.are} unchanged since the holder of this code wrote the file.${scope.tail} This copy cannot confirm who has the code.${trust}`;
     }
     if (sender.state === 'invalid') {
         return 'The sender signature does not verify. The file was changed after the sender wrote the file, and DiGiTerra does not open the file.';
@@ -10966,7 +10982,9 @@ function sharedModelSummaryHtml(summary, loaded) {
         <p class="field-note">${stated ? 'The column names must match. A row outside these ranges is predicted and is reported as outside the range.' : 'The column names must match. The file is from a version of DiGiTerra that does not state the kinds and ranges.'} Other columns in the file are kept and not read.</p>` : '';
     const origin = summary.origin === 'other'
         ? `<p class="shared-model-origin"><strong>From another copy of DiGiTerra.</strong> ${summary.sender && summary.sender.state === 'trusted' ? 'The text here is what the file states.' : 'DiGiTerra cannot confirm who wrote this file, and the text here is what the file states.'} DiGiTerra reads the model through the list of allowed model types and refuses a type outside the list. DiGiTerra then checks the index arrays of the model.</p>`
-        : `<p class="shared-model-origin">This copy of DiGiTerra wrote the file, and the file is unchanged.</p>`;
+        : (summary.origin === 'this' && !(summary.members && summary.members.problem)
+            ? `<p class="shared-model-origin">This copy of DiGiTerra wrote the file. ${sharedModelScope(summary).are} unchanged.${sharedModelScope(summary).tail}</p>`
+            : '<p class="shared-model-origin">The file was changed after it was written. DiGiTerra does not open the file.</p>');
     const title = loaded ? 'Model in use' : 'What the file states';
     return `
         <div class="shared-model-summary">
@@ -11057,11 +11075,14 @@ function sharedModelSummaryHtml(summary, loaded) {
     // this copy opens such a file.
     const renderPreview = (data) => {
         const invalid = data.summary.sender && data.summary.sender.state === 'invalid';
-        if (invalid || (data.summary.origin === 'other' && !data.other_allowed)) {
+        const changed = data.summary.origin === 'this_altered' || !!(data.summary.members && data.summary.members.problem);
+        if (invalid || changed || (data.summary.origin === 'other' && !data.other_allowed)) {
             preview.innerHTML = sharedModelSummaryHtml(data.summary, false);
             status.textContent = invalid
                 ? 'The sender signature does not verify, so this file is not opened.'
-                : 'This installation opens model files of its own signing key alone, so this file is not opened.';
+                : (changed
+                    ? 'The file was changed after it was written, so this file is not opened.'
+                    : 'This installation opens model files of its own signing key alone, so this file is not opened.');
             return;
         }
         preview.innerHTML = sharedModelSummaryHtml(data.summary, false)
