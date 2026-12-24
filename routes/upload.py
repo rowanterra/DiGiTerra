@@ -31,6 +31,8 @@ from core.helpers import (
     text_encoding_note,
     text_file_rows,
     upload_disk_name,
+    zeros_in_front_columns,
+    zeros_in_front_note,
 )
 from core.state import MemoryBudgetExceeded, admit_frame, get_session_id, get_session_storage, reserve_frame
 from core.table_change import replaces_table
@@ -254,6 +256,10 @@ def upload_file():
     if missing_codes_note:
         warnings.append(missing_codes_note)
         response_data["missing_codes_note"] = missing_codes_note
+    zeros_note = zeros_in_front_note(zeros_in_front_columns(data))
+    if zeros_note:
+        warnings.append(zeros_note)
+        response_data["zeros_in_front_note"] = zeros_note
     if detection_message:
         warnings.append(detection_message)
         response_data["detection_limits_note"] = detection_message

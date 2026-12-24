@@ -313,12 +313,88 @@ def _read_csv(filepath, max_cells: int, tab_separated: bool = False):
     n_cols = len(header.columns)
     _check_width(n_cols, max_cells)
     if not max_cells:
-        return pd.read_csv(filepath, **opts)
+        return _keep_zeros_in_front(pd.read_csv(filepath, **opts), filepath, opts)
     max_rows = max(1, max_cells // n_cols)
     data = pd.read_csv(filepath, nrows=max_rows + 1, **opts)
     if len(data) > max_rows:
         del data
         raise _too_many_rows(max_rows, n_cols, max_cells)
+    return _keep_zeros_in_front(data, filepath, opts)
+
+
+# A whole number with a zero in front, such as 007 or 00. 0, 0.5 and 0.05 are not such a value.
+ZEROS_IN_FRONT = r"^0[0-9]+$"
+
+
+def zeros_in_front_columns(data) -> list[str]:
+    """The text columns of whole numbers in which a cell has a zero in front, such as 007."""
+    import pandas as pd
+
+    names = []
+    for name in data.columns:
+        column = data[name]
+        if isinstance(column, pd.DataFrame) or column.dtype != object:
+            continue
+        cells = column.dropna()
+        if not len(cells) or not all(isinstance(c, str) for c in cells.iloc[:50]):
+            continue
+        cells = cells.astype(str)
+        if cells.str.match(r"^[+-]?[0-9]+(\.[0-9]+)?$").all() and cells.str.match(ZEROS_IN_FRONT).any():
+            names.append(str(name))
+    return names
+
+
+def zeros_in_front_note(names) -> str | None:
+    if not names:
+        return None
+    shown = ", ".join(f"'{n[:60]}'" for n in names[:5]) + (", and more" if len(names) > 5 else "")
+    one = len(names) == 1
+    return (
+        f"{'Column' if one else 'Columns'} {shown} {'is' if one else 'are'} text, because cells such as 007 "
+        f"have a zero in front. The zeros are kept, so 007 and 7 are two values. A model reads "
+        f"{'this column' if one else 'these columns'} as categories and not as numbers."
+    )
+
+
+def _has_zeros_in_front(filepath, encoding: str) -> bool:
+    """True when a line of the file can have a cell such as 007. A fast scan that can say True too often."""
+    import re
+
+    candidate = re.compile(r"(?:^|[,;\t|\"'])[ ]*0[0-9]", flags=re.MULTILINE)
+    with open(filepath, encoding=encoding, errors="replace", newline="") as fh:
+        tail = ""
+        while block := fh.read(1024 * 1024):
+            if candidate.search(tail + block):
+                return True
+            tail = block[-8:]
+    return False
+
+
+def _keep_zeros_in_front(data, filepath, opts: dict):
+    """Keep a column as text when a cell is a whole number with a zero in front, such as 007.
+
+    The reader makes a number of each cell of a number column, so the site ID 007
+    became 7, and 007 and 7 were one ID. Such a column is an ID or a code, and the
+    text of each cell is kept. A column of numbers such as 0, 0.5 and 12 stays numbers.
+    The column is read a second time as text, and only for a file with such a cell.
+    """
+    import pandas as pd
+
+    def number(kind) -> bool:
+        return pd.api.types.is_numeric_dtype(kind) and not pd.api.types.is_bool_dtype(kind)
+
+    positions = [i for i, kind in enumerate(data.dtypes) if number(kind)]
+    if not positions or not len(data) or not _has_zeros_in_front(filepath, opts["encoding"]):
+        return data
+    as_text_options = {k: v for k, v in opts.items() if k != "decimal"}
+    text = pd.read_csv(filepath, usecols=positions, dtype=str, nrows=len(data), **as_text_options)
+    if len(text) != len(data) or text.shape[1] != len(positions):
+        return data
+    for place, position in enumerate(positions):
+        cells = text.iloc[:, place]
+        stripped = cells.str.strip()
+        if stripped.str.match(ZEROS_IN_FRONT, na=False).any():
+            data.isetitem(position, stripped.where(cells.notna(), float("nan")).astype(object).to_numpy())
     return data
 
 

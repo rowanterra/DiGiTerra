@@ -370,6 +370,11 @@ def build_run_code(store: dict, result: dict | None = None) -> dict:
 
     import sklearn
 
+    # DiGiTerra keeps a column with a cell such as 007 as text, and pandas alone reads the number 7.
+    from core.helpers import zeros_in_front_columns
+
+    text_columns = zeros_in_front_columns(df)
+    text_argument = f", dtype={{{', '.join(f'{_literal(c)}: str' for c in text_columns)}}}" if text_columns else ""
     lines = [
         f"# {type(model).__name__} {'classification' if is_classification else 'regression'} on {filename} "
         f"(scikit-learn {sklearn.__version__})",
@@ -381,7 +386,7 @@ def build_run_code(store: dict, result: dict | None = None) -> dict:
     lines += [
         "",
         "# 1. Read the file and name the columns",
-        f'data = pd.read_csv({_literal(filename)}, encoding="utf-8-sig")',
+        f'data = pd.read_csv({_literal(filename)}, encoding="utf-8-sig"{text_argument})',
     ]
     if encoded:
         lines += _name_list(numeric, "number_columns")

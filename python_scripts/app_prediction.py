@@ -589,6 +589,7 @@ def prepare_new_rows(
     """
     if file_columns is None:
         file_columns = data.columns.tolist()
+    data = numbers_where_the_model_expects_numbers(store, data)
     infer_cfg = store.get("inference_config", {})
     indicator_names = infer_cfg.get("indicator_names")
     drop_missing = normalize_preprocess_mode_fn(infer_cfg.get("drop_missing", "none"))
@@ -625,6 +626,78 @@ def prepare_new_rows(
         zero_fill_values=store.get("zero_fill_values") or None,
     )
     return df
+
+
+def _cell_as_text(value):
+    """A number as the cell of a file shows it: 123 for 123 and for 123.0. A blank stays a blank."""
+    if value is None or (isinstance(value, float) and value != value):
+        return value
+    number = float(value)
+    if number.is_integer():
+        return str(int(number))
+    return repr(number)
+
+
+def _text_in_the_model(name: str, table, text_levels: dict) -> bool:
+    """True when the column of the model development table, or of the record of a model file, has text."""
+    if table is not None and hasattr(table, "columns") and name in table.columns:
+        column = table[name]
+        if isinstance(column, pd.DataFrame) or column.dtype != object:
+            return False
+        cells = column.dropna()
+        return bool(len(cells)) and all(isinstance(c, str) for c in cells.iloc[:200])
+    return bool(text_levels.get(name))
+
+
+def numbers_where_the_model_expects_numbers(store: dict, data: pd.DataFrame) -> pd.DataFrame:
+    """Read a text column of new rows as numbers when the model had numbers in that column.
+
+    The reader keeps a column with a cell such as 007 as text. A model of an earlier
+    version, or a model whose development file had no such cell, has numbers in the
+    column. The column is changed only when each of its cells is a number, so 007
+    is 7 for that model. A column with other text stays, and the check of the
+    values then names its cells.
+    """
+    features = [str(c) for c in store.get("feature_order") or []]
+    loaded = store.get("imported_manifest") is not None
+    table = None if loaded else store.get("data")
+    kinds = store.get("input_kinds") or {}
+    text_levels = {}
+    if loaded:
+        for record in (store.get("imported_manifest") or {}).get("inputs") or []:
+            if isinstance(record, dict) and record.get("kind") == "category":
+                levels = record.get("levels") or []
+                text_levels[str(record.get("name"))] = bool(levels) and all(isinstance(v, str) for v in levels)
+    out = data
+    for name in features:
+        if name not in data.columns or isinstance(data[name], pd.DataFrame):
+            continue
+        if pd.api.types.is_numeric_dtype(data[name]):
+            # The reverse case. The model has text in the column, such as the IDs 007 and 123, and
+            # the new file has no cell with a zero in front, so its column is numbers. 123 is then
+            # the text 123, as the cell of the file reads.
+            if not pd.api.types.is_bool_dtype(data[name]) and _text_in_the_model(name, table, text_levels):
+                if out is data:
+                    out = data.copy()
+                out[name] = data[name].map(_cell_as_text).astype(object)
+            continue
+        numeric = kinds.get(name) == "number" or (
+            table is not None
+            and hasattr(table, "columns")
+            and name in table.columns
+            and pd.api.types.is_numeric_dtype(table[name])
+        )
+        if not numeric:
+            continue
+        values = data[name]
+        if isinstance(values, pd.DataFrame):
+            continue
+        coerced = pd.to_numeric(values, errors="coerce")
+        if not (coerced.isna() & values.notna()).any():
+            if out is data:
+                out = data.copy()
+            out[name] = coerced
+    return out
 
 
 def _feature_value_problem(df, required_features, training_frame, kinds: dict | None = None) -> str | None:
