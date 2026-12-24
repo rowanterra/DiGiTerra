@@ -1459,8 +1459,93 @@ def test_a_model_file_whose_arrays_state_more_than_the_limit_is_not_read(monkeyp
         z.writestr("padding.npy", bytes(3 * 1024 * 1024))
     monkeypatch.setattr(artifact, "MAX_UNPACKED_MB", 2)
     assert len(out.getvalue()) < 100_000
-    with pytest.raises(artifact.ArtifactError, match="the limit is 2 MB"):
+    with pytest.raises(artifact.ArtifactError, match="state more than 2 MB"):
         artifact.loads(out.getvalue())
+
+
+def _schema_edit(model_bytes: bytes, edit, member=None) -> bytes:
+    src = zipfile.ZipFile(io.BytesIO(model_bytes))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name in src.namelist():
+            payload = src.read(name)
+            if name == "schema.json":
+                payload = json.dumps(edit(json.loads(payload))).encode()
+            elif member:
+                payload = member(name, payload)
+            z.writestr(name, payload)
+    return out.getvalue()
+
+
+def test_an_array_that_the_description_names_in_many_places_counts_once_for_each_place(monkeypatch):
+    """One array of 400 MB named in 8 places opened from a file of 0.76 MB, and the app took 6.6 GB."""
+    from sklearn.linear_model import LinearRegression
+
+    X, y = _small_data()
+    model = LinearRegression().fit(X, y)
+    model.extra_ = np.zeros(200_000)  # 1.6 MB
+    model_bytes = artifact.dumps({"model": model})
+    monkeypatch.setattr(artifact, "MAX_UNPACKED_MB", 4)
+    assert artifact.unpacked_problem(model_bytes) is None
+
+    def many_places(schema):
+        found = []
+        stack = [schema]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, dict):
+                if str(node.get("file", "")).endswith(".npy"):
+                    found.append(node)
+                stack.extend(node.values())
+            elif isinstance(node, list):
+                stack.extend(node)
+        largest = max(found, key=lambda n: zipfile.ZipFile(io.BytesIO(model_bytes)).getinfo(n["file"]).file_size)
+        for node in found:
+            node["file"] = largest["file"]
+        assert len(found) >= 3
+        return schema
+
+    changed = _schema_edit(model_bytes, many_places)
+    assert len(changed) < 100_000
+    with pytest.raises(artifact.ArtifactError, match="state more than 4 MB"):
+        artifact.loads(changed)
+
+
+def test_the_arrays_inside_a_sparse_matrix_are_in_the_size_sum(monkeypatch):
+    """A sparse matrix is a zip in the zip. 2.4 GB of zeros in it came from a file of 0.38 MB."""
+    import scipy.sparse as sp
+    from sklearn.linear_model import LinearRegression
+
+    X, y = _small_data()
+    model = LinearRegression().fit(X, y)
+    model.extra_ = sp.csr_matrix(np.eye(3))
+    model_bytes = artifact.dumps({"model": model})
+    monkeypatch.setattr(artifact, "MAX_UNPACKED_MB", 2)
+    assert artifact.unpacked_problem(model_bytes) is None
+
+    def padded(name, payload):
+        if not name.endswith(".npz"):
+            return payload
+        out = io.BytesIO()
+        src = zipfile.ZipFile(io.BytesIO(payload))
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            for inner in src.namelist():
+                z.writestr(inner, src.read(inner))
+            z.writestr("more.npy", bytes(3 * 1024 * 1024))
+        return out.getvalue()
+
+    changed = _schema_edit(model_bytes, lambda schema: schema, padded)
+    assert len(changed) < 100_000
+    with pytest.raises(artifact.ArtifactError, match="state more than 2 MB"):
+        artifact.loads(changed)
+
+
+def test_the_refusal_of_a_file_of_an_earlier_build_says_to_share_the_file_again(client, monkeypatch):
+    data, _ = _shared_file(client, monkeypatch)
+    older = _edit_manifest(data, lambda m: m["artifact"].pop("estimator") and m.pop("sender", None))
+    _as_recipient(client, monkeypatch)
+    r = _post(client, "/import-bundle", older, accept_other="1")
+    assert r.status_code == 400 and "share the file again" in r.get_json()["error"]
 
 
 def test_cluster_centers_and_linear_coefficients_that_are_not_numbers_are_refused():

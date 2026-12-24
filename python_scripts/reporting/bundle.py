@@ -1538,7 +1538,9 @@ def load_bundle(
         written = (manifest.get("artifact") or {}).get("estimator")
         if not isinstance(named, str) or not named or (other and (not isinstance(written, str) or not written)):
             raise BundleError(
-                "The run record does not state the class of the model in the file. DiGiTerra did not load the model."
+                "The run record does not state the class of the model in the file. DiGiTerra did not load the "
+                "model. A file from an earlier build of DiGiTerra has no such statement: the sender can open "
+                "the run in the current build and share the file again."
             )
     run_kind = (manifest.get("model") or {}).get("estimator") if isinstance(manifest.get("model"), dict) else None
     if isinstance(run_kind, str) and run_kind and not run_kind.endswith(_REPLACED_AT_EXPORT) and stated:

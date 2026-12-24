@@ -185,25 +185,64 @@ def untrusted_types(data: bytes) -> list[str]:
     return sorted(name for name in asked if not _is_trusted(name))
 
 
+def _stated_bytes(inner, name: str, sizes: dict, cache: dict) -> int:
+    """The bytes that reading member `name` takes: its stated size, or the sizes inside it when it is a zip.
+
+    A sparse matrix is written as a zip of arrays, and that zip can be compressed.
+    """
+    import zipfile
+
+    if name not in cache:
+        size = sizes.get(name, 0)
+        with inner.open(name) as fh:
+            is_zip = fh.read(4) == b"PK\x03\x04"
+        if is_zip and size <= MAX_UNPACKED_MB * 1024 * 1024:
+            try:
+                with zipfile.ZipFile(io.BytesIO(inner.read(name))) as nested:
+                    size = max(size, sum(int(info.file_size) for info in nested.infolist()))
+            except zipfile.BadZipFile:
+                pass
+        cache[name] = size
+    return cache[name]
+
+
 def unpacked_problem(data: bytes) -> str | None:
     """The reason to refuse a model file by the sizes that its inner zip states, or None.
 
     DiGiTerra writes the arrays without compression, so the arrays of a file are no
     larger than the file. A compressed array can state gigabytes in a file of a few
-    megabytes, and reading it takes that memory.
+    megabytes, and reading it takes that memory. The description of the objects
+    (schema.json) can name one array in many places, and each place is read as a
+    new array, so the sum counts an array once for each place.
     """
+    import json
     import zipfile
 
+    limit = int(MAX_UNPACKED_MB * 1024 * 1024)
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as inner:
-            total = sum(int(info.file_size) for info in inner.infolist())
+            sizes = {info.filename: int(info.file_size) for info in inner.infolist()}
+            total = sum(sizes.values())
+            if total <= limit and "schema.json" in sizes:
+                cache: dict = {}
+                total, stack = sizes["schema.json"], [json.loads(inner.read("schema.json"))]
+                while stack and total <= limit:
+                    node = stack.pop()
+                    if isinstance(node, dict):
+                        name = node.get("file")
+                        if isinstance(name, str) and name in sizes:
+                            total += _stated_bytes(inner, name, sizes, cache)
+                        stack.extend(node.values())
+                    elif isinstance(node, list):
+                        stack.extend(node)
+                total = max(total, sum(sizes.values()))
+    except RecursionError:
+        return "The description of the objects in the model file is nested too deeply."
     except Exception as e:  # noqa: BLE001 - not a zip is not a model file
         return f"The artifact is not readable: {e}"
-    limit = int(MAX_UNPACKED_MB * 1024 * 1024)
     if total > limit:
         return (
-            f"The arrays of the model file state {total / 1e6:,.0f} MB, and the limit is {MAX_UNPACKED_MB:g} MB. "
-            "DiGiTerra did not read the arrays."
+            f"The arrays of the model file state more than {MAX_UNPACKED_MB:g} MB. DiGiTerra did not read the arrays."
         )
     return None
 

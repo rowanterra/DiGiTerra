@@ -226,7 +226,8 @@ Limits of the trial:
 - `DIGITERRA_TRIAL_PREDICTION=0` turns the trial off.
 - The trial ran in the built applications for Windows and macOS on 2026-12-24.
 - A memory error in the trial is a refusal. A model that needs less memory than the computer has for the test rows passes this check.
-- The sizes that the inner zip of `model.skops` states are summed before the arrays are read. A sum above `DIGITERRA_MAX_BUNDLE_MEMBER_MB` (512) is a refusal. DiGiTerra writes the arrays without compression.
+- The sizes that the inner zip of `model.skops` states are summed before the arrays are read. A sum above `DIGITERRA_MAX_BUNDLE_MEMBER_MB` (512) is a refusal. DiGiTerra writes the arrays without compression. An array that the description of the objects names in several places counts once for each place, and the arrays inside a sparse matrix count at the sizes that its zip states.
+- No memory limit is set on the trial process or on the application, because Windows and macOS do not apply the limit that Linux applies. A file that passes the size sum and the trial can still take memory in a way that neither check reaches.
 - `record_problem` in `python_scripts/reporting/bundle.py` checks the kind of each part of the run record before the session takes the model. A refused file leaves the model and the result files of the session unchanged.
 - `tests/unit/test_shared_model.py` builds malformed objects of each kind in the list.
 
