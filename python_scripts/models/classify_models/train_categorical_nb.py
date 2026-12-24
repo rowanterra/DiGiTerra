@@ -81,6 +81,9 @@ def train_categorical_nb(
         # "index 1680 is out of bounds for axis 1 with size 1548" (wine.csv, 2026-12-23).
         # The number of categories is set from the largest code in the file, so each row
         # of the file has a place in the table of counts.
+        # The largest code is read from the training and test rows together. The value sets
+        # the size of the table and the smoothing term only. The counts and the class
+        # frequencies come from the training rows.
         min_categories = max(int(min_categories or 0), _categories_in(X))
 
     base = CategoricalNB(

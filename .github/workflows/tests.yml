@@ -3,7 +3,9 @@ name: Tests
 
 on:
   push:
-    branches: [main, master]
+    # post-0.3.0-updates is the branch of the version after 0.3.0. A push there runs the
+    # same jobs, so the branch is tested on Windows and macOS before a pull request.
+    branches: [main, master, post-0.3.0-updates]
   pull_request:
     branches: [main, master]
 
