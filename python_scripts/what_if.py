@@ -56,25 +56,61 @@ def _manifest(store: dict, vis_dir: Path | None) -> dict | None:
     return record
 
 
-def _training_table(store: dict):
-    """The table of the run, or None for a model that came from a file."""
+def _own_table(store: dict):
+    """The table of the session, or None for a model that came from a file."""
     if store.get("imported_manifest") is not None:
         return None
     frame = store.get("data")
     return frame if hasattr(frame, "columns") else None
 
 
+def _training_table(store: dict, manifest: dict | None = None):
+    """The table of the run, or None when the session does not have that table.
+
+    A table that was uploaded, joined or changed after the run is not the model
+    development file, and its medians and rows say nothing about the model. The
+    table counts as the table of the run when the file hash of the run record is
+    the hash of the session's file, the table has every feature column, and each
+    number column has the range that the run record states.
+    """
+    frame = _own_table(store)
+    if frame is None:
+        return None
+    if manifest is None:
+        return None
+    names = [str(n) for n in store.get("feature_order") or []]
+    if any(n not in frame.columns for n in names):
+        return None
+    recorded = (manifest.get("data") or {}).get("sha256")
+    current = (store.get("data_fingerprint") or {}).get("sha256")
+    if recorded and current and recorded != current:
+        return None
+    from python_scripts.reporting.bundle import _column_record, _recorded_inputs
+
+    for record in _recorded_inputs(manifest):
+        name = str(record.get("name"))
+        if record.get("kind") != "number" or name not in frame.columns:
+            continue
+        try:
+            now = _column_record(name, frame[name])
+        except Exception:
+            return None
+        if now.get("kind") != "number" or not (
+            math.isclose(now["min"], record["min"], rel_tol=1e-9, abs_tol=1e-12)
+            and math.isclose(now["max"], record["max"], rel_tol=1e-9, abs_tol=1e-12)
+        ):
+            return None
+    return frame
+
+
 def _recorded_columns(store: dict, manifest: dict | None) -> list[dict]:
     """One record per feature column, in the feature order of the model."""
-    from python_scripts.reporting.bundle import _recorded_inputs, input_record
+    from python_scripts.reporting.bundle import _recorded_inputs
 
     names = [str(n) for n in store.get("feature_order") or []]
     records = {}
     if manifest:
         records = {str(r.get("name")): r for r in _recorded_inputs(manifest)}
-    stated = any(r.get("kind") in ("number", "category") for r in records.values())
-    if not stated and _training_table(store) is not None:
-        records = {str(r.get("name")): r for r in input_record(store) or []}
     return [records.get(n) or {"name": n, "kind": "unknown"} for n in names]
 
 
@@ -117,6 +153,36 @@ def _number_field(record: dict, column) -> dict:
         }
     )
     return field
+
+
+def _level_text(value) -> str:
+    """A category as the list shows it: 2 for the code 2.0."""
+    if isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, bool):
+        number = float(value)
+        if math.isfinite(number) and number == int(number):
+            return str(int(number))
+    return str(value)
+
+
+def _encoded_field(name: str, levels: list, column) -> dict:
+    """The field of a column that the run encoded as categories: the categories of the training rows."""
+    numeric = all(isinstance(v, (int, float, np.integer, np.floating)) and not isinstance(v, bool) for v in levels)
+    texts = [_level_text(v) for v in levels]
+    start = texts[0] if texts else ""
+    if column is not None:
+        counts = column.dropna().map(_level_text).value_counts()
+        frequent = [t for t in counts.index if t in texts]
+        if frequent:
+            start = frequent[0]
+    return {
+        "name": name,
+        "kind": "category",
+        "levels": texts,
+        "level_count": len(texts),
+        "start": start,
+        "numeric_levels": numeric,
+        "encoded": True,
+    }
 
 
 def _category_field(record: dict, column) -> dict:
@@ -163,13 +229,22 @@ def describe(store: dict, vis_dir: Path | None, file_row: int | None = None) -> 
     if reason:
         return {"available": False, "reason": reason}
     manifest = _manifest(store, vis_dir)
-    table = _training_table(store)
+    table = _training_table(store, manifest)
+    try:
+        from python_scripts.helpers import encoded_categories
+
+        encoded = encoded_categories(store["model"])
+    except Exception as e:
+        logger.info("Categories of the encoder not read: %s", e)
+        encoded = {}
     fields = []
     for record in _recorded_columns(store, manifest):
         name = str(record.get("name"))
         column = table[name] if table is not None and name in table.columns else None
         kind = record.get("kind")
-        if kind == "number":
+        if name in encoded and len(encoded[name]):
+            fields.append(_encoded_field(name, encoded[name], column))
+        elif kind == "number":
             fields.append(_number_field(record, column))
         elif kind == "category":
             fields.append(_category_field(record, column))
@@ -185,18 +260,30 @@ def describe(store: dict, vis_dir: Path | None, file_row: int | None = None) -> 
         "targets": [str(t) for t in targets or []],
         "units": str((store.get("inference_config") or {}).get("units") or ""),
         "inputs": fields,
-        "start_from": "median" if table is not None else "middle",
+        "start_from": _start_from(store, table),
         "table_rows": int(len(table)) if table is not None else 0,
         "first_file_row": 2,
         "last_file_row": int(len(table)) + 1 if table is not None else None,
     }
     if file_row is not None:
-        out["row"] = _row_values(table, fields, targets, file_row)
+        out["row"] = _row_values(table, fields, targets, file_row, out["start_from"] == "middle_table_changed")
     return out
 
 
-def _row_values(table, fields: list[dict], targets, file_row: int) -> dict:
+def _start_from(store: dict, table) -> str:
+    """median: the table of the run. middle: a model from a file. middle_table_changed: another table."""
+    if table is not None:
+        return "median"
+    return "middle" if _own_table(store) is None else "middle_table_changed"
+
+
+def _row_values(table, fields: list[dict], targets, file_row: int, changed: bool = False) -> dict:
     """The feature values of one row of the table of the run, and its measured target."""
+    if table is None and changed:
+        raise WhatIfError(
+            "The table of this session has changed since the run, so the table has no rows of the "
+            "model development file. Run the model again to start from a file row."
+        )
     if table is None:
         raise WhatIfError("The model came from a file, and the file has no rows of the model development data.")
     position = int(file_row) - 2
@@ -218,7 +305,7 @@ def _row_values(table, fields: list[dict], targets, file_row: int) -> dict:
                 blank.append(name)
                 values[name] = field.get("start", "")
             else:
-                values[name] = str(cell)
+                values[name] = _level_text(cell) if field.get("encoded") else str(cell)
     measured = []
     for target in targets or []:
         if target in table.columns:
@@ -256,7 +343,8 @@ def _typed_row(fields: list[dict], values: dict) -> dict:
             if len(text) > MAX_TEXT_VALUE:
                 raise WhatIfError(f"The value of the column '{name}' has more than {MAX_TEXT_VALUE} characters.")
             # A column of an older record has no stated kind. A number is sent as a number.
-            number = _finite(text) if field["kind"] == "unknown" else None
+            # A column of number codes that the run encoded as categories gets its number.
+            number = _finite(text) if field["kind"] == "unknown" or field.get("numeric_levels") else None
             row[name] = number if number is not None else text
     return row
 
@@ -273,7 +361,7 @@ def _outside(fields: list[dict], row: dict) -> list[str]:
         elif field["kind"] == "category":
             levels = field.get("levels") or []
             listed_all = field.get("level_count", len(levels)) <= len(levels)
-            if listed_all and str(value) not in levels:
+            if listed_all and _level_text(value) not in levels:
                 out.append(field["name"])
     return out
 
@@ -425,9 +513,13 @@ def predict_row(store: dict, vis_dir: Path | None, values: dict, curve_column: s
     capped = []
     if get_last_capped_cells() and "capped_columns" in pred.columns:
         capped = [c for c in str(pred["capped_columns"].iloc[0]).split(", ") if c]
+    unseen = []
+    if "unseen_category_columns" in pred.columns:
+        unseen = [c for c in str(pred["unseen_category_columns"].iloc[0]).split(", ") if c]
     out = {
         "outputs": _first_row(_outputs(pred, problem_type)),
-        "outside": _outside(fields, row),
+        "outside": [c for c in _outside(fields, row) if c not in unseen],
+        "unseen_categories": unseen,
         "novel_row": bool(pred["novel_row"].iloc[0]) if "novel_row" in pred.columns else None,
         "capped_columns": capped,
         "notes": notes,

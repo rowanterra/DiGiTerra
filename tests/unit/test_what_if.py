@@ -242,18 +242,6 @@ def test_a_row_far_from_the_training_rows_is_marked_by_the_novelty_detector(clie
     assert answer["novel_row"] is True and len(answer["outside"]) == len(fields["inputs"])
 
 
-def test_a_category_that_the_file_does_not_have_is_marked_or_refused(client):
-    _penguins(client)
-    values = _start(_fields(client))
-    values["island"] = "Elephant"
-    r = client.post("/what-if", json={"values": values})
-    assert r.status_code in (200, 400), r.get_json()
-    if r.status_code == 200:
-        assert "island" in r.get_json()["outside"]
-    else:
-        assert "category" in r.get_json()["error"]
-
-
 def test_the_curve_has_the_prediction_of_each_value_of_one_column(client):
     _diabetes(client, "RF")
     fields = _fields(client)
@@ -416,3 +404,116 @@ def test_a_model_from_a_file_starts_at_the_middle_of_each_range_and_has_no_file_
     assert answer["curve"]["x"]
     r = client.get("/what-if?row=5")
     assert r.status_code == 400 and "came from a file" in r.get_json()["error"]
+
+
+# --- Audit of 2026-12-24: the table of a later upload, and a category the model never saw ---
+
+
+def _through_the_routes(client, frame, features, target, name="a.csv", **extra):
+    """Upload and train through the routes, as the page does. Returns the session's client."""
+    from tests.unit.test_past_values import _train as train_by_route
+    from tests.unit.test_past_values import _upload
+
+    client.set_cookie("digiterra_session", uuid.uuid4().hex)
+    assert _upload(client, frame, name).status_code == 200
+    train_by_route(client, list(frame.columns), features, target, **extra)
+    return client
+
+
+def _two_columns(seed=0, n=200):
+    rng = np.random.default_rng(seed)
+    frame = pd.DataFrame({"x": rng.normal(20, 4, n).round(3), "v": rng.normal(size=n).round(3)})
+    frame["y"] = (2 * frame["x"] + frame["v"]).round(3)
+    return frame
+
+
+def test_a_table_uploaded_after_the_run_is_not_read_as_the_model_development_file(client):
+    from tests.unit.test_past_values import _upload
+
+    first = _two_columns()
+    _through_the_routes(client, first, ["x", "v"], "y")
+    before = _fields(client)
+    assert before["start_from"] == "median" and before["table_rows"] == len(first)
+    assert before["inputs"][0]["start"] == pytest.approx(first["x"].median())
+
+    later = first.copy()
+    later["x"] = later["x"] * 1000 + 5
+    later["y"] = -1.0
+    assert _upload(client, later, "b.csv").status_code == 200
+
+    fields = _fields(client)
+    assert fields["available"]
+    assert fields["start_from"] == "middle_table_changed" and fields["table_rows"] == 0
+    x = fields["inputs"][0]
+    assert x["min"] == pytest.approx(first["x"].min()) and x["max"] == pytest.approx(first["x"].max())
+    assert x["start"] == pytest.approx((x["min"] + x["max"]) / 2)
+    r = client.get("/what-if?row=5")
+    assert r.status_code == 400 and "changed since the run" in r.get_json()["error"]
+    assert _ask(client, _start(fields))["outside"] == []
+
+
+def test_a_table_that_lost_a_feature_column_after_the_run_gives_no_medians(client):
+    sid = _diabetes(client, key="diabetes-lost-column")
+    store = get_session_storage(sid)
+    kept = store["data"]
+    try:
+        store["data"] = kept.drop(columns=[kept.columns[3]])
+        fields = _fields(client)
+        assert fields["start_from"] == "middle_table_changed" and fields["table_rows"] == 0
+        for field in fields["inputs"]:
+            assert field["start"] == pytest.approx((field["min"] + field["max"]) / 2)
+    finally:
+        store["data"] = kept
+    assert _fields(client)["start_from"] == "median"
+
+
+def _zones(n=300):
+    rng = np.random.default_rng(0)
+    frame = pd.DataFrame({"zone": rng.choice([1, 2, 5], n), "v": rng.normal(size=n).round(3)})
+    frame["y"] = (frame["v"] + frame["zone"] * 3).round(3)
+    return frame
+
+
+def test_a_number_column_encoded_as_categories_is_a_list_and_an_unseen_code_gets_a_warning(client):
+    frame = _zones()
+    _through_the_routes(client, frame, ["zone", "v"], "y", useTransformer="Yes", transformerCols=[0])
+    fields = _fields(client)
+    zone = next(f for f in fields["inputs"] if f["name"] == "zone")
+    assert zone["kind"] == "category" and zone["levels"] == ["1", "2", "5"]
+    assert zone["start"] == str(frame["zone"].mode().iloc[0])
+
+    seen = _ask(client, {"zone": "2", "v": 0})
+    assert seen["unseen_categories"] == [] and seen["outside"] == []
+    rows = _file_prediction(client, {"zone": 2, "v": 0})
+    assert seen["outputs"][0]["value"] == pytest.approx(rows["Predicted_y"].iloc[0], rel=1e-12)
+    for code in (3, 4, 1.5):
+        answer = _ask(client, {"zone": code, "v": 0})
+        assert answer["unseen_categories"] == ["zone"], code
+        assert answer["outside"] == []
+
+
+def test_a_prediction_file_with_an_unseen_category_gets_a_note_and_a_column(client):
+    _through_the_routes(client, _zones(), ["zone", "v"], "y", useTransformer="Yes", transformerCols=[0])
+    new = pd.DataFrame({"zone": [1, 3, 5, 4], "v": [0, 0, 0, 0]})
+    r = client.post("/predict", data={"predictFile": (io.BytesIO(new.to_csv(index=False).encode()), "n.csv")})
+    assert r.status_code == 200, r.get_json()
+    body = r.get_json()
+    notes = " ".join(body["prediction_notes"])
+    assert "2 rows have a category that the training rows do not have" in notes and "zone" in notes
+    rows = pd.read_csv(io.BytesIO(client.get(f"/download/{body['results_file']}").data))
+    assert rows["unseen_category_columns"].fillna("").tolist() == ["", "zone", "", "zone"]
+
+    known = pd.DataFrame({"zone": [1, 2, 5], "v": [0, 0, 0]})
+    r = client.post("/predict", data={"predictFile": (io.BytesIO(known.to_csv(index=False).encode()), "k.csv")})
+    body = r.get_json()
+    assert not any("category" in note for note in body["prediction_notes"])
+    rows = pd.read_csv(io.BytesIO(client.get(f"/download/{body['results_file']}").data))
+    assert "unseen_category_columns" not in rows.columns
+
+
+def test_a_text_category_that_the_training_rows_do_not_have_gets_the_warning(client):
+    _penguins(client)
+    values = _start(_fields(client))
+    values["island"] = "Elephant"
+    answer = _ask(client, values)
+    assert answer["unseen_categories"] == ["island"] and "island" not in answer["outside"]

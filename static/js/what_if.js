@@ -239,6 +239,9 @@ function whatIfChart(options) {
         if ((data.outside || []).length) {
             cautions.push(`Outside the range of the model development file: ${data.outside.join(', ')}. The model has no rows there, and the prediction is an extrapolation.`);
         }
+        if ((data.unseen_categories || []).length) {
+            cautions.push(`The training rows have no such category in: ${data.unseen_categories.join(', ')}. The model reads the value as none of its categories.`);
+        }
         if (data.novel_row) cautions.push('The novelty detector marks this row as unlike the training rows.');
         if ((data.capped_columns || []).length) {
             cautions.push(`Outlier capping of the training run limited the value of: ${data.capped_columns.join(', ')}. The model reads the limit, not the typed value.`);
@@ -464,9 +467,12 @@ function whatIfChart(options) {
             return;
         }
         const start = whatIfElement('div', 'what-if-start');
-        start.appendChild(whatIfElement('p', 'field-note', fields.start_from === 'median'
-            ? 'Each number column starts at the median of the column in the model development file, and each category column at its most frequent category.'
-            : 'Each number column starts at the middle of its range in the run record. The model file has no rows of the model development data.'));
+        const startTexts = {
+            median: 'Each number column starts at the median of the column in the model development file, and each category column at its most frequent category.',
+            middle: 'Each number column starts at the middle of its range in the run record. The model file has no rows of the model development data.',
+            middle_table_changed: 'Each number column starts at the middle of its range in the run record. The table of this session has changed since the run, so its rows are not read here.',
+        };
+        start.appendChild(whatIfElement('p', 'field-note', startTexts[fields.start_from] || startTexts.middle));
         const actions = whatIfElement('div', 'what-if-actions');
         const reset = whatIfElement('button', 'export-button', 'Reset to the Start Values');
         reset.type = 'button';

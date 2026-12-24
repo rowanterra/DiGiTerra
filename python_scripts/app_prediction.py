@@ -295,6 +295,17 @@ def _run_predict(
         if pred_path.exists():
             try:
                 pred_df = pd.read_csv(pred_path)
+                if "unseen_category_columns" in pred_df.columns:
+                    unseen = pred_df["unseen_category_columns"].fillna("").astype(str)
+                    count = int(unseen.str.len().gt(0).sum())
+                    names = sorted({n for cell in unseen for n in cell.split(", ") if n})
+                    if count:
+                        unseen_note = (
+                            f"{count} {'row has' if count == 1 else 'rows have'} a category that the training rows "
+                            f"do not have, in: {', '.join(names)}. The model reads such a value as none of its "
+                            "categories. The column unseen_category_columns of the file names the columns of each row."
+                        )
+                        prediction_notes.append(unseen_note)
                 # How many of these predictions rest on data the model has seen.
                 if "novel_row" in pred_df.columns:
                     out_of_range = pred_df.get("out_of_range_columns")

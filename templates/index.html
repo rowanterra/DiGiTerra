@@ -203,6 +203,7 @@
                         <li><code>novelty_score</code> and <code>novel_row</code>: an IsolationForest score from the training rows. A higher score means a row more like the training rows. A row is novel below the first percentile of the training scores. That threshold is fixed at training.</li>
                         <li><code>out_of_range_columns</code>: numeric columns with a value outside the training range. The cell is empty when no column is outside.</li>
                         <li><code>capped_columns</code> (runs with outlier capping): feature columns that the capping limited in that row.</li>
+                        <li><code>unseen_category_columns</code> (runs with a column encoded as categories): columns whose value in that row is a category that the training rows do not have. The model reads such a value as none of its categories. The column is written when one row has such a value.</li>
                         <li><code>lower_90</code> and <code>upper_90</code> (regression): a 90 percent split conformal interval. The 90 percent coverage assumes that new rows are exchangeable with the calibration rows. A novelty score cannot verify that assumption.</li>
                         <li>One <code>probability_</code> column per class, for example <code>probability_Adelie</code>, and <code>max_probability</code> (classification), when the estimator computes probabilities.</li>
                     </ul>
@@ -6266,7 +6267,7 @@
     <script src="{{ static_root }}/js/narrative.js?v=5"></script>
     <script src="{{ static_root }}/js/inference.js?v=6"></script>
     <script src="{{ static_root }}/js/run_code.js?v=2"></script>
-    <script src="{{ static_root }}/js/what_if.js?v=1"></script>
+    <script src="{{ static_root }}/js/what_if.js?v=2"></script>
     <script src="{{ static_root }}/js/system_check.js?v=1"></script>
     <script src="{{ static_root }}/js/app.js?v=5"></script>
     {% endif %}

@@ -33,8 +33,8 @@ The handlers in `core/errors.py` produce this shape for `ApiError`, `RequestEnti
 | `POST /trust-sender` (form: `bundle`, `name`) | `{ "summary", "other_allowed" }`, with `summary.sender.state` equal to `trusted` | `{ "error": "..." }` |
 | `GET /trusted-senders` | `{ "senders": [{ "code", "name", "added" }] }` | none |
 | `POST /forget-sender` (JSON: `code`) | `{ "removed": true }` | `{ "error": "..." }` |
-| `GET /what-if` (optional `?row=N`, a file row of the table of the run) | `{ "available", "model", "problem_type", "targets", "units", "inputs": [{ "name", "kind", "min", "max", "slider_min", "slider_max", "step", "start", "integer" }], "start_from", "table_rows", "row" }`, or `{ "available": false, "reason" }` | `{ "error": "..." }` |
-| `POST /what-if` (JSON: `values`, optional `curve`) | `{ "outputs": [{ "name", "column", "value", "lower", "upper", "probabilities" }], "outside", "novel_row", "capped_columns", "notes", "problem_type", "curve" }`. No file is written. | `{ "error": "..." }` |
+| `GET /what-if` (optional `?row=N`, a file row of the table of the run) | `{ "available", "model", "problem_type", "targets", "units", "inputs": [{ "name", "kind", "min", "max", "slider_min", "slider_max", "step", "start", "integer" }], "start_from" (`median`, `middle`, or `middle_table_changed`), "table_rows", "row" }`, or `{ "available": false, "reason" }` | `{ "error": "..." }` |
+| `POST /what-if` (JSON: `values`, optional `curve`) | `{ "outputs": [{ "name", "column", "value", "lower", "upper", "probabilities" }], "outside", "unseen_categories", "novel_row", "capped_columns", "notes", "problem_type", "curve" }`. No file is written. | `{ "error": "..." }` |
 | `GET /model-template.csv` | CSV with the feature names as the header row | `{ "error": "..." }` |
 
 The request and response fields are defined in the handlers under `routes/` (`upload.py`, `join.py`, `preprocess.py`, `modeling.py`, `prediction.py`).

@@ -1116,6 +1116,51 @@ def _model_for_inference_attrs(model):
     return model
 
 
+def _category_encoder(model_for_attrs):
+    """(encoder, columns, group step) of the one-hot step of the run, or None."""
+    preprocessor = getattr(model_for_attrs, "_digiterra_preprocessor", None)
+    steps = getattr(preprocessor, "named_steps", None) or {}
+    columns_step = steps.get("columns")
+    for name, encoder, columns in getattr(columns_step, "transformers_", None) or []:
+        if name == "cat" and hasattr(encoder, "categories_"):
+            return encoder, [str(c) for c in columns], steps.get("group_map")
+    return None
+
+
+def encoded_categories(model) -> dict:
+    """{feature column: categories of the training rows} for the columns the run encoded as categories."""
+    found = _category_encoder(_model_for_inference_attrs(model))
+    if found is None:
+        return {}
+    encoder, columns, _group = found
+    return {column: list(levels) for column, levels in zip(columns, encoder.categories_, strict=False)}
+
+
+def unseen_category_columns(model, X_new_raw) -> list[str] | None:
+    """Per row, the encoded columns whose value is a category that the training rows do not have.
+
+    The encoder writes 0 in every indicator column of such a value, so the model reads
+    the row as a row with none of the categories. The encoder of the run decides what
+    is a known category. Returns None when the run encoded no column.
+    """
+    found = _category_encoder(_model_for_inference_attrs(model))
+    if found is None or not len(X_new_raw):
+        return None
+    encoder, columns, group = found
+    if any(c not in X_new_raw.columns for c in columns):
+        return None
+    frame = group.transform(X_new_raw) if group is not None else X_new_raw
+    indicators = np.asarray(encoder.transform(frame[columns]))
+    names = [[] for _ in range(len(frame))]
+    start = 0
+    for column, levels in zip(columns, encoder.categories_, strict=False):
+        block = indicators[:, start : start + len(levels)]
+        start += len(levels)
+        for row in np.flatnonzero(block.sum(axis=1) == 0):
+            names[row].append(column)
+    return [", ".join(n) for n in names]
+
+
 def no_predict_step_message(model) -> str | None:
     """The refusal for a cluster model that cannot assign new rows, or None."""
     if hasattr(model, "predict") and callable(getattr(model, "predict", None)):
@@ -1165,7 +1210,12 @@ def prediction(
     transformed_feature_names = getattr(model_for_attrs, "_digiterra_feature_names", None)
     model_feature_order = getattr(model_for_attrs, "_digiterra_model_features", None)
 
+    unseen_names = None
     if preprocessor is not None:
+        try:
+            unseen_names = unseen_category_columns(best_model, X_new_raw)
+        except Exception as e:
+            logger.warning("Categories of the new rows not compared with the training rows: %s", e)
         X_transformed = preprocessor.transform(X_new_raw)
         X_new = pd.DataFrame(X_transformed, index=X_new_raw.index)
         if transformed_feature_names and len(transformed_feature_names) == X_new.shape[1]:
@@ -1365,6 +1415,11 @@ def prediction(
     # A run with outlier capping names the limited feature columns of each row.
     if capped_names is not None and len(capped_names) == len(df_clean):
         df_clean["capped_columns"] = capped_names
+
+    # A run that encoded a column as categories names, per row, the columns whose
+    # value the training rows do not have. The column is written when one row has one.
+    if unseen_names is not None and any(unseen_names) and len(unseen_names) == len(df_clean):
+        df_clean["unseen_category_columns"] = unseen_names
 
     if not save:
         return df_clean
