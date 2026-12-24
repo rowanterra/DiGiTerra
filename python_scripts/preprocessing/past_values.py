@@ -33,7 +33,7 @@ from dataclasses import asdict, dataclass, field
 import numpy as np
 import pandas as pd
 
-from python_scripts.preprocessing.dates import compact_dates, read_dates
+from python_scripts.preprocessing.dates import FORMS, compact_dates, number_dates, read_dates
 
 STORE_KEY = "past_values"
 MAX_STEPS = 10_000
@@ -59,8 +59,13 @@ class PastValuesSpec:
     site_column: str | None = None
     step: float | None = None
     time_kind: str | None = None
+    # "day_first" or "month_first" when the time column has dates such as 31/01/2024.
+    # A later table (the prediction file) is read in the same order.
+    date_order: str | None = None
 
     def __post_init__(self):
+        if not isinstance(self.date_order, str) or self.date_order not in ("day_first", "month_first"):
+            self.date_order = None
         self.time_column = str(self.time_column or "").strip()
         self.site_column = str(self.site_column).strip() if self.site_column not in (None, "") else None
         self.columns = [str(c) for c in (self.columns or [])]
@@ -103,7 +108,7 @@ class PastValuesSpec:
 
     @classmethod
     def from_dict(cls, value: dict) -> PastValuesSpec:
-        keys = ("time_column", "columns", "lags", "windows", "site_column", "step", "time_kind")
+        keys = ("time_column", "columns", "lags", "windows", "site_column", "step", "time_kind", "date_order")
         return cls(**{k: value.get(k) for k in keys if k in value})
 
 
@@ -130,7 +135,7 @@ def parse_steps(text, label: str) -> list[int]:
     return [_whole_steps(item, label) for item in items]
 
 
-def time_keys(values: pd.Series, column: str) -> tuple[np.ndarray, str]:
+def time_keys(values: pd.Series, column: str, order: str | None = None) -> tuple[np.ndarray, str]:
     """The times of a column as float64, and "number" or "datetime".
 
     A date column gives seconds since 1970 in UTC. A column of numbers is used as it is.
@@ -156,12 +161,12 @@ def time_keys(values: pd.Series, column: str) -> tuple[np.ndarray, str]:
         if as_number.notna().all():
             return as_number.to_numpy(dtype=float), "number"
     # The cells of the column settle together which number of 03/04/2024 is the day.
-    as_time, _note = read_dates(values, column)
+    as_time = read_dates(values, column, order)[0]
     if as_time.isna().any():
         sample = values[as_time.isna()].iloc[0]
         raise ValueError(
-            f"The time column '{column}' has values such as '{sample}'. "
-            "These values read neither as a date nor as a number, so DiGiTerra cannot order the rows in time."
+            f"The time column '{column}' has values such as '{sample}', which DiGiTerra does not read as a date "
+            f"or as a number. Write the dates as {FORMS}."
         )
     seconds = as_time.astype("datetime64[ns, UTC]").astype("int64").to_numpy() / 1e9
     return seconds, "datetime"
@@ -253,13 +258,22 @@ def parse_time_step(value) -> tuple[float | None, bool]:
     )
 
 
-def date_order_note(values: pd.Series, column: str) -> str:
-    """The note of read_dates for a column of date text, or "" for numbers and settled dates."""
+def date_order(values: pd.Series, column: str, order: str | None = None) -> tuple[str, str | None]:
+    """The note and the order of day and month of a column of date text (see dates.read_dates).
+
+    Numbers and settled dates give ("", None). order is the order of an earlier table.
+    """
     if pd.api.types.is_numeric_dtype(values) or pd.api.types.is_datetime64_any_dtype(values):
-        return ""
+        return "", None
     if pd.to_numeric(values, errors="coerce").notna().all():
-        return ""
-    return read_dates(values, column)[1]
+        return "", None
+    _read, note, used = read_dates(values, column, order)
+    return note, used
+
+
+def date_order_note(values: pd.Series, column: str) -> str:
+    """The note of date_order alone."""
+    return date_order(values, column)[0]
 
 
 def _site_labels(df: pd.DataFrame, spec: PastValuesSpec) -> np.ndarray:
@@ -365,8 +379,9 @@ def add_past_values(df: pd.DataFrame, spec: PastValuesSpec, stop_when_empty: boo
             raise ValueError(f"The table has no column '{name}'.")
     typed_step = spec.step is not None
     zone_note = check_time_zones(df[spec.time_column], spec.time_column)
-    zone_note += date_order_note(df[spec.time_column], spec.time_column)
-    keys, kind = time_keys(df[spec.time_column], spec.time_column)
+    order_note, day_month = date_order(df[spec.time_column], spec.time_column, spec.date_order)
+    zone_note += order_note + number_dates(df[spec.time_column], spec.time_column)
+    keys, kind = time_keys(df[spec.time_column], spec.time_column, day_month)
     if spec.time_kind and spec.time_kind != kind:
         was = "dates" if spec.time_kind == "datetime" else "numbers"
         raise ValueError(
@@ -442,6 +457,7 @@ def add_past_values(df: pd.DataFrame, spec: PastValuesSpec, stop_when_empty: boo
     complete = added.notna().all(axis=1)
     spec.step = float(step)
     spec.time_kind = kind
+    spec.date_order = day_month
     target_lags = {column: lag_name(column, horizon, step, kind) for column in spec.columns}
     summary = {
         "spec": spec.to_dict(),
@@ -507,7 +523,7 @@ def add_next_rows(df: pd.DataFrame, spec: PastValuesSpec) -> tuple[pd.DataFrame,
     the rows have the past values of the newest readings, so the model gives a
     prediction for a time the file does not have yet. Returns the frame and the row count.
     """
-    keys, kind = time_keys(df[spec.time_column], spec.time_column)
+    keys, kind = time_keys(df[spec.time_column], spec.time_column, spec.date_order)
     if spec.step is None:
         raise ValueError("The time between readings is not recorded.")
     sites = _site_labels(df, spec)
@@ -620,7 +636,8 @@ def prepare_prediction_table(data: pd.DataFrame, config: dict, features: list[st
     added = 0
     if all(f in known_ahead for f in features):
         data, added = add_next_rows(data, spec)
-    data, _summary = add_past_values(data, spec)
+    stated = spec.date_order
+    data, summary = add_past_values(data, spec)
     has_history = data[used].notna().all(axis=1)
     removed = int((~has_history).sum())
     if removed == len(data):
@@ -639,6 +656,11 @@ def prepare_prediction_table(data: pd.DataFrame, config: dict, features: list[st
     if removed:
         rows = "1 row has" if removed == 1 else f"{removed:,} rows have"
         parts.append(f"{rows} no prediction, because an earlier reading is not in the file.")
+    if stated and summary["spec"].get("date_order"):
+        words = "day first" if stated == "day_first" else "month first"
+        parts.append(f"The dates of column '{spec.time_column}' were read with the {words}, as in the training table.")
+    elif summary.get("time_zone_note"):
+        parts.append(summary["time_zone_note"])
     return data, " ".join(parts)
 
 

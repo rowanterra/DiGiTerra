@@ -170,7 +170,7 @@ def test_requests_that_cannot_be_used_are_refused_with_a_reason():
         PastValuesSpec("time", ["time"], [1])
     with pytest.raises(ValueError, match="not numbers"):
         add_past_values(frame.assign(word="high"), PastValuesSpec("time", ["word"], [1], site_column="site"))
-    with pytest.raises(ValueError, match="neither as a date nor as a number"):
+    with pytest.raises(ValueError, match="does not read as a date"):
         add_past_values(frame.assign(time="soon"), PastValuesSpec("time", ["x"], [1], site_column="site"))
     with pytest.raises(ValueError, match="blank cells"):
         add_past_values(frame.assign(time=[None, *frame["time"][1:]]), PastValuesSpec("time", ["x"], [1]))
@@ -646,7 +646,7 @@ def test_dates_that_do_not_settle_the_order_are_read_one_way_and_the_note_says_s
 
     # The first of each month, written 01/02/2024. Nothing shows which number is the day.
     months = pd.Series(["01/01/2024", "01/02/2024", "01/03/2024", "01/04/2024"])
-    read, note = read_dates(months, "date")
+    read, note, _order = read_dates(months, "date")
     assert list(read.dt.strftime("%Y-%m-%d")) == ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"]
     assert "'01/01/2024', can be read with the day first or with the month first" in note
     assert "read them as month, day, year" in note
@@ -655,14 +655,14 @@ def test_dates_that_do_not_settle_the_order_are_read_one_way_and_the_note_says_s
     )
     assert "read them as month, day, year" in summary["note"]
     # A dot is the day-first way of writing, and the note still states the reading.
-    read, note = read_dates(pd.Series(["01.02.2024", "01.03.2024"]), "date")
+    read, note, _order = read_dates(pd.Series(["01.02.2024", "01.03.2024"]), "date")
     assert list(read.dt.strftime("%Y-%m-%d")) == ["2024-02-01", "2024-03-01"] and "day, month, year" in note
     # Year-first dates need no note, and a month-first column is read month first.
     assert read_dates(pd.Series(["2024-02-01", "2024-03-01T06:00:00Z"]), "date")[1] == ""
-    read, note = read_dates(pd.Series(["01/31/2024", "02/01/2024"]), "date")
+    read, note, _order = read_dates(pd.Series(["01/31/2024", "02/01/2024"]), "date")
     assert list(read.dt.strftime("%Y-%m-%d")) == ["2024-01-31", "2024-02-01"] and note == ""
     # A year-first cell beside day-first cells keeps its one reading.
-    read, _ = read_dates(pd.Series(["30/01/2024", "31/01/2024", "2024-02-01"]), "date")
+    read, _, _order = read_dates(pd.Series(["30/01/2024", "31/01/2024", "2024-02-01"]), "date")
     assert list(read.dt.strftime("%Y-%m-%d")) == ["2024-01-30", "2024-01-31", "2024-02-01"]
     with pytest.raises(ValueError) as stop:
         read_dates(pd.Series(["31/01/2024", "01/31/2024"]), "date")
@@ -771,3 +771,145 @@ def test_a_request_that_leaves_no_complete_row_stops(client):
     r = client.post("/past-values", json={**PAST, "timeStep": "-1"})
     assert r.status_code == 400 and "above 0" in r.get_json()["error"]
     assert client.post("/past-values", json=PAST).status_code == 200
+
+
+# --- The order of day and month stays with the model; a form that is not known stops ---
+
+
+def _day_first_series(days=120):
+    dates = pd.date_range("2024-01-01", periods=days)
+    rng = np.random.default_rng(3)
+    y = np.cumsum(rng.normal(size=days))
+    return pd.DataFrame({"date": dates.strftime("%d/%m/%Y"), "y": y})
+
+
+def test_a_prediction_file_is_read_in_the_date_order_of_the_training_table(client):
+    frame = _day_first_series()
+    assert _upload(client, frame).status_code == 200
+    body = client.post(
+        "/past-values", json={"timeColumn": "date", "columns": ["y"], "stepsBack": "1", "meanOver": ""}
+    ).get_json()
+    assert body["past_values"]["spec"]["date_order"] == "day_first"
+    columns = body["columns"]
+    _train(client, columns, [columns[-1]], "y", splitMethod="time", splitColumn="date")
+    # 1 to 10 February 2025, day first. No cell of this file has a day above 12.
+    new = pd.DataFrame(
+        {"date": pd.date_range("2025-02-01", periods=10).strftime("%d/%m/%Y"), "y": np.arange(10) * 10.0}
+    )
+    r = client.post(
+        "/predict",
+        data={"predictFile": (io.BytesIO(new.to_csv(index=False).encode()), "new.csv")},
+        content_type="multipart/form-data",
+    )
+    out = r.get_json()
+    assert r.status_code == 200, out
+    assert "read with the day first, as in the training table" in out["past_values_note"]
+    name = out["results"].rsplit("/", 1)[-1].split("?")[0]
+    scored = pd.read_csv(io.BytesIO(client.get(f"/download/{name}").data))
+    assert len(scored) == 10
+    assert str(scored["date"].iloc[-1]).startswith("2025-02-11")
+    assert scored[columns[-1]].tolist() == [float(v) for v in range(0, 100, 10)]
+    # A file in the other order states so and stops.
+    other = new.assign(date=pd.date_range("2025-02-13", periods=10).strftime("%m/%d/%Y"))
+    r = client.post(
+        "/predict",
+        data={"predictFile": (io.BytesIO(other.to_csv(index=False).encode()), "new.csv")},
+        content_type="multipart/form-data",
+    )
+    assert r.status_code == 400
+    assert "trained on dates with the day first" in r.get_json()["error"]
+
+
+def test_the_date_order_is_in_the_settings_a_model_file_keeps():
+    from python_scripts.preprocessing.past_values import prepare_prediction_table
+
+    frame = _day_first_series()
+    spec = PastValuesSpec(time_column="date", columns=["y"], lags=[1])
+    _made, summary = add_past_values(frame, spec)
+    assert summary["spec"]["date_order"] == "day_first"
+    config = {"spec": dict(summary["spec"]), "new_columns": summary["new_columns"]}
+    again = PastValuesSpec.from_dict(config["spec"])
+    assert again.date_order == "day_first"
+    new = pd.DataFrame(
+        {"date": pd.date_range("2025-02-01", periods=10).strftime("%d/%m/%Y"), "y": np.arange(10) * 10.0}
+    )
+    table, note = prepare_prediction_table(new, config, summary["new_columns"])
+    assert str(table["date"].iloc[-1]).startswith("2025-02-11")
+    assert table[summary["new_columns"][0]].iloc[-1] == 90.0
+    assert "day first" in note
+    # A model from before this setting reads the file by its own cells and says how it read them.
+    config["spec"].pop("date_order")
+    _table, note = prepare_prediction_table(new, config, summary["new_columns"])
+    assert "can be read with the day first or with the month first" in note
+
+
+def test_the_time_split_keeps_the_date_order_of_the_whole_table():
+    from python_scripts.preprocessing.past_values import date_order
+    from python_scripts.preprocessing.splitting import SplitPlan, _split_indices
+
+    frame = _day_first_series(60)
+    plan = SplitPlan(method="time", column="date")
+    plan.date_order = date_order(frame["date"], "date")[1]
+    assert plan.date_order == "day_first"
+    # The rows of the run have days 1 to 12 alone, as after rows with blanks are removed.
+    kept = frame[pd.to_datetime(frame["date"], format="%d/%m/%Y").dt.day <= 12].reset_index(drop=True)
+    _train_index, test_index = _split_indices(kept[["y"]], 0.25, 1, plan=plan, source=kept)
+    assert sorted(test_index) == list(range(len(kept) - 6, len(kept)))
+    assert "day first or" not in plan.note
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        "14:00 31/01/2024",
+        "Wed 31/01/2024",
+        "Wed, 31.01.2024",
+        "31 01 2024",
+        "31 / 01 / 2024",
+        "31/01-2024",
+        "31 Jan 2024",
+        "January 31, 2024 14:00",
+        "31/01/2024 2:00 PM",
+        "2024-01-31T14:00:00Z",
+    ],
+)
+def test_each_date_form_is_read_in_one_way(cell):
+    from python_scripts.preprocessing.dates import read_dates
+
+    # A second cell that pandas reads month first when it reads one cell at a time.
+    other = cell.replace("31", "05").replace("Jan", "Feb").replace("/01", "/02").replace(".01", ".02")
+    other = other.replace(" 01 ", " 02 ").replace("-01-", "-02-")
+    read = read_dates(pd.Series([cell, other]), "date")[0]
+    assert read.iloc[0].strftime("%Y-%m-%d") == "2024-01-31"
+    assert read.iloc[1].strftime("%Y-%m-%d") == "2024-02-05"
+
+
+@pytest.mark.parametrize("cell", ["31|01|2024", "day 31 of 2024", "2024 week 5", "31/01", "Q1 2024", "2024-13-45"])
+def test_a_date_form_that_is_not_known_stops(cell):
+    from python_scripts.preprocessing.splitting import SplitPlan, _split_indices
+
+    frame = pd.DataFrame({"date": ["2024-01-01", "2024-01-02", cell, "2024-01-04"], "y": [1.0, 2.0, 3.0, 4.0]})
+    with pytest.raises(ValueError, match="does not read as a date"):
+        time_keys(frame["date"], "date")
+    with pytest.raises(ValueError, match="does not read as a date"):
+        _split_indices(frame[["y"]], 0.25, 1, plan=SplitPlan(method="time", column="date"), source=frame)
+
+
+def test_two_digit_years_and_numbers_that_look_like_dates():
+    from python_scripts.preprocessing.dates import number_dates, read_dates
+
+    # 31/01/24: the last number is one year, the first changes.
+    days = pd.Series(pd.date_range("2024-01-01", periods=60).strftime("%d/%m/%y"))
+    read, _note, order = read_dates(days, "date")
+    assert order == "day_first" and read.iloc[30].strftime("%Y-%m-%d") == "2024-01-31"
+    # 24/01/31: the last number changes each day and the first does not.
+    with pytest.raises(ValueError, match="cannot tell which number is the year"):
+        read_dates(pd.Series(pd.date_range("2024-01-01", periods=60).strftime("%y/%m/%d")), "date")
+    # 31012024 does not follow the order of the dates.
+    with pytest.raises(ValueError, match="look like dates with the year last"):
+        number_dates(pd.Series(pd.date_range("2024-01-01", periods=60).strftime("%d%m%Y")).astype(int), "date")
+    assert "look like dates without separators" in number_dates(pd.Series([240130, 240131, 240201]), "date")
+    assert "look like dates without separators" in number_dates(pd.Series([202401, 202402, 202403]), "date")
+    assert number_dates(pd.Series([1, 2, 3, 4]), "t") == ""
+    assert number_dates(pd.Series([20240130, 20240131, 20240201]), "t") == ""
+    assert number_dates(pd.Series([100000, 100500, 101000, 101500]), "t") == ""

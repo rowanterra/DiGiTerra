@@ -6,16 +6,42 @@ so the order of the rows in time is wrong. Here the cells of a column settle the
 together: a first number above 12 is a day, and a second number above 12 is a day.
 When no cell settles the order, the order is month first for / and -, and day first
 for a dot, and the note that read_dates returns says so.
+
+Only the forms below are read. A cell of another form is not a date here (NaT), so the
+caller stops with a message. No cell is given to a reader that guesses.
+
+- Year first: 2024-01-31, 2024/01/31, 2024.01.31.
+- Three numbers with the year last: 31/01/2024, 31.01.24, 1-31-2024, 31 01 2024.
+- A year and a month: 2024-01, read as the first day of the month.
+- A month name: 31 Jan 2024, 31-Jan-2024, January 31, 2024.
+- Each with a time of day after it (14:00, 14:00:05.5, 2:00 PM) and an offset (Z, +05:30),
+  or with the time of day or a weekday name before it.
 """
 
 from __future__ import annotations
 
+import re
 import warnings
 
 import pandas as pd
 
-# 31/01/2024, 31.01.24, 1-31-2024, each with an optional time of day after it.
-_SHORT_DATE = r"^(\d{1,2})([/.\-])(\d{1,2})\2(\d{4}|\d{2})(?!\d)(.*)$"
+DAY_FIRST = "day_first"
+MONTH_FIRST = "month_first"
+ORDERS = (DAY_FIRST, MONTH_FIRST)
+
+_TIME = r"\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:\s*[AaPp]\.?[Mm]\.?)?"
+_ZONE = r"(?:Z|z|UTC|GMT|[+-]\d{2}(?::?\d{2})?)"
+_REST = rf"(?:[Tt\s,]*{_TIME}\s*{_ZONE}?)?"
+_WEEKDAY = r"^(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)[a-z]*\.?,?\s+"
+_LEADING_TIME = rf"^({_TIME})[\s,]+(\S.*)$"
+_MONTHS = "jan feb mar apr may jun jul aug sep sept oct nov dec".split()
+_MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sept|sep|oct|nov|dec)[a-z]*\.?"
+_SEP = r"\s*[/.\-]\s*|\s+"
+_YEAR_FIRST = rf"^(\d{{4}})\s*([/.\-])\s*(\d{{1,2}})\s*\2\s*(\d{{1,2}})(?!\d)({_REST})$"
+_YEAR_MONTH = r"^(\d{4})[/\-](\d{1,2})$"
+_SHORT_DATE = rf"^(\d{{1,2}})({_SEP})(\d{{1,2}})(?:{_SEP})(\d{{4}}|\d{{2}})(?!\d)({_REST})$"
+_DAY_NAME = rf"^(\d{{1,2}})(?:st|nd|rd|th)?[\s\-/.]*{_MONTH}[\s\-/.,]*(\d{{4}})(?!\d)({_REST})$"
+_NAME_DAY = rf"^{_MONTH}[\s\-/.]*(\d{{1,2}})(?:st|nd|rd|th)?[\s,]+(\d{{4}})(?!\d)({_REST})$"
 
 
 def _full_year(text: pd.Series) -> pd.Series:
@@ -24,56 +50,106 @@ def _full_year(text: pd.Series) -> pd.Series:
     return number.where(text.str.len() == 4, number + 2000 - 100 * (number >= 69)).astype(str).str.zfill(4)
 
 
-def read_dates(values: pd.Series, column: str) -> tuple[pd.Series, str]:
-    """The dates of a column as UTC timestamps (NaT for a cell that is not a date), and a note.
-
-    The note is empty unless the column has dates such as 03/04/2024 and no cell settles
-    which number is the day. A column whose cells show both orders raises ValueError.
-    """
-    if pd.api.types.is_datetime64_any_dtype(values):
-        return pd.to_datetime(values, utc=True), ""
-    text = values.astype("string").str.strip()
-    parts = text.str.extract(_SHORT_DATE)
-    short = parts[0].notna()
-    out = pd.Series(pd.NaT, index=values.index, dtype="datetime64[ns, UTC]")
-    note = ""
+def _stamp(year: pd.Series, month: pd.Series, day: pd.Series, rest: pd.Series) -> pd.Series:
+    """UTC timestamps from the parts of a date. The text is year first, which has one reading."""
+    rest = rest.fillna("").str.replace(r"^[Tt\s,]+", " ", regex=True).str.replace(",", ".", regex=False)
+    rest = rest.str.replace(r"\s*(?:UTC|GMT)$", "Z", regex=True)
+    day = pd.Series(day, index=year.index) if not isinstance(day, pd.Series) else day
+    text = year.astype(str).str.zfill(4) + "-" + month.astype(str).str.zfill(2) + "-" + day.astype(str).str.zfill(2)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
-        if (~short & text.notna()).any():
-            # Year-first dates and dates with a month name have one reading for each cell.
-            rest = text[~short & text.notna()].astype(object)
-            out.loc[rest.index] = pd.to_datetime(rest, errors="coerce", utc=True, format="mixed")
-        if short.any():
-            first, second = parts.loc[short, 0].astype(int), parts.loc[short, 2].astype(int)
-            day_first, month_first = bool((first > 12).any()), bool((second > 12).any())
-            if day_first and month_first:
-                a = text[short][first > 12].iloc[0]
-                b = text[short][second > 12].iloc[0]
-                raise ValueError(
-                    f"The column '{column}' has dates with the day first, such as '{a}', and dates with the "
-                    f"month first, such as '{b}'. Write every date in one order, or as 2024-01-31, then "
-                    "upload the file again."
-                )
-            if not day_first and not month_first:
-                day_first = bool((parts.loc[short, 1] == ".").all())
-                sample = text[short].iloc[0]
-                order = "day, month, year" if day_first else "month, day, year"
-                note = (
-                    f" The dates of column '{column}', such as '{sample}', can be read with the day first or "
-                    f"with the month first. DiGiTerra read them as {order}. If that is not the order of the "
-                    "file, write the dates as 2024-01-31."
-                )
-            day, month = (first, second) if day_first else (second, first)
-            iso = (
-                _full_year(parts.loc[short, 3])
-                + "-"
-                + month.astype(str).str.zfill(2)
-                + "-"
-                + day.astype(str).str.zfill(2)
-                + parts.loc[short, 4].fillna("")
+        return pd.to_datetime((text + rest).astype(object), errors="coerce", utc=True, format="mixed")
+
+
+def _separator_is_dot(separators: pd.Series) -> bool:
+    return bool((separators.str.strip() == ".").all())
+
+
+def read_dates(values: pd.Series, column: str, order: str | None = None) -> tuple[pd.Series, str, str | None]:
+    """The dates of a column as UTC timestamps, a note, and the order of day and month.
+
+    A cell that has none of the forms of this module gives NaT. The note is empty unless
+    the column has dates such as 03/04/2024 and no cell settles which number is the day.
+    The order is "day_first", "month_first", or None for a column without such dates.
+    order states the order of an earlier table (the table of a model), and the column
+    is read in it. A column that shows both orders, or another order than the stated
+    one, raises ValueError.
+    """
+    if pd.api.types.is_datetime64_any_dtype(values):
+        return pd.to_datetime(values, utc=True), "", None
+    text = values.astype("string").str.strip()
+    text = text.str.replace(_WEEKDAY, "", regex=True, flags=re.IGNORECASE)
+    text = text.str.replace(_LEADING_TIME, r"\2 \1", regex=True)
+    out = pd.Series(pd.NaT, index=values.index, dtype="datetime64[ns, UTC]")
+    note = ""
+
+    first = text.str.extract(_YEAR_FIRST)
+    rows = first[0].notna()
+    if rows.any():
+        out.loc[rows] = _stamp(first.loc[rows, 0], first.loc[rows, 2], first.loc[rows, 3], first.loc[rows, 4])
+
+    month_only = text.str.extract(_YEAR_MONTH)
+    rows = month_only[0].notna()
+    if rows.any():
+        out.loc[rows] = _stamp(month_only.loc[rows, 0], month_only.loc[rows, 1], 1, month_only.loc[rows, 0].str[:0])
+
+    named = text.str.extract(_DAY_NAME, flags=re.IGNORECASE)
+    rows = named[0].notna()
+    if rows.any():
+        month = named.loc[rows, 1].str.lower().str[:3].map(lambda m: _MONTHS.index(m) % 12 + 1 if m != "oct" else 10)
+        out.loc[rows] = _stamp(named.loc[rows, 2], month, named.loc[rows, 0], named.loc[rows, 3])
+    named = text.str.extract(_NAME_DAY, flags=re.IGNORECASE)
+    rows = named[0].notna()
+    if rows.any():
+        month = named.loc[rows, 0].str.lower().str[:3].map(lambda m: _MONTHS.index(m) % 12 + 1 if m != "oct" else 10)
+        out.loc[rows] = _stamp(named.loc[rows, 2], month, named.loc[rows, 1], named.loc[rows, 3])
+
+    parts = text.str.extract(_SHORT_DATE)
+    short = parts[0].notna()
+    used = None
+    if short.any():
+        one, two = parts.loc[short, 0].astype(int), parts.loc[short, 2].astype(int)
+        year = parts.loc[short, 3]
+        if (year.str.len() == 2).all() and (year.astype(int) <= 31).all() and year.nunique() > max(2, one.nunique()):
+            sample = text[short].iloc[0]
+            raise ValueError(
+                f"The column '{column}' has dates such as '{sample}' with two digits for the year, and the last "
+                "number changes more than the first. DiGiTerra cannot tell which number is the year. Write "
+                "the year with four digits, or the dates as 2024-01-31, then upload the file again."
             )
-            out.loc[iso.index] = pd.to_datetime(iso.astype(object), errors="coerce", utc=True, format="mixed")
-    return out, note
+        day_first, month_first = bool((one > 12).any()), bool((two > 12).any())
+        if day_first and month_first:
+            a = text[short][one > 12].iloc[0]
+            b = text[short][two > 12].iloc[0]
+            raise ValueError(
+                f"The column '{column}' has dates with the day first, such as '{a}', and dates with the "
+                f"month first, such as '{b}'. Write every date in one order, or as 2024-01-31, then "
+                "upload the file again."
+            )
+        if order in ORDERS:
+            against = month_first if order == DAY_FIRST else day_first
+            if against:
+                sample = text[short][(two if order == DAY_FIRST else one) > 12].iloc[0]
+                was = "day first" if order == DAY_FIRST else "month first"
+                raise ValueError(
+                    f"The model was trained on dates with the {was} in column '{column}', and this file has "
+                    f"dates in the other order, such as '{sample}'. Write the dates in the order of the "
+                    "training file, or as 2024-01-31, then upload the file again."
+                )
+            day_first = order == DAY_FIRST
+        elif not day_first and not month_first:
+            day_first = _separator_is_dot(parts.loc[short, 1])
+            sample = text[short].iloc[0]
+            words = "day, month, year" if day_first else "month, day, year"
+            note = (
+                f" The dates of column '{column}', such as '{sample}', can be read with the day first or "
+                f"with the month first. DiGiTerra read them as {words}. If that is not the order of the "
+                "file, write the dates as 2024-01-31."
+            )
+        used = DAY_FIRST if day_first else MONTH_FIRST
+        day, month = (one, two) if day_first else (two, one)
+        out.loc[short] = _stamp(_full_year(year), month, day, parts.loc[short, 4])
+    return out, note, used
 
 
 def compact_dates(values: pd.Series) -> pd.Series | None:
@@ -91,4 +167,39 @@ def compact_dates(values: pd.Series) -> pd.Series | None:
     return None if read.isna().any() else pd.Series(read, index=values.index)
 
 
-__all__ = ["compact_dates", "read_dates"]
+def number_dates(values: pd.Series, column: str) -> str:
+    """A note for whole numbers that look like dates without separators, such as 240131.
+
+    20240131 is read as a date by compact_dates. 31012024 has the day first, so the
+    numbers do not follow the dates, and the column stops with a message. For numbers
+    of six digits the column is read as numbers, and the note says so.
+    """
+    number = pd.to_numeric(values, errors="coerce")
+    if len(number) < 3 or number.isna().any() or (number != number.round()).any() or number.nunique() < 3:
+        return ""
+    text = number.astype("int64").astype(str)
+    sample = text.iloc[0]
+
+    def reads(form: str, cells: pd.Series = text) -> bool:
+        return bool(pd.to_datetime(cells, format=form, errors="coerce").notna().all())
+
+    if (text.str.len().isin([7, 8])).all() and compact_dates(values) is None:
+        wide = text.str.zfill(8)
+        years = wide.str[4:].astype(int).between(1900, 2100).all()
+        if years and (reads("%d%m%Y", wide) or reads("%m%d%Y", wide)):
+            raise ValueError(
+                f"The column '{column}' has numbers such as {sample}, which look like dates with the year last. "
+                "The numbers do not follow the order of such dates. Write the dates as 2024-01-31, then "
+                "upload the file again."
+            )
+    if (text.str.len() == 6).all() and (reads("%Y%m") or reads("%y%m%d") or reads("%d%m%y")):
+        return (
+            f" The column '{column}' has numbers such as {sample}, which look like dates without separators. "
+            "DiGiTerra read them as numbers. If they are dates, write them as 2024-01-31."
+        )
+    return ""
+
+
+FORMS = "2024-01-31, 31/01/2024, 31.01.2024 or 31 Jan 2024, with a time such as 14:00 after the date"
+
+__all__ = ["DAY_FIRST", "FORMS", "MONTH_FIRST", "compact_dates", "number_dates", "read_dates"]

@@ -73,7 +73,7 @@ def test_time_split_falls_back_to_numeric_order():
 
 def test_time_split_rejects_a_column_that_is_neither_date_nor_number():
     frame = _frame()
-    with pytest.raises(ValueError, match="neither as a date nor as a number"):
+    with pytest.raises(ValueError, match="does not read as a date"):
         split_indices(frame[["a"]], 0.2, 1, plan=SplitPlan(method="time", column="site"), source=frame)
 
 

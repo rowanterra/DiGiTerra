@@ -54,6 +54,9 @@ class SplitPlan:
     # the unit of the column). gap_text names the forecast distance in the note.
     gap: float = 0.0
     gap_text: str = ""
+    # The order of day and month of the split column ("day_first", "month_first"), read
+    # from every row of the table, so a run that drops rows keeps the order of the file.
+    date_order: str | None = None
 
     def __post_init__(self):
         self.method = (self.method or "random").strip().lower()
@@ -94,8 +97,11 @@ def _test_count(n: int, test_size) -> int:
     return count
 
 
-def _order_keys(values: pd.Series, column: str) -> np.ndarray:
+def _order_keys(values: pd.Series, column: str, order: str | None = None) -> np.ndarray:
     """Sortable keys for a time split: datetimes when the column parses as dates, numbers otherwise."""
+    plan = _ACTIVE.get()
+    if order is None and plan is not None and plan.column == column:
+        order = plan.date_order
     present = values.notna()
     if not present.any():
         raise ValueError(f"Split column '{column}' has no values.")
@@ -106,7 +112,7 @@ def _order_keys(values: pd.Series, column: str) -> np.ndarray:
             # One order of day and month for the whole column (dates.read_dates).
             from python_scripts.preprocessing.dates import read_dates
 
-            as_time = read_dates(values, column)[0].dt.tz_convert(None)
+            as_time = read_dates(values, column, order)[0].dt.tz_convert(None)
         else:
             as_time = pd.to_datetime(values, errors="coerce")
     if not (as_time.isna() & present).any():
@@ -114,10 +120,12 @@ def _order_keys(values: pd.Series, column: str) -> np.ndarray:
     as_num = pd.to_numeric(values, errors="coerce")
     if not (as_num.isna() & present).any():
         return as_num.to_numpy(dtype=float)
+    from python_scripts.preprocessing.dates import FORMS
+
     sample = values[present & as_time.isna() & as_num.isna()].iloc[0]
     raise ValueError(
-        f"The split column '{column}' has values such as '{sample}'. "
-        "These values parse neither as a date nor as a number, so DiGiTerra cannot order the rows in time."
+        f"The split column '{column}' has values such as '{sample}', which DiGiTerra does not read as a date "
+        f"or as a number. Write the dates as {FORMS}."
     )
 
 
@@ -207,7 +215,7 @@ def _split_indices(ddf, test_size, seed, strat=None, plan=None, source=None, fea
     strat_note = " Stratification does not apply to this method and was not used." if strat is not None else ""
 
     if plan.method == "time":
-        keys = _order_keys(values, column)
+        keys = _order_keys(values, column, plan.date_order)
         order = np.argsort(keys, kind="mergesort")
         train_pos, test_pos = order[:-n_test], order[-n_test:]
         pct = round(100 * n_test / n)
@@ -218,7 +226,7 @@ def _split_indices(ddf, test_size, seed, strat=None, plan=None, source=None, fea
             # that was not yet measured when the first test forecast was made.
             from python_scripts.preprocessing.past_values import time_keys
 
-            seconds, _kind = time_keys(values, column)
+            seconds, _kind = time_keys(values, column, plan.date_order)
             keep = seconds[train_pos] < seconds[test_pos].min() - float(plan.gap)
             left_out = int((~keep).sum())
             if left_out and keep.any():
@@ -228,12 +236,12 @@ def _split_indices(ddf, test_size, seed, strat=None, plan=None, source=None, fea
                     f"forecasts {plan.gap_text or 'more than one step'} ahead and the first test forecast "
                     "was made before these rows were measured."
                 )
-        date_note = ""
-        if pd.api.types.is_object_dtype(values) or pd.api.types.is_string_dtype(values):
-            from python_scripts.preprocessing.dates import read_dates
+        from python_scripts.preprocessing.dates import number_dates, read_dates
 
+        date_note = number_dates(values, column)
+        if pd.api.types.is_object_dtype(values) or pd.api.types.is_string_dtype(values):
             if pd.to_numeric(values, errors="coerce").isna().any():
-                date_note = read_dates(values, column)[1]
+                date_note = read_dates(values, column, plan.date_order)[1]
         plan.note = (
             f"Time-ordered holdout on column '{column}': the latest {pct}% of rows "
             f"({n_test} of {n}) are the test set.{strat_note}{feature_note}{gap_note}{date_note}"

@@ -733,6 +733,11 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             else:
                 raise ValueError(f"splitColumn {split_column_raw!r} is not a column of the uploaded file")
         split_plan = SplitPlan(method=split_method, column=split_column)
+        if split_method == "time" and split_column is not None:
+            # Read from every row of the table. The rows of the run can lack the cell that settles the order.
+            from python_scripts.preprocessing.past_values import date_order
+
+            split_plan.date_order = date_order(df[split_column].dropna(), str(split_column))[1]
         if past_config and split_method == "time" and split_column == past_config["spec"].get("time_column"):
             ahead, one_step, ahead_text = forecast_distance(past_config, past_features)
             if ahead > 1:

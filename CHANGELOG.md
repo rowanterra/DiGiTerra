@@ -50,6 +50,8 @@ Tests
 ### Fixed
 
 - Join a Second File: joins sent at the same time in one session run one after the other, so the table has the columns of each join that the record lists. A long column name no longer widens the card past a narrow window.
+- The order of day and month of a time column stays with the model, also in a shared model file. A prediction file with dates such as 03/02/2025 is read in the order of the training table, and a file in the other order stops with a message. The time-ordered split reads the order from every row of the table.
+- A date is read in a stated set of forms (2024-01-31, 31/01/2024, 31.01.2024, 31 Jan 2024, with a time or a weekday). A cell of another form stops with a message and is not guessed. Dates such as 24/01/31 stop when the year position cannot be told, and numbers such as 31012024 stop.
 - Forecast from past values stops when no row has an earlier reading for every new column, and for a time zone written as letters such as EST. An offset written +0530 or +05:30 counts as one offset, and the note on several offsets allows for a daylight-saving change. A time between readings that is too large gets its own message.
 - Dates with the day first, such as 31/01/2024, 31.01.2024 and 31/01/24, are read in one order of day and month for the whole column, in Forecast from past values and in the time-ordered split. Before, each cell was read alone, so a past value could come from another day and the split could stop. A column with both orders stops with a message. When no date settles the order, the note of the page and of the split states the order that was used.
 - A time column of dates written as one number, such as 20240131, is read as dates in Forecast from past values.
