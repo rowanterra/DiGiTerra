@@ -23,14 +23,20 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import json
+import logging
 import os
 import subprocess
 import sys
 import tempfile
+import time
+from contextvars import ContextVar
+from types import SimpleNamespace
 
 import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 from sklearn.utils.validation import check_array, check_is_fitted
+
+logger = logging.getLogger(__name__)
 
 INSTALL_COMMAND = "pip install -r requirements-boost.txt"
 
@@ -60,11 +66,48 @@ def library_installed(name: str) -> bool:
 _WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "addon_fit_worker.py")
 
 
+# The run's thread sets a function here that answers True once the user stopped the run.
+# A fit inside a joblib worker process has no such function and ends as any other fit does.
+_STOP_CHECK: ContextVar = ContextVar("addon_fit_stop_check", default=None)
+_POLL_SECONDS = 0.1
+
+
+def set_stop_check(check) -> None:
+    """Name the function that answers True when the run of this thread was stopped."""
+    _STOP_CHECK.set(check)
+
+
 def _start_worker(folder: str):
-    """Run the fit worker on a job folder and return the finished process."""
-    return subprocess.run(  # noqa: S603 - the command is this Python and a file of this package
-        [sys.executable, _WORKER, folder], capture_output=True, text=True, check=False
-    )
+    """Run the fit worker on a job folder and return its exit code and error text.
+
+    The worker reads its standard input until the end, and the end arrives when this
+    process ends for any reason, so the worker does not outlast DiGiTerra. A stopped
+    run ends the worker here, which frees the core and the training slot at once.
+    """
+    stopped = _STOP_CHECK.get()
+    log_path = os.path.join(folder, "stderr.txt")
+    with open(log_path, "w", encoding="utf-8") as log:
+        process = subprocess.Popen(  # noqa: S603 - the command is this Python and a file of this package
+            [sys.executable, _WORKER, folder], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log
+        )
+        try:
+            while process.poll() is None:
+                if stopped is not None and stopped():
+                    from python_scripts.preprocessing.progress_tracker import STOPPED_MESSAGE, RunCancelled
+
+                    raise RunCancelled(STOPPED_MESSAGE)
+                time.sleep(_POLL_SECONDS)
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            process.stdin.close()
+    with open(log_path, encoding="utf-8", errors="replace") as log:
+        return SimpleNamespace(returncode=process.returncode, stderr=log.read())
+
+
+class AddonWorkerLost(RuntimeError):
+    """The worker process ended without a result (ended from outside, or out of memory)."""
 
 
 def _fit_in_worker(kind: str, label: str, job: dict, X, y, sample_weight=None, check=None) -> tuple[dict, dict]:
@@ -87,12 +130,18 @@ def _fit_in_worker(kind: str, label: str, job: dict, X, y, sample_weight=None, c
         np.savez(os.path.join(folder, "data.npz"), **arrays)
         with open(os.path.join(folder, "job.json"), "w", encoding="utf-8") as f:
             json.dump(dict(job, kind=kind), f)
-        done = _start_worker(folder)
         result_path = os.path.join(folder, "out.json")
+        # A worker that was ended from outside leaves no result. One more start
+        # separates that case from a fit that ends the worker every time.
+        for _attempt in range(2):
+            done = _start_worker(folder)
+            if os.path.exists(result_path):
+                break
+            logger.warning("The %s fit worker ended without a result (exit code %s).", label, done.returncode)
         if not os.path.exists(result_path):
             tail = (done.stderr or "").strip().splitlines()[-3:]
-            raise RuntimeError(
-                f"The {label} fit ended without a result (exit code {done.returncode}). "
+            raise AddonWorkerLost(
+                f"The {label} fit ended without a result (exit code {done.returncode}), also on a second start. "
                 f"DiGiTerra itself is still running. {' '.join(tail)}".strip()
             )
         with open(result_path, encoding="utf-8") as f:

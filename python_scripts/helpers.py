@@ -873,6 +873,7 @@ def _build_cv_summary(results: dict, scoring: dict | None = None) -> tuple[pd.Da
     """
     fold_df = pd.DataFrame(results)
     summary_rows = []
+    failed_folds = 0
     scoring = scoring or {}
     for key, values in results.items():
         if not key.startswith("test_"):
@@ -889,8 +890,20 @@ def _build_cv_summary(results: dict, scoring: dict | None = None) -> tuple[pd.Da
         summary_rows.append(
             {
                 "Metric": metric_name,
-                "Mean": float(np.mean(metric_values)),
-                "Std": float(np.std(metric_values)),
+                # A fold whose fit failed has no score (scikit-learn records NaN). The mean and
+                # Std are of the folds that fit, and a row of the summary states the count.
+                "Mean": float(np.nanmean(metric_values)),
+                "Std": float(np.nanstd(metric_values)),
+            }
+        )
+        failed_folds = max(failed_folds, int(np.isnan(metric_values).sum()))
+    if failed_folds:
+        logger.warning("Cross-validation: %d of %d folds did not fit.", failed_folds, len(fold_df))
+        summary_rows.append(
+            {
+                "Metric": f"Folds without a fit, left out of Mean and Std (of {len(fold_df)} folds)",
+                "Mean": failed_folds,
+                "Std": "",
             }
         )
     summary_df = pd.DataFrame(summary_rows)

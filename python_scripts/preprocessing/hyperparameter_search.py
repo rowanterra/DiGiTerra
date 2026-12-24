@@ -438,8 +438,18 @@ def apply_hyperparameter_search(
         # there (run_cross_validation), and the search inside each fold uses random folds.
         search_model.cv = random_cv
 
+    finalizing = "Finalizing best parameters..."
+    scores = np.asarray(search_model.cv_results_.get("mean_test_score", []), dtype=float)
+    without_score = int(np.isnan(scores).sum())
+    if without_score:
+        # scikit-learn leaves a candidate with a failed fit without a score and ranks it last.
+        finalizing = (
+            f"{without_score} of {len(scores)} candidates had a fit that failed and were left out of the "
+            "search. " + finalizing
+        )
+        logger.warning("Hyperparameter search: %d of %d candidates have no score.", without_score, len(scores))
     if progress_tracker:
-        progress_tracker.update_stage("hyperparameter_search", "running", 95, "Finalizing best parameters...")
+        progress_tracker.update_stage("hyperparameter_search", "running", 95, finalizing)
 
     logger.info(f"Best parameters found: {search_model.best_params_}")
     logger.info(f"Best score: {search_model.best_score_}")

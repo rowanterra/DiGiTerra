@@ -525,3 +525,157 @@ def test_a_typed_value_reaches_the_fitted_add_on_model(name, csv, features, targ
     assert answer["editable"] is True
     shown = {p["name"]: p["default"] for p in answer["params"]}[param]
     assert shown != value
+
+
+# --- the worker process: a lost worker, Stop, and the end of DiGiTerra -------
+
+
+def _long_fit():
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(4000, 20))
+    return ab.LightGBMRegressorModel(n_estimators=100000), X, X[:, 0] + rng.normal(size=4000)
+
+
+def _worker_processes() -> list[str]:
+    import subprocess
+
+    return subprocess.run(["pgrep", "-f", "addon_fit_worker.py"], capture_output=True, text=True).stdout.split()
+
+
+@needs_lightgbm
+def test_a_worker_that_is_ended_once_from_outside_is_started_again(monkeypatch):
+    real, starts = ab._start_worker, []
+
+    def lost_the_first_time(folder):
+        starts.append(folder)
+        return types.SimpleNamespace(returncode=-9, stderr="") if len(starts) == 1 else real(folder)
+
+    monkeypatch.setattr(ab, "_start_worker", lost_the_first_time)
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(120, 3))
+    model = ab.LightGBMRegressorModel(n_estimators=5).fit(X, X[:, 0])
+    assert len(starts) == 2 and model.predict(X).shape == (120,)
+
+
+def test_a_worker_lost_twice_is_an_error_of_its_own_kind(monkeypatch):
+    monkeypatch.setattr(ab, "library_installed", lambda name: True)
+    monkeypatch.setattr(ab, "_start_worker", lambda folder: types.SimpleNamespace(returncode=-9, stderr=""))
+    with pytest.raises(ab.AddonWorkerLost, match="exit code -9.*second start"):
+        ab.LightGBMRegressorModel().fit(np.zeros((50, 2)), np.zeros(50))
+
+
+@needs_lightgbm
+@pytest.mark.skipif(sys.platform == "win32", reason="the process list is read with pgrep")
+def test_stop_ends_the_worker_and_removes_its_folder(monkeypatch):
+    import glob
+    import tempfile
+    import threading
+    import time
+
+    from python_scripts.preprocessing.progress_tracker import RunCancelled
+
+    before = set(glob.glob(tempfile.gettempdir() + "/digiterra_addon_fit_*"))
+    stop = threading.Event()
+    ab.set_stop_check(stop.is_set)
+    threading.Timer(2.0, stop.set).start()
+    model, X, y = _long_fit()
+    started = time.monotonic()
+    try:
+        with pytest.raises(RunCancelled):
+            model.fit(X, y)
+    finally:
+        ab.set_stop_check(None)
+    assert time.monotonic() - started < 20
+    assert set(glob.glob(tempfile.gettempdir() + "/digiterra_addon_fit_*")) == before
+
+
+@needs_lightgbm
+@pytest.mark.skipif(sys.platform == "win32", reason="the process list is read with pgrep")
+def test_the_worker_ends_and_removes_its_folder_when_the_process_that_started_it_is_ended():
+    import glob
+    import signal
+    import subprocess
+    import tempfile
+    import time
+
+    before_folders = set(glob.glob(tempfile.gettempdir() + "/digiterra_addon_fit_*"))
+    before = set(_worker_processes())
+    code = (
+        "import numpy as np\n"
+        "from python_scripts.models import addon_boosting as ab\n"
+        "rng = np.random.default_rng(0); X = rng.normal(size=(4000, 20))\n"
+        "ab.LightGBMRegressorModel(n_estimators=100000).fit(X, X[:, 0] + rng.normal(size=4000))\n"
+    )
+    parent = subprocess.Popen([sys.executable, "-c", code])
+    try:
+        deadline = time.monotonic() + 30
+        while not set(_worker_processes()) - before and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert set(_worker_processes()) - before, "the worker did not start"
+    finally:
+        parent.send_signal(signal.SIGKILL)
+        parent.wait()
+    deadline = time.monotonic() + 15
+    while set(_worker_processes()) - before and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert not set(_worker_processes()) - before
+    assert set(glob.glob(tempfile.gettempdir() + "/digiterra_addon_fit_*")) == before_folders
+
+
+def test_a_fold_without_a_fit_is_counted_and_leaves_no_nan_in_the_summary():
+    import json
+
+    from python_scripts.helpers import _build_cv_summary
+
+    results = {"fit_time": np.ones(5), "test_r2": np.array([0.5, np.nan, 0.7, 0.6, 0.6])}
+    summary, _ = _build_cv_summary(results, {"r2": "r2"})
+    rows = summary.to_dict("records")
+    json.loads(json.dumps(rows, allow_nan=False))
+    assert rows[0]["Mean"] == pytest.approx(0.6)
+    assert "Folds without a fit" in rows[1]["Metric"] and rows[1]["Mean"] == 1 and "5 folds" in rows[1]["Metric"]
+    complete, _ = _build_cv_summary({"test_r2": np.array([0.5, 0.7])}, {"r2": "r2"})
+    assert len(complete) == 1
+
+
+@needs_lightgbm
+@pytest.mark.skipif(sys.platform == "win32", reason="the process list is read with pgrep")
+def test_stop_in_the_app_ends_the_fit_and_frees_the_training_slot():
+    import time
+    import uuid
+
+    import pandas as pd
+
+    from app import app
+    from core import jobs
+    from python_scripts.preprocessing.progress_tracker import get_result
+    from tests.unit.test_features_2026_12_19 import _request, _upload
+
+    rng = np.random.default_rng(5)
+    frame = pd.DataFrame(rng.normal(size=(4000, 6)), columns=list("abcdef"))
+    frame["y"] = frame["a"] + rng.normal(size=4000)
+    before = set(_worker_processes())
+    app.config["TESTING"] = True
+    with app.test_client() as client:
+        client.set_cookie("digiterra_session", uuid.uuid4().hex)
+        assert _upload(client, frame).status_code == 200
+        body = {"indicators": list(range(6)), "predictors": [6], "stratify": 0, "outputType": "Regressor"}
+        assert client.post("/preprocess", json=body).status_code == 200
+        request = _request(
+            list(range(6)), [6], "LightGBM", modelingMode="advanced", estimatorParams={"n_estimators": 500000}
+        )
+        r = client.post("/process", json=request)
+        assert r.status_code in (200, 202), r.get_json()
+        run_id = r.get_json()["session_id"]
+        deadline = time.monotonic() + 60
+        while not set(_worker_processes()) - before and time.monotonic() < deadline:
+            assert get_result(run_id) is None, get_result(run_id)
+            time.sleep(0.2)
+        assert set(_worker_processes()) - before, "the fit did not start"
+        assert client.post("/stop-run").get_json()["stopped"] is True
+        deadline = time.monotonic() + 15
+        while (run_id in jobs._stopping or set(_worker_processes()) - before) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        # The thread of the stopped run has ended, so the run no longer counts toward the limit.
+        assert run_id not in jobs._stopping
+        assert not set(_worker_processes()) - before
+        assert get_result(run_id)["cancelled"] is True

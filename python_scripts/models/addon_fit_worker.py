@@ -19,8 +19,10 @@ The file imports nothing of DiGiTerra, so the worker loads only NumPy and one li
 
 import json
 import os
+import shutil
 import sys
 import tempfile
+import threading
 
 
 def _lightgbm(job, X, y, weight, check):
@@ -91,10 +93,35 @@ def main(folder: str) -> int:
         out = {"error": str(e), "error_kind": "load"}
     except Exception as e:  # the message of the library goes back to the run
         out = {"error": str(e), "error_kind": "fit"}
-    with open(os.path.join(folder, "out.json"), "w", encoding="utf-8") as f:
+    # The result appears under its name only when it is complete.
+    part = os.path.join(folder, "out.json.part")
+    with open(part, "w", encoding="utf-8") as f:
         json.dump(out, f)
+    os.replace(part, os.path.join(folder, "out.json"))
     return 0
 
 
+def _end_with_the_parent(folder: str) -> None:
+    """End this process and remove the job folder when the process that started it ends.
+
+    DiGiTerra keeps the standard input of the worker open and writes nothing. The read
+    below returns when DiGiTerra ends for any reason (closed, ended by a signal, ended by
+    the task manager). Without this, the fit ran to its end and the folder, which contains
+    the table of the run, stayed in the temporary folder of the computer.
+    """
+
+    def watch():
+        try:
+            sys.stdin.buffer.read()
+        except (OSError, ValueError):
+            pass
+        shutil.rmtree(folder, ignore_errors=True)
+        os._exit(3)
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
 if __name__ == "__main__":
+    if "--keep-running-without-parent" not in sys.argv[2:]:
+        _end_with_the_parent(sys.argv[1])
     sys.exit(main(sys.argv[1]))
