@@ -3,7 +3,7 @@
 Purpose: show that each network setting changes a run, that a seed repeats a run, that the
 small-table warning follows the row count, and that the model file reads back to the same predictions.
 Input: none. The script writes the base file (numpy seed 20261223). PyTorch must be installed.
-Test: the plan is scripts/oat/E10_PLAN.txt. Three base runs and 18 cases.
+Test: the plan is scripts/oat/E10_PLAN.txt. Three base runs and the cases that design.csv lists.
 Output: <out>/cases/<case>/ with every response and file, design.csv, values.csv, comparison.csv,
 env.json, NOTEBOOK.txt, RESULT_<date>.txt.
 Run: python scripts/oat/oat_e10_network_models.py --out <folder>   (about 10 minutes)
