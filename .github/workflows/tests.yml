@@ -181,3 +181,15 @@ jobs:
           pytest tests/unit/test_every_model_route.py tests/unit/test_every_search_route.py -q --tb=short -k "LightGBM or CatBoost"
         env:
           MPLBACKEND: Agg
+
+      - name: Install Chromium for the browser test of the add-on models
+        if: runner.os == 'Linux' && matrix.python-version == '3.12'
+        run: python -m playwright install --with-deps chromium
+
+      - name: Run the browser test of the add-on models
+        if: runner.os == 'Linux' && matrix.python-version == '3.12'
+        run: pytest tests/integration/test_browser_addon_models.py -q --tb=short -rs
+        env:
+          MPLBACKEND: Agg
+          # A skipped browser test fails, as in the test job.
+          DIGITERRA_REQUIRE_BROWSER: "1"
