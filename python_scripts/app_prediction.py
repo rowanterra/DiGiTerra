@@ -36,6 +36,27 @@ _PREDICT_LOCKS_GUARD = threading.Lock()
 KEPT_PREDICTION_FILES = 5
 
 
+def _joined_columns_hint(store, missing) -> str:
+    """A sentence for missing columns that a join added to the table of the run, or an empty text."""
+    try:
+        joins = (store.get("data_fingerprint") or {}).get("joins") or []
+        for record in reversed(joins):
+            added = {str(c) for c in record.get("added_columns") or []}
+            added |= {str(c) for c in (record.get("renamed_columns") or {}).values()}
+            from_join = [str(c) for c in missing if str(c) in added]
+            if from_join:
+                second = (record.get("second_file") or {}).get("filename") or "the second file"
+                one = len(from_join) == 1
+                return (
+                    f" The {'column' if one else 'columns'} {', '.join(from_join)} came from the join with {second}. "
+                    "Joined Table CSV on Data Exploration has the columns of both files. A prediction file "
+                    f"needs {'this column' if one else 'these columns'} for each of its rows."
+                )
+    except Exception:
+        pass
+    return ""
+
+
 def _session_predict_lock(session_id) -> threading.Lock:
     with _PREDICT_LOCKS_GUARD:
         return _PREDICT_LOCKS.setdefault(str(session_id), threading.Lock())
@@ -224,7 +245,7 @@ def _run_predict(
             return (
                 {
                     "error": f"The prediction file has no column for these features. {missing}. "
-                    "Add the columns, then upload the file again."
+                    "Add the columns, then upload the file again." + _joined_columns_hint(store, missing)
                 },
                 400,
             )

@@ -13,7 +13,8 @@ states what to do with the repeats.
 
 Comparison of two cells:
     A number is compared as a number, so 7 and 7.0 are equal. A number typed as text,
-    such as "2.0", is compared as that number.
+    such as "2.0", is compared as that number. The rule is the same for a number of any
+    size: 1000000000000000 and 1000000000000000.0 are equal.
     Text is compared after the spaces at both ends are removed. "007" and "7" differ.
     A date cell and a date as text in the form 2024-01-31 are equal. Other date forms are text.
     Upper and lower case differ unless ignore_case is set.
@@ -25,6 +26,7 @@ The rows of the joined table are in the order of the first table.
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 
 import pandas as pd
 
@@ -43,7 +45,24 @@ class JoinRefused(ValueError):
 
 
 # A plain decimal number with no zeros before it. "007" is not such a number and stays text.
-_PLAIN_NUMBER = re.compile(r"^[+-]?(0|[1-9]\d{0,14})(\.\d{1,15})?$")
+_PLAIN_NUMBER = re.compile(r"^[+-]?(0|[1-9]\d{0,39})(\.\d{1,40})?$")
+_LEADING_ZEROS = re.compile(r"^[+-]?0\d+(\.\d+)?$")
+
+
+def _number_text(value) -> str:
+    """One text for a number of any size. A whole number has no decimal point: 7, 7.0 and "7.0" give "7"."""
+    if isinstance(value, str):
+        number = Decimal(value)
+        if number == number.to_integral_value():
+            return str(int(number))
+        value = float(number)
+    if isinstance(value, float):
+        if value.is_integer():
+            return str(int(value))
+        return repr(value)
+    return str(int(value))
+
+
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?$")
 
 
@@ -73,7 +92,7 @@ def _cell_text(value, ignore_case: bool):
     elif isinstance(value, float):
         if value != value:  # NaN
             return None
-        text = str(int(value)) if value.is_integer() and abs(value) < 1e15 else repr(value)
+        text = _number_text(value)
     else:
         try:
             if pd.isna(value):
@@ -88,7 +107,7 @@ def _cell_text(value, ignore_case: bool):
             text = str(value).strip()
             if _PLAIN_NUMBER.match(text):
                 # A number typed as text, such as "2.0" in a column that also has words.
-                return _cell_text(float(text), ignore_case)
+                return _number_text(text)
             if _ISO_DATE.match(text):
                 text = _date_text(text)
     if text == "":
@@ -203,6 +222,15 @@ def check_join(first, second, first_keys, second_keys, ignore_case: bool = False
     if not ignore_case and report["first_rows_unmatched"]:
         folded = key_series(first, first_keys, True).isin(set(key_series(second, second_keys, True).dropna()))
         report["more_rows_if_case_ignored"] = max(0, int(folded.sum()) - first_matched)
+    # Text with zeros in front stays text, so "007" does not equal the number 7.
+    zeros = []
+    for frame, names in ((first, first_keys), (second, second_keys)):
+        for name in names:
+            column = frame[name]
+            if column.dtype == object or pd.api.types.is_string_dtype(column):
+                cells = column.dropna().astype(str).str.strip()
+                zeros.extend(cells[cells.str.match(_LEADING_ZEROS)].unique()[:MAX_EXAMPLES].tolist())
+    report["leading_zero_values"] = list(dict.fromkeys(zeros))[:MAX_EXAMPLES]
     report["messages"] = describe_check(report)
     return report
 
@@ -256,6 +284,12 @@ def describe_check(report: dict) -> list[str]:
         if examples:
             text += f" (values such as {_examples(examples)})"
         out.append(text + (". This row is not" if unused == 1 else ". These rows are not") + " in the joined table.")
+    if report.get("leading_zero_values") and (report["first_rows_unmatched"] or unused):
+        out.append(
+            "A matching column has text with zeros in front (values such as "
+            f"{_examples(report['leading_zero_values'])}). "
+            "Such text equals the same text only, so 007 does not equal 7."
+        )
     if report["more_rows_if_case_ignored"]:
         out.append(
             f"{_n(report['more_rows_if_case_ignored'], 'more row')} of the first file match when upper and "

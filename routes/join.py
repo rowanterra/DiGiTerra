@@ -10,7 +10,9 @@ import datetime as _dt
 import json
 import logging
 import os
+import uuid
 
+import numpy as np
 import pandas as pd
 from flask import Blueprint, current_app, jsonify, request
 
@@ -69,6 +71,12 @@ logger = logging.getLogger(__name__)
 
 JOINS_KEY = "joins"
 JOINED_TABLE_FILE = "joined_table.csv"
+# Names tried in turn (joined_table.csv, joined_table_2.csv, ...) when another program has a file open.
+JOINED_TABLE_NAMES = 5
+JOINED_TABLE_NOT_WRITTEN = (
+    "The file of the joined table was not written, because another program has the file open. "
+    "The join is complete. Close joined_table.csv in the other program, then join again for a new file."
+)
 MAX_SUGGESTIONS_CHECKED = 10
 
 
@@ -247,6 +255,61 @@ def join_check():
         return jsonify({"error": str(e)}), HTTP_BAD_REQUEST
 
 
+def _whole_numbers_without_point(frame, names):
+    """A copy of frame in which a matching column of whole numbers has no decimal point.
+
+    A column of whole numbers with a blank is a column of decimal numbers in the table, and
+    a CSV file of the table would show the ID 7 as 7.0.
+    """
+    out = frame
+    for name in names:
+        column = frame[name] if name in frame.columns else None
+        if column is None or not pd.api.types.is_float_dtype(column):
+            continue
+        present = column.dropna()
+        if len(present) and np.isfinite(present).all() and (present == np.floor(present)).all():
+            if present.abs().max() < 2**53:
+                if out is frame:
+                    out = frame.copy()
+                out[name] = column.astype("Int64")
+    return out
+
+
+def _write_joined_table(joined, first_keys) -> str | None:
+    """Write the joined table as a file of the session, for a check of the join by eye.
+
+    Returns the name of the file, or None when no file was written. A spreadsheet program
+    on Windows locks a file that it has open. The table then goes to the next free name, so
+    the page never offers the file of an earlier join.
+    """
+    from python_scripts.helpers import text_cells_as_text
+
+    try:
+        folder = ensure_user_vis_dir()
+        table = text_cells_as_text(_whole_numbers_without_point(joined, first_keys))
+    except Exception as e:
+        logger.warning("File of the joined table not written: %s", e)
+        return None
+    stem, _, extension = JOINED_TABLE_FILE.rpartition(".")
+    names = [JOINED_TABLE_FILE, *(f"{stem}_{n}.{extension}" for n in range(2, JOINED_TABLE_NAMES + 1))]
+    for name in names:
+        temporary = folder / f"{name}.{uuid.uuid4().hex}.tmp"
+        try:
+            table.to_csv(temporary, index=False)
+            os.replace(temporary, folder / name)
+            return name
+        except OSError as e:
+            logger.warning("File %s of the joined table not written: %s", name, e)
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+        except Exception as e:
+            logger.warning("File of the joined table not written: %s", e)
+            return None
+    return None
+
+
 def _short(name: str, limit: int) -> str:
     return name[:limit] + ("..." if len(name) > limit - 1 else "")
 
@@ -340,14 +403,7 @@ def join_apply():
     past_removed = [str(c) for c in past.get("new_columns", [])]
 
     # The joined table as a file of the session, for a check of the join by eye.
-    table_file = None
-    try:
-        from python_scripts.helpers import text_cells_as_text
-
-        text_cells_as_text(joined).to_csv(ensure_user_vis_dir() / JOINED_TABLE_FILE, index=False)
-        table_file = JOINED_TABLE_FILE
-    except Exception as e:
-        logger.warning("File of the joined table not written: %s", e)
+    table_file = _write_joined_table(joined, first_keys)
 
     columns = [str(c) for c in joined.columns]
     filename = str(fingerprint.get("filename") or "")
@@ -366,6 +422,9 @@ def join_apply():
         "table_file": table_file,
     }
     warnings = []
+    if table_file is None:
+        response["table_file_note"] = JOINED_TABLE_NOT_WRITTEN
+        warnings.append(JOINED_TABLE_NOT_WRITTEN)
     if past_removed:
         response["past_values_removed"] = past_removed
         response["past_values_removed_note"] = _past_values_removed_note(len(past_removed))

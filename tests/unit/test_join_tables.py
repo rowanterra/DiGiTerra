@@ -608,3 +608,85 @@ def test_the_rows_of_a_run_and_what_if_use_the_list_of_file_rows():
     assert what_if._row_values(table, fields, ["y"], 3)["values"] == {"a": 20.0}
     with pytest.raises(what_if.WhatIfError, match="no file row 3"):
         what_if._row_values(table, fields, ["y"], 3, listed=listed)
+
+
+# --- findings of the Windows tests on 8fad678 -----------------------------------------
+
+
+def test_a_whole_number_of_any_size_has_one_comparison_text():
+    big = 1000000000000000
+    for value in (big, float(big), f"{big}.0", f"{big}", np.int64(big), np.float64(big)):
+        assert jt._cell_text(value, False) == str(big), repr(value)
+    assert jt._cell_text(1e20, False) == jt._cell_text("100000000000000000000", False) == "1" + "0" * 20
+    assert jt._cell_text(7.0, False) == jt._cell_text("7.00", False) == jt._cell_text(7, False) == "7"
+    assert jt._cell_text("-0.0", False) == jt._cell_text(0, False) == "0"
+    assert jt._cell_text(2.5, False) == jt._cell_text("2.50", False) == "2.5"
+    assert jt._cell_text("007", False) == "007" and jt._cell_text(float("inf"), False) == "inf"
+    first = pd.DataFrame({"id": [big, big + 1], "a": [1, 2]})
+    second = pd.DataFrame({"id": [float(big), float(big + 1)], "b": [5, 6]})
+    joined, record = jt.join_tables(first, second, ["id"], ["id"])
+    assert record["first_rows_matched"] == 2 and joined["b"].tolist() == [5, 6]
+
+
+def test_the_check_states_that_text_with_zeros_in_front_is_not_a_number():
+    first = pd.DataFrame({"id": [7, 8, 10], "a": [1, 2, 3]})
+    second = pd.DataFrame({"id": ["007", "8", "W-10"], "b": [5, 6, 7]})
+    report = jt.check_join(first, second, ["id"], ["id"])
+    assert report["first_rows_matched"] == 1 and report["leading_zero_values"] == ["007"]
+    assert any("007 does not equal 7" in m for m in report["messages"])
+    plain = jt.check_join(first, pd.DataFrame({"id": [7, 8, 10], "b": [1, 2, 3]}), ["id"], ["id"])
+    assert not any("zeros in front" in m for m in plain["messages"])
+
+
+def test_the_file_of_the_joined_table_shows_whole_number_ids_without_a_decimal_point(client):
+    first = pd.DataFrame({"id": [7, 8, None, 10], "v": [1.5, 2.0, 3.0, 4.0]})
+    second = pd.DataFrame({"id": [7, 8, 10.0], "w": [1, 2, 3]})
+    _upload(client, first, name="ids.csv")
+    assert str(_store(client)["data"]["id"].dtype) == "float64"
+    body = _post(client, "/join/apply", second, firstColumns=["id"], secondColumns=["id"]).get_json()
+    lines = client.get(f"/download/{body['table_file']}").data.decode().splitlines()
+    assert lines[0] == "id,v,w" and [line.split(",")[0] for line in lines[1:]] == ["7", "8", "", "10"]
+    # The other columns and the table of the session are as before.
+    assert lines[2].split(",")[1] == "2.0" and str(_store(client)["data"]["id"].dtype) == "float64"
+
+
+def test_a_locked_file_of_the_joined_table_gives_the_next_name_or_a_reason(client, monkeypatch):
+    import os as _os
+
+    from routes import join as join_route
+
+    _upload(client, _samples(), name="samples.csv")
+    form = {"firstColumns": ["site"], "secondColumns": ["site"]}
+    assert _post(client, "/join/apply", _sites(), **form).get_json()["table_file"] == "joined_table.csv"
+    real = _os.replace
+    locked = {"joined_table.csv"}
+
+    def replace(source, target):
+        if _os.path.basename(str(target)) in locked:
+            raise PermissionError(13, "Permission denied")
+        return real(source, target)
+
+    monkeypatch.setattr(join_route.os, "replace", replace)
+    # Another program has joined_table.csv open: the new table has the next name.
+    _upload(client, _samples(), name="samples.csv")
+    body = _post(client, "/join/apply", _sites().rename(columns={"depth": "deep"}), **form).get_json()
+    assert body["table_file"] == "joined_table_2.csv" and "table_file_note" not in body
+    assert "deep" in client.get("/download/joined_table_2.csv").data.decode().splitlines()[0]
+    # No name can be written: the response and the sentences of the page give the reason.
+    locked.update(f"joined_table_{n}.csv" for n in range(2, 6))
+    _upload(client, _samples(), name="samples.csv")
+    body = _post(client, "/join/apply", _sites(), **form).get_json()
+    assert body["table_file"] is None and "another program has the file open" in body["table_file_note"]
+    assert body["table_file_note"] in body["warnings"]
+    assert not list(join_route.ensure_user_vis_dir().glob("*.tmp"))
+
+
+def test_the_prediction_message_names_the_join_for_a_missing_joined_column():
+    from python_scripts.app_prediction import _joined_columns_hint
+
+    record = {"added_columns": ["elev", "pH (file 2)"], "second_file": {"filename": "sites.csv"}}
+    store = {"data_fingerprint": {"joins": [record]}}
+    hint = _joined_columns_hint(store, ["elev", "x"])
+    assert "The column elev came from the join with sites.csv" in hint and "Joined Table CSV" in hint
+    assert "The columns elev, pH (file 2) came" in _joined_columns_hint(store, ["elev", "pH (file 2)"])
+    assert _joined_columns_hint(store, ["x"]) == "" and _joined_columns_hint({}, ["elev"]) == ""
