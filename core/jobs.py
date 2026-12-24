@@ -13,6 +13,7 @@ import os
 import sys
 import threading
 import time
+from contextlib import contextmanager
 
 # Two runs at once already saturate a small host, because each one fans out over
 # every core inside scikit-learn.
@@ -42,6 +43,8 @@ def acquire(storage_session_id: str, training_id: str) -> None:
     with _lock:
         if storage_session_id in _active:
             raise SlotUnavailable("A model is already training for this session. Wait for it to finish or stop it.")
+        if _changing.get(storage_session_id):
+            raise TableChanging(FILE_BEING_READ_MESSAGE)
         # A stopped run inside a long fit uses a core until that fit returns, so it counts
         # toward the limit in both profiles. Stop and Run again works once. A second
         # Stop and Run waits for a stopped run to end, so fits cannot pile up.
@@ -79,6 +82,49 @@ def release(storage_session_id: str, training_id: str | None = None) -> None:
 RUN_IN_PROGRESS_MESSAGE = (
     "A run is in progress in this session. Wait for the run to end, or stop the run, then send the request again."
 )
+
+
+FILE_BEING_READ_MESSAGE = (
+    "A file of this session is still being read. Wait for the file to load, then start the run again."
+)
+# Sessions with a request in flight that replaces the table, with the count of such requests.
+_changing: dict[str, int] = {}
+
+
+class TableChanging(SlotUnavailable):
+    """A request that replaces the table of the session is in flight, so no run starts."""
+
+
+class TableChangeRefused(Exception):
+    """A run is in flight, so the table is not replaced. `reason` is the message for the client."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+@contextmanager
+def changing_table(storage_session_id: str):
+    """Mark the session for the time of a request that replaces the table.
+
+    The check for a run and the mark are one step under the lock, and acquire refuses a
+    session with the mark. A check at the start of the request alone left a window: a
+    run that started while the second file was being read kept the name of the first
+    file, and its record had the feature ranges of the second file (2026-12-24).
+    """
+    with _lock:
+        if storage_session_id in _active:
+            raise TableChangeRefused(RUN_IN_PROGRESS_MESSAGE)
+        _changing[storage_session_id] = _changing.get(storage_session_id, 0) + 1
+    try:
+        yield
+    finally:
+        with _lock:
+            left = _changing.get(storage_session_id, 0) - 1
+            if left > 0:
+                _changing[storage_session_id] = left
+            else:
+                _changing.pop(storage_session_id, None)
 
 
 def table_change_refusal(storage_session_id: str) -> str | None:

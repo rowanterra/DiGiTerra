@@ -1927,6 +1927,13 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             result["bundle_url"] = "/export-bundle"
         except Exception as record_err:
             logger.warning("Run record not written (model results unchanged): %s", record_err)
+            # With manifest.json open in another program the run ended with no word on the
+            # page, and the model file and the report of the run were missing (2026-12-24).
+            result["run_record_note"] = (
+                "The run record was not written, so this run has no model file and no report. "
+                "The scores are from the completed run. A file of the session can be open in "
+                "another program. Close the file, then run again."
+            )
 
         # The fitted objects are charged against the process budget beside the frame.
         # The scores are already computed and stay valid, so a model that does not fit

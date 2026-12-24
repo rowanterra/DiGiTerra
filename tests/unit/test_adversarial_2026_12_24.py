@@ -132,3 +132,84 @@ def test_a_three_row_table_does_not_finish_with_a_nan_score(session):
     result = _run(client, frame, [0, 1, 2], [3], "Linear", expect_error=True)
     assert "gives 1 test row of 3 rows" in result["error"], result
     assert "valscore" not in result
+
+
+# --- a run that starts while a file is still being read ------------------------------------
+
+
+def test_no_run_starts_while_a_request_replaces_the_table():
+    sid = uuid.uuid4().hex
+    with jobs.changing_table(sid):
+        with pytest.raises(jobs.TableChanging) as refused:
+            jobs.acquire(sid, "run")
+        assert refused.value.reason == jobs.FILE_BEING_READ_MESSAGE
+        assert jobs.active_training(sid) is None
+    jobs.acquire(sid, "run")
+    with pytest.raises(jobs.TableChangeRefused):
+        with jobs.changing_table(sid):
+            pass
+    jobs.release(sid, "run")
+
+
+def test_two_requests_that_replace_the_table_keep_the_mark_until_the_last_one_ends():
+    sid = uuid.uuid4().hex
+    with jobs.changing_table(sid):
+        with jobs.changing_table(sid):
+            pass
+        with pytest.raises(jobs.TableChanging):
+            jobs.acquire(sid, "run")
+    jobs.acquire(sid, "run")
+    jobs.release(sid, "run")
+
+
+def test_the_mark_ends_when_the_request_fails():
+    sid = uuid.uuid4().hex
+    with pytest.raises(RuntimeError):
+        with jobs.changing_table(sid):
+            raise RuntimeError("the read failed")
+    jobs.acquire(sid, "run")
+    jobs.release(sid, "run")
+
+
+def test_a_run_sent_during_the_read_of_a_second_file_is_refused_with_409(session, monkeypatch):
+    """The run kept the name one.csv and its record had the feature ranges of two.csv."""
+    import routes.upload as upload_route
+    from tests.unit.test_features_2026_12_19 import _request
+
+    client, sid = session
+    assert client.post("/upload", data={"file": (_csv(), "one.csv")}).status_code == 200
+    body = {"indicators": [0, 1, 2], "predictors": [3], "stratify": 0, "outputType": "Regressor"}
+    assert client.post("/preprocess", json=dict(body, detectionLimitRule="half")).status_code == 200
+    seen = {}
+    real = upload_route.read_table_isolated
+
+    def read(*args, **kwargs):
+        # The second file is being read. A run sent now, from another tab, gets the refusal.
+        with app.test_client() as other:
+            other.set_cookie("digiterra_session", sid)
+            answer = other.post("/process", json=_request([0, 1, 2], [3], "Linear"))
+            seen["status"], seen["body"] = answer.status_code, answer.get_json()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(upload_route, "read_table_isolated", read)
+    assert client.post("/upload", data={"file": (_csv(), "two.csv")}).status_code == 200
+    assert seen["status"] == 409, seen
+    assert seen["body"]["error"] == jobs.FILE_BEING_READ_MESSAGE
+    assert jobs.active_training(sid) is None
+
+
+def test_the_result_states_that_the_run_record_was_not_written(session, monkeypatch):
+    import python_scripts.app_model_training as training
+    from tests.unit.test_features_2026_12_19 import _run
+    from tests.unit.test_run_control import _frame
+
+    def refuse(*args, **kwargs):
+        raise PermissionError(13, "Permission denied", "manifest.json")
+
+    monkeypatch.setattr(training, "write_run_record", refuse)
+    client, _ = session
+    result = _run(client, _frame(), [0, 1, 2], [3], "Linear")
+    assert "error" not in result
+    assert "run record was not written" in result["run_record_note"]
+    assert "Errno" not in result["run_record_note"]
+    assert "bundle_url" not in result

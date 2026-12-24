@@ -17,12 +17,10 @@ import numpy as np
 import pandas as pd
 from flask import Blueprint, current_app, jsonify, request
 
-from core import jobs
 from core.constants import (
     COLUMN_NAME_DISPLAY_LENGTH,
     FILENAME_DISPLAY_LENGTH,
     HTTP_BAD_REQUEST,
-    HTTP_CONFLICT,
     HTTP_INTERNAL_SERVER_ERROR,
     HTTP_TOO_MANY_REQUESTS,
     MAX_CELLS,
@@ -38,6 +36,7 @@ from core.helpers import (
     upload_disk_name,
 )
 from core.state import MemoryBudgetExceeded, admit_frame, get_session_id, get_session_storage, reserve_transient
+from core.table_change import replaces_table
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
 from python_scripts.preprocessing.detection_limits import (
     PENDING_KEY,
@@ -334,6 +333,7 @@ def _session_join_lock(session_id) -> threading.Lock:
 
 
 @bp.route("/join/apply", methods=["POST"])
+@replaces_table
 def join_apply():
     """Join the table of the session with the second file. The joined table replaces the table."""
     session_id = get_session_id()
@@ -343,9 +343,6 @@ def join_apply():
 
 def _join_apply(session_id):
     store = get_session_storage()
-    refusal = jobs.table_change_refusal(session_id)
-    if refusal:
-        return jsonify({"error": refusal}), HTTP_CONFLICT
     try:
         first = _first_table(store)
         second, facts, second_codes = _read_second_file()

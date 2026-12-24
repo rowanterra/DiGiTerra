@@ -7,7 +7,6 @@ import os
 import pandas as pd
 from flask import Blueprint, current_app, jsonify, request
 
-from core import jobs
 from core.constants import (
     BYTES_PER_MB,
     CELL_COUNT_WARNING_LARGE,
@@ -17,7 +16,6 @@ from core.constants import (
     FILE_SIZE_WARNING_MB,
     FILENAME_DISPLAY_LENGTH,
     HTTP_BAD_REQUEST,
-    HTTP_CONFLICT,
     HTTP_INTERNAL_SERVER_ERROR,
     HTTP_TOO_MANY_REQUESTS,
     MAX_CELLS,
@@ -35,6 +33,7 @@ from core.helpers import (
     upload_disk_name,
 )
 from core.state import MemoryBudgetExceeded, admit_frame, get_session_id, get_session_storage, reserve_frame
+from core.table_change import replaces_table
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
 from python_scripts.preprocessing.detection_limits import (
     PENDING_KEY,
@@ -53,14 +52,12 @@ logger = logging.getLogger(__name__)
 
 
 @bp.route("/upload", methods=["POST"])
+@replaces_table
 def upload_file():
     """Handle file upload and return column information."""
     logger.info(
         "Upload request received. Content-Type: %s, Files: %s", request.content_type, list(request.files.keys())
     )
-    refusal = jobs.table_change_refusal(get_session_id())
-    if refusal:
-        return jsonify({"error": refusal}), HTTP_CONFLICT
     store = get_session_storage()
     encoding_note = None
     if "file" not in request.files:

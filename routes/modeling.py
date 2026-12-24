@@ -8,7 +8,7 @@ import uuid
 from flask import Blueprint, g, jsonify, request
 
 from core import jobs, queue
-from core.constants import HTTP_ACCEPTED, HTTP_BAD_REQUEST, HTTP_TOO_MANY_REQUESTS
+from core.constants import HTTP_ACCEPTED, HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_TOO_MANY_REQUESTS
 from core.state import forget_session, get_session_id, get_session_storage
 from python_scripts import config
 from python_scripts.app_model_training import run_model_training, validate_training_request
@@ -114,6 +114,10 @@ def process_columns():
     # One run per session, and a fixed number across the process.
     try:
         jobs.acquire(storage_session_id, session_id)
+    except jobs.TableChanging as e:
+        # A file of the session is being read. The run is not put in the queue, because
+        # the request names the columns of the earlier table.
+        return jsonify({"error": e.reason}), HTTP_CONFLICT
     except jobs.SlotUnavailable as e:
         # Where runs wait for each other, a full slot means the run is queued
         # rather than lost. Where they do not, the answer is still no.

@@ -2809,6 +2809,9 @@ function renderRunNotes(data) {
         }
         row('Model chosen', `${text} <span class="run-summary__aside">${escapeHtml(String(summary.length))} candidates, ${escapeHtml(String(cmp.folds))} folds × ${escapeHtml(String(cmp.seeds))} seed${cmp.seeds === 1 ? '' : 's'}, shown under Graphics.</span>`);
     }
+    if (data && data.run_record_note) {
+        boxes.push(`<p class="run-note run-note-warn"><strong>Run record not written.</strong> ${escapeHtml(String(data.run_record_note))}</p>`);
+    }
     if (data && data.capacity_note) {
         boxes.push(`<p class="run-note run-note-warn"><strong>Model not kept.</strong> ${escapeHtml(String(data.capacity_note))}</p>`);
     }
