@@ -1169,6 +1169,16 @@ def test_the_files_of_the_second_audit_do_not_pass_the_structure_check(build, wo
     assert problem and words in problem, problem
 
 
+def test_a_tree_estimator_with_a_false_output_count_is_refused():
+    """A count of 1,048,576 outputs kept a prediction busy for more than 40 seconds."""
+    from sklearn.ensemble import GradientBoostingClassifier
+
+    X, y = _small_data()
+    model = GradientBoostingClassifier(n_estimators=2).fit(X, np.digitize(y, [0.33, 0.66]))
+    model.estimators_[0, 0].n_outputs_ = 2**20
+    assert "output count" in artifact.structure_problem({"model": model})
+
+
 @pytest.mark.parametrize("threads", [-5, 2**30])
 def test_the_thread_count_of_a_k_means_file_is_replaced_by_the_count_of_this_computer(threads):
     from sklearn.cluster import KMeans, MiniBatchKMeans

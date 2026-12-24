@@ -337,6 +337,8 @@ def _tree_problem(tree, owner=None, parents=()) -> str | None:
         return "a tree with no estimator that states a feature count"
     if int(tree.n_features) != width:
         return "a tree whose feature count differs from the count of its estimator"
+    if getattr(owner, "n_outputs_", int(tree.n_outputs)) != int(tree.n_outputs):
+        return "a tree whose output count differs from the count of its estimator"
     for parent in parents:
         outer = _feature_count(parent)
         if outer is None or width > outer:
