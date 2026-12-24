@@ -6,7 +6,7 @@ script writes the score of each fold, a summary table and a text report. A secon
 pass tunes Gradient Boosting, LightGBM and CatBoost on the small tables with the
 randomized search and the grids of the application.
 
-    python scripts/compare_boosting_models.py --out docs/boosting_addon_comparison_2026-12-23
+    python scripts/compare_boosting_models.py --out docs/boosting_addon_comparison_2026-12-24
     python scripts/compare_boosting_models.py --out OUT --amd-regression A.csv --amd-classes B.csv
 
 The AMD REE tables (acid drainage of coal sites) are not in the repository. Without the two paths the script
@@ -323,7 +323,7 @@ def report(summary: pd.DataFrame, tuned: pd.DataFrame | None, sources: list[dict
         word = verdict(row)
         if word:
             counts[row["model"]][word] += 1
-    lines.append("Count of tables by result against the best base model (empty-form settings)")
+    lines.append("Count of tables by result, compared with the best base model (empty-form settings)")
     for name, c in counts.items():
         lines.append(
             f"  {name}: higher on {c['higher']}, within the spread on {c['within the spread of the folds']}, "
