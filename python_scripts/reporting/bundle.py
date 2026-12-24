@@ -1032,6 +1032,19 @@ def _recorded_inputs(manifest: dict) -> list[dict]:
     return [{"name": str(n), "kind": "unknown"} for n in (manifest.get("model") or {}).get("features") or []]
 
 
+def _prediction_file_columns(manifest: dict) -> list[str] | None:
+    """The columns of a prediction file when the model has past-value features, else None."""
+    from python_scripts.preprocessing.past_values import prediction_file_columns
+
+    config_ = (manifest.get("preprocessing") or {}).get("inference_config") or {}
+    features = [str(i.get("name")) for i in _recorded_inputs(manifest)]
+    try:
+        return prediction_file_columns(config_.get("past_values"), features)
+    except (ValueError, TypeError, KeyError):
+        # The record of another installation can state anything.
+        return None
+
+
 def model_summary(manifest: dict) -> dict:
     """What a person who receives a model reads before the model is used.
 
@@ -1055,6 +1068,7 @@ def model_summary(manifest: dict) -> dict:
             "outputs": manifest.get("outputs"),
             "units": str(config_.get("units") or ""),
             "inputs": _recorded_inputs(manifest),
+            "file_columns": _prediction_file_columns(manifest),
             "target_transform": (manifest.get("preprocessing") or {}).get("target_transform") or "none",
             "blanks": config_.get("drop_missing"),
             "detection_limit_rule": config_.get("detection_limit_rule"),

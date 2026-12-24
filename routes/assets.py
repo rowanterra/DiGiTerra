@@ -338,6 +338,14 @@ def model_template():
     names = store.get("feature_order")
     if store.get("model") is None or not names:
         return jsonify({"error": "No model in this session."}), HTTP_NOT_FOUND
+    # A model with past-value features reads the source columns of the file.
+    from python_scripts.preprocessing.past_values import prediction_file_columns
+
+    try:
+        past = (store.get("inference_config") or {}).get("past_values")
+        names = prediction_file_columns(past, list(names)) or names
+    except (ValueError, TypeError, KeyError):
+        pass
     buffer = io.StringIO()
     # A name that starts with = + - @ would be a formula in a spreadsheet program.
     csv.writer(buffer).writerow([_as_text_cell(str(n)) for n in names])

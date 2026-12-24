@@ -9,6 +9,8 @@ from flask import Blueprint, jsonify, request
 from core.constants import COLUMN_NAME_DISPLAY_LENGTH, HTTP_BAD_REQUEST
 from core.state import get_session_storage
 from python_scripts.preprocessing.detection_limits import PENDING_KEY, apply_pending_rule, describe
+from python_scripts.preprocessing.past_values import STORE_KEY as PAST_VALUES_KEY
+from python_scripts.preprocessing.past_values import PastValuesSpec, add_past_values, remove_past_columns
 
 bp = Blueprint("preprocess", __name__)
 logger = logging.getLogger(__name__)
@@ -79,6 +81,24 @@ def preprocess():
             replaced, summary = apply_pending_rule(store, sent_rule)
         except ValueError as e:
             return jsonify({"error": str(e)}), HTTP_BAD_REQUEST
+        # Past-value columns are made again from the replaced cells, so a past value
+        # is the value that its source column now has.
+        earlier = store.get(PAST_VALUES_KEY)
+        if earlier and isinstance(earlier.get("spec"), dict):
+            try:
+                replaced, past_summary = add_past_values(
+                    remove_past_columns(replaced, earlier), PastValuesSpec.from_dict(earlier["spec"])
+                )
+            except (ValueError, TypeError) as e:
+                return jsonify(
+                    {
+                        "error": (
+                            f"The past-value columns cannot be made with this rule. {e} "
+                            "Select another rule, or remove the past-value columns on Data Exploration."
+                        )
+                    }
+                ), HTTP_BAD_REQUEST
+            store[PAST_VALUES_KEY] = past_summary
         store["data"] = replaced
         store["detection_limits"] = summary
         detection_note = describe(summary)

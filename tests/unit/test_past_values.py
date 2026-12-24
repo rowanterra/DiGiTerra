@@ -419,3 +419,146 @@ def test_a_same_time_feature_stops_the_added_row(client):
     assert len(out) == len(frame) - 2 and "added" not in note
     out, note = prepare_prediction_table(frame, config, ["y [1 d before]", "site"])
     assert len(out) == len(frame) - 2 + 2 and "2 rows were added" in note
+
+
+def _predict(client, frame):
+    r = client.post(
+        "/predict",
+        data={"predictFile": (io.BytesIO(frame.to_csv(index=False).encode()), "new.csv")},
+        content_type="multipart/form-data",
+    )
+    body = r.get_json()
+    assert r.status_code == 200, body
+    name = body["results"].rsplit("/", 1)[-1].split("?")[0]
+    return body, pd.read_csv(io.BytesIO(client.get(f"/download/{name}").data))
+
+
+def test_the_zero_setting_of_the_run_reaches_the_past_value_columns_of_a_prediction(client):
+    # Audit of f209ac7, finding 1. Zeros of the feature columns are replaced with the
+    # mean in training. A prediction of the same file must give the test rows the
+    # predictions of the run, so the same replacement has to reach the made columns.
+    rng = np.random.default_rng(1)
+    frame = _series()
+    frame["x"] = np.where(rng.random(len(frame)) < 0.2, 0.0, frame["x"] + 10)
+    assert _upload(client, frame).status_code == 200
+    columns = client.post("/past-values", json={**PAST, "meanOver": ""}).get_json()["columns"]
+    res = _train(
+        client,
+        columns,
+        PAST_FEATURES,
+        "y",
+        dropZero="indicator",
+        zeroHandle="mean",
+        splitMethod="time",
+        splitColumn="date",
+        sigfig=6,
+    )
+    test_rows = pd.read_csv(io.BytesIO(client.get("/download/test_row_predictions.csv").data))
+    _body, scored = _predict(client, frame)
+    where = frame[["site", "date"]].copy()
+    where["File row"] = np.arange(len(frame)) + 2
+    both = test_rows[["File row", "Measured y", "Predicted y"]].merge(where, on="File row")
+    both = both.merge(scored[["site", "date", "Predicted_y"]], on=["site", "date"])
+    assert len(both) == len(test_rows) > 100
+    assert np.allclose(both["Predicted y"], both["Predicted_y"], atol=1e-6)
+    rmse = float(np.sqrt(((both["Measured y"] - both["Predicted_y"]) ** 2).mean()))
+    assert rmse == pytest.approx(float(res["valrmse"]), rel=1e-4)
+
+
+def _table_of(client):
+    import routes.past_values as route
+
+    cookie = client.get_cookie("digiterra_session").value
+    with app.test_request_context(headers={"Cookie": "digiterra_session=" + cookie}):
+        return route.get_session_storage()["data"].copy()
+
+
+def test_past_value_columns_follow_a_change_of_the_detection_limit_rule(client):
+    # Audit of f209ac7, finding 2. x has cells such as "<2.0". The past value of x
+    # must be the value that x has under the rule in use.
+    frame = _series(n=150)
+    frame["x"] = (frame["x"] + 4).round(2).astype(str)
+    frame.loc[::9, "x"] = "<2.0"
+    assert _upload(client, frame).status_code == 200
+
+    def rule(name):
+        body = {"indicators": [2], "predictors": [3], "stratify": 0, "outputType": "Regressor"}
+        return client.post("/preprocess", json={**body, "detectionLimitRule": name})
+
+    assert rule("half").status_code == 200
+    r = client.post("/past-values", json={**PAST, "meanOver": "", "stepsBack": "1"})
+    assert r.status_code == 200, r.get_json()
+    columns = r.get_json()["columns"]
+    assert rule("zero").status_code == 200
+    table = _table_of(client)
+    assert list(table.columns) == columns
+    for _site, rows in table.groupby("site"):
+        rows = rows.sort_values("date")
+        assert (rows["x"] == 0).sum() > 5
+        assert np.allclose(rows["x [1 d before]"].to_numpy()[1:], rows["x"].to_numpy(dtype=float)[:-1])
+
+
+def test_a_shared_model_with_past_values_lists_the_columns_of_the_file(client):
+    # Audit of f209ac7, finding 9. The file needs the time, site and source columns.
+    from python_scripts.preprocessing.past_values import prediction_file_columns
+    from python_scripts.reporting.bundle import model_summary
+
+    frame = _series(n=150)
+    assert _upload(client, frame).status_code == 200
+    columns = client.post("/past-values", json=PAST).get_json()["columns"]
+    _train(client, columns, PAST_FEATURES, "y", splitMethod="time", splitColumn="date")
+    header = client.get("/model-template.csv").data.decode("utf-8-sig").strip()
+    assert header == "site,date,x,y"
+    cookie = client.get_cookie("digiterra_session").value
+    import routes.past_values as route
+
+    with app.test_request_context(headers={"Cookie": "digiterra_session=" + cookie}):
+        config = dict(route.get_session_storage()["inference_config"])
+    manifest = {
+        "model": {"features": PAST_FEATURES},
+        "preprocessing": {"inference_config": config},
+    }
+    summary = model_summary(manifest)
+    assert summary["file_columns"] == ["site", "date", "x", "y"]
+    assert [i["name"] for i in summary["inputs"]] == PAST_FEATURES
+    # A model without past-value features keeps the list of its features.
+    assert prediction_file_columns(None, ["x"]) is None
+    assert prediction_file_columns(config["past_values"], ["x"]) is None
+    assert prediction_file_columns(config["past_values"], ["x [1 d before]", "w"]) == ["site", "date", "x", "y", "w"]
+
+
+def test_a_forecast_of_several_steps_leaves_a_gap_before_the_test_rows(client):
+    # Audit of f209ac7, finding 15. With 7 d ahead, the first test forecast is made 7 d
+    # before the first test row. A training row of the 6 d between was not yet measured.
+    frame = _series(n=200)
+    assert _upload(client, frame).status_code == 200
+    past = {**PAST, "stepsBack": "7, 8", "meanOver": ""}
+    columns = client.post("/past-values", json=past).get_json()["columns"]
+    features = ["x [7 d before]", "x [8 d before]", "y [7 d before]", "y [8 d before]"]
+    far = _train(client, columns, features, "y", splitMethod="time", splitColumn="date")
+    # 77 of the 384 rows are test rows, so the first test day has one site in the test
+    # rows. The 6 d before that day (12 rows) and the other site of that day are left out.
+    assert "13 training rows just before the test rows were left out" in far["split_note"]
+    assert "forecasts 7 d ahead" in far["split_note"]
+    rows = 2 * (200 - 8)
+    assert int(far["train_n"]) == rows - 77 - 13
+    # One step ahead needs no gap.
+    client.post("/past-values", json=PAST)
+    columns = client.post("/past-values", json={**PAST, "meanOver": ""}).get_json()["columns"]
+    near = _train(client, columns, PAST_FEATURES, "y", splitMethod="time", splitColumn="date")
+    assert "left out" not in near["split_note"]
+
+
+def test_the_gap_of_the_time_split_removes_only_rows_inside_the_forecast_distance():
+    from python_scripts.preprocessing.splitting import SplitPlan, split_indices
+
+    days = pd.date_range("2024-01-01", periods=100, freq="D")
+    table = pd.DataFrame({"date": np.tile(days, 2), "site": np.repeat(["A", "B"], 100), "v": 1.0})
+    plan = SplitPlan(method="time", column="date", gap=(7 - 0.5) * 86400.0, gap_text="7 d")
+    train, test = split_indices(table, 0.2, 0, plan=plan)
+    first_test = table.loc[test, "date"].min()
+    assert table.loc[train, "date"].max() == first_test - pd.Timedelta(days=7)
+    assert len(train) == 200 - 40 - 12 and len(test) == 40
+    plain = SplitPlan(method="time", column="date")
+    train, _test = split_indices(table, 0.2, 0, plan=plain)
+    assert len(train) == 160

@@ -433,6 +433,48 @@ def add_next_rows(df: pd.DataFrame, spec: PastValuesSpec) -> tuple[pd.DataFrame,
     return out, len(extra)
 
 
+def forecast_distance(config: dict | None, features: list[str]) -> tuple[int, float, str]:
+    """How far ahead a model with these features forecasts: (steps, one step, text).
+
+    The distance is the smallest number of steps back among the past-value features
+    of the model. A mean ends at the smallest steps back of the request. Returns
+    (0, 0.0, "") for a model without past-value features.
+    """
+    if not isinstance(config, dict) or not isinstance(config.get("spec"), dict):
+        return 0, 0.0, ""
+    spec = PastValuesSpec.from_dict(config["spec"])
+    if not spec.step:
+        return 0, 0.0, ""
+    features = {str(f) for f in features or []}
+    step, kind = float(spec.step), spec.time_kind or "number"
+    used = [lag for lag in spec.lags if any(lag_name(c, lag, step, kind) in features for c in spec.columns)]
+    if any(mean_name(c, w, spec.horizon, step, kind) in features for c in spec.columns for w in spec.windows):
+        used.append(spec.horizon)
+    if not used:
+        return 0, 0.0, ""
+    steps = min(used)
+    return steps, step, duration_text(steps, step, kind)
+
+
+def prediction_file_columns(config: dict | None, features: list[str]) -> list[str] | None:
+    """The columns that a prediction file needs for a model with past-value features.
+
+    The past-value columns are made from the rows of the file, so the file needs the
+    site column, the time column and the source columns in their place. Other features
+    of the model follow. Returns None for a model without past-value features.
+    """
+    if not isinstance(config, dict) or not isinstance(config.get("spec"), dict):
+        return None
+    made = [str(c) for c in config.get("new_columns") or []]
+    features = [str(f) for f in features or []]
+    if not any(f in made for f in features):
+        return None
+    spec = PastValuesSpec.from_dict(config["spec"])
+    names = ([spec.site_column] if spec.site_column else []) + [spec.time_column, *spec.columns]
+    names += [f for f in features if f not in made]
+    return list(dict.fromkeys(str(n) for n in names))
+
+
 def prepare_prediction_table(data: pd.DataFrame, config: dict, features: list[str]) -> tuple[pd.DataFrame, str]:
     """The prediction file with the past-value columns of the training run, and a note.
 
@@ -577,6 +619,8 @@ __all__ = [
     "mean_name",
     "measure_step",
     "parse_steps",
+    "forecast_distance",
+    "prediction_file_columns",
     "prepare_prediction_table",
     "remove_past_columns",
     "reset_last_value",

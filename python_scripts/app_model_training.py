@@ -60,7 +60,7 @@ from python_scripts.preprocessing.learning_curve import (
 from python_scripts.preprocessing.learning_curve import wanted as curve_wanted
 from python_scripts.preprocessing.past_values import STORE_KEY as PAST_VALUES_KEY
 from python_scripts.preprocessing.past_values import describe as describe_past_values
-from python_scripts.preprocessing.past_values import reset_last_value, set_last_value
+from python_scripts.preprocessing.past_values import forecast_distance, reset_last_value, set_last_value
 from python_scripts.preprocessing.progress_tracker import STOPPED_MESSAGE, RunCancelled, get_tracker, set_result
 from python_scripts.preprocessing.repairs import start_repairs
 from python_scripts.preprocessing.split_fill import FillPlan, reset_fill_plan, set_fill_plan
@@ -730,6 +730,11 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             else:
                 raise ValueError(f"splitColumn {split_column_raw!r} is not a column of the uploaded file")
         split_plan = SplitPlan(method=split_method, column=split_column)
+        if past_config and split_method == "time" and split_column == past_config["spec"].get("time_column"):
+            ahead, one_step, ahead_text = forecast_distance(past_config, past_features)
+            if ahead > 1:
+                split_plan.gap = (ahead - 0.5) * one_step
+                split_plan.gap_text = ahead_text
 
         # The column whose values get their own test scores. The column changes no
         # other part of the run.

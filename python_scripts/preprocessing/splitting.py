@@ -49,6 +49,11 @@ class SplitPlan:
     # True for a call that only reads the split. split_indices then raises SplitProbe
     # with the two indices, and the pipeline does not continue.
     probe: bool = field(default=False, repr=False, compare=False)
+    # For a forecast of more than one time step. A training row is left out when its
+    # time is later than the start of the test rows minus gap (seconds for dates, else
+    # the unit of the column). gap_text names the forecast distance in the note.
+    gap: float = 0.0
+    gap_text: str = ""
 
     def __post_init__(self):
         self.method = (self.method or "random").strip().lower()
@@ -200,9 +205,26 @@ def _split_indices(ddf, test_size, seed, strat=None, plan=None, source=None, fea
         order = np.argsort(keys, kind="mergesort")
         train_pos, test_pos = order[:-n_test], order[-n_test:]
         pct = round(100 * n_test / n)
+        gap_note = ""
+        if plan.gap and plan.gap > 0:
+            # A forecast of several steps reads values from that many steps before its
+            # time. A training row closer than that to the first test row has a target
+            # that was not yet measured when the first test forecast was made.
+            from python_scripts.preprocessing.past_values import time_keys
+
+            seconds, _kind = time_keys(values, column)
+            keep = seconds[train_pos] < seconds[test_pos].min() - float(plan.gap)
+            left_out = int((~keep).sum())
+            if left_out and keep.any():
+                train_pos = train_pos[keep]
+                gap_note = (
+                    f" {left_out:,} training rows just before the test rows were left out, because the model "
+                    f"forecasts {plan.gap_text or 'more than one step'} ahead and the first test forecast "
+                    "was made before these rows were measured."
+                )
         plan.note = (
             f"Time-ordered holdout on column '{column}': the latest {pct}% of rows "
-            f"({n_test} of {n}) are the test set.{strat_note}{feature_note}"
+            f"({n_test} of {n}) are the test set.{strat_note}{feature_note}{gap_note}"
         )
         return index[train_pos], index[test_pos]
 

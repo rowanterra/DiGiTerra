@@ -10952,9 +10952,12 @@ function sharedModelSummaryHtml(summary, loaded) {
         boxes.push(`<div class="run-note-box shared-model-warn"><strong>Package versions differ.</strong> The installed versions differ from the versions of the run for: ${escapeHtml(summary.package_drift.join(', '))}. Predictions can differ in the last digits.</div>`);
     }
     const inputs = summary.inputs || [];
+    const fileColumns = Array.isArray(summary.file_columns) ? summary.file_columns.map(String) : [];
     const stated = inputs.some((i) => i.kind === 'number' || i.kind === 'category');
     const table = inputs.length ? `
-        <h4>Columns that a prediction file needs (${inputs.length})</h4>
+        ${fileColumns.length ? `<h4>Columns that a prediction file needs (${fileColumns.length})</h4>
+        <p class="field-note">${escapeHtml(fileColumns.join(', '))}. The model forecasts from past values. DiGiTerra makes the feature columns of the table below from the earlier readings in the file.</p>
+        <h4>Feature columns of the model (${inputs.length})</h4>` : `<h4>Columns that a prediction file needs (${inputs.length})</h4>`}
         <div class="shared-model-columns" tabindex="0" role="region" aria-label="Columns that a prediction file needs">
         <table>
             <thead><tr><th scope="col">Column name</th><th scope="col">Kind</th><th scope="col">Values in the model development file</th></tr></thead>

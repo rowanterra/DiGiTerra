@@ -546,8 +546,8 @@ def prepare_new_rows(
 
     The prediction of a file and the prediction of one typed row both read the rows
     through this step, so a setting of the run has one effect in both. file_columns
-    has the columns of the file before past-value columns were added, and the
-    settings apply to the feature columns in that list.
+    has the columns of the file before past-value columns were added. The settings
+    apply to the feature columns in that list and to the past-value feature columns.
     """
     if file_columns is None:
         file_columns = data.columns.tolist()
@@ -567,7 +567,12 @@ def prepare_new_rows(
         impute_strategy = float(impute_strategy)
     preprocess_indicator_cols = None
     if indicator_names:
-        preprocess_indicator_cols = [c for c in indicator_names if c in file_columns]
+        # The past-value columns are features of the run, so the blank and zero settings
+        # apply to them as they did in training, although the file does not have them.
+        made = set((infer_cfg.get("past_values") or {}).get("new_columns") or [])
+        preprocess_indicator_cols = [
+            c for c in indicator_names if c in file_columns or (c in made and c in data.columns)
+        ]
     if not preprocess_indicator_cols:
         preprocess_indicator_cols = list(file_columns)
     df = preprocess_data(
