@@ -1,6 +1,10 @@
-# Optional neural network models for DiGiTerra (see docs/NEURAL_NETWORKS.md).
+# Optional neural network models and the pretrained model TabICL 2 for DiGiTerra
+# (see docs/NEURAL_NETWORKS.md).
 # Install with: pip install -r requirements-nn.txt
 # On Linux this command also downloads the NVIDIA libraries, about 6 GB. The command for a
 # CPU-only PyTorch, which DiGiTerra uses, is in docs/NEURAL_NETWORKS.md.
 -r requirements.txt
 torch==2.16.0
+# TabICL 2. The package installs huggingface-hub, tokenizers, einops, psutil and tqdm. The first
+# TabICL run downloads a weights file of about 110 MB from huggingface.co.
+tabicl==2.2.1

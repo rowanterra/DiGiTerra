@@ -28,7 +28,7 @@ from python_scripts.helpers import (
 )
 from python_scripts.model_registry import CLUSTER_MODELS, MODEL_REGISTRY, check_target_count, get_model_kwargs
 from python_scripts.models.addon_boosting import set_stop_check
-from python_scripts.nn.trainers import small_table_message
+from python_scripts.nn.trainers import small_table_message, tabicl_message
 from python_scripts.preprocessing.applicability import get_applicability, set_applicability
 from python_scripts.preprocessing.detection_limits import describe as describe_detection_limits
 from python_scripts.preprocessing.guardrails import (
@@ -1812,6 +1812,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         _network_text = small_table_message(modelName, _network_rows)
         if _network_text:
             network_note = Finding("network_small_table", "warn", _network_text)
+        _tabicl_text = tabicl_message(modelName, _network_rows)
+        if _tabicl_text:
+            network_note = Finding("tabicl_training_rows", "warn", _tabicl_text)
         for finding in (
             network_note,
             gap,

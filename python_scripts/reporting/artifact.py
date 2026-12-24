@@ -54,9 +54,12 @@ OWN_TRUSTED_TYPES = (
     "python_scripts.models.addon_boosting.CatBoostClassifierModel",
 )
 
-# The optional networks (requirements-nn.txt). Their state is settings and NumPy arrays;
-# no PyTorch type is written, and check_stored_state compares the arrays with the settings.
+# The optional networks and TabICL (requirements-nn.txt). Their state is settings and NumPy
+# arrays; no PyTorch type is written, and check_stored_state compares the arrays with the
+# settings. A TabICL model stores its training rows and no weights.
 NN_TRUSTED_TYPES = (
+    "python_scripts.nn.tabicl_models.PretrainedTabICLRegressor",
+    "python_scripts.nn.tabicl_models.PretrainedTabICLClassifier",
     "python_scripts.nn.estimators.TorchMLPRegressor",
     "python_scripts.nn.estimators.TorchMLPClassifier",
     "python_scripts.nn.estimators.TorchResNetRegressor",
@@ -271,9 +274,9 @@ def loads(data: bytes) -> dict:
 
 
 def _check_network(model) -> None:
-    """A network model: PyTorch is installed, and the stored arrays fit the stored settings.
+    """A network or TabICL model: its package is installed, and the stored arrays fit the stored settings.
 
-    An array of another shape, or a file opened on an installation without PyTorch, is
+    An array of another shape, or a file opened on an installation without the package, is
     refused here with a message, before any prediction is asked for.
     """
     check = getattr(model, "check_stored_state", None)
@@ -281,7 +284,7 @@ def _check_network(model) -> None:
         return
     try:
         check()
-    except RuntimeError as e:  # PyTorch is not installed
+    except RuntimeError as e:  # PyTorch or tabicl is not installed
         raise ArtifactError(str(e)) from e
     except Exception as e:
         raise ArtifactError(f"The network in the artifact could not be read: {e}") from e

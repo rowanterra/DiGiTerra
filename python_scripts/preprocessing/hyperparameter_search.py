@@ -25,10 +25,10 @@ def get_param_grid(model_name: str, problem_type: str = "regression") -> dict[st
     """
     grids = {}
 
-    from python_scripts.nn.trainers import NN_MODEL_INFO, SEARCH_GRID
+    from python_scripts.nn.trainers import NN_MODEL_INFO, search_grid
 
     if model_name in NN_MODEL_INFO:
-        return {name: list(values) for name, values in SEARCH_GRID.items()}
+        return search_grid(model_name)
 
     if problem_type == "regression":
         if model_name in ["Ridge", "ridge", "RidgeRegressor"]:
