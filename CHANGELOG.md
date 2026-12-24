@@ -3,7 +3,7 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-24
 
 ### Changed
 
@@ -48,7 +48,7 @@ Inference and model files
 
 Tests
 
-- One-at-a-time sensitivity tests of the new features (`scripts/oat/`, experiments E7 to E15).
+- One-at-a-time sensitivity tests of the new features (`scripts/oat/`, experiments E7 to E16).
 
 ### Fixed
 
@@ -57,7 +57,7 @@ Tests
 - The order of day and month of a time column stays with the model, also in a shared model file. A prediction file with dates such as 03/02/2025 is read in the order of the training table, and a file in the other order stops with a message. The time-ordered split reads the order from every row of the table.
 - A date is read in a stated set of forms (2024-01-31, 31/01/2024, 31.01.2024, 31 Jan 2024, with a time or a weekday). A cell of another form stops with a message and is not guessed. Dates such as 24/01/31 stop when the year position cannot be told, and numbers such as 31012024 stop.
 - Forecast from past values stops when no row has an earlier reading for every new column, and for a time zone written as letters such as EST. An offset written +0530 or +05:30 counts as one offset, and the note on several offsets allows for a daylight-saving change. A time between readings that is too large gets its own message.
-- Dates with the day first, such as 31/01/2024, 31.01.2024 and 31/01/24, are read in one order of day and month for the whole column, in Forecast from past values and in the time-ordered split. Before, each cell was read alone, so a past value could come from another day and the split could stop. A column with both orders stops with a message. When no date settles the order, the note of the page and of the split states the order that was used.
+- Dates with the day first, such as 31/01/2024, 31.01.2024 and 31/01/24, are read in one order of day and month for the whole column, in Forecast from past values and in the time-ordered split. Before, each cell was read alone, so a past value could come from another day and the split could stop. A column with both orders stops with a message. When no date settles the order, the note of the page and of the split states the order that was used. The time-ordered split of version 0.3.0 and earlier read a column such as 03/04/2024 with the month first and gave no note.
 - A time column of dates written as one number, such as 20240131, is read as dates in Forecast from past values.
 - A prediction with a model whose record has unreadable past-value settings gives a message.
 - The warning for repeated samples of one site also reads a column with more than 20 rows for one value, when the target is a measured number. A table of 12 sites with 40 rows for each site scored R² 0.87 with a random split and -0.46 with a split by site, and the run had no warning. A whole-number column that the target follows, such as an age, a month, a depth, or a year, no longer gets the warning.
