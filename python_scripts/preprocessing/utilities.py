@@ -5,7 +5,6 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
@@ -336,6 +335,10 @@ def regression_report(y_true, y_pred, target_names=None, sigfig=3) -> pd.DataFra
 def visualize_regression(
     y_train: pd.DataFrame, y_train_pred: pd.DataFrame, y_test: pd.DataFrame, y_test_pred: pd.DataFrame, units: str = ""
 ):
+    # Imported here: a model file names a function of this module, and reading the
+    # file does not need the plotting library.
+    import matplotlib.pyplot as plt
+
     tname = y_test.columns[0] if isinstance(y_test, pd.DataFrame) else "y"
     yt = y_test[tname] if isinstance(y_test, pd.DataFrame) else pd.Series(np.ravel(y_test), name="y")
     yp = y_test_pred[tname] if isinstance(y_test_pred, pd.DataFrame) else pd.Series(np.ravel(y_test_pred), name="ŷ")

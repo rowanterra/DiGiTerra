@@ -36,7 +36,7 @@ from pathlib import Path
 
 import numpy as np
 
-from python_scripts.reporting.artifact import ArtifactError, check_structure
+from python_scripts.reporting.artifact import ArtifactError, _describable, check_structure
 from python_scripts.reporting.artifact import dumps as artifact_dumps
 from python_scripts.reporting.artifact import loads as artifact_loads
 from python_scripts.reporting.artifact import loads_legacy as artifact_loads_legacy
@@ -936,6 +936,7 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
 
     try:
         model_bytes = artifact_dumps(fitted_objects(store))
+        written_kind = type(_describable(fitted_objects(store)).get("model")).__name__
     except ArtifactError as e:
         raise ValueError(str(e)) from e
     from python_scripts.reporting.artifact import untrusted_types
@@ -955,6 +956,9 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
         "file": MODEL_NAME,
         "sha256": sha256_bytes(model_bytes),
         "bytes": len(model_bytes),
+        # The class of the model in the file. For a hyperparameter search this is the
+        # class of the best estimator, and model.estimator names the search.
+        "estimator": written_kind,
         "serializer": f"skops {metadata.version('skops')}",
         "signature": sign_bytes(model_bytes, key) if key else None,
         "signature_algorithm": "HMAC-SHA256" if key else None,
@@ -1139,6 +1143,28 @@ def _prediction_file_columns(manifest: dict) -> list[str] | None:
         return None
 
 
+# model.estimator of a record names these classes while the file has another class:
+# the best estimator of a search, or the prediction state of a Birch model.
+_REPLACED_AT_EXPORT = ("SearchCV", "Birch")
+
+
+def recorded_estimator(manifest: dict) -> str | None:
+    """The class that the record states for the model in the file, or None when it states none.
+
+    A record from 2026-12-24 on has artifact.estimator. An earlier record has
+    model.estimator alone, which names the search or the Birch model in place of
+    the class in the file, and no comparison is possible for those two.
+    """
+    meta = manifest.get("artifact") if isinstance(manifest.get("artifact"), dict) else {}
+    model = manifest.get("model") if isinstance(manifest.get("model"), dict) else {}
+    if isinstance(meta.get("estimator"), str) and meta["estimator"]:
+        return meta["estimator"]
+    name = model.get("estimator")
+    if not isinstance(name, str) or not name or name.endswith(_REPLACED_AT_EXPORT):
+        return None
+    return name
+
+
 def model_summary(manifest: dict, members: dict | None = None) -> dict:
     """What a person who receives a model reads before the model is used.
 
@@ -1156,7 +1182,7 @@ def model_summary(manifest: dict, members: dict | None = None) -> dict:
     return _json_safe(
         {
             "name": model.get("name"),
-            "estimator": model.get("estimator"),
+            "estimator": recorded_estimator(manifest) or model.get("estimator"),
             "problem_type": model.get("problem_type"),
             "targets": model.get("targets") or [],
             "outputs": manifest.get("outputs"),
@@ -1424,6 +1450,17 @@ def load_bundle(
             check_structure(objects)
     except ArtifactError as e:
         raise BundleError(str(e)) from e
+    stated = recorded_estimator(manifest)
+    loaded_kind = type(objects.get("model")).__name__
+    run_kind = (manifest.get("model") or {}).get("estimator") if isinstance(manifest.get("model"), dict) else None
+    if isinstance(run_kind, str) and run_kind and not run_kind.endswith(_REPLACED_AT_EXPORT) and stated:
+        # The model card prints model.estimator, so the two names of the record must agree.
+        stated = stated if run_kind == stated else f"{run_kind} and a {stated}"
+    if member == MODEL_NAME and stated and stated != loaded_kind:
+        raise BundleError(
+            f"The run record states a {stated} model, and the model in the file is a {loaded_kind}. "
+            "DiGiTerra did not load the model."
+        )
     if _result is not None:
         _result["origin"] = OTHER_INSTALLATION if other else THIS_INSTALLATION
         _result["sender"] = sender

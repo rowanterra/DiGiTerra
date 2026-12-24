@@ -1,8 +1,6 @@
 import numpy as np
 from sklearn.neighbors import KNeighborsRegressor, RadiusNeighborsRegressor
 
-from python_scripts.preprocessing.run_regression_pipeline import run_regression
-
 
 class RadiusNeighborsWithFallback(RadiusNeighborsRegressor):
     """RadiusNeighborsRegressor that answers every row.
@@ -93,6 +91,10 @@ def train_radius_neighbors_regressor(
         metric_params=kwargs.get("metric_params", None),
         n_jobs=kwargs.get("n_jobs", None),
     )
+
+    # Imported here: a model file names a class of this module, and reading the
+    # file does not need the pipeline and its plotting code.
+    from python_scripts.preprocessing.run_regression_pipeline import run_regression
 
     return run_regression(
         model,

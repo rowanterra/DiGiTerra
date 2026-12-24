@@ -10998,7 +10998,11 @@ function sharedModelSummaryHtml(summary, loaded) {
     if (trained.length) row('Trained', escapeHtml(trained.join(', ')));
     const scores = (summary.metrics || []).filter((m) => m && m.value !== null && m.value !== undefined && !/rows/i.test(m.label));
     if (scores.length) {
-        row('Scores of the run', escapeHtml(scores.map((m) => `${m.label} ${m.value}`).join('; ')));
+        // Without a verified sender, no check here covers the scores of the record.
+        const state = summary.sender ? summary.sender.state : 'none';
+        const verified = summary.origin === 'this' || state === 'trusted' || state === 'own';
+        const claim = verified ? '' : ' <strong>The sender is not verified, so these scores are the claim of the file.</strong>';
+        row('Scores of the run', escapeHtml(scores.map((m) => `${m.label} ${m.value}`).join('; ')) + claim);
     }
     const base = summary.baseline;
     if (base && base.metric) {

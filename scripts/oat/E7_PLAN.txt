@@ -125,3 +125,15 @@ Addition of 2026-12-24 (UTC), second, written before the first run that has this
                           import must answer HTTP 400, the refusal must name the table of
                           trees, and the process of the experiment must go on to the next case.
   The other cases with accept_other are the controls of the trial: each must still open.
+
+Addition of 2026-12-24 (UTC), third, written before the first run that has this case
+  Tests on a Windows computer put the model of another run in a model file and made the hashes
+  of the record agree. The file opened, and the summary named the model of the record. The
+  record now states the class of the model in the file (artifact.estimator), and the import
+  compares that class with the class of the model that it read.
+  c059_model_swapped      model.skops has a well-formed random forest. The record is of a
+                          linear run, its hashes agree with the new model, and it has no sender
+                          block and no signature. The import must answer HTTP 400, and the
+                          refusal must name both classes.
+  The base cases and the model cases c040 and c041 are the controls: each record states the
+  class of its own model, and each must still open.

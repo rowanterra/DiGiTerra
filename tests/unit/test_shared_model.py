@@ -1296,3 +1296,100 @@ def test_the_trial_runs_for_a_file_of_another_installation_and_not_for_a_file_of
     assert r.status_code == 400 and len(calls) == 1
     assert "trial prediction" in r.get_json()["error"] and "did not load" in r.get_json()["error"]
     assert client.get("/share-info").status_code == 404
+
+
+# --- tests on the three computers, 2026-12-24 -------------------------------------------
+
+
+def _with_another_model(data: bytes, model) -> bytes:
+    """The zip with another model in model.skops, and each hash of the record made to agree."""
+    from python_scripts.reporting.bundle import sha256_bytes
+
+    src = zipfile.ZipFile(io.BytesIO(data))
+    objects = artifact.loads(src.read("model.skops"))
+    objects["model"] = model
+    model_bytes = artifact.dumps(objects)
+    digest = sha256_bytes(model_bytes)
+
+    def change(name, payload):
+        if name == "model.skops":
+            return model_bytes
+        if name in ("manifest.json", "model_card.json"):
+            record = json.loads(payload)
+            record.pop("sender", None)
+            record["artifact"].update(sha256=digest, bytes=len(model_bytes), signature=None, record_signature=None)
+            record["artifact"]["key_id"] = None
+            record["members"]["model.skops"] = digest
+            return json.dumps(record).encode()
+        return payload
+
+    return _rezip(data, change)
+
+
+def test_a_file_whose_model_is_of_another_kind_than_its_record_states_is_refused(client, monkeypatch):
+    """A file of a Linear run with a random forest inside opened, and the summary named the Linear model."""
+    from sklearn.ensemble import RandomForestRegressor
+
+    data, _ = _shared_file(client, monkeypatch)
+    manifest = json.loads(zipfile.ZipFile(io.BytesIO(data)).read("manifest.json"))
+    assert manifest["artifact"]["estimator"] == manifest["model"]["estimator"] == "LinearRegression"
+    width = len(manifest["model"]["features"])
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(50, width))
+    changed = _with_another_model(data, RandomForestRegressor(n_estimators=3, random_state=0).fit(X, X[:, 0]))
+    _as_recipient(client, monkeypatch)
+    r = _post(client, "/import-bundle", changed, accept_other="1")
+    assert r.status_code == 400, r.get_json()
+    assert "states a LinearRegression model" in r.get_json()["error"]
+    assert "is a RandomForestRegressor" in r.get_json()["error"]
+
+    def older(name, payload):
+        if name in ("manifest.json", "model_card.json"):
+            record = json.loads(payload)
+            record["artifact"].pop("estimator")
+            return json.dumps(record).encode()
+        return payload
+
+    r = _post(client, "/import-bundle", _rezip(changed, older), accept_other="1")
+    assert r.status_code == 400 and "states a LinearRegression model" in r.get_json()["error"]
+
+    def two_names(name, payload):
+        if name in ("manifest.json", "model_card.json"):
+            record = json.loads(payload)
+            record["artifact"]["estimator"] = "RandomForestRegressor"
+            return json.dumps(record).encode()
+        return payload
+
+    r = _post(client, "/import-bundle", _rezip(changed, two_names), accept_other="1")
+    assert r.status_code == 400 and "LinearRegression and a RandomForestRegressor" in r.get_json()["error"]
+
+
+def test_the_record_names_the_class_in_the_file_for_a_search_and_for_an_earlier_record():
+    from python_scripts.reporting.bundle import recorded_estimator
+
+    assert recorded_estimator({"artifact": {"estimator": "Ridge"}, "model": {"estimator": "GridSearchCV"}}) == "Ridge"
+    assert recorded_estimator({"artifact": {}, "model": {"estimator": "GridSearchCV"}}) is None
+    assert recorded_estimator({"artifact": {}, "model": {"estimator": "Birch"}}) is None
+    assert recorded_estimator({"model": {"estimator": "SVR"}}) == "SVR"
+
+
+def test_the_page_states_that_scores_of_an_unverified_sender_are_a_claim():
+    text = Path("static/js/inference.js").read_text(encoding="utf-8")
+    assert "The sender is not verified, so these scores are the claim of the file." in text
+
+
+def test_reading_a_model_file_does_not_import_the_plotting_library(client, monkeypatch):
+    """The trial process of the Mac app spent seconds on the font list of matplotlib."""
+    import subprocess
+    import sys
+
+    data, _ = _shared_file(client, monkeypatch)
+    model_bytes = zipfile.ZipFile(io.BytesIO(data)).read("model.skops")
+    code = (
+        "import sys; from python_scripts.reporting import trial; "
+        "r = trial.trial_prediction(sys.stdin.buffer.read()); "
+        "assert r['problem'] is None and r['calls'] >= 1, r; "
+        "print([m for m in ('matplotlib', 'shap', 'flask') if m in sys.modules])"
+    )
+    out = subprocess.run([sys.executable, "-c", code], input=model_bytes, capture_output=True, timeout=120, check=False)
+    assert out.stdout.decode().strip() == "[]", out.stdout.decode() + out.stderr.decode()[-500:]
