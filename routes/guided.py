@@ -25,7 +25,7 @@ from python_scripts.model_registry import _PASSTHROUGH_CLASSIFIERS, MODEL_REGIST
 from python_scripts.models.addon_boosting import ADDON_MODELS, addon_status
 from python_scripts.models.addon_boosting import INSTALL_COMMAND as BOOST_INSTALL_COMMAND
 from python_scripts.nn import INSTALL_COMMAND
-from python_scripts.nn.trainers import NN_MODEL_INFO, SMALL_TABLE_ROWS
+from python_scripts.nn.trainers import NN_MODEL_INFO, SMALL_TABLE_ROWS, TABICL_MODELS, estimator_module
 
 bp = Blueprint("guided", __name__)
 
@@ -110,7 +110,7 @@ _SKLEARN_CLASS = {
     "CatBoost_classifier": ("python_scripts.models.addon_boosting", "CatBoostClassifierModel"),
 }
 # The optional networks are DiGiTerra classes with the scikit-learn interface.
-_SKLEARN_CLASS.update({name: ("python_scripts.nn.estimators", info[1]) for name, info in NN_MODEL_INFO.items()})
+_SKLEARN_CLASS.update({name: (estimator_module(name), info[1]) for name, info in NN_MODEL_INFO.items()})
 
 # Explanations of the network settings for the Advanced form.
 _NN_PARAM_HELP = {
@@ -127,7 +127,17 @@ _NN_PARAM_HELP = {
     "and keeps the weights of the best pass.",
     "validation_fraction": "Share of the training rows kept out of the fit and used to choose the stopping pass. "
     "The test rows are not used for this.",
+    "n_estimators": "Number of passes over the table, each with another order of the columns and another "
+    "scaling. The prediction is the mean of the passes. A larger number takes more time. From 1 to 32. "
+    "A table with few feature columns has few distinct passes: with 3 columns, 6 or more passes "
+    "give the same predictions.",
 }
+
+_TABICL_NOTE = (
+    "TabICL 2 is a pretrained model. DiGiTerra does not train its weights on the table. "
+    "The first run downloads the weights file, about 110 MB, from huggingface.co. "
+    "The model file of a run contains the training rows. A blank field keeps the default shown."
+)
 
 
 @bp.route("/guided")
@@ -157,7 +167,12 @@ def models():
 def nn_models():
     """The optional network models that this installation offers, for the Advanced model lists."""
     models = [
-        {"name": name, "task": NN_MODEL_INFO[name][0], "label": NN_MODEL_INFO[name][2]}
+        {
+            "name": name,
+            "task": NN_MODEL_INFO[name][0],
+            "label": NN_MODEL_INFO[name][2],
+            "pretrained": name in TABICL_MODELS,
+        }
         for name in NN_MODEL_INFO
         if name in NN_MODELS
     ]
@@ -286,6 +301,8 @@ def model_defaults(name: str):
             if name in NN_MODELS
             else "scikit-learn",
             "params": params,
+            # A sentence for the note above the fields, in place of the sentence of the library.
+            "note": _TABICL_NOTE if name in TABICL_MODELS else None,
             # The Advanced-form path reads these names for the pass-through classifiers;
             # every model also takes them by scikit-learn name as estimatorParams.
             "passthrough": name in _PASSTHROUGH_CLASSIFIERS,

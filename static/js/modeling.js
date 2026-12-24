@@ -4086,7 +4086,9 @@ async function drawEstimatorFields() {
     const note = document.createElement('p');
     note.className = 'field-note';
     const library = info.library || 'scikit-learn';
-    if (library === 'DiGiTerra') {
+    if (info.note) {
+        note.textContent = info.note;
+    } else if (library === 'DiGiTerra') {
         note.textContent = `${info.estimator} settings. The network trains on the CPU. A blank field keeps the default shown.`;
     } else if (library === 'scikit-learn') {
         note.textContent = `${info.estimator} parameters, from scikit-learn. A blank field keeps the default shown.`;
@@ -4199,7 +4201,9 @@ async function loadNetworkModels() {
         const models = info.models.filter((m) => m.task === task);
         if (!select || !models.length || select.querySelector('optgroup[data-nn-models]')) return;
         const group = document.createElement('optgroup');
-        group.label = 'Neural Networks (optional install)';
+        group.label = models.some((m) => m.pretrained)
+            ? 'Neural Networks and TabICL (optional install)'
+            : 'Neural Networks (optional install)';
         group.setAttribute('data-nn-models', 'true');
         models.forEach((m) => {
             const option = document.createElement('option');
