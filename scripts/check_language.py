@@ -39,10 +39,13 @@ STE_JS = (
     "static/js/core.js",
     "static/js/upload.js",
     "static/js/sample_map.js",
+    "static/js/join.js",
     "static/js/preprocess.js",
     "static/js/modeling.js",
     "static/js/narrative.js",
     "static/js/inference.js",
+    "static/js/run_code.js",
+    "static/js/what_if.js",
     "static/js/init.js",
     "static/js/guided.js",
 )

@@ -1,7 +1,7 @@
 // --- What If: the prediction for one typed row --------------------------------
 // A region of the Inference view. Each feature column of the session's model has a
 // slider and a number field, or a list for a category column. The server predicts
-// the row (/what-if) with the steps of a prediction file. Nothing is saved.
+// the row (/what-if) with the steps of a prediction file. No file is written.
 
 const WHAT_IF_CLASS_COLORS = ['#4878d0', '#ee854a', '#6acc64', '#d65f5f', '#956cb4', '#8c613c', '#dc7ec0', '#797979'];
 const WHAT_IF_CLASS_DASHES = ['', '6 3', '2 3', '8 3 2 3', '4 2', '1 2', '10 4', '3 5'];
@@ -15,6 +15,14 @@ function whatIfNumber(value) {
     const size = Math.abs(number);
     if (size >= 1e7 || size < 1e-4) return number.toExponential(3);
     return String(Number(number.toPrecision(5)));
+}
+
+// The value with 12 digits. A start value at the edge of the range is not rounded past the edge,
+// because the row would then be marked as outside the range.
+function whatIfRounded(value, field) {
+    const rounded = Number(value.toPrecision(12));
+    const inside = (v) => (field.min === null || v >= field.min) && (field.max === null || v <= field.max);
+    return String(inside(value) && !inside(rounded) ? value : rounded);
 }
 
 function whatIfElement(tag, className, text) {
@@ -173,7 +181,7 @@ function whatIfChart(options) {
         const c = controls[name];
         if (!c) return;
         if (c.field.kind === 'number') {
-            c.box.value = value === null || value === undefined ? '' : String(Number(Number(value).toPrecision(12)));
+            c.box.value = value === null || value === undefined ? '' : whatIfRounded(Number(value), c.field);
             if (c.slider) c.slider.value = c.box.value;
             markOutside(name);
         } else if (c.select) {
@@ -233,18 +241,18 @@ function whatIfChart(options) {
         });
         if (measured && measured.measured && measured.measured.length) {
             const text = measured.measured.map((m) => `${m.name} ${typeof m.value === 'number' ? whatIfNumber(m.value) : m.value}`).join(', ');
-            resultHost.appendChild(whatIfElement('p', 'what-if-detail', `Measured in file row ${measured.file_row}: ${text}. The start values are the values of that row.`));
+            resultHost.appendChild(whatIfElement('p', 'what-if-detail', `Measured in file row ${measured.file_row}: ${text}.`));
         }
         const cautions = [];
         if ((data.outside || []).length) {
-            cautions.push(`Outside the range of the model development file: ${data.outside.join(', ')}. The model has no rows there, and the prediction is an extrapolation.`);
+            cautions.push(`Outside the range of the model development file: ${data.outside.join(', ')}. The prediction is an extrapolation.`);
         }
         if ((data.unseen_categories || []).length) {
-            cautions.push(`The training rows have no such category in: ${data.unseen_categories.join(', ')}. The model reads the value as none of its categories.`);
+            cautions.push(`Category not in the training rows: ${data.unseen_categories.join(', ')}. The model reads the value as none of its categories.`);
         }
         if (data.novel_row) cautions.push('The novelty detector marks this row as unlike the training rows.');
         if ((data.capped_columns || []).length) {
-            cautions.push(`Outlier capping of the training run limited the value of: ${data.capped_columns.join(', ')}. The model reads the limit, not the typed value.`);
+            cautions.push(`Outlier capping limited the value of: ${data.capped_columns.join(', ')}. The model uses the limit in place of the typed value.`);
         }
         (data.notes || []).forEach((note) => cautions.push(note));
         if (cautions.length) {
@@ -273,7 +281,7 @@ function whatIfChart(options) {
                     xTitle: curve.column,
                     label: `Predicted ${entry.name} across the range of ${curve.column}`,
                 }));
-                caption = `Predicted ${entry.name} across ${curve.column}, with the other columns at the values of this row.${entry.lower ? ' The band is the 90 percent interval.' : ''}`;
+                caption = `Predicted ${entry.name} across ${curve.column}, with the other columns unchanged.${entry.lower ? ' The band is the 90 percent interval.' : ''}`;
             } else if (entry.probabilities && entry.probabilities.length) {
                 const series = entry.probabilities.map((p, i) => ({
                     label: p.label, y: p.values,
@@ -298,7 +306,7 @@ function whatIfChart(options) {
                     legend.appendChild(item);
                 });
                 figure.appendChild(legend);
-                caption = `Probability of each class across ${curve.column}, with the other columns at the values of this row.`;
+                caption = `Probability of each class across ${curve.column}, with the other columns unchanged.`;
                 if (entry.classes_left_out) caption += ` ${entry.classes_left_out} classes with lower probabilities are not drawn.`;
             } else {
                 const labels = [];
@@ -311,9 +319,9 @@ function whatIfChart(options) {
                     xTitle: curve.column,
                     label: `${outputLabel(entry, problem)} across the range of ${curve.column}`,
                 }));
-                caption = `${outputLabel(entry, problem)} across ${curve.column}, with the other columns at the values of this row.`;
+                caption = `${outputLabel(entry, problem)} across ${curve.column}, with the other columns unchanged.`;
             }
-            caption += ' The shaded parts are outside the range of the column in the model development file. The vertical line is the value of this row.';
+            caption += ' The shaded sides are outside the range of the model development file.';
             figure.appendChild(whatIfElement('figcaption', 'field-note', caption));
             resultHost.appendChild(figure);
         });
@@ -463,14 +471,16 @@ function whatIfChart(options) {
         startOutputs = null;
         measured = null;
         if (!fields.available) {
-            body.appendChild(whatIfElement('p', 'field-note', fields.reason || 'The model takes no typed row.'));
+            body.appendChild(whatIfElement('p', 'field-note', fields.reason || 'This model cannot predict a typed row.'));
             return;
         }
         const start = whatIfElement('div', 'what-if-start');
         const startTexts = {
-            median: 'Each number column starts at the median of the column in the model development file, and each category column at its most frequent category.',
-            middle: 'Each number column starts at the middle of its range in the run record. The model file has no rows of the model development data.',
-            middle_table_changed: 'Each number column starts at the middle of its range in the run record. The table of this session has changed since the run, so its rows are not read here.',
+            median: fields.inputs.some((f) => f.kind === 'category')
+                ? 'The start values are the column medians and the most frequent categories.'
+                : 'The start values are the column medians.',
+            middle: 'The start values are the middle of each range.',
+            middle_table_changed: 'The start values are the middle of each range, because the table has changed since the run.',
         };
         start.appendChild(whatIfElement('p', 'field-note', startTexts[fields.start_from] || startTexts.middle));
         const actions = whatIfElement('div', 'what-if-actions');
@@ -505,7 +515,7 @@ function whatIfChart(options) {
         inputs.setAttribute('role', 'group');
         inputs.setAttribute('aria-label', 'Values of the row');
         const head = whatIfElement('div', 'what-if-row what-if-head');
-        ['Column', 'Value', '', 'Range in the model development file', ''].forEach((t) => head.appendChild(whatIfElement('span', null, t)));
+        ['Column', 'Value', '', 'Range', ''].forEach((t) => head.appendChild(whatIfElement('span', null, t)));
         inputs.appendChild(head);
         fields.inputs.forEach((field, index) => inputs.appendChild(inputRow(field, index)));
         grid.appendChild(inputs);
@@ -520,7 +530,7 @@ function whatIfChart(options) {
         resultHost.setAttribute('aria-live', 'polite');
         side.appendChild(resultHost);
         if (sweepable.length) {
-            const label = whatIfElement('label', 'what-if-curve-choice', 'Column of the curve ');
+            const label = whatIfElement('label', 'what-if-curve-choice', 'Curve for ');
             curveSelect = whatIfElement('select');
             curveSelect.id = 'whatIfCurveColumn';
             sweepable.forEach((f) => curveSelect.appendChild(new Option(f.name, f.name)));
@@ -533,7 +543,6 @@ function whatIfChart(options) {
             });
             label.appendChild(curveSelect);
             side.appendChild(label);
-            side.appendChild(whatIfElement('p', 'field-note', 'The curve follows the slider that moved last until a column is chosen here.'));
         } else {
             curveSelect = null;
             curveColumn = null;

@@ -553,7 +553,7 @@ def structure_problem(objects) -> str | None:
             continue
         seen.add(id(obj))
         if len(seen) > _MAX_WALK_OBJECTS:
-            return "more objects than a fitted model holds"
+            return "more objects than a fitted model has"
         if isinstance(obj, np.ndarray):
             if obj.dtype == object:
                 stack.extend(obj.ravel().tolist())
@@ -614,14 +614,14 @@ def structure_problem(objects) -> str | None:
 
 
 def check_structure(objects) -> None:
-    """Raise ArtifactError when the fitted objects hold an index outside its array."""
+    """Raise ArtifactError when the fitted objects contain an index outside its array."""
     try:
         problem = structure_problem(objects)
     except Exception as e:
         raise ArtifactError(f"The structure of the fitted objects could not be checked: {e}") from e
     if problem:
         raise ArtifactError(
-            f"The model file holds {problem}. A model that DiGiTerra trained does not. "
+            f"The model file contains {problem}, which a model trained in DiGiTerra does not have. "
             "DiGiTerra did not load the model."
         )
 
@@ -640,8 +640,8 @@ _ROW_CLASS_ATTRIBUTES = {"DBSCAN": ("components_",), "AffinityPropagation": ("cl
 def training_rows_held(objects) -> dict | None:
     """Rows of the training data that the fitted model keeps, as {"rows", "of", "where"}, or None.
 
-    "rows" is the largest row count of an array that holds training rows. For a
-    support vector model the array holds the support vectors, a part of the rows.
+    "rows" is the largest row count of an array that contains training rows. For a
+    support vector model the array contains the support vectors, a part of the rows.
     The novelty detector and the scalers keep no rows and are not read.
     """
     import numpy as np

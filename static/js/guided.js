@@ -490,7 +490,7 @@
       out.push('<p>Baseline (' + esc(b.description || 'baseline') + '): ' + esc(b.metric || '') + ' ' + esc(b.baseline_value) + ' compared with the model’s ' + esc(b.model_value) + '. ' + (b.model_beats_baseline ? 'The model scores higher than the baseline.' : esc(b.verdict || 'The model does not score higher than the baseline.')) + '</p>');
     }
     if (res.score_ranges && res.score_ranges.text) out.push('<p>' + esc(res.score_ranges.text) + '</p>');
-    if (res.test_rows_file) out.push('<p><a href="/download/' + encodeURIComponent(res.test_rows_file) + '" download>Download the measured and predicted value of every test row (CSV)</a></p>');
+    if (res.test_rows_file) out.push('<p><a href="/download/' + encodeURIComponent(res.test_rows_file) + '" download>Download all test rows with measured and predicted values (CSV)</a></p>');
     const dc = res.data_checks;
     if (dc && ((dc.blocking && dc.blocking.length) || (dc.warnings && dc.warnings.length))) {
       out.push('<h3>Data checks</h3><ul class="checks">');

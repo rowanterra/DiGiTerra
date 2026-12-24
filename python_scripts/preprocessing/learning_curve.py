@@ -1,6 +1,6 @@
-"""Learning curve of a run: the cross-validated score against the number of training rows.
+"""Learning curve of a run: the cross-validated score at each number of training rows.
 
-The curve uses the training rows of the run alone, so the test rows stay unseen.
+The curve uses only the training rows of the run.
 Each point fits the pipeline of the run (text columns, fill, scaler, model, target
 transform) on a random subset of the training part of each fold, and scores the
 rows of the fold that were left out. A grouped run keeps each group in one fold.
@@ -205,9 +205,8 @@ def curve_text(curve: dict, digits: int = 3) -> str:
 
     text = (
         f"With {last['rows']} training rows the cross-validated {label} is {r(last['validation'])} "
-        f"({folds} folds, {r(last['low'])} to {r(last['high'])}). "
-        f"With {before['rows']} rows the value is {r(before['validation'])}. "
-        f"Between these two sizes the score rose in {rose} of {folds} folds. "
+        f"({folds} folds, {r(last['low'])} to {r(last['high'])}), and with {before['rows']} rows "
+        f"{r(before['validation'])}. The score rose in {rose} of {folds} folds. "
     )
     if folds < FOLDS:
         text += f"With fewer than {FOLDS} folds the curve does not show whether more rows would raise the score."
@@ -219,7 +218,7 @@ def curve_text(curve: dict, digits: int = 3) -> str:
 
 
 def plot_curve(curve: dict, out_path: Path, model_label: str = "") -> Path:
-    """Validation and training score against the number of training rows, with the range of the folds."""
+    """Plot the validation and training score at each number of training rows, with the range of the folds."""
     import matplotlib
 
     matplotlib.use("Agg")

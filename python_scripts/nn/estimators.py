@@ -2,7 +2,7 @@
 
 The fitted state is the settings, the scaling values and the weights as NumPy arrays.
 No PyTorch object is kept on the estimator, so a model file names one type of this
-module and holds arrays, and reading the file runs no code from it. The network is
+module and contains arrays, and reading the file runs no code from it. The network is
 built again from the settings when a prediction is asked for, and the arrays are
 copied in after their names and shapes are compared with the built network.
 
@@ -290,7 +290,7 @@ class _TorchTabular(BaseEstimator):
                     f"The stored network weights do not match the network that the settings describe ({name})."
                 )
             if array.dtype.kind == "f" and not np.isfinite(array).all():
-                raise ValueError(f"The stored network weights hold a value that is not a finite number ({name}).")
+                raise ValueError(f"The stored network weights contain a value that is not a finite number ({name}).")
             state[name] = torch.as_tensor(array.copy(), dtype=tensor.dtype)
         for name in ("x_mean_", "x_scale_"):
             array = np.asarray(getattr(self, name))
@@ -329,7 +329,7 @@ def _as_matrix(X) -> np.ndarray:
     if X.ndim != 2:
         raise ValueError(f"X must have two dimensions, and this X has {X.ndim}.")
     if not np.isfinite(X).all():
-        raise ValueError("X holds a missing or infinite value, and the network takes finite numbers.")
+        raise ValueError("X has a missing or infinite value, and the network takes finite numbers.")
     return X
 
 
@@ -342,7 +342,7 @@ class _TorchRegressor(RegressorMixin, _TorchTabular):
         if len(y2) != len(X):
             raise ValueError(f"X has {len(X)} rows and y has {len(y2)}.")
         if not np.isfinite(y2).all():
-            raise ValueError("y holds a missing or infinite value.")
+            raise ValueError("y has a missing or infinite value.")
         self.y_mean_ = y2.mean(axis=0)
         scale = y2.std(axis=0)
         self.y_scale_ = np.where(scale > 0, scale, 1.0)

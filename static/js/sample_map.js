@@ -4,10 +4,10 @@
 // server computes the map, draws the figure, and writes the sentences under it.
 
 const SAMPLE_MAP_HELP = {
-    sampleMapType: 'PCA draws the two directions with the largest variance, and distances on the map can be compared. t-SNE keeps similar samples together, and distances between groups have no meaning.',
-    sampleMapColor: 'The column that colors the points. The column is left out of the map columns, so the map shows whether the other columns separate its values.',
-    sampleMapPerplexity: 'About how many neighbors t-SNE keeps near each sample. Values from 5 to 50 are common. The value must be less than the number of samples. Empty uses 30, or less for a small table.',
-    sampleMapSeed: 'Empty starts t-SNE from the PCA map, and the same data draws the same map. A whole number starts t-SNE from random positions. Maps of several seeds show which groups depend on the start.',
+    sampleMapType: 'PCA draws the two directions with the largest variance. t-SNE draws similar samples close together, and the distance between two groups has no meaning.',
+    sampleMapColor: 'Colors the points by the values of one column. The map is computed without this column.',
+    sampleMapPerplexity: 'About how many neighbors t-SNE uses for each sample, usually 5 to 50. The value must be less than the number of samples. Empty uses 30, or less for a small table.',
+    sampleMapSeed: 'Empty starts t-SNE from the PCA map, so the same data draws the same map. A whole number starts t-SNE from random positions.',
 };
 
 /* eslint-disable-next-line no-unused-vars */

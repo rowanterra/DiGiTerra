@@ -252,7 +252,7 @@ MODEL_REGISTRY: dict[str, tuple[Callable | None, str]] = {
 }
 
 # The optional neural networks (requirements-nn.txt). Without PyTorch the set is empty
-# and the registry holds the 69 scikit-learn models.
+# and the registry has the 69 scikit-learn models.
 _NN_ENTRIES = _nn_registry_entries()
 NN_MODELS: frozenset = frozenset(_NN_ENTRIES)
 MODEL_REGISTRY.update(_NN_ENTRIES)

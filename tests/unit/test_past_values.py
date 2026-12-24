@@ -191,7 +191,7 @@ def test_last_value_score_compares_the_model_with_repeating_the_last_value():
     assert good["last_value_rmse"] == pytest.approx(1.0) and good["model_rmse"] == pytest.approx(0.1)
     assert good["model_beats_last_value"] and good["rmse_change_percent"] == pytest.approx(90)
     poor = last_value_score(measured, measured + 2.0, last)
-    assert not poor["model_beats_last_value"] and "does not forecast better" in poor["sentence"]
+    assert not poor["model_beats_last_value"] and "is not smaller than the error of repeating" in poor["sentence"]
 
 
 def test_next_rows_hold_the_newest_readings_as_past_values():

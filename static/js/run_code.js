@@ -56,7 +56,7 @@ function runCodeRegion(data) {
         lead.textContent = 'No code is shown for this run.';
         note.appendChild(lead);
         note.appendChild(document.createTextNode(
-            ' Code is shown only where the code gives the scores of DiGiTerra in a test. The list gives each reason for this run.'));
+            ' The code export does not cover:'));
         const list = document.createElement('ul');
         (data.reasons || []).forEach((reason) => {
             const item = document.createElement('li');
@@ -73,7 +73,7 @@ function runCodeRegion(data) {
     }
 
     const intro = document.createElement('p');
-    intro.textContent = 'Python code for the steps of this run, with the settings of this run. The code uses pandas and scikit-learn. The same file gives the same scores as the tables above when the package versions are the same.';
+    intro.textContent = 'Python code for this run, with pandas and scikit-learn. With the same file and package versions, the code reproduces the test scores above.';
     body.appendChild(intro);
 
     const actions = document.createElement('div');

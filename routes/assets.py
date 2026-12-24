@@ -125,7 +125,7 @@ def download_additional_info():
         return jsonify({"error": "The workbook could not be written."}), HTTP_INTERNAL_SERVER_ERROR
 
 
-# Session files that a shared model file may carry when the sender asks for them.
+# Session files that a shared model file may contain when the sender asks for them.
 SHARE_PLOT_FILES = ["visualizations.pdf"]
 
 
@@ -137,7 +137,7 @@ def _flag_arg(name: str) -> bool:
 def export_bundle():
     """Zip the run manifest, model card, and fitted objects for this session.
 
-    With share=1 the file is written for another person: the record carries the
+    With share=1 the file is written for another person: the record contains the
     sender's note and states whether the model keeps training rows, and the results
     workbook and the graphics PDF stay out unless plots=1 asks for the PDF.
     """
@@ -164,7 +164,7 @@ def export_bundle():
 
 @bp.route("/share-info")
 def share_info():
-    """What a shared file of this session's model gives the person who receives it."""
+    """The contents of a shared file of this session's model."""
     from python_scripts.reporting.artifact import training_rows_held
     from python_scripts.reporting.bundle import MANIFEST_NAME, fitted_objects, share_reveals
 
@@ -206,7 +206,7 @@ def inspect_bundle():
     """Read the run record of a model file and answer with its summary. The model is not read.
 
     The zip directory is checked against the size limits and the eight file names a
-    bundle may hold, then manifest.json alone is read as JSON.
+    bundle may contain, then manifest.json alone is read as JSON.
     """
     from python_scripts.reporting.bundle import (
         BundleError,

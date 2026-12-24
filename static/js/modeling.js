@@ -2872,11 +2872,11 @@ function learningCurveHtml(curve) {
     const head = ['Training rows', `Validation ${label} (mean of ${escapeHtml(String(curve.folds))} folds)`, 'Lowest fold', 'Highest fold', `Training ${label}`]
         .map(h => `<th scope="col">${h}</th>`).join('');
     const grouped = curve.unit === 'groups' ? ` Each group of column ${escapeHtml(String(curve.group_column))} stays in one fold.` : '';
-    const skipped = curve.skipped > 0 ? ` ${escapeHtml(String(curve.skipped))} of the smaller sizes are left out, because the model did not fit there.` : '';
+    const skipped = curve.skipped > 0 ? ` The model did not fit at ${escapeHtml(String(curve.skipped))} of the smaller sizes.` : '';
     const src = withApiRoot(`/user-visualizations/${encodeURIComponent(curve.file)}?t=${Date.now()}`);
     return `<div class="run-rows learning-curve"><details class="app-details"><summary>Learning curve (figure and values)</summary>`
-        + `<p class="run-rows__note">The curve uses the training rows of the run alone. Each fold leaves out the same rows at every size.${grouped}${skipped} Feature selection, outlier handling, and a hyperparameter search are not repeated inside the folds.</p>`
-        + `<img class="learning-curve__figure" src="${src}" alt="Learning curve: ${label} against the number of training rows">`
+        + `<p class="run-rows__note">Computed from the training rows only.${grouped}${skipped} Feature selection, outlier handling, and hyperparameter search are not repeated inside the folds.</p>`
+        + `<img class="learning-curve__figure" src="${src}" alt="Learning curve: ${label} at each number of training rows">`
         + `<table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`
         + `<p class="run-rows__file">${sessionFileLink(curve.file, 'Download the figure (PNG)')}</p></details></div>`;
 }
@@ -2899,14 +2899,15 @@ function scoresByGroupHtml(byGroup) {
         return `<tr><td>${escapeHtml(String(g.group))}</td><td>${escapeHtml(String(g.rows))}</td>${scores}</tr>`;
     }).join('');
     const more = byGroup.groups_total > byGroup.groups.length
-        ? ` The table has the ${byGroup.groups.length} values with the most test rows of ${escapeHtml(String(byGroup.groups_total))}.`
+        ? ` The table lists the ${byGroup.groups.length} values with the most test rows, of ${escapeHtml(String(byGroup.groups_total))}.`
         : '';
     const blank = byGroup.rows_without_group > 0
         ? ` ${escapeHtml(String(byGroup.rows_without_group))} test rows have a blank in the column.`
         : '';
-    const r2 = byGroup.kind === 'regression' ? ' R² of a group is not available when the measured values of the group do not differ.' : '';
+    const missing = byGroup.groups.some(g => g.scores && keys.some(k => g.scores[k] === null || g.scores[k] === undefined));
+    const r2 = byGroup.kind === 'regression' && missing ? ' R² is not available for a group whose measured values are all equal.' : '';
     return `<div class="run-rows"><details class="app-details"><summary>Test scores by ${column} (${escapeHtml(String(byGroup.groups_total))} values)</summary>`
-        + `<p class="run-rows__note">The scores of the test rows of each value. A score of a few rows changes much with each row.${r2}${more}${blank}</p>`
+        + `<p class="run-rows__note">A score from few test rows is uncertain.${r2}${more}${blank}</p>`
         + `<table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></details></div>`;
 }
 
@@ -2938,9 +2939,9 @@ function runHistoryHtml(runs, file) {
     }).join('');
     const head = ['Run', 'Model', 'Targets', 'Test score', 'Range', 'Other scores', 'Seed', 'Settings']
         .map(h => `<th scope="col">${h}</th>`).join('');
-    const link = file ? sessionFileLink(file, 'Download the list with every setting (CSV)') : '';
+    const link = file ? sessionFileLink(file, 'Download the list with all settings (CSV)') : '';
     return `<div class="run-rows run-history"><details class="app-details"><summary>Runs of this session (${runs.length})</summary>`
-        + '<p class="run-rows__note">One line for each finished run, newest first. The first line is the run on this page. Scores of two runs can be compared when the file, the targets, the seed, and the test size are the same.</p>'
+        + '<p class="run-rows__note">Newest first. Scores are comparable between runs with the same file, targets, seed, and test size.</p>'
         + `<div class="run-rows__scroll"><table class="run-rows__table run-rows__table--text"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
         + `<p class="run-rows__file">${link} <button type="button" class="run-history__clear" onclick="clearRunHistory(this)">Clear the list</button></p></details></div>`;
 }
@@ -2982,7 +2983,7 @@ function scoreRangesHtml(ranges) {
         ? `the ${escapeHtml(String(ranges.groups))} groups of ${escapeHtml(String(ranges.group_column))} in the test set`
         : `the ${escapeHtml(String(ranges.rows))} test rows`;
     const note = ranges.note ? ` ${escapeHtml(String(ranges.note))}` : '';
-    return `${parts.join('; ')} <span class="run-summary__aside">${escapeHtml(String(Math.round(Number(ranges.level) * 100)))}% of the scores of ${escapeHtml(Number(ranges.resamples).toLocaleString('en-US'))} resamples of ${drawn}. The model was not fitted again.${note}</span>`;
+    return `${parts.join('; ')} <span class="run-summary__aside">${escapeHtml(String(Math.round(Number(ranges.level) * 100)))}% range from ${escapeHtml(Number(ranges.resamples).toLocaleString('en-US'))} resamples of ${drawn}.${note}</span>`;
 }
 
 // The test rows with the largest errors, in a table that opens on a click, and the
@@ -2990,7 +2991,7 @@ function scoreRangesHtml(ranges) {
 function largestErrorsHtml(errors, file) {
     const items = errors && Array.isArray(errors.items) ? errors.items : [];
     const link = file
-        ? `<p class="run-rows__file">${sessionFileLink(file, 'Download the measured and predicted value of every test row (CSV)')}</p>`
+        ? `<p class="run-rows__file">${sessionFileLink(file, 'Download all test rows with measured and predicted values (CSV)')}</p>`
         : '';
     if (!errors || (items.length === 0 && errors.kind !== 'classification')) {
         return link ? `<div class="run-rows">${link}</div>` : '';
@@ -3014,7 +3015,7 @@ function largestErrorsHtml(errors, file) {
         body = items.map(i => `<tr>${cell(i.file_row)}${several ? cell(i.target) : ''}${cell(fixedDigits(i.measured, errors.digits))}${cell(fixedDigits(i.predicted, errors.digits))}${cell(fixedDigits(i.error, errors.digits))}</tr>`).join('');
     }
     return `<div class="run-rows"><details class="app-details"><summary>${summary}</summary>`
-        + '<p class="run-rows__note">The file row is the row in a spreadsheet program, where the header is row 1. A large error can be a sample unlike the others, or a typing error in the file.</p>'
+        + '<p class="run-rows__note">File rows are numbered as in a spreadsheet, with the header in row 1.</p>'
         + `<table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></details>${link}</div>`;
 }
 

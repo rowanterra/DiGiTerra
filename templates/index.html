@@ -170,31 +170,25 @@
                     <p class="doc-note">DiGiTerra predicts a species for 22 synthetic rows and reports how many rows the novelty detector marks as unusual.</p>
 
                     <h4>Sample map</h4>
-                    <p class="doc-note">The sample map of Data Exploration draws the rows of the file as points in two dimensions, from the numeric columns in <strong>Columns to explore</strong>. Each column is standardized first. Rows with a blank in a map column are left out, and the map states the count.</p>
+                    <p class="doc-note">Data Exploration draws the rows of the file as points in two dimensions, from the numeric columns in <strong>Columns to explore</strong>. Each column is standardized first, and rows with a blank in a map column are left out.</p>
                     <ul class="doc-list">
-                        <li><strong>PCA</strong> draws the two directions with the largest variance. The axis labels state the share of variance of each axis. <strong>More about this map</strong> opens the table of the weight of each column on each axis.</li>
-                        <li><strong>t-SNE</strong> keeps similar samples together. The distance between two groups and the size of a group have no meaning on a t-SNE map.</li>
-                        <li>A t-SNE map changes with the <strong>Perplexity</strong>. With an empty <strong>Seed</strong>, t-SNE starts from the PCA map and the same data draws the same map. A seed starts t-SNE from random positions.</li>
-                        <li>A group that stays together for several perplexity values and seeds is more likely a property of the data.</li>
-                        <li><strong>Color by</strong> colors the points by one column of the file. The color column is left out of the map columns. A text column with more than 20 values draws no color.</li>
-                        <li>t-SNE uses at most 5,000 rows, selected at random from a larger file.</li>
-                        <li><strong>Map PNG</strong>, <strong>Coordinates CSV</strong>, and <strong>Weights CSV</strong> save the figure, the coordinates by file row, and the PCA weights.</li>
+                        <li><strong>PCA</strong> draws the two directions with the largest variance. <strong>More about this map</strong> opens a table with the weight of each column on each axis.</li>
+                        <li><strong>t-SNE</strong> draws similar samples close together. The distance between two groups and the size of a group have no meaning on a t-SNE map. t-SNE uses at most 5,000 rows, selected at random from a larger file.</li>
+                        <li>A t-SNE map changes with the <strong>Perplexity</strong> and with a <strong>Seed</strong>. A group that stays together for several values is more likely a property of the data. With an empty Seed, the same data draws the same map.</li>
+                        <li><strong>Color by</strong> colors the points by one column, which is then left out of the map columns. A text column with more than 20 values draws no color.</li>
                     </ul>
 
                     <h4>Share a model</h4>
-                    <p class="doc-note">A trained model goes to another person as one file. The person opens the file in a copy of DiGiTerra and predicts on new rows. The person does not need the model development file. The file of the model has no copy of that file. Some model types keep rows of the training data inside the model, and the list below names these types.</p>
-                    <p class="doc-step">Sender: on the results page of a run, click <strong>Share This Model</strong>, type a note, and click <strong>Save the Model File</strong>.</p>
+                    <p class="doc-note">Share This Model saves a trained model as one file. The recipient opens the file in another copy of DiGiTerra and predicts on new rows without the model development file.</p>
+                    <p class="doc-step">Sender: on the results page, click <strong>Share This Model</strong>, then <strong>Save the Model File</strong>.</p>
                     <p class="doc-step">Recipient: on the welcome screen, click <strong>Open a Shared Model</strong>, choose the file, read the summary, and click <strong>Open This Model</strong>. Then upload a file of new rows.</p>
                     <ul class="doc-list">
-                        <li>The summary comes from the run record in the file. The summary states the target and its units, the scores of the run, the baseline, and the data check messages.</li>
-                        <li>The summary lists each column that a prediction file needs, with the range of the column in the model development file. <strong>Download a blank template</strong> gives a CSV with the column names.</li>
-                        <li>The file states the name of the model development file, its row count, and the column names. The file also states the range of each column and the mean and spread of each feature. For a run with a joined file, the file states the name and the hash of the second file and the matching columns. For a run with past-value columns, the file states the time and site columns. The dialog lists these items before the file is written.</li>
-                        <li>K-Nearest, Radius Neighbors, the SVM, NuSVR, SVC, and NuSVC models, DBSCAN, HDBSCAN, and Affinity Propagation keep rows of the training data inside the model. The dialog states the count for such a model. Linear, tree, and boosting models keep no rows.</li>
-                        <li>The summary is what the file states. The model is read through a list of allowed model types, and a type outside the list is refused.</li>
-                        <li>A shared file is signed with the sender key of the copy that wrote the file. The dialog shows the sender code of that copy, and the summary shows the sender code of the file. The signed run record lists the hash of each file in the zip. The signature shows that these files are unchanged since the holder of the code wrote the file. The signature does not show who has the code. A file from a version before this list has a signature for the model and the run record alone.</li>
-                        <li>After the sender and the recipient compare the two codes by phone or in person, <strong>Trust This Sender</strong> adds the sender to the trusted list. The summary of a later file from that sender states the name from the list. A file from a sender that is not on the list still opens.</li>
-                        <li>A file that was changed after the sender signed the file is not opened. A zip with an added, removed, or replaced file is not opened.</li>
-                        <li>The Inference page draws no map of the training rows for a loaded model, because the file does not contain the training table.</li>
+                        <li>The summary shows the target and units, the scores, the baseline, the data check messages, and each column that a prediction file needs. <strong>Download a blank template</strong> saves a CSV with the column names.</li>
+                        <li>The file contains the name and row count of the model development file, the column names, and the range of each column. The Share This Model dialog has the full list, with the settings of a join or of past values.</li>
+                        <li>The file has no copy of the uploaded table. Some model types keep rows of the training data inside the model: K-Nearest, Radius Neighbors, SVM, NuSVR, SVC, NuSVC, DBSCAN, HDBSCAN, and Affinity Propagation. The dialog states the count for these models. Linear, tree, and boosting models keep no rows.</li>
+                        <li>DiGiTerra refuses a model type outside its allowed list, and refuses a file that was changed after the file was signed.</li>
+                        <li>The sender code identifies the copy of DiGiTerra that signed the file. The code does not show who uses that copy, so the sender and the recipient compare the code by phone or in person. <strong>Trust This Sender</strong> then adds the sender to the trusted list, and later files from the sender show the name.</li>
+                        <li>The Inference page draws no map of the training rows for an opened model.</li>
                     </ul>
 
                     <h4>Columns in the prediction file</h4>
@@ -203,17 +197,17 @@
                         <li><code>novelty_score</code> and <code>novel_row</code>: an IsolationForest score from the training rows. A higher score means a row more like the training rows. A row is novel below the first percentile of the training scores. That threshold is fixed at training.</li>
                         <li><code>out_of_range_columns</code>: numeric columns with a value outside the training range. The cell is empty when no column is outside.</li>
                         <li><code>capped_columns</code> (runs with outlier capping): feature columns that the capping limited in that row.</li>
-                        <li><code>unseen_category_columns</code> (runs with a column encoded as categories): columns whose value in that row is a category that the training rows do not have. The model reads such a value as none of its categories. The column is written when one row has such a value.</li>
+                        <li><code>unseen_category_columns</code> (runs with a column encoded as categories): columns whose value in that row is a category that the training rows do not have. The model reads such a value as none of its categories. The file has this column only when a row has such a value.</li>
                         <li><code>lower_90</code> and <code>upper_90</code> (regression): a 90 percent split conformal interval. The 90 percent coverage assumes that new rows are exchangeable with the calibration rows. A novelty score cannot verify that assumption.</li>
                         <li>One <code>probability_</code> column per class, for example <code>probability_Adelie</code>, and <code>max_probability</code> (classification), when the estimator computes probabilities.</li>
                     </ul>
 
                     <h4>What If: predict one row</h4>
-                    <p>The Inference page has a region <strong>What If: Predict One Row</strong>. Each feature column of the model has a slider and a number field, and a category column has a list. DiGiTerra predicts the row after each change, with the steps of a prediction file, and saves no file.</p>
+                    <p><strong>What If: Predict One Row</strong> on the Inference page has a slider and a number field for each feature column, or a list for a category column. The prediction updates after each change, and no file is saved.</p>
                     <ul class="doc-list">
-                        <li>The start values are the medians of the columns. <strong>Start From This Row</strong> takes the values of one file row of the table and states the measured target of that row. A model from a file starts at the middle of each range.</li>
-                        <li>The slider of a number column reaches 10 percent of the range past each end. A value outside the range of the column in the model development file is marked, and the prediction for such a row is an extrapolation.</li>
-                        <li>The curve shows the prediction across the range of one column, with the other columns at the values of the row. The curve describes the model. The curve does not state what a change of that quantity causes in a sample.</li>
+                        <li>The start values are the column medians. <strong>Start From This Row</strong> takes the values of one file row and shows the measured target of that row. A model from a file starts at the middle of each range.</li>
+                        <li>A slider reaches 10 percent of the range past each end. A value outside the range of the model development file is marked, because the prediction is then an extrapolation.</li>
+                        <li>The curve shows the prediction across the range of one column, with the other columns unchanged. The curve describes the model and is not evidence of cause and effect in the samples.</li>
                     </ul>
 
                     <h4>Data checks</h4>
@@ -259,7 +253,8 @@
                 <div class="doc-tip-item">
                     <div>
                         <strong>Two files</strong>
-                        <p>Join a Second File on Data Exploration adds the columns of a second file to the uploaded table. One file can contain the measurements and the other the site descriptions. The two files need a matching column, such as a sample ID, or up to 5 pairs of matching columns. Before the join, the page counts the rows of each file with a match and with no match. A number is compared as a number, text is compared without the spaces at both ends, and a blank cell matches no row. A number typed as text, such as 2.0, equals the number 2. A date cell equals a date typed as 2024-01-31. After a join, a file row in the results is the row of the first file. A matching value can be in more than one row of the second file, and the join then waits for a rule. The rule is the first such row, or every match, which copies the row of the first file. The rows stay in the order of the first file. After the join, Joined Table CSV saves the joined table. The run record names both files and states the matching columns, the rules, and the counts.</p>
+                        <p>Join a Second File on Data Exploration adds the columns of a second file to the uploaded table, for example site descriptions to measurements. The files need 1 to 5 pairs of matching columns, such as a sample ID. The page counts the rows with a match before the join.</p>
+                        <p>Numbers are compared as numbers and dates as dates, also when typed as text. Spaces at both ends of a text are ignored, and a blank matches no row. A matching value can be in more than one row of the second file. The join then uses the first such row, or copies the row of the first file for every match. File rows in the results are the rows of the first file, and the run record lists both files and the settings of the join.</p>
                     </div>
                 </div>
             </div>
@@ -306,11 +301,11 @@
                     </tr>
                 </tbody>
             </table>
-            <p><strong>Score ranges.</strong> A regression or classification result states a range for each test score. The range comes from 2,000 resamples of the test rows and contains 95 percent of the resampled scores. A wide range shows that the score depends on which rows are in the test set. The model is not fitted again, so the range does not include the effect of other training rows. With a Group Column, whole groups are resampled. No range is stated for a test set of fewer than 10 rows, or of fewer than 5 groups.</p>
-            <p><strong>Test rows.</strong> The result lists the test rows with the largest errors, or with a wrong class, by file row. The file row is the row in a spreadsheet program, where the header is row 1. A link downloads the measured and predicted value of every test row as a CSV file. The workbook has the same tables on the Score Ranges and Largest Errors sheets.</p>
-            <p><strong>Scores by group.</strong> Scores by Group Column on Model Preprocessing takes a column letter. The result then states the test scores of each value of that column, such as each site. A value with fewer than 3 test rows is counted and not scored. A classification run states the accuracy of each value. An F1 score of a value with one or two classes depends on which classes the value has, so no F1 score is stated. With a Group Column and no other letter, the scores are stated for the groups. The column does not change the model or the split.</p>
-            <p><strong>Learning curve.</strong> Learning Curve on Model Preprocessing adds a figure of the score against the number of training rows. The curve uses the training rows of the run alone. At each of 5 sizes, the model is fitted on a random part of the training rows in 5 folds. The score is R² or accuracy of the rows that each fold leaves out. A grouped run keeps each group in one fold. The text below the figure compares the largest size with the size two steps smaller. When the score rose in each of the 5 folds, the text states that more samples would probably raise the score. No curve is drawn for a time-ordered split or for fewer than 30 training rows. Feature selection and outlier handling are not repeated inside the folds, and a hyperparameter search is not repeated. The values are on the Learning Curve sheet of the workbook.</p>
-            <p><strong>Runs of this session.</strong> Each result has a table of the finished runs of the session. A line states the model, the scores, the range of the first score, the seed, and the main settings. A link downloads the list with every setting as a CSV file. Clear the list empties the table, and Restart starts a session with no runs. Scores of two runs can be compared when the file, the targets, the seed, and the test size are the same.</p>
+            <p><strong>Score ranges.</strong> Each test score of a regression or classification run has a range. The range contains 95 percent of the scores of 2,000 resamples of the test rows. A wide range shows that the score depends on which rows are in the test set. The model is not fitted again, so the range does not include the effect of other training rows. With a Group Column, whole groups are resampled. A test set needs 10 rows or 5 groups for a range.</p>
+            <p><strong>Test rows.</strong> The results list the test rows with the largest errors, or with a wrong class. File rows are numbered as in a spreadsheet, with the header in row 1. A link downloads all test rows with measured and predicted values, and the workbook has the same tables.</p>
+            <p><strong>Scores by group.</strong> Scores by Group Column on Model Preprocessing takes a column letter. The results then have the test scores for each value of that column, such as each site. The column does not change the model or the split. A value with fewer than 3 test rows is counted and not scored. Classification runs have the accuracy alone, because an F1 score depends on which classes a value has. With a Group Column and an empty field, the groups are scored.</p>
+            <p><strong>Learning curve.</strong> Learning Curve on Model Preprocessing plots the cross-validated score for 5 sizes of the training set. The score is R² or accuracy in 5 folds of the training rows. A score that still rises at the largest size in all 5 folds suggests that more samples would raise the score. No curve is drawn for a time-ordered split or for fewer than 30 training rows. Feature selection, outlier handling, and hyperparameter search are not repeated inside the folds.</p>
+            <p><strong>Runs of this session.</strong> The results have a table of the finished runs of the session, and a link downloads the list with all settings. Scores are comparable between runs with the same file, targets, seed, and test size. Clear the list empties the table, and Restart starts a session with no runs.</p>
             
             <!-- Types Not Supported -->
             <div class="doc-not-supported">
@@ -374,7 +369,7 @@
                 </div>
                 <div class="doc-concept-item">
                     <strong>Code for this run</strong>
-                    <p>A region at the end of the results opens to show Python code for the steps of the run. The region has a copy button and a download. A run with a setting that has no tested code gets a list of those settings in place of code.</p>
+                    <p>A region at the end of the results has Python code for the run, to copy or download. For a run with a setting that the code does not cover, the region lists the setting.</p>
                 </div>
             </div>
         </div>
@@ -622,7 +617,7 @@
                     <div class="exploration-card join-card" id="joinCard">
                         <details class="app-details" id="joinDetails">
                             <summary>Join a second file</summary>
-                            <p class="field-note">Adds the columns of a second file to the rows that have the same value in a matching column, such as a sample ID.</p>
+                            <p class="field-note">Adds the columns of a second file to the rows with the same value in a matching column, such as a sample ID.</p>
                             <div class="selectcolumns">
                                 <label for="joinFile">Second file</label>
                                 <input type="file" id="joinFile" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.parquet">
@@ -631,9 +626,9 @@
                                 <p class="join-label" id="joinPairsLabel">Matching columns</p>
                                 <div id="joinPairs" role="group" aria-labelledby="joinPairsLabel"></div>
                                 <button type="button" class="join-add" id="joinAddPair">Add a matching column</button>
-                                <label class="join-case"><input type="checkbox" id="joinIgnoreCase"> Read upper and lower case as equal</label>
+                                <label class="join-case"><input type="checkbox" id="joinIgnoreCase"> Ignore upper and lower case</label>
                                 <div class="scaling-container">
-                                    <label for="joinKeep" data-help="All rows keeps each row of the first file. A row with no match has blanks in the added columns. Matching rows only removes the rows with no match.">Rows to keep</label>
+                                    <label for="joinKeep" data-help="All rows keeps the first file complete, with blanks in the added columns of a row with no match. Matching rows only removes the rows with no match.">Rows to keep</label>
                                     <select id="joinKeep">
                                         <option value="all">All rows of the first file</option>
                                         <option value="matching">Matching rows only</option>
@@ -641,7 +636,7 @@
                                 </div>
                                 <div id="joinCheck" role="status" aria-live="polite"></div>
                                 <div class="scaling-container hidden" id="joinRepeatedDiv">
-                                    <label for="joinRepeated" data-help="A matching value is in more than one row of the second file. First row of each value uses the first such row. Every match copies the row of the first file once for each such row, and the copies can then be in both the training and the test rows. A Group Column on the matching column keeps the copies on one side of the split.">Repeated values</label>
+                                    <label for="joinRepeated" data-help="A matching value is in more than one row of the second file. Every match copies the row of the first file for each of these rows, so copies can be in both the training and the test rows. A Group Column on the matching column prevents this.">Repeated values</label>
                                     <select id="joinRepeated">
                                         <option value="" selected>-- Select a rule --</option>
                                         <option value="first">First row of each value</option>
@@ -662,9 +657,9 @@
                         <div class="exploration-card">
                             <details class="app-details" id="pastValuesDetails">
                                 <summary>Forecast from past values (optional)</summary>
-                                <p class="field-note">For a table of repeated readings, such as a sensor record. DiGiTerra adds columns with the earlier readings of each row, so a model can predict the next reading. Select the new columns as features on Model Preprocessing.</p>
+                                <p class="field-note">For repeated readings, such as a sensor record. Adds the earlier readings of each row as new columns. Select the new columns as features on Model Preprocessing.</p>
                                 <div class="selectcolumns">
-                                    <label for="pastTimeColumn" data-help="Column letter of the date or time of each row. A column of numbers that count time also works. The rows do not have to be in order.">Time column</label>
+                                    <label for="pastTimeColumn" data-help="Column letter of the date or time of each row. A number column that counts time also works. The rows can be in any order.">Time column</label>
                                     <input type="text" id="pastTimeColumn" name="pastTimeColumn" placeholder="Ex: A">
                                 </div>
                                 <div class="selectcolumns">
@@ -672,20 +667,20 @@
                                     <input type="text" id="pastSiteColumn" name="pastSiteColumn" placeholder="Ex: B">
                                 </div>
                                 <div class="selectcolumns">
-                                    <label for="pastColumns" data-help="Columns of numbers whose earlier readings become new columns. Include the target, so the model can use its last value.">Columns for past values</label>
+                                    <label for="pastColumns" data-help="Number columns whose earlier readings become new columns. Include the target, so that the model can use its last value.">Columns for past values</label>
                                     <input type="text" id="pastColumns" name="pastColumns" placeholder="Ex: C-E">
                                 </div>
                                 <div class="selectcolumns">
-                                    <label for="pastStepsBack" data-help="How many readings back, as whole numbers. One step is the usual time between two readings, which DiGiTerra measures. The smallest number is how far ahead the model predicts: start at 7 to predict 7 readings ahead.">Steps back</label>
+                                    <label for="pastStepsBack" data-help="How many readings back, as whole numbers. One step is the usual time between two readings. The smallest number is how far ahead the model predicts, so 7, 8, 9 predicts 7 readings ahead.">Steps back</label>
                                     <input type="text" id="pastStepsBack" name="pastStepsBack" value="1, 2, 3">
                                 </div>
                                 <div class="selectcolumns">
-                                    <label for="pastMeanOver" data-help="Optional. The mean of this many earlier readings, such as 7 and 30 for daily readings. Each mean ends at the smallest number of steps back.">Mean over (steps, optional)</label>
+                                    <label for="pastMeanOver" data-help="The mean of this many earlier readings, such as 7 and 30 for daily readings. Each mean ends at the smallest number of steps back.">Mean over (steps, optional)</label>
                                     <input type="text" id="pastMeanOver" name="pastMeanOver" placeholder="Ex: 7, 30">
                                 </div>
                                 <div class="corr-actions">
                                     <button type="submit" id="pastValuesAdd">Add past-value columns</button>
-                                    <button type="button" id="pastValuesRemove" class="hidden">Remove them</button>
+                                    <button type="button" id="pastValuesRemove" class="hidden">Remove past-value columns</button>
                                 </div>
                                 <p id="pastValuesError" class="error-message" role="alert"></p>
                                 <div id="pastValuesResult" class="field-note" aria-live="polite"></div>
@@ -918,11 +913,11 @@
                         </div>
                         <p class="field-note">Type the column letter of the site or sample id. Leave the field empty for a random split.</p>
                         <div class="scaling-container">
-                            <label for="scoreByColumn" data-help="The results also state the test scores of each value of this column, such as each site, season or rock type. The column does not change the model or the split. With a Group Column and an empty field, the scores are stated for the groups.">Scores by Group Column (optional)</label>
+                            <label for="scoreByColumn" data-help="Adds the test scores for each value of this column, such as each site or season. The column does not change the model or the split. With a Group Column and an empty field, the groups are scored.">Scores by Group Column (optional)</label>
                             <input type="text" id="scoreByColumn" name="scoreByColumn" placeholder="Ex: C" maxlength="3" autocomplete="off">
                         </div>
                         <div class="scaling-container">
-                            <label for="learningCurve" data-help="The run also draws the score against the number of training rows, from the training rows alone. The figure shows if the score still rises with more rows. The curve fits the model 25 more times, so the run takes longer. The model and the test scores do not change.">Learning Curve (optional)</label>
+                            <label for="learningCurve" data-help="Plots the cross-validated score for 5 sizes of the training set, to show if the score still rises with more rows. The model is fitted 25 more times, so the run takes longer. The test scores do not change.">Learning Curve (optional)</label>
                             <label class="learning-curve-check"><input type="checkbox" id="learningCurve" name="learningCurve"> Draw the curve</label>
                         </div>
                         <p class="field-note"><span class="requiredAsterisk">*</span> Required field</p>
@@ -6170,16 +6165,18 @@
     <div id="sharePopup" class="popup-container" role="dialog" aria-modal="true" aria-labelledby="sharePopupTitle">
         <div class="popup-box share-box">
             <h2 id="sharePopupTitle">Share This Model</h2>
-            <p>The model file opens in another copy of DiGiTerra with Open a Shared Model. The person who receives the file predicts on new rows and does not need the model development data.</p>
+            <p>The recipient opens the file with Open a Shared Model and predicts on new rows. The file contains the model, column names and ranges, scores, and run settings.</p>
             <div id="shareRowsWarning" class="share-warning hidden" role="alert"></div>
-            <p class="share-subhead">The file states:</p>
-            <ul id="shareReveals" class="share-reveals"></ul>
-            <label for="shareNote">Note for the person who receives the model (optional)</label>
-            <textarea id="shareNote" maxlength="600" rows="3" placeholder="What the model is for, the units of the columns, and the limits of its use."></textarea>
+            <details class="app-details share-contents">
+                <summary>Full list of the contents</summary>
+                <ul id="shareReveals" class="share-reveals"></ul>
+            </details>
+            <label for="shareNote">Note for the recipient (optional)</label>
+            <textarea id="shareNote" maxlength="600" rows="3" placeholder="Purpose, units, and limits of the model"></textarea>
             <label for="shareSender">Sender name (optional)</label>
             <input type="text" id="shareSender" maxlength="80" autocomplete="off">
             <p id="shareSenderCode" class="field-note"></p>
-            <label class="share-check" id="sharePlotsLabel"><input type="checkbox" id="sharePlots"> Include the graphics PDF. The PDF has plots of training and test rows.</label>
+            <label class="share-check" id="sharePlotsLabel"><input type="checkbox" id="sharePlots"> Include the graphics PDF, which plots training and test rows</label>
             <div class="share-actions">
                 <a id="shareDownloadLink" href="/export-bundle?share=1" download><button type="button" class="export-button">Save the Model File</button></a>
                 <button type="button" id="shareCloseButton">Close</button>
@@ -6205,7 +6202,7 @@
         <section id="sharedModelPanel" class="shared-model hidden" aria-labelledby="sharedModelHeading">
             <details id="sharedModelDetails">
                 <summary><h3 id="sharedModelHeading">Open a Shared Model</h3></summary>
-                <p class="field-note">A model file (.zip) contains a trained model and its run record. A model file is written on the results page of a run, with Share This Model or Model ZIP. A loaded model replaces the model of this session, and predictions on new rows need no model development data. DiGiTerra shows the run record first. The model is read when Open This Model is clicked.</p>
+                <p class="field-note">A model file (.zip) is saved from the results page with Share This Model or Model ZIP. An opened model replaces the model of this session.</p>
                 <form id="importBundleForm" enctype="multipart/form-data">
                     <label for="bundleFile" class="shared-model-label">Model file</label>
                     <input type="file" name="bundle" id="bundleFile" accept=".zip">
@@ -6214,13 +6211,13 @@
                 <div id="sharedModelPreview"></div>
                 <details id="trustedSendersDetails" class="trusted-senders">
                     <summary>Trusted senders</summary>
-                    <p class="field-note">A shared model file is signed with the sender key of the copy of DiGiTerra that wrote the file. For a sender on this list, the summary states the name. A file from a sender that is not on the list still opens after the summary is shown.</p>
+                    <p class="field-note">The summary of a file shows the name of a sender on this list. A file from another sender still opens.</p>
                     <ul id="trustedSendersList"></ul>
                 </details>
             </details>
             <div id="loadedModelCard" class="hidden"></div>
         </section>
-        <p id="noModelNote" class="field-note hidden">This session has no model. A run on the Modeling page or a model file gives one.</p>
+        <p id="noModelNote" class="field-note hidden">This session has no model. Train a model on the Modeling page, or open a model file.</p>
         <form id="uploadPredictDf" enctype="multipart/form-data">
             <h3 id="predictFileHeading">Upload New Data File to Predict With</h3>
             <input type="file" name="predictFile" id="predictFile" aria-labelledby="predictFileHeading" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.parquet" required>
@@ -6239,7 +6236,7 @@
         <section id="whatIfPanel" class="what-if hidden" aria-labelledby="whatIfHeading">
             <details id="whatIfDetails">
                 <summary><h3 id="whatIfHeading">What If: Predict One Row</h3></summary>
-                <p class="field-note">Each feature column of the model has a slider and a number field. DiGiTerra predicts the row with the steps of a prediction file and shows the prediction after each change. A value outside the range of the model development file is marked. Nothing is saved.</p>
+                <p class="field-note">Set a value for each feature column. The prediction updates after each change.</p>
                 <div id="whatIfBody"></div>
             </details>
         </section>
@@ -6256,20 +6253,20 @@
         window.STATIC_ROOT = "{{ static_root }}";
     </script>
     {% if use_js_bundle %}
-    <script src="{{ static_root }}/js/app.bundle.js?v=12"></script>
+    <script src="{{ static_root }}/js/app.bundle.js?v=13"></script>
     {% else %}
     <script src="{{ static_root }}/js/core.js?v=6"></script>
     <script src="{{ static_root }}/js/upload.js?v=7"></script>
-    <script src="{{ static_root }}/js/sample_map.js?v=2"></script>
-    <script src="{{ static_root }}/js/join.js?v=1"></script>
+    <script src="{{ static_root }}/js/sample_map.js?v=3"></script>
+    <script src="{{ static_root }}/js/join.js?v=2"></script>
     <script src="{{ static_root }}/js/preprocess.js?v=6"></script>
-    <script src="{{ static_root }}/js/modeling.js?v=6"></script>
+    <script src="{{ static_root }}/js/modeling.js?v=7"></script>
     <script src="{{ static_root }}/js/narrative.js?v=5"></script>
-    <script src="{{ static_root }}/js/inference.js?v=6"></script>
-    <script src="{{ static_root }}/js/run_code.js?v=2"></script>
-    <script src="{{ static_root }}/js/what_if.js?v=2"></script>
+    <script src="{{ static_root }}/js/inference.js?v=7"></script>
+    <script src="{{ static_root }}/js/run_code.js?v=3"></script>
+    <script src="{{ static_root }}/js/what_if.js?v=3"></script>
     <script src="{{ static_root }}/js/system_check.js?v=1"></script>
-    <script src="{{ static_root }}/js/app.js?v=5"></script>
+    <script src="{{ static_root }}/js/app.js?v=6"></script>
     {% endif %}
 </body>
 </html>

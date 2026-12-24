@@ -123,15 +123,12 @@ function joinRenderCheck() {
     const ruleMissing = check.rows_multiply && !joinEl('joinRepeated').value;
     const number = (value) => Number(value).toLocaleString();
     const rows = [
-        ['Rows of the first file', number(check.first_rows)],
-        ['Rows with a match', number(check.first_rows_matched)],
-        ['Rows with no match', number(check.first_rows_unmatched + check.first_rows_blank)],
-        ['Rows of the second file', number(check.second_rows)],
-        ['Rows of the second file with no match', number(check.second_rows_unmatched + check.second_rows_blank)],
-        ['Matching values in more than one row of the second file', number(check.multiplying_values)],
+        ['First file rows with a match', `${number(check.first_rows_matched)} of ${number(check.first_rows)}`],
+        ['Second file rows with a match', `${number(check.second_rows - check.second_rows_unmatched - check.second_rows_blank)} of ${number(check.second_rows)}`],
         ['Columns added', number(check.added_columns.length)],
         ['Rows of the joined table', ruleMissing ? 'Select a rule for repeated values' : number(joinRowCount(check))],
     ];
+    if (check.rows_multiply) rows.splice(2, 0, ['Values repeated in the second file', number(check.multiplying_values)]);
     const table = document.createElement('table');
     table.className = 'column-summary-table join-check-table';
     const body = document.createElement('tbody');
@@ -153,7 +150,7 @@ function joinRenderCheck() {
     const renamed = Object.entries(check.renamed_columns || {});
     if (renamed.length) {
         const shown = renamed.slice(0, 5).map(([from, to]) => `${from} is added as ${to}`).join(', ');
-        notes.push(`The second file has a column name of the first file, so ${shown}${renamed.length > 5 ? ', and more' : ''}.`);
+        notes.push(`Column names in both files: ${shown}${renamed.length > 5 ? ', and more' : ''}.`);
     }
     if (notes.length) {
         const list = document.createElement('ul');
@@ -163,7 +160,16 @@ function joinRenderCheck() {
             item.textContent = text;
             list.appendChild(item);
         });
-        box.appendChild(list);
+        // The table has the counts. The sentences name example values and renamed columns, in a
+        // region that is open only when no row matches.
+        const details = document.createElement('details');
+        details.className = 'app-details join-match-details';
+        details.open = !check.first_rows_matched;
+        const summary = document.createElement('summary');
+        summary.textContent = 'Details of the match';
+        details.appendChild(summary);
+        details.appendChild(list);
+        box.appendChild(details);
     }
     apply.disabled = !check.first_rows_matched || ruleMissing;
 }

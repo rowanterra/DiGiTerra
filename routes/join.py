@@ -3,7 +3,7 @@
 Two routes. ``POST /join/check`` reads the second file and counts what a join on the
 selected columns does. ``POST /join/apply`` makes the join, and the joined table then
 is the table of the session. The browser sends the second file with each request, so
-the session holds one table at a time, as before.
+the session has one table at a time, as before.
 """
 
 import datetime as _dt
@@ -98,7 +98,7 @@ def _read_second_file():
             "sha256": sha256_file(filepath),
             "bytes": int(os.path.getsize(filepath)),
         }
-        # The second table is held beside the first table during the request.
+        # Both tables are in memory during the request.
         try:
             reserve_transient(get_session_id(), estimate_decoded_bytes(filepath))
         except MemoryBudgetExceeded as e:

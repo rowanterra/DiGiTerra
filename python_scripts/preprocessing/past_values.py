@@ -137,7 +137,7 @@ def time_keys(values: pd.Series, column: str) -> tuple[np.ndarray, str]:
             f"The time column '{column}' has {int((~present).sum()):,} blank cells. Each row needs a time."
         )
     if pd.api.types.is_bool_dtype(values):
-        raise ValueError(f"The time column '{column}' holds true and false values, which are not times.")
+        raise ValueError(f"The time column '{column}' has true and false values, which are not times.")
     if pd.api.types.is_numeric_dtype(values):
         keys = values.to_numpy(dtype=float)
         if not np.isfinite(keys).all():
@@ -148,7 +148,7 @@ def time_keys(values: pd.Series, column: str) -> tuple[np.ndarray, str]:
         if as_number.notna().all():
             return as_number.to_numpy(dtype=float), "number"
     as_time = pd.Series(pd.NaT, index=values.index)
-    # A column can hold more than one way of writing a date. The second attempt reads each cell alone.
+    # A column can contain more than one date format. The second attempt reads each cell alone.
     for options in ({}, {"format": "mixed"}):
         try:
             with warnings.catch_warnings():
@@ -273,7 +273,7 @@ def add_past_values(df: pd.DataFrame, spec: PastValuesSpec) -> tuple[pd.DataFram
     if spec.time_kind and spec.time_kind != kind:
         was = "dates" if spec.time_kind == "datetime" else "numbers"
         raise ValueError(
-            f"The time column '{spec.time_column}' held {was} in the training table and does not in this table."
+            f"The time column '{spec.time_column}' had {was} in the training table and does not in this table."
         )
     sites = _site_labels(df, spec)
     frame = pd.DataFrame({"site": sites, "time": keys})
@@ -379,11 +379,10 @@ def describe(summary: dict | None) -> str | None:
         gap_part = f" The record has {summary['gaps']:,} gaps longer than one step."
     return (
         f"{len(summary['new_columns'])} past-value columns were added from column '{spec['time_column']}' "
-        f"with {summary['step_text']}{unit} between readings. The newest past value is "
-        f"{summary['horizon_text']} before the row. A model with these columns predicts "
+        f"with {summary['step_text']}{unit} between readings. A model with these columns predicts "
         f"{summary['horizon_text']} ahead.{site_part}{gap_part} "
-        f"{summary['rows_incomplete']:,} of {summary['rows']:,} rows have a blank in a new column, "
-        "because an earlier reading is missing. A run removes these rows when the column is a feature."
+        f"{summary['rows_incomplete']:,} of {summary['rows']:,} rows have no earlier reading for a new column. "
+        "A run that uses the column removes these rows."
     )
 
 
@@ -399,7 +398,7 @@ def add_next_rows(df: pd.DataFrame, spec: PastValuesSpec) -> tuple[pd.DataFrame,
     """Append one row for each site at the time one forecast distance after its last reading.
 
     The new rows have the time and the site and blanks elsewhere. After add_past_values
-    the rows hold the past values of the newest readings, so the model gives a
+    the rows have the past values of the newest readings, so the model gives a
     prediction for a time the file does not have yet. Returns the frame and the row count.
     """
     keys, kind = time_keys(df[spec.time_column], spec.time_column)
@@ -588,8 +587,7 @@ def last_value_score(y_test, y_pred, last_value: pd.Series, horizon_text: str = 
     else:
         sentence = (
             f"The error of the model (RMSE {model_rmse:.4g}) is not smaller than the error of repeating the "
-            f"last value (RMSE {last_rmse:.4g}) on {n:,} test rows{ahead}. The model does not forecast better "
-            "than no model."
+            f"last value (RMSE {last_rmse:.4g}) on {n:,} test rows{ahead}."
         )
     return {
         "description": "Repeating the last value",

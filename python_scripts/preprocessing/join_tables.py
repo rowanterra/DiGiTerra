@@ -271,8 +271,7 @@ def describe_check(report: dict) -> list[str]:
             text += f" (values such as {_examples(examples)})"
         text += (
             f". The largest count is {report['second_largest_repeat']:,} rows for one value. A join that keeps "
-            f"every match has {report['rows_if_all_repeats']['all']:,} rows, and a row of the first file is "
-            "then in the table more than once."
+            f"every match has {report['rows_if_all_repeats']['all']:,} rows."
         )
         out.append(text)
     elif report["second_repeated_values"]:

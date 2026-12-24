@@ -63,14 +63,16 @@ The base install has 69 models and does not include LightGBM or CatBoost. A seco
 pip install -r requirements-boost.txt
 ```
 
-After a restart of the application, the model lists of Advanced mode have a group "Boosting Add-on" with LightGBM and CatBoost for regression and for classification. Without the add-on the group is absent and every other part of the application is unchanged. The add-on models are not on the Simple page, on the guided page, or in the AutoML comparison, and the "Code for this run" region has no code for the add-on models.
+After a restart of the application, the model lists of Advanced mode have a group "Boosting Add-on" with LightGBM and CatBoost for regression and for classification. The add-on models are not in Simple mode, the guided page, the AutoML comparison, or "Code for this run".
 
 - macOS: LightGBM needs the OpenMP library, which the LightGBM package does not contain. `brew install libomp` installs the library. Without the library, a LightGBM run stops with a message that states this command.
 - Windows: LightGBM needs the Microsoft Visual C++ Redistributable (2015 or later), which most Windows computers have.
 - Size: the CatBoost package is about 100 MB on Windows and Linux and about 30 MB on macOS, and installs plotly and graphviz with it. The LightGBM package is 1.5 to 3.5 MB.
-- The desktop applications that the build scripts write do not contain the add-on, also when the build environment has LightGBM and CatBoost. The build files exclude both libraries.
+- The desktop build files exclude LightGBM and CatBoost, so a desktop application does not contain the add-on.
 
-LightGBM and CatBoost fit the model. DiGiTerra then copies the fitted trees into number arrays, computes every prediction from the arrays with NumPy, and stops the run if the predictions from the arrays differ from the predictions of the library on the training rows. A model file of an add-on model therefore opens on a copy of DiGiTerra without the add-on, and no file from another person is read by LightGBM or CatBoost. `docs/SECURITY_REVIEW.md` has the reason, and `docs/boosting_addon_comparison_2026-12-24/REPORT.txt` compares the add-on models with Gradient Boosting, Histogram Gradient Boosting, AdaBoost, and Random Forest on 14 tables with empty-form settings. Compared with the best of the four base models on each table, CatBoost scored higher on 4 tables (by 0.005 to 0.018 in R² or accuracy), lower on 1, and within the spread of the folds on 9. LightGBM scored higher on 1 table (by 0.001) and within the spread of the folds on 13. With folds by study on the AMD REE tables, Random Forest had the highest score. The record was written on Linux with Python 3.12.
+DiGiTerra copies the fitted trees into number arrays and computes predictions from the arrays with NumPy, so a model file of an add-on model also opens on a copy of DiGiTerra without the add-on. `docs/SECURITY_REVIEW.md` describes the copy and the checks.
+
+On 14 tables with default settings, the add-on models scored about the same as the best of Gradient Boosting, Histogram Gradient Boosting, AdaBoost, and Random Forest. CatBoost was higher on 4 tables (by 0.005 to 0.018 in R² or accuracy), lower on 1, and within the spread of the folds on 9. LightGBM was higher on 1 (by 0.001) and within the spread on 13. `docs/boosting_addon_comparison_2026-12-24/REPORT.txt` has the record.
 
 Tests need the packages in `requirements-dev.txt`, which include pytest. On macOS and Linux, tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`, or with `make test`. `make check` runs lint, tests, bundle check, and requirements check.
 
@@ -84,13 +86,13 @@ $env:MPLBACKEND = "Agg"
 
 ## Optional neural network models
 
-Two neural network models, a dense network and a residual network, are an optional install, because they need PyTorch. After the command below, Advanced mode lists the two models for regression and for classification under Neural Networks.
+A dense network and a residual network need PyTorch, which is an optional install. After the command below, Advanced mode lists the two networks for regression and for classification under Neural Networks.
 
 ```bash
 pip install -r requirements-nn.txt
 ```
 
-Without this install DiGiTerra has its 69 scikit-learn models and does not use PyTorch. The desktop builds do not include the network models. `docs/NEURAL_NETWORKS.md` has a smaller CPU-only install for Linux, the settings, and a comparison of the networks with the other models.
+The desktop builds do not include the network models. `docs/NEURAL_NETWORKS.md` has a smaller CPU-only install for Linux, the settings, and a comparison of the networks with the other models.
 
 ## First run
 

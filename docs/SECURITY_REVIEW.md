@@ -141,13 +141,13 @@ Older bundles contain a joblib pickle, and loading a pickle runs code from the f
 
 `POST /import-bundle` loads a bundle's fitted objects into the session for `/predict`. A hash in the manifest does not show who wrote the file, so each exported artifact is also signed with HMAC-SHA256 under the installation's key. The key is `DIGITERRA_BUNDLE_KEY` when set, otherwise `bundle_signing.key`, which is generated once (32 random bytes, owner-only permissions) in the application support directory. Import checks the signature before any object is built and refuses a bundle that is unsigned, altered, or signed by another installation, with both key ids in the message.
 
-From bundle format 3 (2026-12-18), a second HMAC covers `manifest.json` in canonical form (sorted keys, without the record signature), so an edit to the seed, data hash, metrics, or versions is refused. Format 2 signed only the fitted objects, and the web import refuses format 2 bundles. From 2026-12-24 the manifest has a `members` entry with the SHA-256 hash of each other file in the zip: `model.skops`, `model_card.html`, and each added file such as `visualizations.pdf`. The manifest is signed, so the signature covers these files. `model_card.json` is a copy of the manifest and is compared with the manifest. Import and `POST /inspect-bundle` refuse a zip with a file that is not in the list, a listed file that is not in the zip, or a file whose hash differs. A bundle written before that date has no `members` entry. For such a bundle the hash of the model is compared, and `model_card.html` and added files are not covered. The summary of such a file states this limit. `scripts/score_bundle.py --trust-unsigned` skips the comparison together with the signature check. Installations that set the same `DIGITERRA_BUNDLE_KEY` can exchange bundles.
+From bundle format 3 (2026-12-18), a second HMAC covers `manifest.json` in canonical form (sorted keys, without the record signature), so an edit to the seed, data hash, metrics, or versions is refused. Format 2 signed only the fitted objects, and the web import refuses format 2 bundles. The manifest has a `members` entry with the SHA-256 hash of each other file in the zip: `model.skops`, `model_card.html`, and each added file such as `visualizations.pdf`. The manifest is signed, so the signature covers these files. `model_card.json` is a copy of the manifest and is compared with the manifest. Import and `POST /inspect-bundle` refuse a zip with a file that is not in the list, a listed file that is not in the zip, or a file whose hash differs. A bundle of version 0.3.0 or earlier has no `members` entry. For such a bundle only the hash of the model is compared, and the summary states that the signature does not cover `model_card.html`. `scripts/score_bundle.py --trust-unsigned` skips the comparison together with the signature check. Installations that set the same `DIGITERRA_BUNDLE_KEY` can exchange bundles.
 
 The import route returns 403 unless `DIGITERRA_ALLOW_BUNDLE_IMPORT` is set. The desktop launcher sets it, and the container and Helm defaults do not. `tests/unit/test_bundle.py` exports a bundle under one key and checks that import is refused under another key and with the signature removed. `scripts/score_bundle.py` checks the same signature and has `--trust-unsigned` for a file whose origin the operator has confirmed separately. `scripts/rerun_bundle.py` reads only the manifest and loads no fitted objects.
 
 ### A bundle from another installation
 
-The key of an installation is a secret, so a second installation cannot check the signature of the first. With `DIGITERRA_ALLOW_OTHER_BUNDLES` set, `POST /import-bundle` reads a bundle of another installation when the request has `accept_other=1`. The desktop launcher sets the variable. The container and Helm defaults do not, so a server that accepts bundles keeps the rule of one shared key. The page sends `accept_other=1` after the person has read the run record and clicked Open This Model.
+The key of an installation is a secret, so a second installation cannot check the signature of the first. With `DIGITERRA_ALLOW_OTHER_BUNDLES` set, `POST /import-bundle` reads a bundle of another installation when the request has `accept_other=1`. The desktop launcher sets the variable. The container and Helm defaults do not, so a server that accepts bundles keeps the rule of one shared key. The page sends `accept_other=1` after a click on Open This Model.
 
 `POST /inspect-bundle` answers with the summary of the run record. The route checks the zip directory against the limits above and reads `manifest.json` as JSON. The route computes the SHA-256 hash of each other file and compares the hashes with the manifest. The route does not parse `model.skops`. The page writes each value of the record as text.
 
@@ -155,18 +155,18 @@ The summary states that this installation wrote a file only when the record name
 
 #### The sender signature
 
-The secret key of an installation proves nothing to a second installation. A shared file therefore also contains a sender block: an Ed25519 public key, a name, and a signature of the run record (`python_scripts/reporting/sender_identity.py`, with the `cryptography` package). The record contains the SHA-256 hash of the model and, from 2026-12-24, of each other file in the zip, so the signature covers these files. The private key is `sender_identity.key` in the application support folder, with owner-only permissions. The sender code is 20 hexadecimal characters of the SHA-256 hash of the public key.
+A second installation cannot check a signature made with the secret key of the first. A shared file therefore also contains a sender block: an Ed25519 public key, a name, and a signature of the run record (`python_scripts/reporting/sender_identity.py`, with the `cryptography` package). The record contains the SHA-256 hash of each file in the zip, so the signature covers these files. The private key is `sender_identity.key` in the application support folder, with owner-only permissions. The sender code is 20 hexadecimal characters of the SHA-256 hash of the public key.
 
 The check reports one of these states in the summary of a file:
 
 - `trusted`: the signature verifies, and the key is on the trusted list of this installation (`trusted_senders.json`). The summary states the name from the list.
-- `unknown`: the signature verifies, and the key is not on the list. The record and each file in the `members` list are unchanged since the holder of the key wrote the file. For a file with no `members` list, this statement applies to the record and the model alone. The name in the file is a statement of the file.
+- `unknown`: the signature verifies, and the key is not on the list. The record and each file in the `members` list are unchanged since the file was signed. The name in the file is not checked.
 - `own`: the signature verifies with the key of this installation.
 - `invalid`: the file has a sender block, and the signature does not verify. `POST /import-bundle` refuses the file.
 - `none`: the file has no sender block. A Model ZIP and a file of version 0.3.0 have none.
 - `unavailable`: the `cryptography` package is not installed. A file is then written with no sender block.
 
-`POST /trust-sender` adds the key of an uploaded file to the list after the signature verifies. The person compares the sender code with the sender by phone or in person before the request. The route cannot check that step.
+`POST /trust-sender` adds the key of an uploaded file to the list after the signature verifies. The recipient is expected to compare the sender code with the sender by phone or in person first. The route cannot check that step.
 
 Limits of the check:
 
@@ -182,11 +182,11 @@ A bundle of another installation is read under these rules:
 - A bundle that names the key of this installation and fails its signature is refused, with or without `accept_other`.
 - The type allowlist applies as for each bundle.
 
-No check here states who wrote the file. The run record of such a bundle is the statement of its writer, and the page says so. A model with altered coefficients that is consistent in itself loads and predicts.
+None of these checks identifies the writer of the file. A model with altered coefficients and matching hashes loads and predicts.
 
 ### Index arrays of a loaded model
 
-The allowlist decides which types are built. The compiled prediction code of scikit-learn then follows index arrays inside those objects without a bounds check. A decision tree whose child index is outside its node array passed the allowlist and ended the process with SIGSEGV at prediction (probe of 2026-12-23). `python_scripts.reporting.artifact.check_structure` runs after each load of `model.skops`, for a bundle of this installation too, and refuses:
+The allowlist decides which types are built. The compiled prediction code of scikit-learn then follows index arrays inside those objects without a bounds check. A decision tree whose child index is outside its node array passed the allowlist and ended the process with SIGSEGV at prediction. `python_scripts.reporting.artifact.check_structure` runs after each load of `model.skops`, for a bundle of this installation too, and refuses:
 
 - a decision tree with a child index at or below its parent or outside the node array, or a node with one child (single trees, forests, boosting models, and the novelty detector);
 - a decision tree whose feature count differs from the feature count of its estimator, whose estimator has more features than its ensemble, or whose feature index is outside that count;
@@ -197,7 +197,7 @@ The allowlist decides which types are built. The compiled prediction code of sci
 - a k-means model whose centers do not have the width of its features;
 - a sparse matrix whose index arrays point outside the matrix.
 
-The feature count of a tree is a value of the file. The limit for a feature index is therefore the feature count of the estimator, which scikit-learn compares with the width of the table in Python before the compiled code runs. An audit of 2026-12-24 built five files that passed the earlier check and ended the process at the first prediction: three trees with a feature count of 2^40, a histogram tree with a category split, and a KD tree with no leaf. The check now refuses the five files.
+The feature count of a tree is a value of the file. The limit for a feature index is therefore the feature count of the estimator, which scikit-learn compares with the width of the table in Python before the compiled code runs.
 
 The optional network models store settings and NumPy arrays. `check_stored_state` builds the network from the settings in Python and refuses arrays whose shapes do not fit.
 

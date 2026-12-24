@@ -27,7 +27,7 @@ def _write_file(code: str | None) -> None:
 
 
 def _run_record(store) -> dict | None:
-    """The run record of the run that the session holds, or None when the two do not name one run."""
+    """The run record of the last run of the session, or None when the two do not name one run."""
     try:
         with open(ensure_user_vis_dir() / MANIFEST_NAME, encoding="utf-8") as f:
             manifest = json.load(f)

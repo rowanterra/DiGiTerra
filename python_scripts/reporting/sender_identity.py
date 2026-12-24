@@ -1,13 +1,13 @@
 """Sender identity for shared model files.
 
 Each installation has a sender key pair (Ed25519). The private key stays in the
-application support folder. A shared model file carries the public key and a
-signature over the run record, and the record holds the hash of the model. A
+application support folder. A shared model file contains the public key and a
+signature over the run record, and the record contains the hash of the model. A
 recipient can then check two things that the installation's secret bundle key
 cannot show to another computer: the file is unchanged since the sender wrote it,
 and the same sender wrote a later file.
 
-The check does not show who holds a key. A recipient compares the sender code (a
+The check does not show who has a key. A recipient compares the sender code (a
 short form of the public key) with the sender by another route, and then marks
 the sender as trusted. A file with no sender block, or from a sender that is not
 on the list, still opens: the allowed-types list and the structure check protect

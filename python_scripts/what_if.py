@@ -208,7 +208,7 @@ def _category_field(record: dict, column) -> dict:
 def unavailable_reason(store: dict) -> str | None:
     """Why the session's model takes no typed row, or None."""
     if store.get("model") is None or not store.get("feature_order"):
-        return "This session has no model. A run on the Modeling page or a model file gives one."
+        return "This session has no model. Train a model on the Modeling page, or open a model file."
     if len(store["feature_order"]) > MAX_COLUMNS:
         return f"The model has more than {MAX_COLUMNS} feature columns. Predict from a file."
     if store.get("model_type") == "cluster":
@@ -471,7 +471,7 @@ def _first_row(outputs: list[dict]) -> list[dict]:
 
 
 def _curve(store: dict, fields: list[dict], row: dict, column: str, problem_type: str) -> dict | None:
-    """The prediction across the slider range of one number column, the other columns held."""
+    """The prediction across the slider range of one number column, the other columns unchanged."""
     field = next((f for f in fields if f["name"] == column), None)
     if field is None or field["kind"] != "number" or field.get("slider_min") is None:
         return None

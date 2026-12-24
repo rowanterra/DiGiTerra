@@ -48,14 +48,15 @@ def test_the_page_counts_the_matches_and_joins_the_files(browser, base_url, tmp_
         assert page.input_value(".join-column-first") == "island"
         assert page.input_value(".join-column-second") == "island"
         counts = _table(page)
-        assert counts["Rows of the first file"] == "344"
-        assert counts["Rows with a match"] == "292"
-        assert counts["Rows with no match"] == "52"
-        assert counts["Rows of the second file with no match"] == "1"
-        assert counts["Matching values in more than one row of the second file"] == "1"
+        assert counts["First file rows with a match"] == "292 of 344"
+        assert counts["Second file rows with a match"] == "3 of 4"
+        assert counts["Values repeated in the second file"] == "1"
         assert counts["Rows of the joined table"] == "Select a rule for repeated values"
         assert session.visible("joinRepeatedDiv") == "visible"
         assert page.is_disabled("#joinApply")
+        # The sentences are in a closed region under the table.
+        assert page.is_hidden(".join-notes")
+        page.click(".join-match-details > summary")
         notes = page.inner_text(".join-notes")
         assert "values such as Torgersen" in notes and "sex is added as sex (file 2)" in notes
 
@@ -117,7 +118,7 @@ def test_a_second_file_with_no_matching_column_leaves_the_join_off(browser, base
         with page.expect_response(lambda r: r.url.endswith("/join/check")):
             page.select_option(".join-column-second", "code")
         page.wait_for_selector(".join-check-table")
-        assert _table(page)["Rows with a match"] == "0"
+        assert _table(page)["First file rows with a match"].startswith("0 of ")
         assert "No row matches." in page.inner_text(".join-notes")
         assert page.is_disabled("#joinApply")
         assert session.errors == []

@@ -370,41 +370,41 @@ function sharedModelColumnRow(input) {
    version lists the hash of the model alone. */
 function sharedModelScope(summary) {
     return summary.members && summary.members.listed
-        ? { are: 'Each file in the zip is', tail: '' }
-        : { are: 'The model and the run record are', tail: ' The file is from an earlier version of DiGiTerra, and the signature does not cover the model card page or an added file.' };
+        ? { are: 'The contents are', tail: '' }
+        : { are: 'The model and the run record are', tail: ' The file is from an earlier version of DiGiTerra, and its signature does not cover the model card page or an added file.' };
 }
 
 function sharedModelSenderHtml(summary, loaded) {
     const sender = summary.sender || { state: 'none' };
     const scope = sharedModelScope(summary);
     if (summary.members && summary.members.problem) {
-        return `The zip does not agree with its run record. ${escapeHtml(String(summary.members.problem))} The zip was changed after the file was written, and DiGiTerra does not open the file.`;
+        return `${escapeHtml(String(summary.members.problem))} The zip was changed after the file was written.`;
     }
     if (summary.origin === 'this_altered') {
-        return 'The run record names the key of this copy of DiGiTerra and does not match its signature. The record was changed after the file was written, and DiGiTerra does not open the file.';
+        return 'This copy of DiGiTerra wrote the file, and the run record was changed after the file was written.';
     }
     const code = sender.code ? escapeHtml(String(sender.code)) : '';
     const name = sender.name ? escapeHtml(String(sender.name)) : '';
     if (sender.state === 'trusted') {
-        return `<strong>${name || 'Trusted sender'}</strong>, a sender on the trusted list of this copy (code ${code}). ${scope.are} unchanged since this sender wrote the file.${scope.tail}`;
+        return `<strong>${name || 'Trusted sender'}</strong>, on the trusted list (code ${code}). ${scope.are} unchanged since this sender wrote the file.${scope.tail}`;
     }
     if (sender.state === 'own') return `This copy of DiGiTerra wrote the file (sender code ${code}). ${scope.are} unchanged.${scope.tail}`;
     if (sender.state === 'unknown') {
-        const stated = name ? ` The file states the name ${name}.` : '';
+        const stated = name ? ` Name in the file: ${name}.` : '';
         const trust = loaded ? '' : `
             <span class="shared-model-trust">
                 <label for="trustSenderName">Name for the trusted list</label>
                 <input type="text" id="trustSenderName" maxlength="80" value="${name}">
                 <button type="button" id="trustSenderButton">Trust This Sender</button>
-                <span class="field-note">The sender reads the sender code from the Share This Model dialog. Trust applies after the two codes are compared by phone or in person.</span>
+                <span class="field-note">Compare this code with the sender by phone or in person first. The Share This Model dialog of the sender shows the code.</span>
             </span>`;
-        return `Sender code <strong>${code}</strong>.${stated} ${scope.are} unchanged since the holder of this code wrote the file.${scope.tail} This copy cannot confirm who has the code.${trust}`;
+        return `Sender code <strong>${code}</strong>.${stated} ${scope.are} unchanged since the file was signed.${scope.tail} The code is not on the trusted list, so the sender is not confirmed.${trust}`;
     }
     if (sender.state === 'invalid') {
-        return 'The sender signature does not verify. The file was changed after the sender wrote the file, and DiGiTerra does not open the file.';
+        return 'The sender signature does not verify. The file was changed after the sender signed the file.';
     }
     if (sender.state === 'unavailable') return 'This copy cannot check sender signatures, because the cryptography package is not installed.';
-    return 'The file has no sender signature. This copy cannot confirm who wrote the file or that the file is unchanged.';
+    return 'No sender signature. DiGiTerra cannot confirm who wrote the file or that the file is unchanged.';
 }
 
 /* The summary of a run record as HTML. Every value from the file is escaped. */
@@ -412,6 +412,8 @@ function sharedModelSummaryHtml(summary, loaded) {
     const targets = (summary.targets || []).join(', ');
     const units = summary.units ? ` (${summary.units})` : '';
     const task = SHARED_MODEL_TASK[summary.problem_type] || 'a value';
+    // The Sender row states who signed the file, so the line under the table repeats that only without the row.
+    const senderRow = summary.shared || (summary.sender && summary.sender.state !== 'none');
     const rows = [];
     const row = (term, text) => rows.push(`<dt>${escapeHtml(term)}</dt><dd>${text}</dd>`);
     const predicts = summary.problem_type === 'cluster'
@@ -428,7 +430,7 @@ function sharedModelSummaryHtml(summary, loaded) {
         }
     });
     row('Model', `${escapeHtml(String(summary.estimator || summary.name || ''))}`);
-    if (summary.shared || (summary.sender && summary.sender.state !== 'none')) row('Sender', sharedModelSenderHtml(summary, loaded));
+    if (senderRow) row('Sender', sharedModelSenderHtml(summary, loaded));
     const trained = [];
     if (summary.training_rows) trained.push(`${Number(summary.training_rows).toLocaleString()} training rows`);
     if (summary.file_name) trained.push(`file ${summary.file_name}`);
@@ -457,27 +459,27 @@ function sharedModelSummaryHtml(summary, loaded) {
         boxes.push(`<div class="run-note-box shared-model-warn"><strong>Warnings of the run.</strong> ${escapeHtml(summary.warnings.join(' '))}</div>`);
     }
     if ((summary.package_drift || []).length) {
-        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Package versions differ.</strong> The installed versions differ from the versions of the run for: ${escapeHtml(summary.package_drift.join(', '))}. Predictions can differ in the last digits.</div>`);
+        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Package versions differ from the run.</strong> ${escapeHtml(summary.package_drift.join(', '))}. Predictions can differ in the last digits.</div>`);
     }
     const inputs = summary.inputs || [];
     const fileColumns = Array.isArray(summary.file_columns) ? summary.file_columns.map(String) : [];
     const stated = inputs.some((i) => i.kind === 'number' || i.kind === 'category');
     const table = inputs.length ? `
         ${fileColumns.length ? `<h4>Columns that a prediction file needs (${fileColumns.length})</h4>
-        <p class="field-note">${escapeHtml(fileColumns.join(', '))}. The model forecasts from past values. DiGiTerra makes the feature columns of the table below from the earlier readings in the file.</p>
+        <p class="field-note">${escapeHtml(fileColumns.join(', '))}. DiGiTerra computes the feature columns below from the earlier readings in the file.</p>
         <h4>Feature columns of the model (${inputs.length})</h4>` : `<h4>Columns that a prediction file needs (${inputs.length})</h4>`}
         <div class="shared-model-columns" tabindex="0" role="region" aria-label="Columns that a prediction file needs">
         <table>
             <thead><tr><th scope="col">Column name</th><th scope="col">Kind</th><th scope="col">Values in the model development file</th></tr></thead>
             <tbody>${inputs.map(sharedModelColumnRow).join('')}</tbody>
         </table></div>
-        <p class="field-note">${stated ? 'The column names must match. A row outside these ranges is predicted and is reported as outside the range.' : 'The column names must match. The file is from a version of DiGiTerra that does not state the kinds and ranges.'} Other columns in the file are kept and not read.</p>` : '';
+        <p class="field-note">${stated ? 'The column names must match. A row outside these ranges is predicted and marked.' : 'The column names must match. The file is from a version of DiGiTerra that did not record the ranges.'} Other columns are not used.</p>` : '';
     const origin = summary.origin === 'other'
-        ? `<p class="shared-model-origin"><strong>From another copy of DiGiTerra.</strong> ${summary.sender && summary.sender.state === 'trusted' ? 'The text here is what the file states.' : 'DiGiTerra cannot confirm who wrote this file, and the text here is what the file states.'} DiGiTerra reads the model through the list of allowed model types and refuses a type outside the list. DiGiTerra then checks the index arrays of the model.</p>`
+        ? `<p class="shared-model-origin">From another copy of DiGiTerra.${senderRow ? '' : ' DiGiTerra cannot confirm who wrote this file.'} This summary is what the file states. Model types outside the allowed list are refused.</p>`
         : (summary.origin === 'this' && !(summary.members && summary.members.problem)
             ? `<p class="shared-model-origin">This copy of DiGiTerra wrote the file. ${sharedModelScope(summary).are} unchanged.${sharedModelScope(summary).tail}</p>`
-            : '<p class="shared-model-origin">The file was changed after it was written. DiGiTerra does not open the file.</p>');
-    const title = loaded ? 'Model in use' : 'What the file states';
+            : '');
+    const title = loaded ? 'Model in use' : 'Summary of the file';
     return `
         <div class="shared-model-summary">
             <h4 class="shared-model-title">${title}</h4>
@@ -574,7 +576,7 @@ function sharedModelSummaryHtml(summary, loaded) {
                 ? 'The sender signature does not verify, so this file is not opened.'
                 : (changed
                     ? 'The file was changed after it was written, so this file is not opened.'
-                    : 'This installation opens model files of its own signing key alone, so this file is not opened.');
+                    : 'This installation opens only model files with its own signing key, so this file is not opened.');
             return;
         }
         preview.innerHTML = sharedModelSummaryHtml(data.summary, false)
@@ -677,8 +679,8 @@ function sharedModelSummaryHtml(summary, loaded) {
 })();
 
 
-/* Share This Model: the dialog states what the file gives the person who receives
-   it, takes a note, and links to GET /export-bundle?share=1. */
+/* Share This Model: the dialog lists the contents of the file, takes a note, and
+   links to GET /export-bundle?share=1. */
 (function wireShareModel() {
     const popup = document.getElementById('sharePopup');
     if (!popup) return;
@@ -731,16 +733,15 @@ function sharedModelSummaryHtml(summary, loaded) {
             if (response.ok) {
                 if (senderCode) {
                     senderCode.textContent = info.sender_code
-                        ? `Sender code of this copy: ${info.sender_code}. The file is signed with this code. A person who receives the file compares this code with the code in the summary of the file.`
-                        : 'This copy does not sign the file, because the cryptography package is not installed or the sender key file cannot be written. The file opens in another copy as a file with no sender signature.';
+                        ? `Sender code of this copy: ${info.sender_code}. The recipient sees the same code in the summary of the file.`
+                        : 'The file will have no sender signature, because the cryptography package is not installed or the sender key file cannot be written.';
                 }
                 reveals.innerHTML = (info.reveals || []).map((line) => `<li>${escapeHtml(line)}</li>`).join('');
                 plotsLabel.classList.toggle('hidden', !info.plots_available);
                 const held = info.training_rows_in_model;
                 if (held && held.rows) {
-                    warning.textContent = `This model keeps ${Number(held.rows).toLocaleString()} rows of the training data inside the model file. `
-                        + 'A person who receives the file can read the feature values of those rows. '
-                        + 'Linear, tree and boosting models keep no rows.';
+                    warning.textContent = `This model file contains ${Number(held.rows).toLocaleString()} rows of the training data. `
+                        + 'A person who receives the file can read the feature values of those rows.';
                     warning.classList.remove('hidden');
                 }
             }

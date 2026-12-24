@@ -846,7 +846,7 @@ def _check_one_run(store: dict, vis_dir: Path, manifest: dict) -> None:
 
 
 MAX_SHARE_NOTE = 600
-# What a shared model file gives the person who receives it, as the page lists it.
+# The contents of a shared model file, as the Share This Model dialog lists them.
 SHARE_REVEALS = [
     "The fitted model: its coefficients, trees or weights, and its settings.",
     "The name of the model development file, its size, its row and column counts, its SHA-256 hash, "
@@ -1394,7 +1394,7 @@ def load_bundle(
                 "The bundle's run record (manifest.json) does not match its signature. The record was altered "
                 "after export. DiGiTerra refused the bundle before it read the artifact."
             )
-    # After the signatures: each file of the zip against the hashes in the record.
+    # After the signatures: each file of the zip is compared with the hashes in the record.
     # trust_unsigned is the choice of the operator to trust the file whole.
     checked = {"problem": None} if trust_unsigned else member_check(bundle_path, manifest)
     if checked["problem"]:

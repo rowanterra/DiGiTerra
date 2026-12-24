@@ -1,6 +1,6 @@
 # Optional neural network models
 
-DiGiTerra has two neural network models that train with PyTorch. They are an optional install. Without the install, DiGiTerra has its 69 scikit-learn models and does not import PyTorch.
+DiGiTerra has two neural network models that train with PyTorch, which is an optional install.
 
 ## Install
 
@@ -12,17 +12,15 @@ On Windows and macOS:
 pip install -r requirements-nn.txt
 ```
 
-On Linux the same command also downloads the NVIDIA libraries for a graphics card. In the test of 2026-12-23 the environment took 6.3 GB. DiGiTerra trains on the CPU, and the PyTorch project publishes a CPU-only package that is much smaller:
+On Linux the same command also downloads the NVIDIA libraries for a graphics card, and the environment then takes 6.3 GB. DiGiTerra trains on the CPU, so the smaller CPU-only package of PyTorch is sufficient:
 
 ```bash
 pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
 ```
 
-The CPU-only command is the one on the PyTorch install page. The command was not run in the test of 2026-12-23, because the test computer had no access to that address.
+After a restart of DiGiTerra, Advanced mode lists the models under Neural Networks, for regression and for classification. Simple mode, AutoML mode, and the guided page do not list them.
 
-After the install, DiGiTerra is started again. Advanced mode then lists the models under Neural Networks, for regression and for classification. Simple mode, AutoML mode, and the guided page do not list them.
-
-The desktop builds do not include PyTorch, so a built desktop application does not list the network models. The build files exclude PyTorch, also when the build environment has the package.
+The desktop build files exclude PyTorch, so a desktop application does not list the network models.
 
 ## Models
 
@@ -61,19 +59,17 @@ A hyperparameter search on a network tries `learning_rate` 0.0003, 0.001 and 0.0
 
 The seed of the run sets the starting weights, the order of the rows in each pass, and the validation rows. PyTorch runs in its deterministic mode during the fit. Two runs with one seed on one computer give the same model, and `tests/unit/test_nn_addon.py` checks this. A fit with fewer than 5,000 fitting rows uses one processor thread. Another computer or another PyTorch version can give small differences.
 
-The networks train on the CPU. A graphics card is not used.
-
 ## Small tables
 
-A run of a network with fewer than 1,000 training rows shows a warning in the data checks. The warning states the row count and that tree models usually score as well or better at that size. The run finishes.
+A run of a network with fewer than 1,000 training rows shows a warning in the data checks. At that size, tree models usually score as well or better. The run finishes.
 
-On a small table the result of a network also depends more on the seed than the result of a tree model, because 15% of a few hundred rows is a small set for the choice of the stopping pass. In the test of 2026-12-23 on a table of 240 rows (`scripts/oat/oat_e10_network_models.py`), the test R² of the dense network was between 0.85 and 0.96 across cases that each changed one setting by 10%.
+On a small table the result of a network also depends more on the seed, because the validation set for the stopping pass has few rows. On a table of 240 rows (`scripts/oat/oat_e10_network_models.py`), the test R² of the dense network was between 0.85 and 0.96 across cases that each changed one setting by 10%.
 
 ## Model file
 
-The model file of a network contains the settings, the scaling values, and the weights as NumPy arrays. The file names one type for the network, which is a DiGiTerra class, and no PyTorch type. PyTorch's own file format is a pickle, and DiGiTerra does not read or write it.
+The model file of a network contains the settings, the scaling values, and the weights as NumPy arrays. The file does not contain a PyTorch pickle.
 
-When DiGiTerra opens the file, DiGiTerra builds the network from the settings and compares the name and shape of each stored array with the built network. A file whose arrays do not match is refused with a message. A file of a network opens only on an installation with PyTorch. Without PyTorch the message names the install command.
+When the file is opened, DiGiTerra builds the network from the settings and refuses a file whose stored arrays do not match in name and shape. The file opens only on an installation with PyTorch.
 
 The run record lists the PyTorch version with the other package versions.
 
@@ -100,14 +96,10 @@ Mean test score over the seeds. The last column is the best of Random Forest, Gr
 | electricity, classes | 8,000 | 0.744 | 0.843 | 0.776 | 0.784 | 0.786 |
 | California housing, grouped | 8,678 | 0.572 | 0.638 | 0.666 | 0.672 | 0.661 |
 
-Result of the comparison:
-
-- With default settings, the two networks did not score above the tree models in general. The Neural Network (PyTorch) scored above the best of the three tree models in 16 of 58 runs, and the Residual Network (PyTorch) in 14 of 58. The median difference was -0.004 and -0.014.
+- The networks were not better than the tree models overall. The Neural Network (PyTorch) scored above the best of the three tree models in 16 of 58 runs, and the Residual Network (PyTorch) in 14 of 58. The median difference was -0.004 and -0.014.
 - On the larger tables with a random split, a tree model had the higher mean score in four of five cases, by 0.01 to 0.10. The fifth case (cpu_act) was a tie within 0.002.
 - The Neural Network (PyTorch) had a higher mean score than the best tree model in four cases: diabetes (a linear model scored the same), breast cancer (by 0.003, below a logistic model), the grouped classes of the AMD REE table, and the grouped California housing table. The standard deviation between seeds in the two grouped cases (0.07 and 0.10) is larger than the difference.
 - The Neural Network (PyTorch) scored above the MLP of scikit-learn in 10 of 14 cases, by 0.07 or less. The differences on the small tables are within the spread between seeds.
 - A fit of a network on about 8,000 rows took 9 to 31 seconds on a CPU, and a fit of a tree model took about 2 seconds or less. Other jobs shared the CPU during the runs, so the times are approximate.
 
-The comparison does not show what tuned settings give. A hyperparameter search of a network can change the order of the models on a table.
-
-The script and the records of the comparison are not in the repository.
+Tuned settings can change the order of the models. The script and the records of the comparison are not in the repository.

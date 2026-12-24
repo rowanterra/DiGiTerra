@@ -26,7 +26,7 @@ The tests have been run only with the pinned versions. NumPy 2.4.6 is the newest
 
 ## Optional boosting add-on
 
-`requirements-boost.txt` pins lightgbm 4.7.0 and catboost 1.2.10. `pip install -r requirements-boost.txt` adds the packages to an environment that has `requirements.txt`. The base install does not import either package, and the 69 models of the base install do not change.
+`requirements-boost.txt` pins lightgbm 4.7.0 and catboost 1.2.10. `pip install -r requirements-boost.txt` adds the packages to an environment that has `requirements.txt`. The base install does not import either package.
 
 Install record of 2026-12-23 on Linux x86_64, where both packages were installed and each fitted a model: Python 3.11 with NumPy 1.26.4 and with NumPy 2.4.6, Python 3.12 with NumPy 1.26.4 and with NumPy 2.4.6, and Python 3.13 with NumPy 2.4.6. NumPy 1.26.4 has no package for Python 3.13. For Windows x64, macOS arm64, macOS Intel, and Linux arm64, `uv pip compile` found a binary package of both libraries for the same five pairs. No install or fit was run on Windows or macOS for this record.
 

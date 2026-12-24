@@ -2831,10 +2831,10 @@ function formatStatCell(key, value) {
 // server computes the map, draws the figure, and writes the sentences under it.
 
 const SAMPLE_MAP_HELP = {
-    sampleMapType: 'PCA draws the two directions with the largest variance, and distances on the map can be compared. t-SNE keeps similar samples together, and distances between groups have no meaning.',
-    sampleMapColor: 'The column that colors the points. The column is left out of the map columns, so the map shows whether the other columns separate its values.',
-    sampleMapPerplexity: 'About how many neighbors t-SNE keeps near each sample. Values from 5 to 50 are common. The value must be less than the number of samples. Empty uses 30, or less for a small table.',
-    sampleMapSeed: 'Empty starts t-SNE from the PCA map, and the same data draws the same map. A whole number starts t-SNE from random positions. Maps of several seeds show which groups depend on the start.',
+    sampleMapType: 'PCA draws the two directions with the largest variance. t-SNE draws similar samples close together, and the distance between two groups has no meaning.',
+    sampleMapColor: 'Colors the points by the values of one column. The map is computed without this column.',
+    sampleMapPerplexity: 'About how many neighbors t-SNE uses for each sample, usually 5 to 50. The value must be less than the number of samples. Empty uses 30, or less for a small table.',
+    sampleMapSeed: 'Empty starts t-SNE from the PCA map, so the same data draws the same map. A whole number starts t-SNE from random positions.',
 };
 
 /* eslint-disable-next-line no-unused-vars */
@@ -3148,15 +3148,12 @@ function joinRenderCheck() {
     const ruleMissing = check.rows_multiply && !joinEl('joinRepeated').value;
     const number = (value) => Number(value).toLocaleString();
     const rows = [
-        ['Rows of the first file', number(check.first_rows)],
-        ['Rows with a match', number(check.first_rows_matched)],
-        ['Rows with no match', number(check.first_rows_unmatched + check.first_rows_blank)],
-        ['Rows of the second file', number(check.second_rows)],
-        ['Rows of the second file with no match', number(check.second_rows_unmatched + check.second_rows_blank)],
-        ['Matching values in more than one row of the second file', number(check.multiplying_values)],
+        ['First file rows with a match', `${number(check.first_rows_matched)} of ${number(check.first_rows)}`],
+        ['Second file rows with a match', `${number(check.second_rows - check.second_rows_unmatched - check.second_rows_blank)} of ${number(check.second_rows)}`],
         ['Columns added', number(check.added_columns.length)],
         ['Rows of the joined table', ruleMissing ? 'Select a rule for repeated values' : number(joinRowCount(check))],
     ];
+    if (check.rows_multiply) rows.splice(2, 0, ['Values repeated in the second file', number(check.multiplying_values)]);
     const table = document.createElement('table');
     table.className = 'column-summary-table join-check-table';
     const body = document.createElement('tbody');
@@ -3178,7 +3175,7 @@ function joinRenderCheck() {
     const renamed = Object.entries(check.renamed_columns || {});
     if (renamed.length) {
         const shown = renamed.slice(0, 5).map(([from, to]) => `${from} is added as ${to}`).join(', ');
-        notes.push(`The second file has a column name of the first file, so ${shown}${renamed.length > 5 ? ', and more' : ''}.`);
+        notes.push(`Column names in both files: ${shown}${renamed.length > 5 ? ', and more' : ''}.`);
     }
     if (notes.length) {
         const list = document.createElement('ul');
@@ -3188,7 +3185,16 @@ function joinRenderCheck() {
             item.textContent = text;
             list.appendChild(item);
         });
-        box.appendChild(list);
+        // The table has the counts. The sentences name example values and renamed columns, in a
+        // region that is open only when no row matches.
+        const details = document.createElement('details');
+        details.className = 'app-details join-match-details';
+        details.open = !check.first_rows_matched;
+        const summary = document.createElement('summary');
+        summary.textContent = 'Details of the match';
+        details.appendChild(summary);
+        details.appendChild(list);
+        box.appendChild(details);
     }
     apply.disabled = !check.first_rows_matched || ruleMissing;
 }
@@ -8487,11 +8493,11 @@ function learningCurveHtml(curve) {
     const head = ['Training rows', `Validation ${label} (mean of ${escapeHtml(String(curve.folds))} folds)`, 'Lowest fold', 'Highest fold', `Training ${label}`]
         .map(h => `<th scope="col">${h}</th>`).join('');
     const grouped = curve.unit === 'groups' ? ` Each group of column ${escapeHtml(String(curve.group_column))} stays in one fold.` : '';
-    const skipped = curve.skipped > 0 ? ` ${escapeHtml(String(curve.skipped))} of the smaller sizes are left out, because the model did not fit there.` : '';
+    const skipped = curve.skipped > 0 ? ` The model did not fit at ${escapeHtml(String(curve.skipped))} of the smaller sizes.` : '';
     const src = withApiRoot(`/user-visualizations/${encodeURIComponent(curve.file)}?t=${Date.now()}`);
     return `<div class="run-rows learning-curve"><details class="app-details"><summary>Learning curve (figure and values)</summary>`
-        + `<p class="run-rows__note">The curve uses the training rows of the run alone. Each fold leaves out the same rows at every size.${grouped}${skipped} Feature selection, outlier handling, and a hyperparameter search are not repeated inside the folds.</p>`
-        + `<img class="learning-curve__figure" src="${src}" alt="Learning curve: ${label} against the number of training rows">`
+        + `<p class="run-rows__note">Computed from the training rows only.${grouped}${skipped} Feature selection, outlier handling, and hyperparameter search are not repeated inside the folds.</p>`
+        + `<img class="learning-curve__figure" src="${src}" alt="Learning curve: ${label} at each number of training rows">`
         + `<table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`
         + `<p class="run-rows__file">${sessionFileLink(curve.file, 'Download the figure (PNG)')}</p></details></div>`;
 }
@@ -8514,14 +8520,15 @@ function scoresByGroupHtml(byGroup) {
         return `<tr><td>${escapeHtml(String(g.group))}</td><td>${escapeHtml(String(g.rows))}</td>${scores}</tr>`;
     }).join('');
     const more = byGroup.groups_total > byGroup.groups.length
-        ? ` The table has the ${byGroup.groups.length} values with the most test rows of ${escapeHtml(String(byGroup.groups_total))}.`
+        ? ` The table lists the ${byGroup.groups.length} values with the most test rows, of ${escapeHtml(String(byGroup.groups_total))}.`
         : '';
     const blank = byGroup.rows_without_group > 0
         ? ` ${escapeHtml(String(byGroup.rows_without_group))} test rows have a blank in the column.`
         : '';
-    const r2 = byGroup.kind === 'regression' ? ' R² of a group is not available when the measured values of the group do not differ.' : '';
+    const missing = byGroup.groups.some(g => g.scores && keys.some(k => g.scores[k] === null || g.scores[k] === undefined));
+    const r2 = byGroup.kind === 'regression' && missing ? ' R² is not available for a group whose measured values are all equal.' : '';
     return `<div class="run-rows"><details class="app-details"><summary>Test scores by ${column} (${escapeHtml(String(byGroup.groups_total))} values)</summary>`
-        + `<p class="run-rows__note">The scores of the test rows of each value. A score of a few rows changes much with each row.${r2}${more}${blank}</p>`
+        + `<p class="run-rows__note">A score from few test rows is uncertain.${r2}${more}${blank}</p>`
         + `<table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></details></div>`;
 }
 
@@ -8553,9 +8560,9 @@ function runHistoryHtml(runs, file) {
     }).join('');
     const head = ['Run', 'Model', 'Targets', 'Test score', 'Range', 'Other scores', 'Seed', 'Settings']
         .map(h => `<th scope="col">${h}</th>`).join('');
-    const link = file ? sessionFileLink(file, 'Download the list with every setting (CSV)') : '';
+    const link = file ? sessionFileLink(file, 'Download the list with all settings (CSV)') : '';
     return `<div class="run-rows run-history"><details class="app-details"><summary>Runs of this session (${runs.length})</summary>`
-        + '<p class="run-rows__note">One line for each finished run, newest first. The first line is the run on this page. Scores of two runs can be compared when the file, the targets, the seed, and the test size are the same.</p>'
+        + '<p class="run-rows__note">Newest first. Scores are comparable between runs with the same file, targets, seed, and test size.</p>'
         + `<div class="run-rows__scroll"><table class="run-rows__table run-rows__table--text"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
         + `<p class="run-rows__file">${link} <button type="button" class="run-history__clear" onclick="clearRunHistory(this)">Clear the list</button></p></details></div>`;
 }
@@ -8597,7 +8604,7 @@ function scoreRangesHtml(ranges) {
         ? `the ${escapeHtml(String(ranges.groups))} groups of ${escapeHtml(String(ranges.group_column))} in the test set`
         : `the ${escapeHtml(String(ranges.rows))} test rows`;
     const note = ranges.note ? ` ${escapeHtml(String(ranges.note))}` : '';
-    return `${parts.join('; ')} <span class="run-summary__aside">${escapeHtml(String(Math.round(Number(ranges.level) * 100)))}% of the scores of ${escapeHtml(Number(ranges.resamples).toLocaleString('en-US'))} resamples of ${drawn}. The model was not fitted again.${note}</span>`;
+    return `${parts.join('; ')} <span class="run-summary__aside">${escapeHtml(String(Math.round(Number(ranges.level) * 100)))}% range from ${escapeHtml(Number(ranges.resamples).toLocaleString('en-US'))} resamples of ${drawn}.${note}</span>`;
 }
 
 // The test rows with the largest errors, in a table that opens on a click, and the
@@ -8605,7 +8612,7 @@ function scoreRangesHtml(ranges) {
 function largestErrorsHtml(errors, file) {
     const items = errors && Array.isArray(errors.items) ? errors.items : [];
     const link = file
-        ? `<p class="run-rows__file">${sessionFileLink(file, 'Download the measured and predicted value of every test row (CSV)')}</p>`
+        ? `<p class="run-rows__file">${sessionFileLink(file, 'Download all test rows with measured and predicted values (CSV)')}</p>`
         : '';
     if (!errors || (items.length === 0 && errors.kind !== 'classification')) {
         return link ? `<div class="run-rows">${link}</div>` : '';
@@ -8629,7 +8636,7 @@ function largestErrorsHtml(errors, file) {
         body = items.map(i => `<tr>${cell(i.file_row)}${several ? cell(i.target) : ''}${cell(fixedDigits(i.measured, errors.digits))}${cell(fixedDigits(i.predicted, errors.digits))}${cell(fixedDigits(i.error, errors.digits))}</tr>`).join('');
     }
     return `<div class="run-rows"><details class="app-details"><summary>${summary}</summary>`
-        + '<p class="run-rows__note">The file row is the row in a spreadsheet program, where the header is row 1. A large error can be a sample unlike the others, or a typing error in the file.</p>'
+        + '<p class="run-rows__note">File rows are numbered as in a spreadsheet, with the header in row 1.</p>'
         + `<table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></details>${link}</div>`;
 }
 
@@ -10922,41 +10929,41 @@ function sharedModelColumnRow(input) {
    version lists the hash of the model alone. */
 function sharedModelScope(summary) {
     return summary.members && summary.members.listed
-        ? { are: 'Each file in the zip is', tail: '' }
-        : { are: 'The model and the run record are', tail: ' The file is from an earlier version of DiGiTerra, and the signature does not cover the model card page or an added file.' };
+        ? { are: 'The contents are', tail: '' }
+        : { are: 'The model and the run record are', tail: ' The file is from an earlier version of DiGiTerra, and its signature does not cover the model card page or an added file.' };
 }
 
 function sharedModelSenderHtml(summary, loaded) {
     const sender = summary.sender || { state: 'none' };
     const scope = sharedModelScope(summary);
     if (summary.members && summary.members.problem) {
-        return `The zip does not agree with its run record. ${escapeHtml(String(summary.members.problem))} The zip was changed after the file was written, and DiGiTerra does not open the file.`;
+        return `${escapeHtml(String(summary.members.problem))} The zip was changed after the file was written.`;
     }
     if (summary.origin === 'this_altered') {
-        return 'The run record names the key of this copy of DiGiTerra and does not match its signature. The record was changed after the file was written, and DiGiTerra does not open the file.';
+        return 'This copy of DiGiTerra wrote the file, and the run record was changed after the file was written.';
     }
     const code = sender.code ? escapeHtml(String(sender.code)) : '';
     const name = sender.name ? escapeHtml(String(sender.name)) : '';
     if (sender.state === 'trusted') {
-        return `<strong>${name || 'Trusted sender'}</strong>, a sender on the trusted list of this copy (code ${code}). ${scope.are} unchanged since this sender wrote the file.${scope.tail}`;
+        return `<strong>${name || 'Trusted sender'}</strong>, on the trusted list (code ${code}). ${scope.are} unchanged since this sender wrote the file.${scope.tail}`;
     }
     if (sender.state === 'own') return `This copy of DiGiTerra wrote the file (sender code ${code}). ${scope.are} unchanged.${scope.tail}`;
     if (sender.state === 'unknown') {
-        const stated = name ? ` The file states the name ${name}.` : '';
+        const stated = name ? ` Name in the file: ${name}.` : '';
         const trust = loaded ? '' : `
             <span class="shared-model-trust">
                 <label for="trustSenderName">Name for the trusted list</label>
                 <input type="text" id="trustSenderName" maxlength="80" value="${name}">
                 <button type="button" id="trustSenderButton">Trust This Sender</button>
-                <span class="field-note">The sender reads the sender code from the Share This Model dialog. Trust applies after the two codes are compared by phone or in person.</span>
+                <span class="field-note">Compare this code with the sender by phone or in person first. The Share This Model dialog of the sender shows the code.</span>
             </span>`;
-        return `Sender code <strong>${code}</strong>.${stated} ${scope.are} unchanged since the holder of this code wrote the file.${scope.tail} This copy cannot confirm who has the code.${trust}`;
+        return `Sender code <strong>${code}</strong>.${stated} ${scope.are} unchanged since the file was signed.${scope.tail} The code is not on the trusted list, so the sender is not confirmed.${trust}`;
     }
     if (sender.state === 'invalid') {
-        return 'The sender signature does not verify. The file was changed after the sender wrote the file, and DiGiTerra does not open the file.';
+        return 'The sender signature does not verify. The file was changed after the sender signed the file.';
     }
     if (sender.state === 'unavailable') return 'This copy cannot check sender signatures, because the cryptography package is not installed.';
-    return 'The file has no sender signature. This copy cannot confirm who wrote the file or that the file is unchanged.';
+    return 'No sender signature. DiGiTerra cannot confirm who wrote the file or that the file is unchanged.';
 }
 
 /* The summary of a run record as HTML. Every value from the file is escaped. */
@@ -10964,6 +10971,8 @@ function sharedModelSummaryHtml(summary, loaded) {
     const targets = (summary.targets || []).join(', ');
     const units = summary.units ? ` (${summary.units})` : '';
     const task = SHARED_MODEL_TASK[summary.problem_type] || 'a value';
+    // The Sender row states who signed the file, so the line under the table repeats that only without the row.
+    const senderRow = summary.shared || (summary.sender && summary.sender.state !== 'none');
     const rows = [];
     const row = (term, text) => rows.push(`<dt>${escapeHtml(term)}</dt><dd>${text}</dd>`);
     const predicts = summary.problem_type === 'cluster'
@@ -10980,7 +10989,7 @@ function sharedModelSummaryHtml(summary, loaded) {
         }
     });
     row('Model', `${escapeHtml(String(summary.estimator || summary.name || ''))}`);
-    if (summary.shared || (summary.sender && summary.sender.state !== 'none')) row('Sender', sharedModelSenderHtml(summary, loaded));
+    if (senderRow) row('Sender', sharedModelSenderHtml(summary, loaded));
     const trained = [];
     if (summary.training_rows) trained.push(`${Number(summary.training_rows).toLocaleString()} training rows`);
     if (summary.file_name) trained.push(`file ${summary.file_name}`);
@@ -11009,27 +11018,27 @@ function sharedModelSummaryHtml(summary, loaded) {
         boxes.push(`<div class="run-note-box shared-model-warn"><strong>Warnings of the run.</strong> ${escapeHtml(summary.warnings.join(' '))}</div>`);
     }
     if ((summary.package_drift || []).length) {
-        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Package versions differ.</strong> The installed versions differ from the versions of the run for: ${escapeHtml(summary.package_drift.join(', '))}. Predictions can differ in the last digits.</div>`);
+        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Package versions differ from the run.</strong> ${escapeHtml(summary.package_drift.join(', '))}. Predictions can differ in the last digits.</div>`);
     }
     const inputs = summary.inputs || [];
     const fileColumns = Array.isArray(summary.file_columns) ? summary.file_columns.map(String) : [];
     const stated = inputs.some((i) => i.kind === 'number' || i.kind === 'category');
     const table = inputs.length ? `
         ${fileColumns.length ? `<h4>Columns that a prediction file needs (${fileColumns.length})</h4>
-        <p class="field-note">${escapeHtml(fileColumns.join(', '))}. The model forecasts from past values. DiGiTerra makes the feature columns of the table below from the earlier readings in the file.</p>
+        <p class="field-note">${escapeHtml(fileColumns.join(', '))}. DiGiTerra computes the feature columns below from the earlier readings in the file.</p>
         <h4>Feature columns of the model (${inputs.length})</h4>` : `<h4>Columns that a prediction file needs (${inputs.length})</h4>`}
         <div class="shared-model-columns" tabindex="0" role="region" aria-label="Columns that a prediction file needs">
         <table>
             <thead><tr><th scope="col">Column name</th><th scope="col">Kind</th><th scope="col">Values in the model development file</th></tr></thead>
             <tbody>${inputs.map(sharedModelColumnRow).join('')}</tbody>
         </table></div>
-        <p class="field-note">${stated ? 'The column names must match. A row outside these ranges is predicted and is reported as outside the range.' : 'The column names must match. The file is from a version of DiGiTerra that does not state the kinds and ranges.'} Other columns in the file are kept and not read.</p>` : '';
+        <p class="field-note">${stated ? 'The column names must match. A row outside these ranges is predicted and marked.' : 'The column names must match. The file is from a version of DiGiTerra that did not record the ranges.'} Other columns are not used.</p>` : '';
     const origin = summary.origin === 'other'
-        ? `<p class="shared-model-origin"><strong>From another copy of DiGiTerra.</strong> ${summary.sender && summary.sender.state === 'trusted' ? 'The text here is what the file states.' : 'DiGiTerra cannot confirm who wrote this file, and the text here is what the file states.'} DiGiTerra reads the model through the list of allowed model types and refuses a type outside the list. DiGiTerra then checks the index arrays of the model.</p>`
+        ? `<p class="shared-model-origin">From another copy of DiGiTerra.${senderRow ? '' : ' DiGiTerra cannot confirm who wrote this file.'} This summary is what the file states. Model types outside the allowed list are refused.</p>`
         : (summary.origin === 'this' && !(summary.members && summary.members.problem)
             ? `<p class="shared-model-origin">This copy of DiGiTerra wrote the file. ${sharedModelScope(summary).are} unchanged.${sharedModelScope(summary).tail}</p>`
-            : '<p class="shared-model-origin">The file was changed after it was written. DiGiTerra does not open the file.</p>');
-    const title = loaded ? 'Model in use' : 'What the file states';
+            : '');
+    const title = loaded ? 'Model in use' : 'Summary of the file';
     return `
         <div class="shared-model-summary">
             <h4 class="shared-model-title">${title}</h4>
@@ -11126,7 +11135,7 @@ function sharedModelSummaryHtml(summary, loaded) {
                 ? 'The sender signature does not verify, so this file is not opened.'
                 : (changed
                     ? 'The file was changed after it was written, so this file is not opened.'
-                    : 'This installation opens model files of its own signing key alone, so this file is not opened.');
+                    : 'This installation opens only model files with its own signing key, so this file is not opened.');
             return;
         }
         preview.innerHTML = sharedModelSummaryHtml(data.summary, false)
@@ -11229,8 +11238,8 @@ function sharedModelSummaryHtml(summary, loaded) {
 })();
 
 
-/* Share This Model: the dialog states what the file gives the person who receives
-   it, takes a note, and links to GET /export-bundle?share=1. */
+/* Share This Model: the dialog lists the contents of the file, takes a note, and
+   links to GET /export-bundle?share=1. */
 (function wireShareModel() {
     const popup = document.getElementById('sharePopup');
     if (!popup) return;
@@ -11283,16 +11292,15 @@ function sharedModelSummaryHtml(summary, loaded) {
             if (response.ok) {
                 if (senderCode) {
                     senderCode.textContent = info.sender_code
-                        ? `Sender code of this copy: ${info.sender_code}. The file is signed with this code. A person who receives the file compares this code with the code in the summary of the file.`
-                        : 'This copy does not sign the file, because the cryptography package is not installed or the sender key file cannot be written. The file opens in another copy as a file with no sender signature.';
+                        ? `Sender code of this copy: ${info.sender_code}. The recipient sees the same code in the summary of the file.`
+                        : 'The file will have no sender signature, because the cryptography package is not installed or the sender key file cannot be written.';
                 }
                 reveals.innerHTML = (info.reveals || []).map((line) => `<li>${escapeHtml(line)}</li>`).join('');
                 plotsLabel.classList.toggle('hidden', !info.plots_available);
                 const held = info.training_rows_in_model;
                 if (held && held.rows) {
-                    warning.textContent = `This model keeps ${Number(held.rows).toLocaleString()} rows of the training data inside the model file. `
-                        + 'A person who receives the file can read the feature values of those rows. '
-                        + 'Linear, tree and boosting models keep no rows.';
+                    warning.textContent = `This model file contains ${Number(held.rows).toLocaleString()} rows of the training data. `
+                        + 'A person who receives the file can read the feature values of those rows.';
                     warning.classList.remove('hidden');
                 }
             }
@@ -11552,7 +11560,7 @@ function runCodeRegion(data) {
         lead.textContent = 'No code is shown for this run.';
         note.appendChild(lead);
         note.appendChild(document.createTextNode(
-            ' Code is shown only where the code gives the scores of DiGiTerra in a test. The list gives each reason for this run.'));
+            ' The code export does not cover:'));
         const list = document.createElement('ul');
         (data.reasons || []).forEach((reason) => {
             const item = document.createElement('li');
@@ -11569,7 +11577,7 @@ function runCodeRegion(data) {
     }
 
     const intro = document.createElement('p');
-    intro.textContent = 'Python code for the steps of this run, with the settings of this run. The code uses pandas and scikit-learn. The same file gives the same scores as the tables above when the package versions are the same.';
+    intro.textContent = 'Python code for this run, with pandas and scikit-learn. With the same file and package versions, the code reproduces the test scores above.';
     body.appendChild(intro);
 
     const actions = document.createElement('div');
@@ -11662,7 +11670,7 @@ function showRunCode() {
 // --- What If: the prediction for one typed row --------------------------------
 // A region of the Inference view. Each feature column of the session's model has a
 // slider and a number field, or a list for a category column. The server predicts
-// the row (/what-if) with the steps of a prediction file. Nothing is saved.
+// the row (/what-if) with the steps of a prediction file. No file is written.
 
 const WHAT_IF_CLASS_COLORS = ['#4878d0', '#ee854a', '#6acc64', '#d65f5f', '#956cb4', '#8c613c', '#dc7ec0', '#797979'];
 const WHAT_IF_CLASS_DASHES = ['', '6 3', '2 3', '8 3 2 3', '4 2', '1 2', '10 4', '3 5'];
@@ -11676,6 +11684,14 @@ function whatIfNumber(value) {
     const size = Math.abs(number);
     if (size >= 1e7 || size < 1e-4) return number.toExponential(3);
     return String(Number(number.toPrecision(5)));
+}
+
+// The value with 12 digits. A start value at the edge of the range is not rounded past the edge,
+// because the row would then be marked as outside the range.
+function whatIfRounded(value, field) {
+    const rounded = Number(value.toPrecision(12));
+    const inside = (v) => (field.min === null || v >= field.min) && (field.max === null || v <= field.max);
+    return String(inside(value) && !inside(rounded) ? value : rounded);
 }
 
 function whatIfElement(tag, className, text) {
@@ -11834,7 +11850,7 @@ function whatIfChart(options) {
         const c = controls[name];
         if (!c) return;
         if (c.field.kind === 'number') {
-            c.box.value = value === null || value === undefined ? '' : String(Number(Number(value).toPrecision(12)));
+            c.box.value = value === null || value === undefined ? '' : whatIfRounded(Number(value), c.field);
             if (c.slider) c.slider.value = c.box.value;
             markOutside(name);
         } else if (c.select) {
@@ -11894,18 +11910,18 @@ function whatIfChart(options) {
         });
         if (measured && measured.measured && measured.measured.length) {
             const text = measured.measured.map((m) => `${m.name} ${typeof m.value === 'number' ? whatIfNumber(m.value) : m.value}`).join(', ');
-            resultHost.appendChild(whatIfElement('p', 'what-if-detail', `Measured in file row ${measured.file_row}: ${text}. The start values are the values of that row.`));
+            resultHost.appendChild(whatIfElement('p', 'what-if-detail', `Measured in file row ${measured.file_row}: ${text}.`));
         }
         const cautions = [];
         if ((data.outside || []).length) {
-            cautions.push(`Outside the range of the model development file: ${data.outside.join(', ')}. The model has no rows there, and the prediction is an extrapolation.`);
+            cautions.push(`Outside the range of the model development file: ${data.outside.join(', ')}. The prediction is an extrapolation.`);
         }
         if ((data.unseen_categories || []).length) {
-            cautions.push(`The training rows have no such category in: ${data.unseen_categories.join(', ')}. The model reads the value as none of its categories.`);
+            cautions.push(`Category not in the training rows: ${data.unseen_categories.join(', ')}. The model reads the value as none of its categories.`);
         }
         if (data.novel_row) cautions.push('The novelty detector marks this row as unlike the training rows.');
         if ((data.capped_columns || []).length) {
-            cautions.push(`Outlier capping of the training run limited the value of: ${data.capped_columns.join(', ')}. The model reads the limit, not the typed value.`);
+            cautions.push(`Outlier capping limited the value of: ${data.capped_columns.join(', ')}. The model uses the limit in place of the typed value.`);
         }
         (data.notes || []).forEach((note) => cautions.push(note));
         if (cautions.length) {
@@ -11934,7 +11950,7 @@ function whatIfChart(options) {
                     xTitle: curve.column,
                     label: `Predicted ${entry.name} across the range of ${curve.column}`,
                 }));
-                caption = `Predicted ${entry.name} across ${curve.column}, with the other columns at the values of this row.${entry.lower ? ' The band is the 90 percent interval.' : ''}`;
+                caption = `Predicted ${entry.name} across ${curve.column}, with the other columns unchanged.${entry.lower ? ' The band is the 90 percent interval.' : ''}`;
             } else if (entry.probabilities && entry.probabilities.length) {
                 const series = entry.probabilities.map((p, i) => ({
                     label: p.label, y: p.values,
@@ -11959,7 +11975,7 @@ function whatIfChart(options) {
                     legend.appendChild(item);
                 });
                 figure.appendChild(legend);
-                caption = `Probability of each class across ${curve.column}, with the other columns at the values of this row.`;
+                caption = `Probability of each class across ${curve.column}, with the other columns unchanged.`;
                 if (entry.classes_left_out) caption += ` ${entry.classes_left_out} classes with lower probabilities are not drawn.`;
             } else {
                 const labels = [];
@@ -11972,9 +11988,9 @@ function whatIfChart(options) {
                     xTitle: curve.column,
                     label: `${outputLabel(entry, problem)} across the range of ${curve.column}`,
                 }));
-                caption = `${outputLabel(entry, problem)} across ${curve.column}, with the other columns at the values of this row.`;
+                caption = `${outputLabel(entry, problem)} across ${curve.column}, with the other columns unchanged.`;
             }
-            caption += ' The shaded parts are outside the range of the column in the model development file. The vertical line is the value of this row.';
+            caption += ' The shaded sides are outside the range of the model development file.';
             figure.appendChild(whatIfElement('figcaption', 'field-note', caption));
             resultHost.appendChild(figure);
         });
@@ -12124,14 +12140,16 @@ function whatIfChart(options) {
         startOutputs = null;
         measured = null;
         if (!fields.available) {
-            body.appendChild(whatIfElement('p', 'field-note', fields.reason || 'The model takes no typed row.'));
+            body.appendChild(whatIfElement('p', 'field-note', fields.reason || 'This model cannot predict a typed row.'));
             return;
         }
         const start = whatIfElement('div', 'what-if-start');
         const startTexts = {
-            median: 'Each number column starts at the median of the column in the model development file, and each category column at its most frequent category.',
-            middle: 'Each number column starts at the middle of its range in the run record. The model file has no rows of the model development data.',
-            middle_table_changed: 'Each number column starts at the middle of its range in the run record. The table of this session has changed since the run, so its rows are not read here.',
+            median: fields.inputs.some((f) => f.kind === 'category')
+                ? 'The start values are the column medians and the most frequent categories.'
+                : 'The start values are the column medians.',
+            middle: 'The start values are the middle of each range.',
+            middle_table_changed: 'The start values are the middle of each range, because the table has changed since the run.',
         };
         start.appendChild(whatIfElement('p', 'field-note', startTexts[fields.start_from] || startTexts.middle));
         const actions = whatIfElement('div', 'what-if-actions');
@@ -12166,7 +12184,7 @@ function whatIfChart(options) {
         inputs.setAttribute('role', 'group');
         inputs.setAttribute('aria-label', 'Values of the row');
         const head = whatIfElement('div', 'what-if-row what-if-head');
-        ['Column', 'Value', '', 'Range in the model development file', ''].forEach((t) => head.appendChild(whatIfElement('span', null, t)));
+        ['Column', 'Value', '', 'Range', ''].forEach((t) => head.appendChild(whatIfElement('span', null, t)));
         inputs.appendChild(head);
         fields.inputs.forEach((field, index) => inputs.appendChild(inputRow(field, index)));
         grid.appendChild(inputs);
@@ -12181,7 +12199,7 @@ function whatIfChart(options) {
         resultHost.setAttribute('aria-live', 'polite');
         side.appendChild(resultHost);
         if (sweepable.length) {
-            const label = whatIfElement('label', 'what-if-curve-choice', 'Column of the curve ');
+            const label = whatIfElement('label', 'what-if-curve-choice', 'Curve for ');
             curveSelect = whatIfElement('select');
             curveSelect.id = 'whatIfCurveColumn';
             sweepable.forEach((f) => curveSelect.appendChild(new Option(f.name, f.name)));
@@ -12194,7 +12212,6 @@ function whatIfChart(options) {
             });
             label.appendChild(curveSelect);
             side.appendChild(label);
-            side.appendChild(whatIfElement('p', 'field-note', 'The curve follows the slider that moved last until a column is chosen here.'));
         } else {
             curveSelect = null;
             curveColumn = null;
@@ -13058,9 +13075,9 @@ window.addEventListener('beforeunload', () => {
         simpleClModels: 'The clustering method. Some methods take the number of groups as a setting, and other methods find the number.',
         unitName: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
         sigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
-        shareSender: 'A name for the sender block of the file. The person who receives the file sees the name beside the sender code. The name is a statement of the file, and the code is the part that the signature proves.',
-        bundleFile: 'A model file (.zip) that DiGiTerra wrote with Share This Model or Model ZIP. The run record is shown first. The model is read after the click on Open This Model.',
-        shareNote: 'Text for the person who receives the model, up to 600 characters. The note is written into the run record of the file and is shown before the model is opened.',
+        shareSender: 'Shown beside the sender code in the summary that the recipient reads. The signature confirms the code and not the name.',
+        bundleFile: 'A model file (.zip) saved with Share This Model or Model ZIP. A summary of the file is shown before the model is opened.',
+        shareNote: 'Up to 600 characters. The note is saved in the file and shown to the recipient before the model is opened.',
         predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
     };
     const PARAM_HELP = {
@@ -13128,12 +13145,12 @@ window.addEventListener('beforeunload', () => {
         nu: 'Upper bound on the fraction of margin errors and lower bound on the fraction of support vectors.',
         cv: 'Number of cross-validation folds the estimator uses internally.',
         num_leaves: 'Most leaves one LightGBM tree may have. Smaller values fit less closely to the training rows.',
-        min_child_samples: 'Fewest training rows a LightGBM leaf may hold. With fewer than about twice this number of training rows, LightGBM does not split and predicts one value.',
+        min_child_samples: 'Fewest training rows in a LightGBM leaf. With fewer than about twice this number of training rows, LightGBM does not split and predicts one value.',
         subsample_freq: 'How often LightGBM draws a new part of the rows, in rounds. With 0, subsample is not used.',
         colsample_bytree: 'Fraction of the feature columns that each LightGBM tree may use.',
         reg_alpha: 'L1 penalty on the leaf values. Larger values make the leaf values smaller.',
         reg_lambda: 'L2 penalty on the leaf values. Larger values make the leaf values smaller.',
-        min_split_gain: 'Smallest loss reduction for which LightGBM makes a split.',
+        min_split_gain: 'Smallest loss reduction at which LightGBM splits a leaf.',
         objective: 'The loss that LightGBM minimizes: regression (squared error), regression_l1 (absolute error) or huber.',
         iterations: 'Number of CatBoost trees. More trees take longer.',
         depth: 'Depth of every CatBoost tree, from 1 to 16. Smaller values fit less closely to the training rows.',

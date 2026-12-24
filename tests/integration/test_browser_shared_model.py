@@ -127,6 +127,7 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
         " b.textContent = 'Share This Model'; document.body.appendChild(b); b.click(); }"
     )
     page.wait_for_selector("#sharePopup", state="visible")
+    page.click(".share-contents summary")
     page.wait_for_selector("#shareReveals li")
     assert page.locator("#shareReveals li").count() == len(SHARE_REVEALS)
     assert page.is_hidden("#shareRowsWarning")
@@ -165,11 +166,11 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     assert page.locator(".shared-model-columns tbody tr").count() == 10
     assert "18 to 42.2" in page.inner_text(".shared-model-columns")
     # The sender code in the summary is the code that the sender's dialog showed.
-    assert f"Sender code {code}" in text and "The file states the name Field lab." in text
+    assert f"Sender code {code}" in text and "Name in the file: Field lab." in text
     page.fill("#trustSenderName", "Rowan at the field lab")
     page.click("#trustSenderButton")
     page.wait_for_function(
-        "() => document.getElementById('sharedModelPreview').innerText.includes('a sender on the trusted list')"
+        "() => document.getElementById('sharedModelPreview').innerText.includes(', on the trusted list (code')"
     )
     assert "Rowan at the field lab" in page.inner_text("#sharedModelPreview")
     page.click("#trustedSendersDetails > summary")

@@ -1767,8 +1767,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     "past_values_split_not_by_time",
                     "warn",
                     "The model uses past-value columns, and the test rows are not the latest rows in time. "
-                    "A reading and the next reading are nearly the same, so a test row then has a close copy "
-                    "in the training rows and the test score is too high. Select the time-ordered split with "
+                    "Consecutive readings are similar, so the test score can be too high. "
+                    "Select the time-ordered split with "
                     f"column '{spec_p['time_column']}', then train again.",
                 )
             known = set(past_config["new_columns"]) | {spec_p["time_column"], spec_p.get("site_column")}
@@ -1777,9 +1777,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 past_same_time_note = Finding(
                     "past_values_same_time_features",
                     "warn",
-                    "These feature columns hold values of the same time as the target. A forecast can use such "
-                    "a column only when its value is known ahead of time, such as a date or a planned setting. "
-                    "For a measured column, use its past-value columns.",
+                    "These feature columns have values from the same time as the target. A forecast can use such "
+                    "a column only when the value is known ahead of time, such as a date or a planned setting. "
+                    "For a measured column, use the past-value columns.",
                     columns=same_time[:20],
                 )
         left_out_note = None
