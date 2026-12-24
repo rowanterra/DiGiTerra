@@ -481,7 +481,11 @@ def main():
     )
     check(
         "every shared file of the sender states the same sender code",
-        all(states[n].get("code") == code for n, k, *_ in DESIGN if n != "c012_model_zip"),
+        all(
+            states[n].get("code") == code
+            for n, k, *_ in DESIGN
+            if n not in ("c012_model_zip", "c057_own_record_changed")
+        ),
         str({n: states[n].get("code") for n in states}),
     )
     check(

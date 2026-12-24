@@ -107,3 +107,9 @@ Addition of 2026-12-24 (UTC), written before the first run that has these cases
   c011 states the same, with the graphics PDF in the zip.
   The cases c055 and c056 are the negative controls of the comparison of the files: each
   changes one file, and the comparison must report it.
+
+Correction of 2026-12-24 (UTC), after the first run with the cases c055 to c057 (commit 6c6852a)
+  That run passed 75 of 76 checks. The check "every shared file of the sender states the same
+  sender code" failed for c057_own_record_changed alone. The case removes the sender block, so
+  its file states no code. The fault is in the check, not in the program. The check now leaves
+  out c057, as it leaves out the Model ZIP of c012. The records of the run are kept.
