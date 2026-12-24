@@ -1622,3 +1622,20 @@ def test_not_a_number_in_a_record_reaches_no_answer(client, monkeypatch):
         assert r.status_code == 200, r.get_json()
         assert "NaN" not in r.get_data(as_text=True) and "Infinity" not in r.get_data(as_text=True)
     assert "NaN" not in client.get("/share-info").get_data(as_text=True)
+
+
+def test_a_model_file_does_not_open_during_a_run(client, monkeypatch):
+    """A file opened in a second tab during a run left the page with the run and What If with the file."""
+    from core import jobs
+
+    data, _ = _shared_file(client, monkeypatch)
+    sid = _as_recipient(client, monkeypatch)
+    jobs.acquire(sid, "run-in-flight")
+    try:
+        r = _post(client, "/import-bundle", data, accept_other="1")
+        assert r.status_code == 409, r.get_json()
+        assert r.get_json()["error"] == jobs.RUN_IN_PROGRESS_MESSAGE
+        assert get_session_storage(sid).get("model") is None
+    finally:
+        jobs.release(sid, "run-in-flight")
+    assert _post(client, "/import-bundle", data, accept_other="1").status_code == 200
