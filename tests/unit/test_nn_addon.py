@@ -86,10 +86,10 @@ def test_the_small_table_message_is_for_networks_below_the_row_limit():
     assert "96 training rows" in text and "Random Forest" in text
 
 
-def test_the_model_file_allows_the_four_network_types_and_no_torch_type():
+def test_the_model_file_allows_the_four_network_types_the_two_tabicl_types_and_no_torch_type():
     from python_scripts.reporting import artifact
 
-    assert len(artifact.NN_TRUSTED_TYPES) == 4
+    assert len(artifact.NN_TRUSTED_TYPES) == 6
     assert {t.rsplit(".", 1)[1] for t in artifact.NN_TRUSTED_TYPES} == {info[1] for info in NN_MODEL_INFO.values()}
     assert set(artifact.NN_TRUSTED_TYPES) <= artifact.TRUSTED_TYPES
     assert not [t for t in artifact.TRUSTED_TYPES if t.startswith("torch")]
@@ -240,12 +240,16 @@ def _predict(client, frame):
 @needs_torch
 def test_the_registry_and_the_routes_list_the_networks_for_the_advanced_form_only(client):
     from python_scripts.model_registry import ADDON_MODELS_INSTALLED, MODEL_REGISTRY, NN_MODELS
+    from python_scripts.nn.tabicl_models import tabicl_installed
+    from python_scripts.nn.trainers import TABICL_MODELS
 
-    assert set(NN_MODEL_INFO) == set(NN_MODELS)
-    assert len(MODEL_REGISTRY) - len(ADDON_MODELS_INSTALLED) == 69 + len(NN_MODEL_INFO)
+    # The two TabICL models are listed when the tabicl package is installed too.
+    offered = set(NN_MODEL_INFO) if tabicl_installed() else set(NN_MODEL_INFO) - TABICL_MODELS
+    assert set(NN_MODELS) == offered
+    assert len(MODEL_REGISTRY) - len(ADDON_MODELS_INSTALLED) == 69 + len(offered)
     listed = client.get("/nn-models").get_json()
     assert listed["installed"] is True
-    assert {m["name"] for m in listed["models"]} == set(NN_MODEL_INFO)
+    assert {m["name"] for m in listed["models"]} == offered
     guided = client.get("/models").get_json()
     assert not {m["name"] for task in guided.values() for m in task} & set(NN_MODEL_INFO)
     defaults = client.get("/model-defaults/TorchMLP").get_json()

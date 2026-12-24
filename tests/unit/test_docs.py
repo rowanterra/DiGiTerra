@@ -89,7 +89,7 @@ def test_the_desktop_build_files_exclude_the_optional_libraries():
     for spec in specs:
         text = spec.read_text(encoding="utf-8")
         line = next(row for row in text.splitlines() if row.strip().startswith("excludes="))
-        for library in ("torch", "lightgbm", "catboost"):
+        for library in ("torch", "tabicl", "lightgbm", "catboost"):
             assert f'"{library}"' in line, (spec.name, library)
     assert "exclude PyTorch, LightGBM, and CatBoost" in (root / "docs" / "BUILD_INSTRUCTIONS.md").read_text(
         encoding="utf-8"

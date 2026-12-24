@@ -118,7 +118,9 @@ jobs:
   networks:
     # The optional neural network models (requirements-nn.txt). The test job above runs
     # without PyTorch and so covers the 69 scikit-learn models with nothing of PyTorch
-    # installed. This job installs the CPU-only PyTorch and runs the network tests.
+    # installed. This job installs the CPU-only PyTorch and tabicl, and runs the network
+    # tests and the TabICL tests. The TabICL tests download the two weights files
+    # (about 220 MB) from huggingface.co.
     name: Optional neural network models
     runs-on: ubuntu-latest
     steps:
@@ -132,15 +134,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-dev.txt
           pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install tabicl==2.2.1
       - name: Install Chromium for the browser tests of the network models
         run: python -m playwright install --with-deps chromium
       - name: Run the network tests and the tests of every registered model
+        timeout-minutes: 60
         run: >
-          pytest tests/unit/test_nn_addon.py tests/integration/test_browser_nn_addon.py
+          pytest tests/unit/test_nn_addon.py tests/unit/test_tabicl_addon.py
+          tests/integration/test_browser_nn_addon.py
           tests/unit/test_every_model_route.py tests/unit/test_every_search_route.py
-          -k "nn_addon or Torch" -q --tb=short -rs
+          -k "nn_addon or tabicl_addon or Torch or TabICL" -q --tb=short -rs
         env:
           MPLBACKEND: Agg
+          # The tests that read the TabICL weights run, and download the files first.
+          DIGITERRA_TEST_TABICL_DOWNLOAD: "1"
           # A skipped browser test fails, as in the test job.
           DIGITERRA_REQUIRE_BROWSER: "1"
 
