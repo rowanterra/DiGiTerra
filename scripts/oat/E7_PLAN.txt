@@ -87,3 +87,23 @@ Addition of 2026-12-23 (UTC), written before the first run that has these cases
   Further pass rules: the base summary states a sender code with the state unknown. Every
   shared file of the run states the same code. The Model ZIP of c012 has no sender block.
   The summary of c020 states the state own.
+
+Addition of 2026-12-24 (UTC), written before the first run that has these cases
+  An audit of 2026-12-24 changed files of the zip that no signature covered, and the summary
+  called a changed file of the same installation unchanged. The signed run record now lists
+  the SHA-256 hash of each file of the zip (members), and the summary states the result of
+  the comparison (summary.members) and of the record signature (summary.origin).
+  c055_card_replaced      model_card.html in the zip has other text. The sender signature must
+                          still verify (state unknown), the summary must name model_card.html
+                          as the problem, and the import must answer HTTP 400.
+  c056_file_added         a file visualizations.pdf is added to the zip. The sender signature
+                          must still verify, the summary must name visualizations.pdf, and the
+                          import must answer HTTP 400.
+  c057_own_record_changed the recipient has the key of the sender. metrics.valscore is 0.99 in
+                          manifest.json and in model_card.json, and the sender block is removed.
+                          The summary must state origin this_altered, and the import must
+                          answer HTTP 400.
+  Further pass rules: the base summary states members listed with no problem. The summary of
+  c011 states the same, with the graphics PDF in the zip.
+  The cases c055 and c056 are the negative controls of the comparison of the files: each
+  changes one file, and the comparison must report it.

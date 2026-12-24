@@ -3,7 +3,7 @@
 Purpose: show that a shared model predicts in a second installation as it predicts for its sender,
 which items of the share step leave the predictions unchanged, and which files are refused.
 Input: none. The script writes the base file from the E3 table (numpy seed 20261221).
-Test: the plan is scripts/oat/E7_PLAN.txt. Three base runs, twelve cases, five refusals, one negative control.
+Test: the plan is scripts/oat/E7_PLAN.txt. Three base runs, twelve cases, eight refusals, one negative control.
 Output: <out>/cases/<case>/ with every response and file, design.csv, values.csv, comparison.csv,
 env.json, NOTEBOOK.txt, RESULT_<date>.txt.
 Run: python scripts/oat/oat_e7_shared_model.py --out <folder>   (about 5 minutes)
@@ -56,6 +56,16 @@ DESIGN = [
         "0.99",
         {"file": "record"},
     ),
+    ("c055_card_replaced", "refuse", "model_card.html in the zip", "as written", "other text", {"file": "card"}),
+    ("c056_file_added", "refuse", "files in the zip", "as written", "visualizations.pdf added", {"file": "added"}),
+    (
+        "c057_own_record_changed",
+        "refuse",
+        "metrics.valscore in the record, sender block removed, key of the sender",
+        "as written",
+        "0.99",
+        {"file": "own_record", "same_key": True},
+    ),
     ("c051_no_accept", "refuse", "accept_other in the import", "sent", "not sent", {"accept": False}),
     ("c052_column_missing", "refuse", "columns of the new rows", "a, b, c", "a, c", {"rows": "missing"}),
     ("c053_text_cell", "refuse", "cell a of new row 2", "1.5", "heavy", {"rows": "text"}),
@@ -103,6 +113,30 @@ def change_record(data: bytes) -> bytes:
                 record["metrics"]["valscore"] = 0.99
                 payload = json.dumps(record).encode("utf-8")
             z.writestr(name, payload)
+    return out.getvalue()
+
+
+def change_members(data: bytes, kind: str) -> bytes:
+    """The zip with one change that leaves the sender signature valid, or with a record that names no sender.
+
+    card: model_card.html has other text. added: a file visualizations.pdf is added.
+    own_record: metrics.valscore is 0.99 in manifest.json and in model_card.json, and the sender block is removed.
+    """
+    src = zipfile.ZipFile(io.BytesIO(data))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for name in src.namelist():
+            payload = src.read(name)
+            if kind == "card" and name == "model_card.html":
+                payload = b"<h1>R2 = 1.0</h1>"
+            if kind == "own_record" and name in ("manifest.json", "model_card.json"):
+                record = json.loads(payload)
+                record["metrics"]["valscore"] = 0.99
+                record.pop("sender", None)
+                payload = json.dumps(record).encode("utf-8")
+            z.writestr(name, payload)
+        if kind == "added":
+            z.writestr("visualizations.pdf", b"%PDF-1.4 added after the file was written")
     return out.getvalue()
 
 
@@ -201,6 +235,8 @@ def run_case(app, get_result, case_dir: Path, train_text: str, options: dict):
         model_file = change_model_member(model_file)
     if options.get("file") == "record":
         model_file = change_record(model_file)
+    if options.get("file") in ("card", "added", "own_record"):
+        model_file = change_members(model_file, options["file"])
     e1.save(case_dir, "model_file.zip", model_file)
     members = zipfile.ZipFile(io.BytesIO(model_file))
     e1.save(case_dir, "manifest.json", members.read("manifest.json"))
@@ -232,6 +268,7 @@ def run_case(app, get_result, case_dir: Path, train_text: str, options: dict):
             "note": summary.get("note"),
             "training_rows_in_model": summary.get("training_rows_in_model"),
             "sender": summary.get("sender"),
+            "members": summary.get("members"),
         }
         if options.get("trust"):
             r = send("/trust-sender", name="E7 sender")
@@ -471,6 +508,34 @@ def main():
         "c054_record_changed: the summary reports that the sender signature does not verify",
         states["c054_record_changed"].get("state") == "invalid",
         str(states["c054_record_changed"]),
+    )
+    listed = {n: outcomes[n]["summary"].get("members") or {} for n, *_ in DESIGN}
+    check(
+        "base: the summary states that each file of the zip agrees with the record",
+        listed["c000_base_a"] == {"listed": True, "problem": None},
+        str(listed["c000_base_a"]),
+    )
+    check(
+        "c011_plots: the added graphics PDF is in the list of the record",
+        listed["c011_plots"] == {"listed": True, "problem": None},
+        str(listed["c011_plots"]),
+    )
+    check(
+        "c055_card_replaced: the sender signature verifies, and the summary names model_card.html",
+        states["c055_card_replaced"].get("state") == "unknown"
+        and "model_card.html" in str(listed["c055_card_replaced"].get("problem")),
+        f"{states['c055_card_replaced']} {listed['c055_card_replaced']}",
+    )
+    check(
+        "c056_file_added: the sender signature verifies, and the summary names visualizations.pdf",
+        states["c056_file_added"].get("state") == "unknown"
+        and "visualizations.pdf" in str(listed["c056_file_added"].get("problem")),
+        f"{states['c056_file_added']} {listed['c056_file_added']}",
+    )
+    check(
+        "c057_own_record_changed: the summary does not state that this installation wrote the file unchanged",
+        outcomes["c057_own_record_changed"]["summary"].get("origin") == "this_altered",
+        str(outcomes["c057_own_record_changed"]["summary"].get("origin")),
     )
     with open(out / "comparison.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
