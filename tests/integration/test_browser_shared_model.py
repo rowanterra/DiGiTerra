@@ -16,6 +16,7 @@ import zipfile
 
 import pytest
 
+from python_scripts.reporting.bundle import SHARE_REVEALS
 from tests.integration.test_browser_advanced import (  # noqa: F401
     ROOT,
     _free_port,
@@ -127,7 +128,7 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     )
     page.wait_for_selector("#sharePopup", state="visible")
     page.wait_for_selector("#shareReveals li")
-    assert page.locator("#shareReveals li").count() == 6
+    assert page.locator("#shareReveals li").count() == len(SHARE_REVEALS)
     assert page.is_hidden("#shareRowsWarning")
     page.fill("#shareNote", "Progression score. For teaching.")
     page.fill("#shareSender", "Field lab")
