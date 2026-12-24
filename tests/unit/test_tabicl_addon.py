@@ -436,8 +436,10 @@ def test_the_shap_plot_of_a_slow_model_is_left_out_before_the_trial_row(monkeypa
 
     X = np.random.default_rng(0).normal(size=(150, 10))
     names = [f"c{i}" for i in range(10)]
-    # 0.2 ms for each row: the 102,200 rows of the trial would take about 20 seconds.
-    slow = _Slow(0.0002)
+    # 2 ms for each row: the 102,200 rows of the trial would take about 200 seconds. With
+    # 0.2 ms the two timed calls differed by 10 ms, less than the jitter of a loaded
+    # macOS runner, and the estimate there was 0 (GitHub, 2026-12-24).
+    slow = _Slow(0.002)
     assert shap_plot._seconds_of_the_trial_row(slow, X, 100, 10) > 10
     monkeypatch.setenv("DIGITERRA_SHAP_MAX_SECONDS", "5")
 
