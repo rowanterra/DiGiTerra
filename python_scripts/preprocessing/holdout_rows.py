@@ -341,6 +341,9 @@ def scores_by_group(rows: HoldoutRows | None, groups: pd.Series | None, column: 
     blank = names.isna().to_numpy()
     names = names.astype(str).to_numpy()
     counts = pd.Series(names[keep & ~blank]).value_counts(sort=True)
+    # A group often has rows of one or two classes. An F1 score then depends on which
+    # classes the group has, so a classification run states the accuracy of each group alone.
+    labels = {key: label for key, label in _LABELS[rows.kind] if rows.kind == "regression" or key == "accuracy"}
     listed = []
     for name, count in counts.items():
         entry = {"group": str(name), "rows": int(count), "scores": None}
@@ -350,6 +353,7 @@ def scores_by_group(rows: HoldoutRows | None, groups: pd.Series | None, column: 
             entry["scores"] = {
                 key: (float(v) if np.isfinite(v) else None)
                 for (key, _label), v in zip(_LABELS[rows.kind], values, strict=True)
+                if key in labels
             }
         listed.append(entry)
     reason = None
@@ -362,7 +366,7 @@ def scores_by_group(rows: HoldoutRows | None, groups: pd.Series | None, column: 
         "column": str(column) if column is not None else None,
         "reason": reason,
         "kind": rows.kind,
-        "labels": {key: label for key, label in _LABELS[rows.kind]},
+        "labels": labels,
         "min_rows": MIN_ROWS_PER_GROUP,
         "groups": listed[:MAX_GROUPS],
         "groups_total": int(len(listed)),

@@ -2888,8 +2888,8 @@ function scoresByGroupHtml(byGroup) {
     if (byGroup.reason) {
         return `<div class="run-rows"><p class="run-rows__file">${escapeHtml(String(byGroup.reason))}</p></div>`;
     }
-    // A class score of a few rows of one group is the share of correct rows.
-    const keys = byGroup.kind === 'classification' ? ['accuracy'] : Object.keys(byGroup.labels || {});
+    // A classification run states the accuracy of each group alone, and the labels list that score.
+    const keys = Object.keys(byGroup.labels || {});
     const head = `<th scope="col">${column}</th><th scope="col">Test rows</th>`
         + keys.map(k => `<th scope="col">${escapeHtml(String(byGroup.labels[k]))}</th>`).join('');
     const body = byGroup.groups.map((g) => {

@@ -245,6 +245,24 @@ def test_scores_by_group_are_the_scores_of_the_rows_of_each_value():
     assert sheet["Test rows"].tolist() == [20, 15, 3, 2] and np.isnan(sheet["MAE"].iloc[3])
 
 
+def test_a_classification_group_states_accuracy_and_no_f1_score():
+    """A group with one measured class had a macro F1 of 0.3 at an accuracy of 0.82 (audit of 2026-12-24)."""
+    truth = np.array(["a"] * 11 + ["a", "b", "c"] * 5)
+    pred = truth.copy()
+    pred[:2] = ["b", "c"]  # two wrong rows in the group that has class a alone
+    rows = hr.build_holdout_rows("classification", truth, pred, index=np.arange(26), target_names=["kind"])
+    groups = pd.Series(["one"] * 11 + ["mixed"] * 15, index=np.arange(26))
+    by_group = hr.scores_by_group(rows, groups, "site")
+    assert by_group["labels"] == {"accuracy": "Accuracy"}
+    scores = {g["group"]: g["scores"] for g in by_group["groups"]}
+    assert scores["one"] == {"accuracy": pytest.approx(9 / 11)}
+    assert scores["mixed"] == {"accuracy": 1.0}
+    sheet = hr.holdout_sheets({"scores_by_group": by_group})["Scores by Group"]
+    assert [c for c in sheet.columns if "F1" in c] == []
+    # The scores of all test rows keep the two F1 scores.
+    assert set(hr.holdout_scores(rows)) == {"accuracy", "f1_weighted", "f1_macro"}
+
+
 def test_scores_by_group_count_blank_rows_and_state_when_no_value_has_three_rows():
     rows = _classification(n=30, seed=2)
     groups = pd.Series(["a"] * 10 + ["b"] * 10 + [None] * 10, index=rows.measured.index)
