@@ -9232,7 +9232,9 @@ async function drawEstimatorFields() {
     if (model !== estimatorFieldModel || !info || !info.editable) return;
     const note = document.createElement('p');
     note.className = 'field-note';
-    note.textContent = `${info.estimator} parameters, from scikit-learn. A blank field keeps the default shown.`;
+    note.textContent = info.library === 'DiGiTerra'
+        ? `${info.estimator} settings. The network trains on the CPU. A blank field keeps the default shown.`
+        : `${info.estimator} parameters, from scikit-learn. A blank field keeps the default shown.`;
     host.appendChild(note);
     const grid = document.createElement('div');
     grid.className = 'estimator-field-grid';
@@ -9272,7 +9274,7 @@ async function drawEstimatorFields() {
         grid.appendChild(cell);
         grid.appendChild(input);
         if (window.attachParameterHelp) {
-            window.attachParameterHelp(label, p.name, input, `Parameter ${p.name} of ${info.estimator}. The default is ${shown}.`);
+            window.attachParameterHelp(label, p.help ? '' : p.name, input, p.help ? `${p.help} The default is ${shown}.` : `Parameter ${p.name} of ${info.estimator}. The default is ${shown}.`);
         }
     });
     host.appendChild(grid);
@@ -9285,6 +9287,42 @@ document.addEventListener('change', () => { setTimeout(drawEstimatorFields, 0); 
 document.addEventListener('click', (ev) => {
     if (ev.target.closest && ev.target.closest('[data-tab], .tab-button, input[name="modelingMode"], #narrativeNext')) setTimeout(drawEstimatorFields, 50);
 });
+
+
+// --- Optional neural network models -------------------------------------------
+// An installation with PyTorch (requirements-nn.txt) lists its network models at
+// /nn-models. They are added to the Advanced model lists for regression and
+// classification, and their settings are drawn from /model-defaults like the
+// models above. Without PyTorch the lists are unchanged.
+async function loadNetworkModels() {
+    let info = null;
+    try {
+        const response = await fetch(`${API_ROOT}/nn-models`);
+        info = response.ok ? await response.json() : null;
+    } catch (e) {
+        info = null;
+    }
+    if (!info || !info.installed || !Array.isArray(info.models)) return;
+    const selects = { regression: 'advancedNModels', classification: 'advancedClassModels' };
+    Object.keys(selects).forEach((task) => {
+        const select = document.getElementById(selects[task]);
+        const models = info.models.filter((m) => m.task === task);
+        if (!select || !models.length || select.querySelector('optgroup[data-nn-models]')) return;
+        const group = document.createElement('optgroup');
+        group.label = 'Neural Networks (optional install)';
+        group.setAttribute('data-nn-models', 'true');
+        models.forEach((m) => {
+            const option = document.createElement('option');
+            option.value = m.name;
+            option.textContent = m.label;
+            group.appendChild(option);
+            if (!ESTIMATOR_FIELD_MODELS.includes(m.name)) ESTIMATOR_FIELD_MODELS.push(m.name);
+        });
+        select.appendChild(group);
+    });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', loadNetworkModels);
+else loadNetworkModels();
 
 
 // === narrative.js ===
