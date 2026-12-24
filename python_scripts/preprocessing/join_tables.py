@@ -12,8 +12,10 @@ once for each repeat, so ``join_tables`` stops on such a value unless the reques
 states what to do with the repeats.
 
 Comparison of two cells:
-    A number is compared as a number, so 7 and 7.0 are equal.
+    A number is compared as a number, so 7 and 7.0 are equal. A number typed as text,
+    such as "2.0", is compared as that number.
     Text is compared after the spaces at both ends are removed. "007" and "7" differ.
+    A date cell and a date as text in the form 2024-01-31 are equal. Other date forms are text.
     Upper and lower case differ unless ignore_case is set.
     A blank cell matches no row.
 
@@ -22,18 +24,42 @@ The rows of the joined table are in the order of the first table.
 
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 
 KEEP_RULES = ("all", "matching")
 REPEAT_RULES = ("stop", "first", "all")
 MAX_KEY_COLUMNS = 5
 MAX_EXAMPLES = 5
+# join_tables puts the position in the first table of each joined row in ``frame.attrs`` under this name.
+FIRST_ROWS_ATTR = "first_rows"
 SECOND_FILE_SUFFIX = " (file 2)"
 _SEPARATOR = "\x1f"
 
 
 class JoinRefused(ValueError):
     """The request names a join that DiGiTerra does not make. The message states the reason."""
+
+
+# A plain decimal number with no zeros before it. "007" is not such a number and stays text.
+_PLAIN_NUMBER = re.compile(r"^[+-]?(0|[1-9]\d{0,14})(\.\d{1,15})?$")
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?$")
+
+
+def _date_text(text: str) -> str:
+    """One form for a date cell and for a date as text in the order year-month-day.
+
+    A time of midnight is left out, so the date cell 2024-01-01 00:00:00 equals the text 2024-01-01.
+    """
+    day, _, clock = text.replace("T", " ").partition(" ")
+    if not clock:
+        return day
+    if clock.count(":") == 1:
+        clock += ":00"
+    if "." in clock:
+        clock = clock.rstrip("0").rstrip(".")
+    return day if clock == "00:00:00" else f"{day} {clock}"
 
 
 def _cell_text(value, ignore_case: bool):
@@ -55,11 +81,16 @@ def _cell_text(value, ignore_case: bool):
         except (TypeError, ValueError):
             pass
         if hasattr(value, "isoformat"):
-            text = value.isoformat()
+            text = _date_text(value.isoformat())
         elif hasattr(value, "item"):
             return _cell_text(value.item(), ignore_case)
         else:
             text = str(value).strip()
+            if _PLAIN_NUMBER.match(text):
+                # A number typed as text, such as "2.0" in a column that also has words.
+                return _cell_text(float(text), ignore_case)
+            if _ISO_DATE.match(text):
+                text = _date_text(text)
     if text == "":
         return None
     return text.casefold() if ignore_case else text
@@ -180,6 +211,10 @@ def _n(count: int, one: str, many: str | None = None) -> str:
     return f"{count:,} {one if count == 1 else (many or one + 's')}"
 
 
+def _have(count: int) -> str:
+    return "has" if count == 1 else "have"
+
+
 def _examples(values) -> str:
     return ", ".join(str(v) for v in values)
 
@@ -189,26 +224,38 @@ def describe_check(report: dict) -> list[str]:
     out = []
     first, second = report["first_rows"], report["second_rows"]
     out.append(
-        f"{report['first_rows_matched']:,} of {_n(first, 'row')} of the first file have a match in the second file."
+        f"{report['first_rows_matched']:,} of {_n(first, 'row')} of the first file "
+        f"{_have(report['first_rows_matched'])} a match in the second file."
     )
     if report["first_rows_unmatched"]:
-        text = f"{_n(report['first_rows_unmatched'], 'row')} of the first file have no match"
+        count = report["first_rows_unmatched"]
+        text = f"{_n(count, 'row')} of the first file {_have(count)} no match"
         examples = report["examples"]["first_unmatched"]
         if examples:
             text += f" (values such as {_examples(examples)})"
-        out.append(text + ". The added columns are blank in these rows.")
+        out.append(
+            text
+            + (
+                ". The added columns are blank in this row."
+                if count == 1
+                else ". The added columns are blank in these rows."
+            )
+        )
     if report["first_rows_blank"]:
         out.append(
-            f"{_n(report['first_rows_blank'], 'row')} of the first file have a blank in a matching column "
-            "and match no row."
+            f"{_n(report['first_rows_blank'], 'row')} of the first file {_have(report['first_rows_blank'])} "
+            f"a blank in a matching column and {'matches' if report['first_rows_blank'] == 1 else 'match'} no row."
         )
     unused = report["second_rows_unmatched"] + report["second_rows_blank"]
     if unused:
-        text = f"{unused:,} of {_n(second, 'row')} of the second file match no row of the first file"
+        text = (
+            f"{unused:,} of {_n(second, 'row')} of the second file "
+            f"{'matches' if unused == 1 else 'match'} no row of the first file"
+        )
         examples = report["examples"]["second_unmatched"]
         if examples:
             text += f" (values such as {_examples(examples)})"
-        out.append(text + ". These rows are not in the joined table.")
+        out.append(text + (". This row is not" if unused == 1 else ". These rows are not") + " in the joined table.")
     if report["more_rows_if_case_ignored"]:
         out.append(
             f"{_n(report['more_rows_if_case_ignored'], 'more row')} of the first file match when upper and "
@@ -294,7 +341,10 @@ def join_tables(
     position = "__digiterra_join_row__"
     left = left.assign(**{key_name: left_keys.to_numpy(), position: range(len(left))})
     joined = left.merge(right, how="left" if keep == "all" else "inner", on=key_name, sort=False)
-    joined = joined.sort_values(position, kind="stable").drop(columns=[key_name, position]).reset_index(drop=True)
+    joined = joined.sort_values(position, kind="stable")
+    # For each row of the joined table, the position of its row in the first table.
+    first_positions = joined[position].to_numpy(dtype="int64")
+    joined = joined.drop(columns=[key_name, position]).reset_index(drop=True)
     if len(joined) != rows:
         raise RuntimeError(f"The join has {len(joined)} rows and the check counted {rows}.")
     record = {
@@ -316,6 +366,7 @@ def join_tables(
         "added_columns": report["added_columns"],
         "renamed_columns": report["renamed_columns"],
     }
+    joined.attrs[FIRST_ROWS_ATTR] = first_positions
     return joined, record
 
 
@@ -341,7 +392,7 @@ def describe_join(record: dict) -> str:
         f"The table was joined with {second} on {pairs}, and {KEEP_PHRASE[record['keep']]}. "
         f"The table has {record['rows_after']:,} rows ({record['rows_before']:,} before the join) and "
         f"{_n(len(record['added_columns']), 'added column')}. "
-        f"{record['first_rows_matched']:,} rows of the first file had a match."
+        f"{_n(record['first_rows_matched'], 'row')} of the first file had a match."
     )
     blank = record["first_rows_unmatched"] + record["first_rows_blank"]
     if blank and record["keep"] == "all":

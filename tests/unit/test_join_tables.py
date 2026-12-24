@@ -484,3 +484,127 @@ def test_past_values_are_refused_on_a_join_that_repeats_site_and_time_rows(clien
     assert "24 rows share a site and a time" in refused.get_json()["error"]
     store = _store(client)
     assert "past_values" not in store and list(store["data"].columns) == ["site", "date", "x", "elevation"]
+
+
+# --- audit findings 8 and 13 --------------------------------------------------------
+
+
+def test_a_number_typed_as_text_equals_the_number_and_text_with_zeros_stays_text():
+    first = pd.DataFrame({"k": [2, 3, 7], "a": [1, 2, 3]})
+    second = pd.DataFrame({"k": ["2.0", " 3 ", "007", "x"], "b": [10, 20, 30, 40]})
+    report = jt.check_join(first, second, ["k"], ["k"])
+    assert report["first_rows_matched"] == 2 and report["first_rows_unmatched"] == 1
+    joined, _ = jt.join_tables(first, second, ["k"], ["k"])
+    assert joined["b"].tolist()[:2] == [10, 20] and pd.isna(joined["b"].iloc[2])
+    assert jt._cell_text("1e3", False) == "1e3" and jt._cell_text("-0.50", False) == jt._cell_text(-0.5, False)
+
+
+def test_a_date_cell_equals_a_date_as_text():
+    first = pd.DataFrame(
+        {"d": pd.to_datetime(["2024-01-01 00:00", "2024-01-02 06:30", "2024-01-03 00:00"]), "a": [1, 2, 3]}
+    )
+    second = pd.DataFrame(
+        {"d": ["2024-01-01", "2024-01-02T06:30", "2024-01-03 00:00:00", "1/4/2024"], "b": [1, 2, 3, 4]}
+    )
+    report = jt.check_join(first, second, ["d"], ["d"])
+    assert report["first_rows_matched"] == 3 and report["second_rows_unmatched"] == 1
+
+
+def test_the_sentences_of_the_check_agree_in_number():
+    first = pd.DataFrame({"k": ["a", "b", None], "v": [1, 2, 3]})
+    second = pd.DataFrame({"k": ["a", "z"], "w": [1, 2]})
+    text = " ".join(jt.describe_check(jt.check_join(first, second, ["k"], ["k"])))
+    assert "1 of 3 rows of the first file has a match" in text
+    assert "1 row of the first file has no match" in text and "blank in this row" in text
+    assert "1 row of the first file has a blank in a matching column and matches no row" in text
+    assert "1 of 2 rows of the second file matches no row of the first file" in text and "This row is not" in text
+    assert " row of the first file have " not in text
+
+
+def _train_on(client, features, target):
+    """Train Linear on columns by position (1 for the first column) and return the result."""
+    r = client.post("/preprocess", json={"indicators": features, "predictors": [target], "stratify": 0})
+    assert r.status_code == 200, r.get_json()
+    r = client.post("/process", json=_request(features, [target], "Linear"))
+    assert r.status_code in (200, 202), r.get_json()
+    for _ in range(480):
+        result = get_result(r.get_json()["session_id"])
+        if result is not None:
+            return result
+        time.sleep(0.25)
+    raise AssertionError("the run did not finish")
+
+
+def test_file_rows_after_a_join_of_matching_rows_are_rows_of_the_uploaded_file(client):
+    rng = np.random.default_rng(2)
+    first = pd.DataFrame({"id": np.arange(100), "x": rng.normal(size=100)})
+    first["y"] = (first.x * 2 + rng.normal(size=100) * 0.3).round(6)
+    second = pd.DataFrame({"id": rng.permutation(100)[:80], "w": rng.normal(size=80)})
+    _upload(client, first, name="first.csv")
+    r = _post(client, "/join/apply", second, firstColumns=["id"], secondColumns=["id"], keep="matching")
+    assert r.status_code == 200
+    kept = np.flatnonzero(first["id"].isin(second["id"]).to_numpy())
+    assert _store(client)["file_rows"] == [int(p) + 2 for p in kept]
+    assert r.get_json()["columns"] == ["id", "x", "y", "w"]
+    result = _train_on(client, [1, 3], 2)
+    rows = pd.read_csv(io.BytesIO(client.get("/download/test_row_predictions.csv").data))
+    assert len(rows) >= 10
+    assert np.allclose(first["y"].to_numpy()[rows["File row"].to_numpy() - 2], rows["Measured y"].to_numpy())
+    for item in result["largest_errors"]["items"]:
+        assert first["y"].iloc[item["file_row"] - 2] == pytest.approx(item["measured"])
+
+
+def test_a_join_that_keeps_every_row_once_leaves_no_list_of_file_rows(client):
+    _upload(client, _samples(), name="samples.csv")
+    assert _post(client, "/join/apply", _sites(), firstColumns=["site"], secondColumns=["site"]).status_code == 200
+    assert "file_rows" not in _store(client)
+
+
+def test_copied_rows_of_a_join_have_the_file_row_of_the_first_file(client):
+    _upload(client, _readings(n=3), name="readings.csv")
+    form = {"firstColumns": ["site"], "secondColumns": ["site"], "repeated": "all"}
+    assert _post(client, "/join/apply", _site_facts(repeat=True), **form).status_code == 200
+    assert _store(client)["file_rows"] == [2, 2, 3, 3, 4, 4, 5, 6, 7]
+
+
+def test_blank_lines_of_a_text_file_do_not_shift_the_file_rows(client):
+    lines = ["x,y", "1,10", "", "2,20", "   ", "3,30", '4,"4', "", '0"', "5,50", ""]
+    data = {"file": (io.BytesIO("\n".join(lines).encode()), "gaps.csv")}
+    assert client.post("/upload", data=data, content_type="multipart/form-data").status_code == 200
+    store = _store(client)
+    assert len(store["data"]) == 5
+    # A spreadsheet program shows the rows 2, 4, 6, 7 and 8. The quoted cell of row 7 has two line breaks.
+    assert store["file_rows"] == [2, 4, 6, 7, 8]
+    # A new file without blank lines has no list.
+    _upload(client, _samples(), name="samples.csv")
+    assert "file_rows" not in _store(client)
+
+
+def test_a_last_blank_line_gives_no_list_of_file_rows(tmp_path):
+    from core.helpers import text_file_rows
+
+    path = tmp_path / "t.csv"
+    path.write_text("x,y\n1,2\n3,4\n\n\n")
+    assert text_file_rows(str(path), 2) is None
+    path.write_text("\n\nx;y\n1;2\n\n3;4\n")
+    assert text_file_rows(str(path), 2) == [4, 6]
+    assert text_file_rows(str(path), 5) is None
+
+
+def test_the_rows_of_a_run_and_what_if_use_the_list_of_file_rows():
+    from python_scripts import what_if
+    from python_scripts.preprocessing import holdout_rows as hr
+
+    listed = [2, 4, 4, 9]
+    rows = hr.build_holdout_rows("regression", [1.0, 2.0, 3.0], [1.5, 2.0, 5.0], index=[0, 2, 3], target_names=["y"])
+    assert [i["file_row"] for i in hr.largest_errors(rows, file_rows=listed)["items"]] == [9, 2, 4]
+    assert hr.holdout_table(rows, file_rows=listed)["File row"].tolist() == [2, 4, 9]
+    assert hr.holdout_table(rows)["File row"].tolist() == [2, 4, 5]
+    assert hr.table_file_rows({"file_rows": listed, "data": pd.DataFrame({"a": [1, 2, 3]})}) is None
+    table = pd.DataFrame({"a": [10.0, 20.0, 30.0, 40.0], "y": [1.0, 2.0, 3.0, 4.0]})
+    fields = [{"name": "a", "kind": "number", "start": 0.0}]
+    assert what_if._row_values(table, fields, ["y"], 9, listed=listed)["values"] == {"a": 40.0}
+    assert what_if._row_values(table, fields, ["y"], 4, listed=listed)["values"] == {"a": 20.0}
+    assert what_if._row_values(table, fields, ["y"], 3)["values"] == {"a": 20.0}
+    with pytest.raises(what_if.WhatIfError, match="no file row 3"):
+        what_if._row_values(table, fields, ["y"], 3, listed=listed)

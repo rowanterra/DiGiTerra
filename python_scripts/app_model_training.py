@@ -46,6 +46,7 @@ from python_scripts.preprocessing.holdout_rows import (
     score_range_text,
     set_holdout_rows,
     summarize_holdout,
+    table_file_rows,
     write_holdout_file,
 )
 from python_scripts.preprocessing.join_tables import describe_joins
@@ -1570,6 +1571,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         holdout = get_holdout_rows()
         set_holdout_rows(None)
         if problem_type != "cluster" and holdout is not None:
+            file_rows = table_file_rows(store)
             summary = summarize_holdout(
                 holdout,
                 seed,
@@ -1577,6 +1579,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 split_method=split_plan.method,
                 split_column=split_plan.column,
                 by_column=score_by_column,
+                file_rows=file_rows,
             )
             # The page shows the numbers with the decimal places of the run.
             for part in summary.values():
@@ -1587,7 +1590,11 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             result.update(summary)
             try:
                 write_holdout_file(
-                    holdout, _config.VIS_DIR / TEST_ROWS_FILE, table=df, columns=[split_plan.column, score_by_column]
+                    holdout,
+                    _config.VIS_DIR / TEST_ROWS_FILE,
+                    table=df,
+                    columns=[split_plan.column, score_by_column],
+                    file_rows=file_rows,
                 )
                 result["test_rows_file"] = TEST_ROWS_FILE
             except Exception as rows_err:

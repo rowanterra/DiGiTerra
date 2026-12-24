@@ -41,7 +41,9 @@ from python_scripts.preprocessing.detection_limits import (
     describe_pending,
     scan_detection_limits,
 )
+from python_scripts.preprocessing.holdout_rows import FILE_ROWS_KEY, joined_file_rows, table_file_rows
 from python_scripts.preprocessing.join_tables import (
+    FIRST_ROWS_ATTR,
     JoinRefused,
     check_join,
     describe_join,
@@ -284,6 +286,7 @@ def join_apply():
     except JoinRefused as e:
         return jsonify({"error": str(e)}), HTTP_BAD_REQUEST
 
+    first_positions = joined.attrs.pop(FIRST_ROWS_ATTR, None)
     record["second_file"] = facts
     record["joined_at"] = _dt.datetime.now(_dt.UTC).replace(microsecond=0).isoformat()
     renamed = record["renamed_columns"]
@@ -325,6 +328,14 @@ def join_apply():
         store.pop(stale, None)
     # A join can add, remove or repeat rows, and a past value is read from the rows of one
     # site in time order. The columns are removed, and the user adds them to the joined table.
+    # A row of the joined table keeps the row number of its row in the uploaded file.
+    file_rows = None
+    if first_positions is not None:
+        file_rows = joined_file_rows(table_file_rows(store, record["rows_before"]), first_positions)
+    if file_rows is None:
+        store.pop(FILE_ROWS_KEY, None)
+    else:
+        store[FILE_ROWS_KEY] = file_rows
     past = store.pop(PAST_VALUES_KEY, None) or {}
     past_removed = [str(c) for c in past.get("new_columns", [])]
 

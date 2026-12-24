@@ -19,6 +19,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from python_scripts.preprocessing.holdout_rows import table_file_rows
+
 logger = logging.getLogger(__name__)
 
 # The slider of a number column reaches this share of the range past each end, so
@@ -265,8 +267,12 @@ def describe(store: dict, vis_dir: Path | None, file_row: int | None = None) -> 
         "first_file_row": 2,
         "last_file_row": int(len(table)) + 1 if table is not None else None,
     }
+    listed = table_file_rows(store, len(table)) if table is not None else None
+    if listed:
+        out["first_file_row"], out["last_file_row"] = int(min(listed)), int(max(listed))
     if file_row is not None:
-        out["row"] = _row_values(table, fields, targets, file_row, out["start_from"] == "middle_table_changed")
+        changed = out["start_from"] == "middle_table_changed"
+        out["row"] = _row_values(table, fields, targets, file_row, changed, listed)
     return out
 
 
@@ -277,8 +283,12 @@ def _start_from(store: dict, table) -> str:
     return "middle" if _own_table(store) is None else "middle_table_changed"
 
 
-def _row_values(table, fields: list[dict], targets, file_row: int, changed: bool = False) -> dict:
-    """The feature values of one row of the table of the run, and its measured target."""
+def _row_values(table, fields: list[dict], targets, file_row: int, changed: bool = False, listed=None) -> dict:
+    """The feature values of one row of the table of the run, and its measured target.
+
+    ``listed`` is the file row of each table row after a join or for a file with blank
+    lines. A file row that a join copied is in several table rows, and the first is used.
+    """
     if table is None and changed:
         raise WhatIfError(
             "The table of this session has changed since the run, so the table has no rows of the "
@@ -286,7 +296,15 @@ def _row_values(table, fields: list[dict], targets, file_row: int, changed: bool
         )
     if table is None:
         raise WhatIfError("The model came from a file, and the file has no rows of the model development data.")
-    position = int(file_row) - 2
+    if listed:
+        if int(file_row) not in listed:
+            raise WhatIfError(
+                f"The table has no file row {file_row}. The file rows of the table are between "
+                f"{min(listed)} and {max(listed)}, and a join or a blank line of the file left out some rows."
+            )
+        position = listed.index(int(file_row))
+    else:
+        position = int(file_row) - 2
     if position < 0 or position >= len(table):
         raise WhatIfError(f"The table has file rows 2 to {len(table) + 1}. Row {file_row} is not in the table.")
     row = table.iloc[position]

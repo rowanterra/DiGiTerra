@@ -29,6 +29,7 @@ from core.helpers import (
     estimate_decoded_bytes,
     parser_error_sentence,
     text_encoding_note,
+    text_file_rows,
     upload_disk_name,
 )
 from core.state import MemoryBudgetExceeded, admit_frame, get_session_id, get_session_storage, reserve_frame
@@ -41,6 +42,7 @@ from python_scripts.preprocessing.detection_limits import (
     parse_rule,
     scan_detection_limits,
 )
+from python_scripts.preprocessing.holdout_rows import FILE_ROWS_KEY
 from python_scripts.preprocessing.missing_codes import blank_missing_codes, describe_missing_codes
 from python_scripts.reporting.bundle import sha256_file
 
@@ -134,6 +136,7 @@ def upload_file():
             return jsonify(
                 {"error": "DiGiTerra cannot read the file. Save the file again from a spreadsheet program."}
             ), HTTP_BAD_REQUEST
+        file_rows = text_file_rows(filepath, len(data))
     finally:
         try:
             os.remove(filepath)
@@ -211,6 +214,11 @@ def upload_file():
     # A new file invalidates the previous run's record.
     for stale in ("manifest_written", "past_values"):
         store.pop(stale, None)
+    # The row of the file for each table row, when blank lines of the file shift the rows.
+    if file_rows is None:
+        store.pop(FILE_ROWS_KEY, None)
+    else:
+        store[FILE_ROWS_KEY] = file_rows
     columns = data.columns.tolist()
     firstcol = columns[0][:COLUMN_NAME_DISPLAY_LENGTH]
     if len(columns[0]) > COLUMN_NAME_DISPLAY_LENGTH - 1:

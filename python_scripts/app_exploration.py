@@ -387,7 +387,7 @@ def handle_sample_map(
         sample_map_table,
         tsne_coordinates,
     )
-    from python_scripts.preprocessing.holdout_rows import file_row
+    from python_scripts.preprocessing.holdout_rows import file_row, table_file_rows
 
     if not data:
         return ({"error": "No data provided"}, 400)
@@ -599,7 +599,8 @@ def handle_sample_map(
         seed=seed or 0,
     )
     axis = ("PC1", "PC2") if method == "pca" else ("tSNE1", "tSNE2")
-    table = pd.DataFrame({"File row": [file_row(label) for label in Z.index]})
+    listed = table_file_rows(store, len(df))
+    table = pd.DataFrame({"File row": [file_row(label, listed) for label in Z.index]})
     table[axis[0]] = coords[:, 0]
     table[axis[1]] = coords[:, 1]
     if color_by is not None:

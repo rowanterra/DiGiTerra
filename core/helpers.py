@@ -407,6 +407,49 @@ def _read_parquet(filepath, max_cells: int, max_decoded_bytes: int = 0):
     return pa.Table.from_batches(batches).to_pandas()
 
 
+def text_file_rows(filepath, rows: int) -> list[int] | None:
+    """The row in a spreadsheet program of each data row of a delimited text file.
+
+    The reader leaves out blank lines, and a spreadsheet program shows a blank line as an
+    empty row. Each data row after a blank line then has a higher row number than its
+    position in the table. Returns None when data row n is row n + 2, which is the case
+    for a file with no blank line before its last data row, and when the count of the
+    rows differs from ``rows``. The header is row 1 of a file with no blank line.
+    """
+    import csv
+
+    if _table_extension(filepath) not in TEXT_EXTENSIONS:
+        return None
+    try:
+        opts = _csv_options(filepath)
+        sep = "\t" if _table_extension(filepath) == "tsv" else opts.get("sep", ",")
+        # A first pass over the lines is fast. The second pass runs for a file with a blank line.
+        with open(filepath, encoding=opts["encoding"], newline="") as fh:
+            blank_seen = found = False
+            for line in fh:
+                if not line.strip():
+                    blank_seen = True
+                elif blank_seen:
+                    found = True
+                    break
+        if not found:
+            return None
+        numbers = []
+        header_seen = False
+        with open(filepath, encoding=opts["encoding"], newline="") as fh:
+            for number, record in enumerate(csv.reader(fh, delimiter=sep), start=1):
+                if not record or (len(record) == 1 and not record[0].strip()):
+                    continue
+                if header_seen:
+                    numbers.append(number)
+                header_seen = True
+    except (OSError, ValueError, csv.Error, UnicodeError):
+        return None
+    if len(numbers) != rows or numbers == list(range(2, rows + 2)):
+        return None
+    return numbers
+
+
 def read_table_bounded(filepath, max_cells: int = 0, max_frame_mb: float = 0):
     """Read a delimited text, Excel, or Parquet file without letting the parse exceed the cell budget.
 

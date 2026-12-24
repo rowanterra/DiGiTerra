@@ -46,6 +46,8 @@ MIN_ROWS_PER_GROUP = 3
 MAX_GROUPS = 50
 # The header line of a file is row 1, and the labels count from 0.
 FILE_ROW_OFFSET = 2
+# Session key of the file row of each table row. Absent when row n of the table is file row n + 2.
+FILE_ROWS_KEY = "file_rows"
 
 
 @dataclass
@@ -117,11 +119,43 @@ def _as_frame(values, index, names) -> pd.DataFrame:
     return frame
 
 
-def file_row(label):
-    """The row of the file for a label of the uploaded table, or the label when it is not a whole number."""
+def file_row(label, file_rows=None):
+    """The row of the file for a label of the uploaded table, or the label when it is not a whole number.
+
+    ``file_rows`` is the list of ``table_file_rows``. With it, the row is the row of the
+    uploaded file also after a join, and for a text file with blank lines.
+    """
     if isinstance(label, (int, np.integer)) and not isinstance(label, bool):
+        if file_rows is not None and 0 <= int(label) < len(file_rows):
+            return int(file_rows[int(label)])
         return int(label) + FILE_ROW_OFFSET
     return str(label)
+
+
+def table_file_rows(store, rows: int | None = None):
+    """The file row of each row of the table of a session, or None when row n is file row n + 2.
+
+    The list is used only when its length is the number of rows of the table.
+    """
+    listed = store.get(FILE_ROWS_KEY) if store is not None else None
+    if listed is None:
+        return None
+    if rows is None:
+        table = store.get("data")
+        rows = len(table) if table is not None else -1
+    return listed if len(listed) == rows else None
+
+
+def joined_file_rows(first_file_rows, first_positions) -> list[int] | None:
+    """The file row in the first file for each row of a joined table, or None when row n is file row n + 2."""
+    positions = np.asarray(first_positions, dtype="int64")
+    if first_file_rows is None:
+        rows = positions + FILE_ROW_OFFSET
+    else:
+        rows = np.asarray(first_file_rows, dtype="int64")[positions]
+    if np.array_equal(rows, np.arange(len(rows)) + FILE_ROW_OFFSET):
+        return None
+    return [int(r) for r in rows]
 
 
 # Scores. The formulas give the values of scikit-learn's r2_score, mean_squared_error,
@@ -264,7 +298,7 @@ def score_ranges(
     return out
 
 
-def largest_errors(rows: HoldoutRows | None, limit: int = 10) -> dict | None:
+def largest_errors(rows: HoldoutRows | None, limit: int = 10, file_rows=None) -> dict | None:
     """The test rows that the model predicted worst.
 
     Regression: for each target, the ``limit`` rows with the largest absolute error
@@ -278,7 +312,7 @@ def largest_errors(rows: HoldoutRows | None, limit: int = 10) -> dict | None:
         pred = rows.predicted.iloc[:, 0].astype(str)
         wrong = truth.to_numpy() != pred.to_numpy()
         items = [
-            {"file_row": file_row(label), "measured": t, "predicted": p}
+            {"file_row": file_row(label, file_rows), "measured": t, "predicted": p}
             for label, t, p in zip(truth.index[wrong], truth[wrong], pred[wrong], strict=True)
         ]
         return {"kind": "classification", "rows": rows.n, "wrong": int(wrong.sum()), "items": items[:20]}
@@ -293,7 +327,7 @@ def largest_errors(rows: HoldoutRows | None, limit: int = 10) -> dict | None:
                 continue
             items.append(
                 {
-                    "file_row": file_row(label),
+                    "file_row": file_row(label, file_rows),
                     "target": target,
                     "measured": float(truth.loc[label]),
                     "predicted": float(rows.predicted.iloc[:, position].loc[label]),
@@ -303,9 +337,11 @@ def largest_errors(rows: HoldoutRows | None, limit: int = 10) -> dict | None:
     return {"kind": "regression", "rows": rows.n, "items": items}
 
 
-def holdout_table(rows: HoldoutRows, extra: pd.DataFrame | None = None) -> pd.DataFrame:
+def holdout_table(rows: HoldoutRows, extra: pd.DataFrame | None = None, file_rows=None) -> pd.DataFrame:
     """One line for each test row: file row, columns of ``extra``, measured, predicted, and error or match."""
-    table = pd.DataFrame({"File row": [file_row(label) for label in rows.measured.index]}, index=rows.measured.index)
+    table = pd.DataFrame(
+        {"File row": [file_row(label, file_rows) for label in rows.measured.index]}, index=rows.measured.index
+    )
     if extra is not None:
         for name in extra.columns:
             table[str(name)] = extra[name].reindex(rows.measured.index)
@@ -415,6 +451,7 @@ def summarize_holdout(
     split_method: str = "random",
     split_column: str | None = None,
     by_column: str | None = None,
+    file_rows=None,
 ) -> dict:
     """The results that a run states from its test rows, as JSON values.
 
@@ -442,7 +479,7 @@ def summarize_holdout(
     except Exception as e:
         logger.warning("Score ranges not computed: %s", e)
     try:
-        out["largest_errors"] = largest_errors(rows)
+        out["largest_errors"] = largest_errors(rows, file_rows=file_rows)
     except Exception as e:
         logger.warning("Largest errors not listed: %s", e)
     try:
@@ -453,7 +490,7 @@ def summarize_holdout(
     return out
 
 
-def write_holdout_file(rows: HoldoutRows, path, table: pd.DataFrame | None = None, columns=()) -> None:
+def write_holdout_file(rows: HoldoutRows, path, table: pd.DataFrame | None = None, columns=(), file_rows=None) -> None:
     """Write one line for each test row to ``path`` as CSV, with ``columns`` of ``table`` beside the file row."""
     from python_scripts.helpers import text_cells_as_text
 
@@ -462,7 +499,7 @@ def write_holdout_file(rows: HoldoutRows, path, table: pd.DataFrame | None = Non
         names = [c for c in dict.fromkeys(columns) if c is not None and c in table.columns]
         if names:
             extra = table.loc[:, ~table.columns.duplicated()][names]
-    text_cells_as_text(holdout_table(rows, extra)).to_csv(path, index=False)
+    text_cells_as_text(holdout_table(rows, extra, file_rows)).to_csv(path, index=False)
 
 
 def holdout_sheets(summary: dict, digits: int = 3) -> dict[str, pd.DataFrame]:
