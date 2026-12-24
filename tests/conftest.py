@@ -33,7 +33,14 @@ os.chdir(_root)
 _REQUIRE_BROWSER = os.environ.get("DIGITERRA_REQUIRE_BROWSER") == "1"
 
 
+# The browser test of the optional network models needs PyTorch (requirements-nn.txt).
+# The test job installs requirements.txt only, so the skip of that file is expected there.
+_OPTIONAL_INSTALL_BROWSER_TESTS = ("test_browser_nn_addon",)
+
+
 def _is_browser_test(nodeid: str) -> bool:
+    if any(name in nodeid for name in _OPTIONAL_INSTALL_BROWSER_TESTS):
+        return False
     return "test_browser_" in nodeid
 
 
