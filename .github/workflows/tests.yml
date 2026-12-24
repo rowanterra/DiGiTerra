@@ -132,9 +132,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-dev.txt
           pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
+      - name: Install Chromium for the browser tests of the network models
+        run: python -m playwright install --with-deps chromium
       - name: Run the network tests and the tests of every registered model
         run: >
-          pytest tests/unit/test_nn_addon.py tests/unit/test_every_model_route.py
-          tests/unit/test_every_search_route.py -k "nn_addon or Torch" -q --tb=short -rs
+          pytest tests/unit/test_nn_addon.py tests/integration/test_browser_nn_addon.py
+          tests/unit/test_every_model_route.py tests/unit/test_every_search_route.py
+          -k "nn_addon or Torch" -q --tb=short -rs
         env:
           MPLBACKEND: Agg
+          # A skipped browser test fails, as in the test job.
+          DIGITERRA_REQUIRE_BROWSER: "1"
