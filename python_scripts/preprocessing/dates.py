@@ -192,7 +192,10 @@ def number_dates(values: pd.Series, column: str) -> str:
                 "The numbers do not follow the order of such dates. Write the dates as 2024-01-31, then "
                 "upload the file again."
             )
-    if (text.str.len() == 6).all() and (reads("%Y%m") or reads("%y%m%d") or reads("%d%m%y")):
+    six = (text.str.len() == 6).all() and (reads("%Y%m") or reads("%y%m%d") or reads("%d%m%y"))
+    long = (text.str.len() == 12).all() and reads("%Y%m%d%H%M")
+    long = long or ((text.str.len() == 14).all() and reads("%Y%m%d%H%M%S"))
+    if six or long:
         return (
             f" The column '{column}' has numbers such as {sample}, which look like dates without separators. "
             "DiGiTerra read them as numbers. If they are dates, write them as 2024-01-31."

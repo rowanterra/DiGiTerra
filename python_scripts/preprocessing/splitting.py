@@ -57,6 +57,8 @@ class SplitPlan:
     # The order of day and month of the split column ("day_first", "month_first"), read
     # from every row of the table, so a run that drops rows keeps the order of the file.
     date_order: str | None = None
+    # The note of that reading: empty unless no cell of the column settles the order.
+    date_note: str = ""
 
     def __post_init__(self):
         self.method = (self.method or "random").strip().lower()
@@ -241,7 +243,7 @@ def _split_indices(ddf, test_size, seed, strat=None, plan=None, source=None, fea
         date_note = number_dates(values, column)
         if pd.api.types.is_object_dtype(values) or pd.api.types.is_string_dtype(values):
             if pd.to_numeric(values, errors="coerce").isna().any():
-                date_note = read_dates(values, column, plan.date_order)[1]
+                date_note = read_dates(values, column, plan.date_order)[1] or plan.date_note
         plan.note = (
             f"Time-ordered holdout on column '{column}': the latest {pct}% of rows "
             f"({n_test} of {n}) are the test set.{strat_note}{feature_note}{gap_note}{date_note}"

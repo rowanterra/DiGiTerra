@@ -49,6 +49,7 @@ Tests
 
 ### Fixed
 
+- A time-ordered split says again how dates such as 03/04/2024 were read when no cell settles the order of day and month. Numbers such as 202401311400 get a note, and a prediction file without earlier readings is told to check the form of the dates.
 - Join a Second File: joins sent at the same time in one session run one after the other, so the table has the columns of each join that the record lists. A long column name no longer widens the card past a narrow window.
 - The order of day and month of a time column stays with the model, also in a shared model file. A prediction file with dates such as 03/02/2025 is read in the order of the training table, and a file in the other order stops with a message. The time-ordered split reads the order from every row of the table.
 - A date is read in a stated set of forms (2024-01-31, 31/01/2024, 31.01.2024, 31 Jan 2024, with a time or a weekday). A cell of another form stops with a message and is not guessed. Dates such as 24/01/31 stop when the year position cannot be told, and numbers such as 31012024 stop.

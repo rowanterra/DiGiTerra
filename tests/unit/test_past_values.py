@@ -7,6 +7,7 @@ last value, and predict a time the file does not have.
 """
 
 import io
+import json
 import time
 import uuid
 import warnings
@@ -913,3 +914,31 @@ def test_two_digit_years_and_numbers_that_look_like_dates():
     assert number_dates(pd.Series([1, 2, 3, 4]), "t") == ""
     assert number_dates(pd.Series([20240130, 20240131, 20240201]), "t") == ""
     assert number_dates(pd.Series([100000, 100500, 101000, 101500]), "t") == ""
+
+
+def test_a_time_split_run_says_how_dates_without_a_settled_order_were_read(client):
+    # The first of 24 months: no cell has a day above 12, so the order is a choice.
+    months = pd.date_range("2022-01-01", periods=24, freq="MS")
+    rng = np.random.default_rng(5)
+    frame = pd.DataFrame({"date": months.strftime("%d/%m/%Y"), "x": rng.normal(size=24)})
+    frame["y"] = 2.0 * frame["x"] + rng.normal(scale=0.1, size=24)
+    assert _upload(client, frame).status_code == 200
+    result = _train(client, list(frame.columns), ["x"], "y", splitMethod="time", splitColumn="date")
+    assert "can be read with the day first or with the month first" in json.dumps(result, default=str)
+    assert "DiGiTerra read them as month, day, year" in json.dumps(result, default=str)
+
+
+def test_long_numbers_that_look_like_times_get_a_note_and_an_empty_prediction_names_the_dates():
+    from python_scripts.preprocessing.dates import number_dates
+    from python_scripts.preprocessing.past_values import prepare_prediction_table
+
+    assert "look like dates without separators" in number_dates(
+        pd.Series([202401311400, 202401311500, 202401311600]), "t"
+    )
+    frame = _day_first_series()
+    _made, summary = add_past_values(frame, PastValuesSpec(time_column="date", columns=["y"], lags=[1]))
+    config = {"spec": dict(summary["spec"]), "new_columns": summary["new_columns"]}
+    # Year, day, month: every row is a month apart, so no row has the reading of the day before.
+    new = pd.DataFrame({"date": [f"2025-{d:02d}-02" for d in range(1, 11)], "y": np.arange(10) * 10.0, "x": 1.0})
+    with pytest.raises(ValueError, match="dates are written as in the training table"):
+        prepare_prediction_table(new, config, [*summary["new_columns"], "x"])

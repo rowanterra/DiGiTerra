@@ -645,6 +645,11 @@ def prepare_prediction_table(data: pd.DataFrame, config: dict, features: list[st
         raise ValueError(
             "No row of the prediction file has the earlier readings that the model needs. The file needs "
             f"readings up to {duration_text(furthest, spec.step, spec.time_kind)} before each row to predict."
+            + (
+                " Check also that the dates are written as in the training table."
+                if spec.time_kind == "datetime"
+                else ""
+            )
         )
     data = data.loc[has_history].reset_index(drop=True)
     horizon = duration_text(spec.horizon, spec.step, spec.time_kind)
