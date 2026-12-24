@@ -1,3 +1,13 @@
+// The value of a slider. A slider moves in steps, so a position next to the smallest or the
+// largest value of the column gives that value.
+function whatIfSliderValue(slider, field) {
+    const value = Number(slider.value);
+    const near = (Number(slider.step) || 0) * 0.5;
+    if (field.min !== null && Math.abs(value - field.min) <= near) return whatIfRounded(field.min, field, 6);
+    if (field.max !== null && Math.abs(value - field.max) <= near) return whatIfRounded(field.max, field, 6);
+    return whatIfRounded(value, field, 6);
+}
+
 // --- What If: the prediction for one typed row --------------------------------
 // A region of the Inference view. Each feature column of the session's model has a
 // slider and a number field, or a list for a category column. The server predicts
@@ -17,10 +27,10 @@ function whatIfNumber(value) {
     return String(Number(number.toPrecision(5)));
 }
 
-// The value with 12 digits. A start value at the edge of the range is not rounded past the edge,
-// because the row would then be marked as outside the range.
-function whatIfRounded(value, field) {
-    const rounded = Number(value.toPrecision(12));
+// The value with 12 digits, or with the stated count. A value at the edge of the range is not
+// rounded past the edge, because the row would then be marked as outside the range.
+function whatIfRounded(value, field, digits) {
+    const rounded = Number(value.toPrecision(digits || 12));
     const inside = (v) => (field.min === null || v >= field.min) && (field.max === null || v <= field.max);
     return String(inside(value) && !inside(rounded) ? value : rounded);
 }
@@ -196,6 +206,8 @@ function whatIfChart(options) {
 
     const showError = (text) => {
         if (statusLine) { statusLine.textContent = text; statusLine.classList.toggle('hidden', !text); }
+        // A prediction under an error would read as the prediction of the typed row.
+        if (text && resultHost) resultHost.textContent = '';
     };
 
     const outputLabel = (entry, problem) => (problem === 'cluster' ? 'Cluster' : `Predicted ${entry.name}`);
@@ -336,16 +348,20 @@ function whatIfChart(options) {
             return;
         }
         busy = true;
+        let changed = false;
         try {
             const response = await fetch('/what-if', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ values: row, curve: curveColumn }),
+                body: JSON.stringify({ values: row, curve: curveColumn, token: fields.token }),
             });
             const data = await response.json();
             if (response.status === 429) {
                 showError('The server limits the requests of one minute. The prediction updates in a few seconds.');
                 window.setTimeout(() => send(asStart), 3000);
+            } else if (data.model_changed) {
+                // Another tab trained or opened a model. The fields are read again.
+                changed = true;
             } else if (!response.ok) {
                 showError(data.error || 'The prediction failed.');
             } else {
@@ -357,7 +373,7 @@ function whatIfChart(options) {
             showError('DiGiTerra did not answer. Check that the application is open.');
         } finally {
             busy = false;
-            if (again) { again = false; schedule(); }
+            if (changed) { again = false; signature = ''; load(); } else if (again) { again = false; schedule(); }
         }
     };
 
@@ -403,7 +419,7 @@ function whatIfChart(options) {
                 c.slider.step = field.step || 'any';
                 c.slider.setAttribute('aria-label', `${field.name}, slider`);
                 c.slider.addEventListener('input', () => {
-                    c.box.value = String(Number(Number(c.slider.value).toPrecision(6)));
+                    c.box.value = whatIfSliderValue(c.slider, field);
                     touched(field.name);
                 });
                 row.appendChild(c.slider);
@@ -556,7 +572,7 @@ function whatIfChart(options) {
         try {
             const response = await fetch('/what-if');
             const data = await response.json();
-            const next = JSON.stringify([data.available, data.model, data.problem_type, data.targets, data.inputs, data.reason]);
+            const next = JSON.stringify([data.available, data.token, data.model, data.problem_type, data.targets, data.inputs, data.reason]);
             if (next === signature) return;
             signature = next;
             fields = data;

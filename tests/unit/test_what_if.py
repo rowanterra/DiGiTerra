@@ -258,8 +258,9 @@ def test_the_curve_has_the_prediction_of_each_value_of_one_column(client):
     for index in (0, len(xs) // 2, len(xs) - 1):
         values[field["name"]] = xs[index]
         assert _ask(client, values)["outputs"][0]["value"] == pytest.approx(ys[index], rel=1e-12)
-    # A column that is not a number column has no curve, and the row is still predicted.
-    assert _ask(client, values, curve="no such column")["curve"] is None
+    # A column that the model does not have gets a sentence, not an answer without a curve.
+    r = client.post("/what-if", json={"values": values, "curve": "no such column"})
+    assert r.status_code == 400 and "no number column 'no such column'" in r.get_json()["error"]
 
 
 def test_the_curve_of_a_classifier_has_the_probability_of_each_class(client):
@@ -517,3 +518,35 @@ def test_a_text_category_that_the_training_rows_do_not_have_gets_the_warning(cli
     values["island"] = "Elephant"
     answer = _ask(client, values)
     assert answer["unseen_categories"] == ["island"] and "island" not in answer["outside"]
+
+
+def test_a_number_that_is_not_finite_or_has_400_digits_gets_a_sentence(client):
+    """JSON of other programs can hold NaN, Infinity and whole numbers past the float range."""
+    import json
+
+    _diabetes(client)
+    values = _start(_fields(client))
+    first = next(iter(values))
+    body = json.dumps({"values": dict(values, **{first: 123456789})})
+    for text, sentence in (("NaN", "is not a number"), ("Infinity", "too large"), ("-Infinity", "too large")):
+        r = client.post("/what-if", data=body.replace("123456789", text), content_type="application/json")
+        assert r.status_code == 400 and sentence in r.get_json()["error"], (text, r.get_json())
+    for text in ("9" * 400, "-" + "9" * 400):
+        r = client.post("/what-if", data=body.replace("123456789", text), content_type="application/json")
+        assert r.status_code == 400 and "too large" in r.get_json()["error"], r.get_json()
+
+
+def test_a_page_with_the_fields_of_an_earlier_model_is_told_that_the_model_changed(client):
+    """Another tab can train while the region is open. The page then reads the fields again."""
+    _diabetes(client)
+    fields = _fields(client)
+    values = _start(fields)
+    assert _ask(client, values)["outputs"]
+    r = client.post("/what-if", json={"values": values, "token": fields["token"]})
+    assert r.status_code == 200
+    _penguins(client)
+    other = _fields(client)
+    assert other["token"] != fields["token"]
+    r = client.post("/what-if", json={"values": values, "token": fields["token"]})
+    assert r.status_code == 409 and r.get_json()["model_changed"] is True
+    assert "has changed" in r.get_json()["error"]

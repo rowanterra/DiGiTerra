@@ -14,6 +14,7 @@ from tests.integration.test_browser_shared_model import (
     _wait_for_the_model,
 )
 
+EDGE = "(e, value) => { e.value = String(value); e.dispatchEvent(new Event('input', { bubbles: true })); }"
 MOVE = "e => { e.value = e.max; e.dispatchEvent(new Event('input', { bubbles: true })); }"
 
 
@@ -62,6 +63,33 @@ def test_a_slider_changes_the_prediction_and_marks_a_value_outside_the_range(bro
         page.fill("#whatIfValue2", "")
         page.wait_for_function("() => !document.querySelector('.what-if-error').classList.contains('hidden')")
         assert page.inner_text(".what-if-error") == "Each column needs a value."
+        # No earlier prediction stays under the error.
+        assert page.locator("#whatIfPrediction").count() == 0
+
+        # A slider at the smallest or the largest value of its column is inside the range.
+        page.click("#whatIfReset")
+        page.wait_for_selector("#whatIfPrediction")
+        fields = page.evaluate("async () => (await (await fetch('/what-if')).json())")
+        for index, field in enumerate(fields["inputs"]):
+            for edge in (field["min"], field["max"]):
+                page.locator(".what-if-slider[type=range]").nth(index).evaluate(EDGE, edge)
+        assert page.locator(".what-if-mark:not(.hidden)").count() == 0
+        tiny = {"min": 0.1000000001, "max": 0.123456789}
+        at = "([value, field]) => whatIfSliderValue({ value: String(value), step: '0.000117283945' }, field)"
+        assert page.evaluate(at, [0.10000001, tiny]) == "0.1000000001"
+        assert page.evaluate(at, [0.12345, tiny]) == "0.123456789"
+        assert page.evaluate(at, [0.11, tiny]) == "0.11"
+
+        # Another tab trains a model with other columns. The region reads the fields again.
+        assert page.evaluate(TRAIN, dict(REQUEST, indicators=[0, 1, 2, 3])) == [200, 202]
+        for _ in range(120):
+            if page.evaluate("async () => (await (await fetch('/what-if')).json()).token") != fields["token"]:
+                break
+            page.wait_for_timeout(1000)
+        page.fill("#whatIfValue0", "60")
+        page.wait_for_function("() => document.querySelectorAll('.what-if-row:not(.what-if-head)').length === 4")
+        page.wait_for_selector("#whatIfPrediction")
+        assert page.is_hidden(".what-if-error")
         assert not errors
     finally:
         proc.kill()

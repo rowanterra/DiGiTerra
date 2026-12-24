@@ -6939,8 +6939,14 @@ body.dark-mode .shared-model .shared-model-block { background: #452525; color: #
 .what-if-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0; padding: 0; font-size: 0.85rem; }
 .what-if-swatch { width: 28px; height: 8px; margin-right: 5px; vertical-align: middle; }
 @media (max-width: 900px) {
-    .what-if-grid { grid-template-columns: 1fr; }
-    .what-if-side { position: static; }
+    .what-if-grid { grid-template-columns: minmax(0, 1fr); }
+    .what-if-side { position: static; min-width: 0; }
+    /* A narrow window has the name and the range of a column above and below its slider. */
+    .what-if-row { grid-template-columns: minmax(0, 1fr) 7.5em; }
+    .what-if-name, .what-if-range, .what-if-mark, .what-if-select { grid-column: 1 / -1; }
+    .what-if-head { display: none; }
+    .what-if-file-row { margin-left: 0; }
+    .what-if-file-row input { max-width: 100%; }
 }
 /* An empty error line draws no box. */
 #pastValuesError:empty { display: none; }

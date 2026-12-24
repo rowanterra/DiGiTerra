@@ -8498,7 +8498,7 @@ function learningCurveHtml(curve) {
     return `<div class="run-rows learning-curve"><details class="app-details"><summary>Learning curve (figure and values)</summary>`
         + `<p class="run-rows__note">Computed from the training rows only.${grouped}${skipped} Feature selection, outlier handling, and hyperparameter search are not repeated inside the folds.</p>`
         + `<img class="learning-curve__figure" src="${src}" alt="Learning curve: ${label} at each number of training rows">`
-        + `<table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`
+        + `<div class="run-rows__scroll"><table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
         + `<p class="run-rows__file">${sessionFileLink(curve.file, 'Download the figure (PNG)')}</p></details></div>`;
 }
 
@@ -8529,7 +8529,7 @@ function scoresByGroupHtml(byGroup) {
     const r2 = byGroup.kind === 'regression' && missing ? ' R² is not available for a group whose measured values are all equal.' : '';
     return `<div class="run-rows"><details class="app-details"><summary>Test scores by ${column} (${escapeHtml(String(byGroup.groups_total))} values)</summary>`
         + `<p class="run-rows__note">A score from few test rows is uncertain.${r2}${more}${blank}</p>`
-        + `<table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></details></div>`;
+        + `<div class="run-rows__scroll"><table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></details></div>`;
 }
 
 // The finished runs of the session in one table, newest first, for a comparison of
@@ -8637,7 +8637,7 @@ function largestErrorsHtml(errors, file) {
     }
     return `<div class="run-rows"><details class="app-details"><summary>${summary}</summary>`
         + '<p class="run-rows__note">File rows are numbered as in a spreadsheet, with the header in row 1.</p>'
-        + `<table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></details>${link}</div>`;
+        + `<div class="run-rows__scroll"><table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></details>${link}</div>`;
 }
 
 // The model card and model bundle sit with the other downloads, as matching buttons.
@@ -11671,6 +11671,16 @@ function showRunCode() {
 
 
 // === what_if.js ===
+// The value of a slider. A slider moves in steps, so a position next to the smallest or the
+// largest value of the column gives that value.
+function whatIfSliderValue(slider, field) {
+    const value = Number(slider.value);
+    const near = (Number(slider.step) || 0) * 0.5;
+    if (field.min !== null && Math.abs(value - field.min) <= near) return whatIfRounded(field.min, field, 6);
+    if (field.max !== null && Math.abs(value - field.max) <= near) return whatIfRounded(field.max, field, 6);
+    return whatIfRounded(value, field, 6);
+}
+
 // --- What If: the prediction for one typed row --------------------------------
 // A region of the Inference view. Each feature column of the session's model has a
 // slider and a number field, or a list for a category column. The server predicts
@@ -11690,10 +11700,10 @@ function whatIfNumber(value) {
     return String(Number(number.toPrecision(5)));
 }
 
-// The value with 12 digits. A start value at the edge of the range is not rounded past the edge,
-// because the row would then be marked as outside the range.
-function whatIfRounded(value, field) {
-    const rounded = Number(value.toPrecision(12));
+// The value with 12 digits, or with the stated count. A value at the edge of the range is not
+// rounded past the edge, because the row would then be marked as outside the range.
+function whatIfRounded(value, field, digits) {
+    const rounded = Number(value.toPrecision(digits || 12));
     const inside = (v) => (field.min === null || v >= field.min) && (field.max === null || v <= field.max);
     return String(inside(value) && !inside(rounded) ? value : rounded);
 }
@@ -11869,6 +11879,8 @@ function whatIfChart(options) {
 
     const showError = (text) => {
         if (statusLine) { statusLine.textContent = text; statusLine.classList.toggle('hidden', !text); }
+        // A prediction under an error would read as the prediction of the typed row.
+        if (text && resultHost) resultHost.textContent = '';
     };
 
     const outputLabel = (entry, problem) => (problem === 'cluster' ? 'Cluster' : `Predicted ${entry.name}`);
@@ -12009,16 +12021,20 @@ function whatIfChart(options) {
             return;
         }
         busy = true;
+        let changed = false;
         try {
             const response = await fetch('/what-if', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ values: row, curve: curveColumn }),
+                body: JSON.stringify({ values: row, curve: curveColumn, token: fields.token }),
             });
             const data = await response.json();
             if (response.status === 429) {
                 showError('The server limits the requests of one minute. The prediction updates in a few seconds.');
                 window.setTimeout(() => send(asStart), 3000);
+            } else if (data.model_changed) {
+                // Another tab trained or opened a model. The fields are read again.
+                changed = true;
             } else if (!response.ok) {
                 showError(data.error || 'The prediction failed.');
             } else {
@@ -12030,7 +12046,7 @@ function whatIfChart(options) {
             showError('DiGiTerra did not answer. Check that the application is open.');
         } finally {
             busy = false;
-            if (again) { again = false; schedule(); }
+            if (changed) { again = false; signature = ''; load(); } else if (again) { again = false; schedule(); }
         }
     };
 
@@ -12076,7 +12092,7 @@ function whatIfChart(options) {
                 c.slider.step = field.step || 'any';
                 c.slider.setAttribute('aria-label', `${field.name}, slider`);
                 c.slider.addEventListener('input', () => {
-                    c.box.value = String(Number(Number(c.slider.value).toPrecision(6)));
+                    c.box.value = whatIfSliderValue(c.slider, field);
                     touched(field.name);
                 });
                 row.appendChild(c.slider);
@@ -12229,7 +12245,7 @@ function whatIfChart(options) {
         try {
             const response = await fetch('/what-if');
             const data = await response.json();
-            const next = JSON.stringify([data.available, data.model, data.problem_type, data.targets, data.inputs, data.reason]);
+            const next = JSON.stringify([data.available, data.token, data.model, data.problem_type, data.targets, data.inputs, data.reason]);
             if (next === signature) return;
             signature = next;
             fields = data;

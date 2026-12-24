@@ -4,10 +4,10 @@ import logging
 
 from flask import Blueprint, jsonify, request
 
-from core.constants import HTTP_BAD_REQUEST, HTTP_INTERNAL_SERVER_ERROR
+from core.constants import HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_INTERNAL_SERVER_ERROR
 from core.helpers import ensure_user_vis_dir
 from core.state import get_session_storage
-from python_scripts.what_if import WhatIfError, describe, predict_row
+from python_scripts.what_if import ModelChanged, WhatIfError, describe, predict_row
 
 bp = Blueprint("what_if", __name__)
 logger = logging.getLogger(__name__)
@@ -35,9 +35,15 @@ def what_if_fields():
 def what_if_predict():
     """Predict one typed row. Nothing is written to the session folder."""
     store = get_session_storage()
-    body = request.get_json(silent=True) or {}
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        body = {}
     try:
-        return jsonify(predict_row(store, ensure_user_vis_dir(), body.get("values"), body.get("curve")))
+        return jsonify(
+            predict_row(store, ensure_user_vis_dir(), body.get("values"), body.get("curve"), body.get("token"))
+        )
+    except ModelChanged as e:
+        return jsonify({"error": str(e), "model_changed": True}), HTTP_CONFLICT
     except WhatIfError as e:
         return jsonify({"error": str(e)}), HTTP_BAD_REQUEST
     except Exception as e:

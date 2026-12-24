@@ -2877,7 +2877,7 @@ function learningCurveHtml(curve) {
     return `<div class="run-rows learning-curve"><details class="app-details"><summary>Learning curve (figure and values)</summary>`
         + `<p class="run-rows__note">Computed from the training rows only.${grouped}${skipped} Feature selection, outlier handling, and hyperparameter search are not repeated inside the folds.</p>`
         + `<img class="learning-curve__figure" src="${src}" alt="Learning curve: ${label} at each number of training rows">`
-        + `<table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`
+        + `<div class="run-rows__scroll"><table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
         + `<p class="run-rows__file">${sessionFileLink(curve.file, 'Download the figure (PNG)')}</p></details></div>`;
 }
 
@@ -2908,7 +2908,7 @@ function scoresByGroupHtml(byGroup) {
     const r2 = byGroup.kind === 'regression' && missing ? ' R² is not available for a group whose measured values are all equal.' : '';
     return `<div class="run-rows"><details class="app-details"><summary>Test scores by ${column} (${escapeHtml(String(byGroup.groups_total))} values)</summary>`
         + `<p class="run-rows__note">A score from few test rows is uncertain.${r2}${more}${blank}</p>`
-        + `<table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></details></div>`;
+        + `<div class="run-rows__scroll"><table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></details></div>`;
 }
 
 // The finished runs of the session in one table, newest first, for a comparison of
@@ -3016,7 +3016,7 @@ function largestErrorsHtml(errors, file) {
     }
     return `<div class="run-rows"><details class="app-details"><summary>${summary}</summary>`
         + '<p class="run-rows__note">File rows are numbered as in a spreadsheet, with the header in row 1.</p>'
-        + `<table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></details>${link}</div>`;
+        + `<div class="run-rows__scroll"><table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></details>${link}</div>`;
 }
 
 // The model card and model bundle sit with the other downloads, as matching buttons.

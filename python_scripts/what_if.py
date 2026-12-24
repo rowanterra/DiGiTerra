@@ -11,6 +11,7 @@ Nothing is written to the session folder.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -37,6 +38,10 @@ MAX_CURVE_CLASSES = 8
 
 class WhatIfError(ValueError):
     """A request that the page reports to the user as a sentence."""
+
+
+class ModelChanged(WhatIfError):
+    """The page shows the fields of a model that the session no longer has."""
 
 
 def _manifest(store: dict, vis_dir: Path | None) -> dict | None:
@@ -119,7 +124,7 @@ def _recorded_columns(store: dict, manifest: dict | None) -> list[dict]:
 def _finite(value) -> float | None:
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return number if math.isfinite(number) else None
 
@@ -218,6 +223,15 @@ def unavailable_reason(store: dict) -> str | None:
     return None
 
 
+def model_token(store: dict) -> str:
+    """A short text that changes when the session gets another model or other feature columns."""
+    targets = store.get("predictor_names")
+    if hasattr(targets, "tolist"):
+        targets = targets.tolist()
+    parts = [store.get("run_id"), store.get("model_name"), store.get("model_type"), store.get("feature_order"), targets]
+    return hashlib.sha256(json.dumps(parts, default=str).encode("utf-8")).hexdigest()[:16]
+
+
 def describe(store: dict, vis_dir: Path | None, file_row: int | None = None) -> dict:
     """The fields of the page: each feature column with its limits and start value.
 
@@ -257,6 +271,7 @@ def describe(store: dict, vis_dir: Path | None, file_row: int | None = None) -> 
         targets = targets.tolist()
     out = {
         "available": True,
+        "token": model_token(store),
         "model": store.get("model_name"),
         "problem_type": store.get("model_type") or "regression",
         "targets": [str(t) for t in targets or []],
@@ -339,6 +354,20 @@ def _text_or_none(cell):
     return str(cell)
 
 
+def _typed_number(value) -> float | None:
+    """The typed value as a float, with inf for a number past the float range, or None for no number."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):  # the text "inf" is not a number of the user
+        return _finite(value)
+    try:
+        return float(value)
+    except OverflowError:
+        return math.inf if value > 0 else -math.inf
+    except (TypeError, ValueError):
+        return None
+
+
 def _typed_row(fields: list[dict], values: dict) -> dict:
     """Check the typed values and return {column: value} with numbers as floats."""
     if not isinstance(values, dict):
@@ -350,8 +379,8 @@ def _typed_row(fields: list[dict], values: dict) -> dict:
             raise WhatIfError(f"The column '{name}' has no value. Type a value.")
         value = values[name]
         if field["kind"] == "number":
-            number = _finite(value) if not isinstance(value, bool) else None
-            if number is None:
+            number = _typed_number(value)
+            if number is None or math.isnan(number):
                 raise WhatIfError(f"The value of the column '{name}' is not a number.")
             if abs(number) > MAX_ABS_VALUE:
                 raise WhatIfError(f"The value of the column '{name}' is too large for the model.")
@@ -474,7 +503,7 @@ def _curve(store: dict, fields: list[dict], row: dict, column: str, problem_type
     """The prediction across the slider range of one number column, the other columns unchanged."""
     field = next((f for f in fields if f["name"] == column), None)
     if field is None or field["kind"] != "number" or field.get("slider_min") is None:
-        return None
+        raise WhatIfError(f"The model has no number column '{column[:80]}' with a range, so no curve is drawn.")
     low, high = field["slider_min"], field["slider_max"]
     xs = np.linspace(low, high, CURVE_POINTS)
     if field.get("integer"):
@@ -498,11 +527,19 @@ def _curve(store: dict, fields: list[dict], row: dict, column: str, problem_type
     }
 
 
-def predict_row(store: dict, vis_dir: Path | None, values: dict, curve_column: str | None = None) -> dict:
-    """Predict the typed row. With curve_column, also predict across the range of that column."""
+def predict_row(
+    store: dict, vis_dir: Path | None, values: dict, curve_column: str | None = None, token: str | None = None
+) -> dict:
+    """Predict the typed row. With curve_column, also predict across the range of that column.
+
+    ``token`` is the token of the fields that the page shows. A page that shows the fields of
+    an earlier model gets ModelChanged, and reads the fields again.
+    """
     reason = unavailable_reason(store)
     if reason:
         raise WhatIfError(reason)
+    if token is not None and str(token) != model_token(store):
+        raise ModelChanged("The model of this session has changed. The page shows the columns of the new model.")
     fields = describe(store, vis_dir)["inputs"]
     row = _typed_row(fields, values)
     problem_type = store.get("model_type") or "regression"
@@ -546,6 +583,8 @@ def predict_row(store: dict, vis_dir: Path | None, values: dict, curve_column: s
     if curve_column:
         try:
             out["curve"] = _curve(store, fields, row, str(curve_column), problem_type)
+        except WhatIfError:
+            raise
         except Exception as e:  # the prediction of the row stands without the curve
             logger.info("No curve for %s: %s", curve_column, e)
             out["curve"] = None
