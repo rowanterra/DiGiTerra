@@ -73,6 +73,20 @@ def release(storage_session_id: str, training_id: str | None = None) -> None:
             del _active[storage_session_id]
 
 
+# The run reads the table of the session when the run starts and again for the run record.
+# A new table during the run put the feature ranges of the new file in the record of the
+# run on the earlier file (2026-12-24), so a request that replaces the table is refused.
+RUN_IN_PROGRESS_MESSAGE = (
+    "A run is in progress in this session. Wait for the run to end, or stop the run, then send the request again."
+)
+
+
+def table_change_refusal(storage_session_id: str) -> str | None:
+    """The message for a request that replaces the table while a run is in flight, or None."""
+    with _lock:
+        return RUN_IN_PROGRESS_MESSAGE if storage_session_id in _active else None
+
+
 def active_training(storage_session_id: str) -> str | None:
     """The id of the run in flight for this browser session, or None."""
     with _lock:

@@ -239,3 +239,33 @@ def test_the_results_state_the_rows_that_the_cleaning_settings_removed():
     assert "The run used 422 rows" in used["indicatorAndTarget"]
     assert "removed 352 of 442 rows" in used["all"]
     assert "in any column of the file" in used["all"]
+
+
+@pytest.mark.parametrize("rows", [21, 40, 200])
+@pytest.mark.parametrize("integer", [False, True])
+def test_a_site_with_more_than_20_rows_gets_the_hint_for_a_measured_target(rows, integer):
+    """12 sites of 40 rows scored R² 0.87 with a random split and -0.46 by site, with no warning (2026-12-24)."""
+    finding = repeated_samples_finding(_sites(noise=0.3, integer=integer, sites=12, rows=rows), ["y"])
+    assert finding is not None and finding.columns == ["site"]
+
+
+def test_no_hint_above_20_rows_for_a_class_target():
+    frame = _sites(sites=12, rows=40)
+    frame["y"] = np.where(frame["y"] > 0, "high", "low")
+    assert repeated_samples_finding(frame, ["y"]) is None
+
+
+@pytest.mark.parametrize(
+    "name, values, effect",
+    [
+        ("age", np.arange(20, 60), lambda v: 0.1 * v),
+        ("month", np.arange(1, 13), lambda v: 10 * np.cos((v - 7) / 12 * 2 * np.pi)),
+        ("depth_cm", np.arange(0, 120, 20), lambda v: v / 20.0),
+        ("year", np.arange(2000, 2020), lambda v: 0.3 * (v - 2000)),
+    ],
+)
+def test_no_hint_for_a_whole_number_measurement_that_the_target_follows(name, values, effect):
+    rng = np.random.default_rng(3)
+    column = rng.choice(values, size=480)
+    frame = pd.DataFrame({name: column, "a": rng.normal(size=480), "y": effect(column) + rng.normal(size=480)})
+    assert repeated_samples_finding(frame, ["y"]) is None

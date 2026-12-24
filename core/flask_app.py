@@ -6,7 +6,8 @@ import re
 import uuid
 from pathlib import Path
 
-from flask import Flask, g, request, send_from_directory
+from flask import Flask, g, jsonify, request, send_from_directory
+from werkzeug.exceptions import BadRequest
 
 from python_scripts import config
 
@@ -50,7 +51,7 @@ def _configure_logging():
 logger = _configure_logging()
 
 from core import jobs  # noqa: E402  logging must be configured before the routes import
-from core.constants import DEFAULT_MAX_UPLOAD_MB  # noqa: E402  logging must be configured before the routes import
+from core.constants import DEFAULT_MAX_UPLOAD_MB, HTTP_BAD_REQUEST  # noqa: E402  logging must be configured first
 from core.errors import register_error_handlers  # noqa: E402  logging must be configured before the routes import
 from core.security import (  # noqa: E402
     auth_required,
@@ -80,6 +81,29 @@ app.config["MAX_CONTENT_LENGTH"] = int((_max_mb if _max_mb > 0 else DEFAULT_MAX_
 
 # Session ids this app issues are 32 hex characters.
 _VALID_SESSION_ID = re.compile(r"[0-9a-f]{32}")
+
+
+_JSON_OBJECT_MESSAGE = "The request body is not a JSON object. Reload the page, then send the request again."
+
+
+@app.before_request
+def _json_body_is_an_object():
+    """Answer 400 for a JSON body that is a list, text, a number, true, NaN, or nested too deeply.
+
+    Each route reads its values with body.get, so such a body raised an error inside the
+    route and the answer was 500 (2026-12-24).
+    """
+    if request.method not in ("POST", "PUT", "PATCH") or not request.is_json:
+        return None
+    if not request.get_data(cache=True).strip():
+        return None
+    try:
+        body = request.get_json(silent=False)
+    except (RecursionError, BadRequest):
+        return jsonify({"error": _JSON_OBJECT_MESSAGE}), HTTP_BAD_REQUEST
+    if not isinstance(body, dict):
+        return jsonify({"error": _JSON_OBJECT_MESSAGE}), HTTP_BAD_REQUEST
+    return None
 
 
 @app.before_request

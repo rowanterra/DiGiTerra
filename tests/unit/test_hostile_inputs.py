@@ -296,11 +296,24 @@ def test_the_shap_summary_is_not_computed_above_the_feature_limit(tmp_path, monk
 # --- the workbook ------------------------------------------------------------------------
 
 
-def test_a_metric_with_no_value_is_written_in_words(client):
+def test_a_metric_with_no_value_is_written_in_words(client, monkeypatch):
     import openpyxl
 
+    from core import constants
+
+    # A data check stops a regression run with one test row (2026-12-24), so the run
+    # goes past the check with the switch of the operator and a reason.
+    monkeypatch.setattr(constants, "ALLOW_UNSAFE_OVERRIDE", True)
     frame = _frame(rows=2)
-    _run(client, frame, [0, 1], [2], "Linear")
+    _run(
+        client,
+        frame,
+        [0, 1],
+        [2],
+        "Linear",
+        allowUnsafe="true",
+        allowUnsafeReason="a table of two rows for the test of the workbook",
+    )
     r = client.get("/download/model_performance.xlsx")
     if r.status_code != 200:
         pytest.skip("the run wrote no workbook")

@@ -7,6 +7,7 @@ import os
 import pandas as pd
 from flask import Blueprint, current_app, jsonify, request
 
+from core import jobs
 from core.constants import (
     BYTES_PER_MB,
     CELL_COUNT_WARNING_LARGE,
@@ -16,6 +17,7 @@ from core.constants import (
     FILE_SIZE_WARNING_MB,
     FILENAME_DISPLAY_LENGTH,
     HTTP_BAD_REQUEST,
+    HTTP_CONFLICT,
     HTTP_INTERNAL_SERVER_ERROR,
     HTTP_TOO_MANY_REQUESTS,
     MAX_CELLS,
@@ -56,6 +58,9 @@ def upload_file():
     logger.info(
         "Upload request received. Content-Type: %s, Files: %s", request.content_type, list(request.files.keys())
     )
+    refusal = jobs.table_change_refusal(get_session_id())
+    if refusal:
+        return jsonify({"error": refusal}), HTTP_CONFLICT
     store = get_session_storage()
     encoding_note = None
     if "file" not in request.files:

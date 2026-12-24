@@ -46,13 +46,16 @@ def user_visualizations(filename):
 def download_visualization(filename):
     """Serve a file from user visualizations for download. Path traversal is blocked."""
     vis_dir = ensure_user_vis_dir()
-    file_path = (vis_dir / filename).resolve()
-    base_resolved = vis_dir.resolve()
+    # A name with a null byte, or a name longer than the file system takes, raised an
+    # error in the path functions and the answer was 500 (2026-12-24).
     try:
+        file_path = (vis_dir / filename).resolve()
+        base_resolved = vis_dir.resolve()
         file_path.relative_to(base_resolved)
-    except ValueError:
+        found = file_path.is_file()
+    except (ValueError, OSError):
         return jsonify({"error": "File not found."}), HTTP_NOT_FOUND
-    if not file_path.is_file() or _is_stale(vis_dir, file_path.relative_to(base_resolved).as_posix()):
+    if not found or _is_stale(vis_dir, file_path.relative_to(base_resolved).as_posix()):
         return jsonify({"error": "File not found."}), HTTP_NOT_FOUND
     requested_name = request.args.get("download_name", filename)
     download_name = secure_filename(requested_name) or filename

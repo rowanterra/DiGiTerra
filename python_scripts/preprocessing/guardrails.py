@@ -62,12 +62,19 @@ NEAR_PERFECT_ACCURACY = 0.99
 # has at least this many values.
 REPEAT_MIN_MEAN_ROWS = 2.0
 REPEAT_MAX_MEAN_ROWS = 20.0
+# Above REPEAT_MAX_MEAN_ROWS a column is reported only when the target is a measured
+# number and the column passes REPEAT_MIN_TARGET_SHARE. A table of field readings joined
+# to a site table has 40 or more rows for one site. Without the target a column with many
+# rows for one value cannot be told from a category such as a soil type.
 REPEAT_MIN_VALUES = 5
 REPEAT_MIN_SHARED_FRAC = 0.5
 # The standard deviation of the row counts of a whole-number column, as a share of the mean count.
 REPEAT_MAX_COUNT_SPREAD = 0.5
 # The share of the variance of a numeric target that is between the values of the column.
 REPEAT_MIN_TARGET_SHARE = 0.5
+# A whole-number column is a measurement, and not a site code, when a curve of degree 2 in
+# the number explains at least this share of the spread of the target means.
+REPEAT_MIN_ORDER_SHARE = 0.8
 # A text value longer than this is not a category label. The value would become the name
 # of an encoded column and a label on every figure.
 MAX_CATEGORY_CHARS = 200
@@ -213,6 +220,22 @@ def near_perfect_finding(test_score, problem_type: str) -> Finding | None:
     )
 
 
+def _means_follow_the_number(target: pd.Series, codes: pd.Series) -> bool:
+    """True when a curve of degree 2 in the number explains most of the spread of the target means."""
+    means = target.groupby(codes).mean()
+    counts = target.groupby(codes).size().to_numpy(dtype=float)
+    x = means.index.to_numpy(dtype=float)
+    y = means.to_numpy(dtype=float)
+    if len(x) < 4 or np.ptp(x) == 0:
+        return False
+    x = (x - x.mean()) / np.ptp(x)
+    total = float((counts * (y - np.average(y, weights=counts)) ** 2).sum())
+    if total <= 0:
+        return False
+    fitted = np.polyval(np.polyfit(x, y, 2, w=np.sqrt(counts)), x)
+    return 1 - float((counts * (y - fitted) ** 2).sum()) / total >= REPEAT_MIN_ORDER_SHARE
+
+
 def repeated_samples_finding(df: pd.DataFrame, targets: list[str], split_method: str = "random") -> Finding | None:
     """A warning when a column looks like the site or sample name of repeated rows.
 
@@ -242,7 +265,9 @@ def repeated_samples_finding(df: pd.DataFrame, targets: list[str], split_method:
         if k < REPEAT_MIN_VALUES or counts.sum() < n * 0.9:
             continue
         mean_rows = counts.sum() / k
-        if not (REPEAT_MIN_MEAN_ROWS <= mean_rows <= REPEAT_MAX_MEAN_ROWS):
+        if mean_rows < REPEAT_MIN_MEAN_ROWS:
+            continue
+        if mean_rows > REPEAT_MAX_MEAN_ROWS and numeric_target is None:
             continue
         if counts[counts >= 2].sum() < REPEAT_MIN_SHARED_FRAC * n:
             continue
@@ -258,6 +283,10 @@ def repeated_samples_finding(df: pd.DataFrame, targets: list[str], split_method:
                 continue
             within = float(((numeric_target[ok] - numeric_target[ok].groupby(s[ok]).transform("mean")) ** 2).sum())
             if 1 - within / total < REPEAT_MIN_TARGET_SHARE:
+                continue
+            # A whole-number measurement such as an age, a month or a depth has a target mean
+            # that follows the number. A site code has no such order.
+            if not is_text and _means_follow_the_number(numeric_target[ok], s[ok]):
                 continue
         if best is None or k > best[1]:
             best = (c, k, mean_rows)
@@ -376,6 +405,15 @@ def run_guardrails(
             "warn",
             f"A test size of {test_size:.2f} gives {test_rows} test rows. "
             f"A test metric on fewer than {MIN_TEST_ROWS} rows is not reliable.",
+        )
+    # R² compares the test rows with their mean, so one test row gives no number.
+    # A table of three rows finished with a test R² of "nan" (Windows, 2026-12-24).
+    if problem_type == "regression" and 0 < n and test_rows < 2:
+        report.add(
+            "one_test_row",
+            "block",
+            f"A test size of {test_size:.2f} gives {test_rows} test row of {n} rows. "
+            "R² needs 2 or more test rows. Add rows to the file, or increase Test Size.",
         )
     train_rows = n - test_rows
     if features and train_rows > 0 and len(features) > train_rows:

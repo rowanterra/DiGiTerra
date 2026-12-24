@@ -311,7 +311,13 @@ def commit_output_staging(run_id: str | None = None) -> int:
         # A move that fails puts the earlier files back, and the name of the earlier run with them.
         earlier_run_id = read_run_id(session_dir)
         if run_id:
-            write_run_id(session_dir, run_id)
+            try:
+                write_run_id(session_dir, run_id)
+            except PermissionError as failed:
+                # Another program has the file of the run name open. The run moved no file yet,
+                # so the earlier results stay as they are (Windows, 2026-12-24).
+                shutil.rmtree(staging, ignore_errors=True)
+                raise OutputFileHeld(held_file_message(RUN_ID_FILE)) from failed
         written = []
         # The earlier copy of each file waits in this folder until every file is moved.
         # A move that fails puts the earlier copies back, so the folder has the whole

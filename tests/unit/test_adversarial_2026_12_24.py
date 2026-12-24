@@ -1,0 +1,134 @@
+"""Findings of the adversarial tests of 2026-12-24 on Ubuntu and Windows.
+
+A second upload during a run put the feature ranges of the second file in the record of
+the run on the first file. A JSON body that was a list or a number, and a download name
+with a null byte, answered 500. A locked run name file ended a run with "[Errno 13]",
+and a table of three rows finished with a test R² of "nan".
+"""
+
+import uuid
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from app import app
+from core import jobs
+from python_scripts import config
+from python_scripts.preprocessing.guardrails import run_guardrails
+from tests.unit.test_held_files import _staged_session
+from tests.unit.test_run_control import _csv
+
+
+@pytest.fixture
+def session():
+    app.config["TESTING"] = True
+    sid = uuid.uuid4().hex
+    with app.test_client() as c:
+        c.set_cookie("digiterra_session", sid)
+        yield c, sid
+    jobs.release(sid)
+
+
+def test_an_upload_during_a_run_is_refused_and_the_table_of_the_run_stays(session):
+    client, sid = session
+    assert client.post("/upload", data={"file": (_csv(), "one.csv")}).status_code == 200
+    jobs.acquire(sid, "run-in-flight")
+    answer = client.post("/upload", data={"file": (_csv(), "two.csv")})
+    assert answer.status_code == 409
+    assert answer.get_json()["error"] == jobs.RUN_IN_PROGRESS_MESSAGE
+    assert client.get("/column-types").status_code == 200
+    jobs.release(sid, "run-in-flight")
+    assert client.post("/upload", data={"file": (_csv(), "two.csv")}).status_code == 200
+
+
+@pytest.mark.parametrize("route", ["/join/apply", "/past-values"])
+def test_a_request_that_replaces_the_table_is_refused_during_a_run(session, route):
+    client, sid = session
+    assert client.post("/upload", data={"file": (_csv(), "one.csv")}).status_code == 200
+    jobs.acquire(sid, "run-in-flight")
+    if route == "/join/apply":
+        answer = client.post(route, data={"file": (_csv(), "two.csv")})
+    else:
+        answer = client.post(route, json={"remove": True})
+    assert answer.status_code == 409, answer.get_json()
+    assert answer.get_json()["error"] == jobs.RUN_IN_PROGRESS_MESSAGE
+
+
+def test_the_refusal_ends_with_the_run():
+    sid = uuid.uuid4().hex
+    assert jobs.table_change_refusal(sid) is None
+    jobs.acquire(sid, "a")
+    assert jobs.table_change_refusal(sid) == jobs.RUN_IN_PROGRESS_MESSAGE
+    jobs.release(sid, "a")
+    assert jobs.table_change_refusal(sid) is None
+
+
+@pytest.mark.parametrize("body", ["[1, 2]", '"text"', "5", "true", "NaN", "null", "[" * 100_000 + "]" * 100_000])
+@pytest.mark.parametrize("route", ["/what-if", "/past-values", "/sample-map", "/process", "/stop-run"])
+def test_a_json_body_that_is_not_an_object_gets_400_and_a_sentence(session, route, body):
+    client, _ = session
+    answer = client.post(route, data=body, content_type="application/json")
+    assert answer.status_code == 400, (route, body[:20], answer.status_code)
+    assert "JSON object" in answer.get_json()["error"]
+
+
+def test_a_request_with_no_body_and_a_request_with_an_object_reach_the_route(session):
+    client, _ = session
+    assert client.post("/stop-run", content_type="application/json").status_code == 200
+    assert client.post("/stop-run", json={}).status_code == 200
+
+
+@pytest.mark.parametrize("name", ["manifest.json%00", "a" * 4000, "..%2f..%2fetc%2fpasswd"])
+def test_a_download_name_that_the_file_system_refuses_gets_404(session, name):
+    client, _ = session
+    answer = client.get("/download/" + name)
+    assert answer.status_code == 404
+    assert answer.get_json()["error"] == "File not found."
+
+
+def test_a_locked_run_name_file_gives_the_plain_message_and_the_earlier_files(tmp_path, monkeypatch):
+    token, folder = _staged_session(tmp_path, monkeypatch)
+    try:
+        real = config.write_run_id
+
+        def write(session_dir, run_id):
+            if run_id == "second-run":
+                raise PermissionError(13, "Permission denied", str(Path(session_dir) / config.RUN_ID_FILE))
+            return real(session_dir, run_id)
+
+        monkeypatch.setattr(config, "write_run_id", write)
+        with pytest.raises(config.OutputFileHeld) as refused:
+            config.commit_output_staging("second-run")
+        assert str(refused.value) == config.held_file_message(config.RUN_ID_FILE)
+        assert "Errno" not in str(refused.value)
+        assert (folder / "scores.xlsx").read_text() == "first"
+        assert config.read_run_id(folder) == "first-run"
+        assert not [path for path in folder.iterdir() if path.name.startswith(config.STAGING_PREFIX)]
+    finally:
+        config.reset_session_scope(token)
+
+
+@pytest.mark.parametrize("rows, blocked", [(3, True), (5, True), (6, False), (40, False)])
+def test_a_regression_run_with_one_test_row_is_blocked(rows, blocked):
+    rng = np.random.default_rng(0)
+    frame = pd.DataFrame({"x": rng.normal(size=rows), "y": rng.normal(size=rows)})
+    report = run_guardrails(frame, ["x"], ["y"], "regression", test_size=0.2)
+    assert ("one_test_row" in {f.code for f in report.blocking}) == blocked
+
+
+def test_a_class_run_with_one_test_row_is_not_blocked_by_the_r2_rule():
+    frame = pd.DataFrame({"x": [1.0, 2.0, 3.0], "y": ["a", "b", "a"]})
+    report = run_guardrails(frame, ["x"], ["y"], "classification", test_size=0.2)
+    assert "one_test_row" not in {f.code for f in report.findings}
+
+
+def test_a_three_row_table_does_not_finish_with_a_nan_score(session):
+    from tests.unit.test_features_2026_12_19 import _run
+
+    client, _ = session
+    frame = pd.DataFrame({"a": [1.0, 3.0, 2.0], "b": [2.0, 1.0, 5.0], "c": [3.0, 4.0, 1.0], "y": [1.5, 2.5, 3.5]})
+    result = _run(client, frame, [0, 1, 2], [3], "Linear", expect_error=True)
+    assert "gives 1 test row of 3 rows" in result["error"], result
+    assert "valscore" not in result
