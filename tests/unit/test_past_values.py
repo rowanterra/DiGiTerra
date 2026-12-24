@@ -615,3 +615,126 @@ def test_a_time_step_with_a_unit_is_read(client):
     assert _upload(client, frame).status_code == 200
     r = client.post("/past-values", json={**PAST, "timeStep": "1D"})
     assert r.status_code == 400 and "holds numbers" in r.get_json()["error"]
+
+
+DAY_FIRST = {
+    "31/01/2024": "%d/%m/%Y",
+    "31.01.2024": "%d.%m.%Y",
+    "31/01/24": "%d/%m/%y",
+    "31-01-2024 06:00": "%d-%m-%Y 06:00",
+}
+
+
+@pytest.mark.parametrize("shown", list(DAY_FIRST))
+def test_dates_with_the_day_first_are_read_in_one_order(shown):
+    # Ubuntu tests of 2e1f31b. Each cell was read alone, so 13/01 was 13 January and
+    # 12/01 was 1 December: 205 of 359 past values were right and 22 came from a later day.
+    days = pd.date_range("2024-01-01", periods=360, freq="D")
+    y = np.cumsum(np.random.default_rng(0).normal(size=360))
+    table = pd.DataFrame({"date": days.strftime(DAY_FIRST[shown]), "y": y})
+    out, summary = add_past_values(table, PastValuesSpec("date", ["y"], [1]))
+    got = out.iloc[:, -1].to_numpy()
+    assert np.isnan(got[0]) and np.array_equal(got[1:], y[:-1])
+    assert summary["step_text"] == "1 d" and summary["gaps"] == 0
+    assert "can be read with the day first" not in summary["note"]
+    keys, kind = time_keys(table["date"], "date")
+    assert kind == "datetime" and (np.diff(keys) == 86400).all()
+
+
+def test_dates_that_do_not_settle_the_order_are_read_one_way_and_the_note_says_so():
+    from python_scripts.preprocessing.dates import read_dates
+
+    # The first of each month, written 01/02/2024. Nothing shows which number is the day.
+    months = pd.Series(["01/01/2024", "01/02/2024", "01/03/2024", "01/04/2024"])
+    read, note = read_dates(months, "date")
+    assert list(read.dt.strftime("%Y-%m-%d")) == ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"]
+    assert "'01/01/2024', can be read with the day first or with the month first" in note
+    assert "read them as month, day, year" in note
+    _out, summary = add_past_values(
+        pd.DataFrame({"date": months, "y": [1.0, 2, 3, 4]}), PastValuesSpec("date", ["y"], [1])
+    )
+    assert "read them as month, day, year" in summary["note"]
+    # A dot is the day-first way of writing, and the note still states the reading.
+    read, note = read_dates(pd.Series(["01.02.2024", "01.03.2024"]), "date")
+    assert list(read.dt.strftime("%Y-%m-%d")) == ["2024-02-01", "2024-03-01"] and "day, month, year" in note
+    # Year-first dates need no note, and a month-first column is read month first.
+    assert read_dates(pd.Series(["2024-02-01", "2024-03-01T06:00:00Z"]), "date")[1] == ""
+    read, note = read_dates(pd.Series(["01/31/2024", "02/01/2024"]), "date")
+    assert list(read.dt.strftime("%Y-%m-%d")) == ["2024-01-31", "2024-02-01"] and note == ""
+    # A year-first cell beside day-first cells keeps its one reading.
+    read, _ = read_dates(pd.Series(["30/01/2024", "31/01/2024", "2024-02-01"]), "date")
+    assert list(read.dt.strftime("%Y-%m-%d")) == ["2024-01-30", "2024-01-31", "2024-02-01"]
+    with pytest.raises(ValueError) as stop:
+        read_dates(pd.Series(["31/01/2024", "01/31/2024"]), "date")
+    assert "the day first, such as '31/01/2024', and dates with the month first, such as '01/31/2024'" in str(
+        stop.value
+    )
+
+
+def test_the_time_split_reads_day_first_dates_in_one_order():
+    from python_scripts.preprocessing.splitting import SplitPlan, split_indices
+
+    days = pd.date_range("2024-01-01", periods=360, freq="D")
+    for fmt in ("%d/%m/%Y", "%d/%m/%y", "%d.%m.%Y"):
+        table = pd.DataFrame({"date": days.strftime(fmt), "v": 1.0}).sample(frac=1.0, random_state=1)
+        plan = SplitPlan(method="time", column="date")
+        train, test = split_indices(table, 0.2, 0, plan=plan)
+        assert sorted(test) == list(range(288, 360)) and sorted(train) == list(range(288))
+        assert "can be read" not in plan.note
+    table = pd.DataFrame({"date": ["01/02/2024", "01/03/2024", "01/04/2024", "01/05/2024", "01/06/2024"], "v": 1.0})
+    plan = SplitPlan(method="time", column="date")
+    split_indices(table, 0.2, 0, plan=plan)
+    assert "read them as month, day, year" in plan.note
+
+
+def test_the_next_row_of_a_prediction_follows_a_day_first_file():
+    days = pd.date_range("2024-01-01", periods=40, freq="D")
+    table = pd.DataFrame({"date": days.strftime("%d/%m/%Y"), "y": np.arange(40.0)})
+    _out, summary = add_past_values(table, PastValuesSpec("date", ["y"], [1]))
+    config = {"spec": summary["spec"], "new_columns": summary["new_columns"]}
+    out, note = prepare_prediction_table(table.tail(12), config, ["y [1 d before]"])
+    assert "1 row was added" in note
+    assert out["date"].iloc[-1] == "2024-02-10T00:00:00" and out["y [1 d before]"].iloc[-1] == 39.0
+
+
+def test_dates_written_as_one_number_are_dates():
+    # Ubuntu tests. 20240131 was a number, so the step from 31 January to 1 February was 70.
+    days = pd.date_range("2024-01-01", periods=90, freq="D")
+    table = pd.DataFrame({"date": days.strftime("%Y%m%d").astype(int), "y": np.arange(90.0)})
+    out, summary = add_past_values(table, PastValuesSpec("date", ["y"], [1]))
+    assert summary["step_text"] == "1 d" and summary["gaps"] == 0 and summary["rows_incomplete"] == 1
+    assert np.array_equal(out.iloc[1:, -1].to_numpy(), np.arange(89.0))
+    config = {"spec": summary["spec"], "new_columns": summary["new_columns"]}
+    more, note = prepare_prediction_table(table.tail(10), config, ["y [1 d before]"])
+    assert "1 row was added" in note and more["date"].iloc[-1] == 20240331
+    # A count of days or a year is still a number.
+    keys, kind = time_keys(pd.Series([1, 2, 3, 5]), "t")
+    assert kind == "number"
+    keys, kind = time_keys(pd.Series([2019, 2020, 2021]), "t")
+    assert kind == "number"
+
+
+def test_past_value_settings_that_cannot_be_read_give_a_message(client):
+    # Ubuntu tests: a model file whose record states nonsense for the past values gave a 500.
+    import routes.past_values as route
+
+    frame = _series(n=120)
+    assert _upload(client, frame).status_code == 200
+    columns = client.post("/past-values", json=PAST).get_json()["columns"]
+    _train(client, columns, PAST_FEATURES, "y", splitMethod="time", splitColumn="date")
+    cookie = client.get_cookie("digiterra_session").value
+    for nonsense in (
+        {"spec": "x", "new_columns": 5},
+        {"spec": {"time_column": 3}},
+        ["a"],
+        {"new_columns": ["y [1 d before]"]},
+    ):
+        with app.test_request_context(headers={"Cookie": "digiterra_session=" + cookie}):
+            route.get_session_storage()["inference_config"]["past_values"] = nonsense
+        r = client.post(
+            "/predict",
+            data={"predictFile": (io.BytesIO(frame.to_csv(index=False).encode()), "new.csv")},
+            content_type="multipart/form-data",
+        )
+        assert r.status_code == 400, (nonsense, r.get_json())
+        assert "past-value" in r.get_json()["error"] or "past values" in r.get_json()["error"], r.get_json()

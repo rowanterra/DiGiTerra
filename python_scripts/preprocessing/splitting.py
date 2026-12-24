@@ -102,7 +102,13 @@ def _order_keys(values: pd.Series, column: str) -> np.ndarray:
     with warnings.catch_warnings():
         # Mixed formats are parsed one element at a time; the format warning is not useful here.
         warnings.simplefilter("ignore", UserWarning)
-        as_time = pd.to_datetime(values, errors="coerce")
+        if pd.api.types.is_object_dtype(values) or pd.api.types.is_string_dtype(values):
+            # One order of day and month for the whole column (dates.read_dates).
+            from python_scripts.preprocessing.dates import read_dates
+
+            as_time = read_dates(values, column)[0].dt.tz_convert(None)
+        else:
+            as_time = pd.to_datetime(values, errors="coerce")
     if not (as_time.isna() & present).any():
         return as_time.to_numpy()
     as_num = pd.to_numeric(values, errors="coerce")
@@ -222,9 +228,15 @@ def _split_indices(ddf, test_size, seed, strat=None, plan=None, source=None, fea
                     f"forecasts {plan.gap_text or 'more than one step'} ahead and the first test forecast "
                     "was made before these rows were measured."
                 )
+        date_note = ""
+        if pd.api.types.is_object_dtype(values) or pd.api.types.is_string_dtype(values):
+            from python_scripts.preprocessing.dates import read_dates
+
+            if pd.to_numeric(values, errors="coerce").isna().any():
+                date_note = read_dates(values, column)[1]
         plan.note = (
             f"Time-ordered holdout on column '{column}': the latest {pct}% of rows "
-            f"({n_test} of {n}) are the test set.{strat_note}{feature_note}{gap_note}"
+            f"({n_test} of {n}) are the test set.{strat_note}{feature_note}{gap_note}{date_note}"
         )
         return index[train_pos], index[test_pos]
 

@@ -228,6 +228,15 @@ def _run_predict(
             data, past_values_note = prepare_prediction_table(data, past_cfg, list(store["feature_order"]))
         except ValueError as e:
             return ({"error": str(e)}, 400)
+        except (KeyError, TypeError, AttributeError):
+            # The record of a model file from another copy can state settings that are not past-value settings.
+            return (
+                {
+                    "error": "The past-value settings in the record of this model cannot be read, so DiGiTerra "
+                    "cannot make the past-value columns. Train the model again, or ask the sender for a new file."
+                },
+                400,
+            )
     df = prepare_new_rows(store, data, normalize_preprocess_mode_fn, file_columns)
     if len(df) == 0:
         return (

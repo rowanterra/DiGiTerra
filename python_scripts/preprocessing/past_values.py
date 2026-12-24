@@ -27,12 +27,13 @@ from __future__ import annotations
 
 import math
 import re
-import warnings
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 
 import numpy as np
 import pandas as pd
+
+from python_scripts.preprocessing.dates import compact_dates, read_dates
 
 STORE_KEY = "past_values"
 MAX_STEPS = 10_000
@@ -139,6 +140,10 @@ def time_keys(values: pd.Series, column: str) -> tuple[np.ndarray, str]:
         )
     if pd.api.types.is_bool_dtype(values):
         raise ValueError(f"The time column '{column}' has true and false values, which are not times.")
+    compact = None if pd.api.types.is_datetime64_any_dtype(values) else compact_dates(values)
+    if compact is not None:
+        # 20240131 is a date. As a number the step from 31 January to 1 February would be 70.
+        return compact.astype("datetime64[ns, UTC]").astype("int64").to_numpy() / 1e9, "datetime"
     if pd.api.types.is_numeric_dtype(values):
         keys = values.to_numpy(dtype=float)
         if not np.isfinite(keys).all():
@@ -148,17 +153,8 @@ def time_keys(values: pd.Series, column: str) -> tuple[np.ndarray, str]:
         as_number = pd.to_numeric(values, errors="coerce")
         if as_number.notna().all():
             return as_number.to_numpy(dtype=float), "number"
-    as_time = pd.Series(pd.NaT, index=values.index)
-    # A column can contain more than one date format. The second attempt reads each cell alone.
-    for options in ({}, {"format": "mixed"}):
-        try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", UserWarning)
-                as_time = pd.to_datetime(values, errors="coerce", utc=True, **options)
-        except (TypeError, ValueError):
-            continue
-        if not as_time.isna().any():
-            break
+    # The cells of the column settle together which number of 03/04/2024 is the day.
+    as_time, _note = read_dates(values, column)
     if as_time.isna().any():
         sample = values[as_time.isna()].iloc[0]
         raise ValueError(
@@ -239,6 +235,15 @@ def parse_time_step(value) -> tuple[float | None, bool]:
         f"The time between readings '{text[:40]}' was not understood. Enter a number, or a number with "
         "s, min, h or d, such as 15 min or 1 d. Leave the field empty to use the most common time between readings."
     )
+
+
+def date_order_note(values: pd.Series, column: str) -> str:
+    """The note of read_dates for a column of date text, or "" for numbers and settled dates."""
+    if pd.api.types.is_numeric_dtype(values) or pd.api.types.is_datetime64_any_dtype(values):
+        return ""
+    if pd.to_numeric(values, errors="coerce").notna().all():
+        return ""
+    return read_dates(values, column)[1]
 
 
 def _site_labels(df: pd.DataFrame, spec: PastValuesSpec) -> np.ndarray:
@@ -343,6 +348,7 @@ def add_past_values(df: pd.DataFrame, spec: PastValuesSpec) -> tuple[pd.DataFram
         if name not in df.columns:
             raise ValueError(f"The table has no column '{name}'.")
     zone_note = check_time_zones(df[spec.time_column], spec.time_column)
+    zone_note += date_order_note(df[spec.time_column], spec.time_column)
     keys, kind = time_keys(df[spec.time_column], spec.time_column)
     if spec.time_kind and spec.time_kind != kind:
         was = "dates" if spec.time_kind == "datetime" else "numbers"
@@ -488,20 +494,26 @@ def add_next_rows(df: pd.DataFrame, spec: PastValuesSpec) -> tuple[pd.DataFrame,
         row = {c: np.nan for c in df.columns}
         last_time = df[spec.time_column].iloc[last_position]
         if kind == "datetime":
-            stamp = pd.to_datetime(last_time, utc=True) + pd.to_timedelta(spec.horizon * spec.step, unit="s")
+            stamp = pd.Timestamp(float(keys[last_position]), unit="s", tz="UTC") + pd.to_timedelta(
+                spec.horizon * spec.step, unit="s"
+            )
             original = df[spec.time_column]
-            if pd.api.types.is_datetime64_any_dtype(original):
+            if compact_dates(original) is not None and stamp == stamp.normalize():
+                # A column written as 20240131 gets its new date in the same form.
+                row[spec.time_column] = int(stamp.strftime("%Y%m%d"))
+            elif pd.api.types.is_datetime64_any_dtype(original):
                 row[spec.time_column] = stamp if original.dt.tz is not None else stamp.tz_localize(None)
             else:
-                written = pd.to_datetime(str(last_time))
-                row[spec.time_column] = (stamp if written.tzinfo is not None else stamp.tz_localize(None)).isoformat()
+                # The new time is written year first, which has one reading beside any other date.
+                has_zone = time_zones(pd.Series([str(last_time)])) not in ([], ["none"])
+                row[spec.time_column] = (stamp if has_zone else stamp.tz_localize(None)).isoformat()
         else:
             row[spec.time_column] = float(keys[last_position]) + spec.horizon * spec.step
         if spec.site_column:
             row[spec.site_column] = df[spec.site_column].iloc[last_position]
         rows.append(row)
     extra = pd.DataFrame(rows, columns=df.columns)
-    if kind == "number" and pd.api.types.is_integer_dtype(df[spec.time_column]):
+    if pd.api.types.is_integer_dtype(df[spec.time_column]) and pd.api.types.is_numeric_dtype(extra[spec.time_column]):
         if (extra[spec.time_column] == extra[spec.time_column].round()).all():
             extra[spec.time_column] = extra[spec.time_column].astype(df[spec.time_column].dtype)
     out = pd.concat([df, extra], axis=0, ignore_index=True)

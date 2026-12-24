@@ -49,6 +49,9 @@ Tests
 
 ### Fixed
 
+- Dates with the day first, such as 31/01/2024, 31.01.2024 and 31/01/24, are read in one order of day and month for the whole column, in Forecast from past values and in the time-ordered split. Before, each cell was read alone, so a past value could come from another day and the split could stop. A column with both orders stops with a message. When no date settles the order, the note of the page and of the split states the order that was used.
+- A time column of dates written as one number, such as 20240131, is read as dates in Forecast from past values.
+- A prediction with a model whose record has unreadable past-value settings gives a message.
 - Data Exploration states which file is open in another program when the Sample Map, the Evaluate button, or the pairplot cannot replace a file of an earlier result. On Windows the response was HTTP 500 with "[Errno 13] Permission denied" in the log while a spreadsheet program had `sample_map_pca_weights.csv` open.
 - The Sample Map leaves out a column without a number and names the column. One such column gave the message "The map needs 2 or more numeric columns" for a file with three numeric columns. The message for too few map columns names the columns with one value.
 - Join a Second File: a whole number of any size has one comparison rule, so 1000000000000000 equals 1000000000000000.0. The check states when a matching column has text with zeros in front, such as 007, which does not equal the number 7. Joined Table CSV writes a matching column of whole numbers without a decimal point. When another program has joined_table.csv open, the table goes to the next file name, or the page gives the reason for no file. The prediction message for a missing feature column names the join that added the column.
