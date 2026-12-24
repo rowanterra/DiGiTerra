@@ -262,7 +262,7 @@ CLUSTER_MODELS: frozenset = frozenset(name for name, (_, pt) in MODEL_REGISTRY.i
 # The names above are the base install. A model of the boosting add-on
 # (requirements-boost.txt) is added when its library is present, so an installation
 # without the add-on has the same registry as before the add-on existed.
-BASE_MODELS: frozenset = frozenset(MODEL_REGISTRY)
+BASE_MODELS: frozenset = frozenset(MODEL_REGISTRY) - NN_MODELS
 _ADDON_TRAINERS = {
     "LightGBM": train_lightgbm_regressor,
     "CatBoost": train_catboost_regressor,
@@ -271,7 +271,7 @@ _ADDON_TRAINERS = {
 }
 for _name, (_label, _task, _library) in installed_addon_models().items():
     MODEL_REGISTRY[_name] = (_ADDON_TRAINERS[_name], _task)
-ADDON_MODELS_INSTALLED: frozenset = frozenset(MODEL_REGISTRY) - BASE_MODELS
+ADDON_MODELS_INSTALLED: frozenset = frozenset(MODEL_REGISTRY) - BASE_MODELS - NN_MODELS
 
 
 def _hidden_layer_sizes_tuple(h: dict[str, Any]) -> str:

@@ -32,7 +32,7 @@ Install record of 2026-12-23 on Linux x86_64, where both packages were installed
 
 LightGBM on macOS loads `libomp.dylib` from Homebrew (`brew install libomp`). LightGBM on Windows loads `VCOMP140.DLL` from the Microsoft Visual C++ Redistributable. The catboost package is about 100 MB on Linux and Windows and installs plotly, graphviz, matplotlib, pandas, and six. LightGBM 4.7.0 has the open advisory GHSA-fhjh-xqqj-cjf5, which concerns a model file read by LightGBM. DiGiTerra does not read a model file with LightGBM (`docs/SECURITY_REVIEW.md`).
 
-`pip-audit` in CI and `scripts/check_requirements.py` read `requirements.txt` only. The CI job `boosting-addon` installs the add-on on Ubuntu, macOS, and Windows and runs `tests/unit/test_addon_boosting.py`.
+`pip-audit` in CI and `scripts/check_requirements.py` read `requirements.txt` only. The CI job `boosting-addon` installs the add-on on Ubuntu, macOS, and Windows with Python 3.11, 3.12, and 3.13 and runs `tests/unit/test_addon_boosting.py`.
 
 ## Install check
 
