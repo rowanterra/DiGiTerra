@@ -6852,7 +6852,9 @@ body.dark-mode .shared-model .shared-model-block { background: #452525; color: #
 .join-card .selectcolumns { margin: 8px 0; }
 .join-label { margin: 10px 0 4px; font-weight: 600; color: var(--app-ink); }
 .join-pair { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
-.join-pair select { flex: 1 1 120px; min-width: 0; max-width: 100%; }
+/* A long column name in a select does not widen the card past the window. */
+.exploration-panel > .join-card { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.join-pair select { flex: 1 1 120px; width: 0; min-width: 0; max-width: 100%; }
 .join-equals { color: var(--app-muted); }
 .join-add, .join-remove { background: none; border: 0; padding: 0; color: var(--app-plum); text-decoration: underline; cursor: pointer; font-size: 0.93em; }
 .join-add:focus-visible, .join-remove:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }

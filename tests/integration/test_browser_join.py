@@ -124,3 +124,70 @@ def test_a_second_file_with_no_matching_column_leaves_the_join_off(browser, base
         assert session.errors == []
     finally:
         session.close()
+
+
+OVERFLOW = """() => {
+    const width = document.documentElement.clientWidth;
+    const out = [];
+    for (const e of document.querySelectorAll('#joinCard *')) {
+        if (!e.offsetParent) continue;
+        const r = e.getBoundingClientRect();
+        const name = e.id || e.className || e.tagName;
+        if (r.width > 0 && r.right > width + 2) out.push(name + ' ' + Math.round(r.right));
+    }
+    return { sideways: document.documentElement.scrollWidth > width + 2, out: [...new Set(out)].slice(0, 40) };
+}"""
+
+
+def test_the_join_card_fits_a_narrow_window_and_lists_no_empty_note(browser, base_url, tmp_path):  # noqa: F811
+    long_name = "x" * 150 + " ünïcödé (mg/L)"
+    first = tmp_path / "first.csv"
+    rows = "\n".join(f"{i},{i * 1.5},{i * 2}" for i in range(1, 41))
+    first.write_text(f"id,{long_name},y\n{rows}\n", encoding="utf-8")
+    second = tmp_path / "second.csv"
+    second.write_text(
+        "id,added_" + "y" * 120 + "\n" + "\n".join(f"{i},1" for i in range(2, 41)) + "\n", encoding="utf-8"
+    )
+    session = Session(browser, base_url, intercept=False)
+    try:
+        page = session.page
+        page.evaluate("() => { const b = document.getElementById('startModelingButton'); if (b) b.click(); }")
+        page.set_input_files("#file", str(first))
+        with page.expect_response(lambda r: r.url.endswith("/upload")):
+            page.evaluate("() => document.getElementById('uploadForm').requestSubmit()")
+        page.wait_for_timeout(500)
+        page.click("#joinDetails > summary")
+        with page.expect_response(lambda r: r.url.endswith("/join/check")):
+            page.set_input_files("#joinFile", str(second))
+        page.wait_for_selector(".join-check-table")
+        page.click(".join-match-details > summary")
+        # One row of the first file has no match, so the region has one sentence.
+        notes = page.evaluate("() => [...document.querySelectorAll('.join-match-details li')].map(e => e.textContent)")
+        assert len(notes) == 1 and "1 row of the first file has no match" in notes[0], notes
+        markers = page.evaluate(
+            "() => [...document.querySelectorAll('.join-match-details *')]"
+            ".filter(e => getComputedStyle(e).display === 'list-item')"
+            ".map(e => e.tagName + ':' + e.textContent.trim().length)"
+        )
+        assert markers == [f"LI:{len(notes[0])}"], markers
+        if os.environ.get("DIGITERRA_SHOT_DIR"):
+            page.locator("#joinCheck").screenshot(path=os.path.join(os.environ["DIGITERRA_SHOT_DIR"], "join_notes.png"))
+        # The matching column of the first file is the long name.
+        page.select_option(".join-column-first", long_name)
+        page.wait_for_timeout(500)
+        for width in (1280, 760, 420):
+            page.set_viewport_size({"width": width, "height": 860})
+            page.wait_for_timeout(300)
+            found = page.evaluate(OVERFLOW)
+            assert not found["sideways"] and not found["out"], (width, found)
+        # The sentence of the join and the download button also fit the narrow window.
+        with page.expect_response(lambda r: r.url.endswith("/join/apply")) as applied:
+            page.click("#joinApply")
+        assert applied.value.status == 200
+        page.wait_for_timeout(500)
+        found = page.evaluate(OVERFLOW)
+        assert not found["sideways"] and not found["out"], found
+        if os.environ.get("DIGITERRA_SHOT_DIR"):
+            page.locator("#joinCard").screenshot(path=os.path.join(os.environ["DIGITERRA_SHOT_DIR"], "join_420.png"))
+    finally:
+        session.close()

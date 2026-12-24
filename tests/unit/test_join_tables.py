@@ -690,3 +690,38 @@ def test_the_prediction_message_names_the_join_for_a_missing_joined_column():
     assert "The column elev came from the join with sites.csv" in hint and "Joined Table CSV" in hint
     assert "The columns elev, pH (file 2) came" in _joined_columns_hint(store, ["elev", "pH (file 2)"])
     assert _joined_columns_hint(store, ["x"]) == "" and _joined_columns_hint({}, ["elev"]) == ""
+
+
+def test_joins_sent_at_once_in_one_session_all_add_their_columns():
+    import threading
+
+    app.config["TESTING"] = True
+    session = uuid.uuid4().hex
+    first = pd.DataFrame({"id": range(200), "x": np.arange(200.0)})
+    with app.test_client() as c:
+        c.set_cookie("digiterra_session", session)
+        _upload(c, first, name="first.csv")
+    count = 8
+    statuses = [None] * count
+    start = threading.Barrier(count)
+
+    def send(n):
+        with app.test_client() as c:
+            c.set_cookie("digiterra_session", session)
+            second = pd.DataFrame({"id": range(200), f"w{n}": np.arange(200.0) + n})
+            start.wait()
+            r = _post(c, "/join/apply", second, name=f"s{n}.csv", firstColumns=["id"], secondColumns=["id"])
+            statuses[n] = r.status_code
+
+    threads = [threading.Thread(target=send, args=(n,)) for n in range(count)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert statuses == [200] * count
+    store = get_session_storage(session)
+    assert sorted(store["data"].columns) == sorted(["id", "x", *(f"w{n}" for n in range(count))])
+    assert len(store["data_fingerprint"]["joins"]) == count
+    assert store["data_fingerprint"]["columns"] == count + 2
+    for n in range(count):
+        assert store["data"][f"w{n}"].tolist() == (np.arange(200.0) + n).tolist()

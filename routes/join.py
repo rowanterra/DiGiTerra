@@ -10,6 +10,7 @@ import datetime as _dt
 import json
 import logging
 import os
+import threading
 import uuid
 
 import numpy as np
@@ -316,11 +317,32 @@ def _short(name: str, limit: int) -> str:
     return name[:limit] + ("..." if len(name) > limit - 1 else "")
 
 
+# One join of a session at a time. A join reads the table, joins and stores the table, so two
+# joins at once would both start from the same table, and the later one would remove the
+# columns of the earlier one while the record listed both.
+_JOIN_LOCKS: dict[str, threading.Lock] = {}
+_JOIN_LOCKS_GUARD = threading.Lock()
+JOIN_LOCKS_KEPT = 512
+
+
+def _session_join_lock(session_id) -> threading.Lock:
+    with _JOIN_LOCKS_GUARD:
+        if len(_JOIN_LOCKS) > JOIN_LOCKS_KEPT:
+            for key in [k for k, lock in _JOIN_LOCKS.items() if not lock.locked()]:
+                del _JOIN_LOCKS[key]
+        return _JOIN_LOCKS.setdefault(str(session_id), threading.Lock())
+
+
 @bp.route("/join/apply", methods=["POST"])
 def join_apply():
     """Join the table of the session with the second file. The joined table replaces the table."""
-    store = get_session_storage()
     session_id = get_session_id()
+    with _session_join_lock(session_id):
+        return _join_apply(session_id)
+
+
+def _join_apply(session_id):
+    store = get_session_storage()
     refusal = jobs.table_change_refusal(session_id)
     if refusal:
         return jsonify({"error": refusal}), HTTP_CONFLICT

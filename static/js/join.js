@@ -146,7 +146,7 @@ function joinRenderCheck() {
     table.appendChild(body);
     box.appendChild(table);
     // The first sentence repeats the second row of the table.
-    const notes = (check.messages || []).slice(1);
+    const notes = (check.messages || []).slice(1).filter((text) => String(text || '').trim());
     const renamed = Object.entries(check.renamed_columns || {});
     if (renamed.length) {
         const shown = renamed.slice(0, 5).map(([from, to]) => `${from} is added as ${to}`).join(', ');
