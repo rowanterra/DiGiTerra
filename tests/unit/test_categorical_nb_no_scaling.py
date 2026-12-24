@@ -95,3 +95,18 @@ def test_a_new_row_with_a_code_above_the_training_file_gets_a_message_and_not_an
     assert above.status_code == 400, above.get_json()
     assert "category code above the largest code of the training file" in above.get_json()["error"]
     assert "out of bounds" not in above.get_json()["error"]
+
+
+def test_the_table_of_defaults_shows_the_empty_form_and_the_result_shows_the_fitted_value(client):
+    """The number of categories comes from the file of a run, so the table of defaults has no number.
+
+    The table builds the estimator on a frame of eight rows. With the value of that frame
+    the table showed 9, a number of no run.
+    """
+    from python_scripts.estimator_params import built_estimator
+
+    assert built_estimator("CategoricalNB_classifier").min_categories is None
+    rows = {p["name"]: p for p in client.get("/model-defaults/CategoricalNB_classifier").get_json()["params"]}
+    assert rows["min_categories"]["default"] is None
+    result, store = _run(pd.read_csv(WINE), scaler="none")
+    assert result["model_params"]["min_categories"] == store["model"].min_categories == 1681

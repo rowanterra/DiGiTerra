@@ -3,6 +3,7 @@ import logging
 from sklearn.multioutput import MultiOutputClassifier
 from sklearn.naive_bayes import CategoricalNB
 
+from python_scripts.estimator_params import capturing
 from python_scripts.preprocessing.run_classification_pipeline import run_classification
 
 logger = logging.getLogger(__name__)
@@ -69,6 +70,11 @@ def train_categorical_nb(
     if X_scaler_type != "none":
         effective_scaler = "minmax_clip"
         min_categories = max(2, int(min_categories or 0))
+    elif capturing():
+        # The table of defaults builds the estimator on a frame of eight rows, with no file
+        # of a run. The number of categories comes from the file, so the table shows the
+        # value of the empty form, and the results page shows the value of the fitted model.
+        pass
     else:
         # With no scaling the values are the category codes themselves. The model counts
         # the codes of the training rows, and a test row with a larger code raised
