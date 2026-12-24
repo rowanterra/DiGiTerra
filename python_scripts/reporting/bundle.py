@@ -27,6 +27,7 @@ import hmac
 import html
 import json
 import logging
+import math
 import os
 import platform
 import secrets
@@ -1165,7 +1166,82 @@ def recorded_estimator(manifest: dict) -> str | None:
     return name
 
 
+# The kinds of the parts of a run record. A part of another kind is the mark of an
+# edited record, and code that reads the record would stop at it.
+_RECORD_DICTS = (
+    "data",
+    "model",
+    "request",
+    "preprocessing",
+    "applicability",
+    "uncertainty",
+    "interval",
+    "metrics",
+    "cross_validation",
+    "baseline",
+    "score_ranges",
+    "data_checks",
+    "environment",
+    "artifact",
+    "share",
+    "members",
+    "sender",
+)
+_RECORD_LISTS = ("inputs", "outputs")
+
+
+def finite(value):
+    """`value` with None in place of each NaN and infinity, which JSON for a browser cannot state."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [finite(v) for v in value]
+    return value
+
+
+def record_problem(manifest) -> str | None:
+    """Why the run record of a file is not in the form that DiGiTerra writes, or None.
+
+    The check runs before the session takes the model, so a record that the page
+    code cannot read leaves the session as it was.
+    """
+    if not isinstance(manifest, dict):
+        return "The run record of the file is not a JSON object."
+    for names, kind, word in ((_RECORD_DICTS, dict, "an object"), (_RECORD_LISTS, list, "a list")):
+        for name in names:
+            if manifest.get(name) is not None and not isinstance(manifest[name], kind):
+                return f"The part {name} of the run record is not {word}."
+    for name in ("model", "artifact"):
+        if not isinstance(manifest.get(name), dict):
+            return f"The run record of the file has no part {name}."
+    for name in _RECORD_LISTS:
+        for row in manifest.get(name) or []:
+            if not isinstance(row, dict):
+                return f"A row of the part {name} of the run record is not an object."
+            for bound in ("min", "max"):
+                edge = row.get(bound)
+                if edge is not None and (isinstance(edge, bool) or not isinstance(edge, (int, float))):
+                    return f"The {bound} of {str(row.get('name'))[:60]!r} in the run record is not a number."
+    try:
+        render_model_card(manifest)
+        model_summary(manifest)
+        package_drift(manifest)
+    except RecursionError:
+        return "The run record of the file is nested too deeply."
+    except Exception as e:  # noqa: BLE001 - any stop of the code that reads the record is a refusal
+        logger.info("Run record refused: %s: %s", type(e).__name__, e)
+        return "A part of the run record of the file is not in the form that DiGiTerra writes."
+    return None
+
+
 def model_summary(manifest: dict, members: dict | None = None) -> dict:
+    """What a person who receives a model reads before the model is used. No NaN is in it."""
+    return finite(_model_summary(manifest, members))
+
+
+def _model_summary(manifest: dict, members: dict | None = None) -> dict:
     """What a person who receives a model reads before the model is used.
 
     Every value comes from the run record. The record of a bundle from another
@@ -1429,6 +1505,9 @@ def load_bundle(
                 "The bundle's run record (manifest.json) does not match its signature. The record was altered "
                 "after export. DiGiTerra refused the bundle before it read the artifact."
             )
+    problem = record_problem(manifest)
+    if problem:
+        raise BundleError(f"{problem} DiGiTerra did not load the model.")
     if other and member == MODEL_NAME:
         # No signature of this file can be checked here. The model is read and asked
         # for predictions in a separate process first, so a fault ends that process.
@@ -1464,7 +1543,8 @@ def load_bundle(
     if _result is not None:
         _result["origin"] = OTHER_INSTALLATION if other else THIS_INSTALLATION
         _result["sender"] = sender
-    return manifest, objects
+    # After the signature checks, which read the record as written.
+    return finite(manifest), objects
 
 
 # ---------------------------------------------------------------------------

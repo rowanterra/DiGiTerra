@@ -1393,3 +1393,132 @@ def test_reading_a_model_file_does_not_import_the_plotting_library(client, monke
     )
     out = subprocess.run([sys.executable, "-c", code], input=model_bytes, capture_output=True, timeout=120, check=False)
     assert out.stdout.decode().strip() == "[]", out.stdout.decode() + out.stderr.decode()[-500:]
+
+
+# --- tests on the Ubuntu computer, 2026-12-24 -------------------------------------------
+
+
+def _forest_with_many_outputs():
+    from sklearn.ensemble import RandomForestRegressor
+
+    X, y = _small_data()
+    model = RandomForestRegressor(n_estimators=3, random_state=0).fit(X, y)
+    model.n_outputs_ = 2**27
+    return model
+
+
+def test_a_forest_that_states_more_outputs_than_its_trees_is_refused():
+    """One prediction row of such a forest took more than 6 GB in the app."""
+    problem = artifact.structure_problem({"model": _forest_with_many_outputs()})
+    assert problem and "output count differs from the count of its ensemble" in problem
+
+
+def test_a_memory_error_in_the_trial_is_a_refusal(monkeypatch):
+    from sklearn.linear_model import LinearRegression
+
+    from python_scripts.reporting import trial
+
+    X, y = _small_data()
+    model_bytes = artifact.dumps({"model": LinearRegression().fit(X, y)})
+
+    def no_memory(self, rows):
+        raise MemoryError
+
+    monkeypatch.setattr(LinearRegression, "predict", no_memory)
+    result = trial.trial_prediction(model_bytes)
+    assert result["problem"] and "more memory than the computer has" in result["problem"]
+
+
+def test_a_model_file_whose_arrays_state_more_than_the_limit_is_not_read(monkeypatch):
+    """A file of 2.7 MB with one compressed array of 2.4 GB of zeros took the server to 5.1 GB."""
+    from sklearn.linear_model import LinearRegression
+
+    X, y = _small_data()
+    model_bytes = artifact.dumps({"model": LinearRegression().fit(X, y)})
+    assert artifact.unpacked_problem(model_bytes) is None
+    src = zipfile.ZipFile(io.BytesIO(model_bytes))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name in src.namelist():
+            z.writestr(name, src.read(name))
+        z.writestr("padding.npy", bytes(3 * 1024 * 1024))
+    monkeypatch.setattr(artifact, "MAX_UNPACKED_MB", 2)
+    assert len(out.getvalue()) < 100_000
+    with pytest.raises(artifact.ArtifactError, match="the limit is 2 MB"):
+        artifact.loads(out.getvalue())
+
+
+def test_cluster_centers_and_linear_coefficients_that_are_not_numbers_are_refused():
+    from sklearn.cluster import KMeans
+    from sklearn.linear_model import LinearRegression
+
+    X, y = _small_data()
+    nan_centers = KMeans(n_clusters=2, n_init=1, random_state=0).fit(X)
+    nan_centers.cluster_centers_ = nan_centers.cluster_centers_ * np.nan
+    no_centers = KMeans(n_clusters=2, n_init=1, random_state=0).fit(X)
+    no_centers.cluster_centers_ = no_centers.cluster_centers_[:0]
+    nan_line = LinearRegression().fit(X, y)
+    nan_line.coef_ = nan_line.coef_ * np.nan
+    assert "centers are not numbers" in artifact.structure_problem({"model": nan_centers})
+    assert "no centers" in artifact.structure_problem({"model": no_centers})
+    assert "coefficients are not numbers" in artifact.structure_problem({"model": nan_line})
+    assert artifact.structure_problem({"model": LinearRegression().fit(X, y)}) is None
+
+
+@pytest.mark.parametrize(
+    ("part", "value"),
+    [
+        ("model", None),
+        ("inputs", [{"name": "a", "kind": "number", "min": "x", "max": None}]),
+        ("metrics", 5),
+        ("request", "x"),
+        ("score_ranges", [1]),
+        ("data", 3),
+        ("preprocessing", 3),
+        ("interval", "x"),
+        ("applicability", 5),
+    ],
+)
+def test_a_file_with_a_wrong_kind_in_its_record_leaves_the_session_as_it_was(client, monkeypatch, part, value):
+    """Such a file answered 500, and the session then had its model and no result files of the run before."""
+    monkeypatch.setenv("DIGITERRA_TRIAL_PREDICTION", "0")
+    data, _ = _shared_file(client, monkeypatch)
+    changed = _edit_manifest(data, lambda m: m.__setitem__(part, value) or m.pop("sender", None))
+    monkeypatch.setenv("DIGITERRA_BUNDLE_KEY", RECIPIENT_KEY)
+    sid = uuid.uuid4().hex
+    _train_in_session(sid, {"models": "Ridge"})
+    client.set_cookie("digiterra_session", sid)
+    store = get_session_storage(sid)
+    model_before, name_before = store["model"], store.get("model_name")
+    share_before = client.get("/share-info").get_json()
+    r = _post(client, "/import-bundle", changed, accept_other="1")
+    assert r.status_code == 400, (r.status_code, r.get_json())
+    assert "did not load the model" in r.get_json()["error"]
+    store = get_session_storage(sid)
+    assert store["model"] is model_before and store.get("model_name") == name_before
+    assert store.get("imported_manifest") is None
+    assert client.get("/share-info").get_json() == share_before
+    assert client.get("/export-bundle?share=1").status_code == 200
+
+
+def test_not_a_number_in_a_record_reaches_no_answer(client, monkeypatch):
+    """Python wrote NaN in the answers, and a browser does not read that as JSON."""
+    data, _ = _shared_file(client, monkeypatch)
+
+    def nan(name, payload):
+        if name in ("manifest.json", "model_card.json"):
+            text = json.dumps({**json.loads(payload), "sender": None})
+            record = json.loads(text)
+            record.pop("sender")
+            record["metrics"]["valscore"] = float("nan")
+            record["inputs"][0]["min"] = float("inf")
+            return json.dumps(record).encode()
+        return payload
+
+    changed = _rezip(data, nan)
+    _as_recipient(client, monkeypatch)
+    for url in ("/inspect-bundle", "/import-bundle"):
+        r = _post(client, url, changed, accept_other="1")
+        assert r.status_code == 200, r.get_json()
+        assert "NaN" not in r.get_data(as_text=True) and "Infinity" not in r.get_data(as_text=True)
+    assert "NaN" not in client.get("/share-info").get_data(as_text=True)

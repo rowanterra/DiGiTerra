@@ -6,6 +6,7 @@ import json
 import re
 import uuid
 import zipfile
+from pathlib import Path
 
 import pandas as pd
 from flask import Blueprint, jsonify, request, send_file, send_from_directory
@@ -422,6 +423,22 @@ def import_bundle():
             pass
     vis_dir = ensure_user_vis_dir()
     store = get_session_storage()
+    # Each answer value is built before the session changes. A record that stops this
+    # code leaves the model and the result files of the session as they were.
+    try:
+        drift = package_drift(manifest)
+        answer_summary = {**model_summary(manifest), "origin": origin}
+        import tempfile
+
+        from python_scripts.reporting.bundle import write_run_record as _trial_write
+
+        with tempfile.TemporaryDirectory(prefix="dgt_record_") as scratch:
+            _trial_write(Path(scratch), manifest)
+    except Exception as e:
+        logger.error("Bundle record refused: %s", e, exc_info=True)
+        return jsonify(
+            {"error": "The run record of the file could not be read. DiGiTerra did not load the model."}
+        ), HTTP_BAD_REQUEST
     for key in STORE_KEYS:
         store[key] = objects.get(key)
     store["model_name"] = (manifest.get("model") or {}).get("name")
@@ -451,7 +468,6 @@ def import_bundle():
     # The session and the folder take the run name of the loaded record, so the three agree.
     store["run_id"] = manifest.get("run_id")
     _config.write_run_id(vis_dir, manifest.get("run_id"))
-    drift = package_drift(manifest)
     return jsonify(
         {
             "model": manifest.get("model"),
@@ -459,7 +475,7 @@ def import_bundle():
             "created_at": manifest.get("created_at"),
             "package_drift": drift,
             "origin": origin,
-            "summary": {**model_summary(manifest), "origin": origin},
+            "summary": answer_summary,
             "note": (
                 "Installed package versions differ from the bundle for: " + ", ".join(drift) + "."
                 if drift

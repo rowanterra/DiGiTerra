@@ -20,6 +20,9 @@ TRIAL_TIMEOUT_S = float(os.environ.get("DIGITERRA_TRIAL_TIMEOUT_SECONDS", "120")
 _METHODS = ("transform", "predict", "predict_proba", "decision_function", "score_samples")
 
 
+_MEMORY_PROBLEM = "A trial prediction with the model asked for more memory than the computer has."
+
+
 def trial_enabled() -> bool:
     return os.environ.get("DIGITERRA_TRIAL_PREDICTION", "1").strip().lower() not in {"0", "false", "no", "off"}
 
@@ -82,6 +85,8 @@ def trial_prediction(model_bytes: bytes) -> dict:
         artifact.check_structure(objects)
     except artifact.ArtifactError as e:
         return {"problem": str(e), "calls": 0}
+    except MemoryError:
+        return {"problem": _MEMORY_PROBLEM, "calls": 0}
     calls = 0
     for estimator in _estimators(objects):
         width = int(estimator.n_features_in_)
@@ -94,6 +99,9 @@ def trial_prediction(model_bytes: bytes) -> dict:
                 continue
             try:
                 method(table)
+            except MemoryError:
+                # The app would ask the same model for one row and take what memory it can get.
+                return {"problem": _MEMORY_PROBLEM, "calls": calls}
             except Exception:  # noqa: BLE001, S112 - a Python error is a refusal by the method, not a fault
                 continue
             calls += 1
@@ -102,7 +110,7 @@ def trial_prediction(model_bytes: bytes) -> dict:
 
 def trial_problem(model_bytes: bytes) -> str | None:
     """Run the trial in a child process. Returns the reason to refuse the file, or None."""
-    from core.worker import WorkerError, WorkerTimeout, run_isolated
+    from core.worker import WorkerError, WorkerMemoryExceeded, WorkerTimeout, run_isolated
 
     if not trial_enabled():
         return None
@@ -110,6 +118,8 @@ def trial_problem(model_bytes: bytes) -> str | None:
         result = run_isolated(trial_prediction, model_bytes, memory_mb=0, timeout_s=TRIAL_TIMEOUT_S)
     except WorkerTimeout:
         return f"A trial prediction with the model ran past {TRIAL_TIMEOUT_S:.0f} seconds."
+    except WorkerMemoryExceeded:
+        return _MEMORY_PROBLEM
     except WorkerError:
         return "A trial prediction with the model ended the test process."
     return result.get("problem")

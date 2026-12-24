@@ -65,6 +65,9 @@ Tests
 - The run record states the class of the model in the file. A file whose model is of another class is refused.
 - The summary of a model file states that the scores are the claim of the file when the sender is not verified.
 - Reading a model file no longer imports the plotting library, so the trial process starts faster.
+- More altered model files are refused: a forest that states more outputs than its trees, a compressed array that states more than the size limit, cluster centers or linear coefficients that are not numbers, and a model whose trial prediction runs out of memory.
+- A model file whose run record has a part of the wrong kind is refused with a sentence. The session keeps the model and the result files that it had.
+- `NaN` in the run record of a model file no longer reaches the answers that the page reads.
 - A K-Nearest or Radius Neighbors model with Algorithm `ball_tree`, the metric `manhattan` or `chebyshev`, or `p` other than 2 is written as a file that opens. Each copy refused such a file before.
 - The setting for blanks on Data Exploration (column mean, column median, 0, or 0.01) reaches the descriptive statistics, the correlation matrices, and the pairplot. Versions 0.2.0 to 0.3.0 left the blanks in place, so the statistics and correlations were those of the file without a fill.
 - The Model ZIP contains the results workbook `model_performance.xlsx`. The export of version 0.3.0 asked for a file name that no run writes.

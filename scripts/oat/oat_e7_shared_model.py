@@ -82,6 +82,14 @@ DESIGN = [
         "random forest in the file of a linear run",
         {"file": "swapped"},
     ),
+    (
+        "c060_forest_outputs",
+        "refuse",
+        "model.skops in the zip, hashes of the record made to agree",
+        "as written",
+        "random forest that states 134 million outputs",
+        {"file": "outputs"},
+    ),
     ("c051_no_accept", "refuse", "accept_other in the import", "sent", "not sent", {"accept": False}),
     ("c052_column_missing", "refuse", "columns of the new rows", "a, b, c", "a, c", {"rows": "missing"}),
     ("c053_text_cell", "refuse", "cell a of new row 2", "1.5", "heavy", {"rows": "text"}),
@@ -156,7 +164,7 @@ def change_members(data: bytes, kind: str) -> bytes:
     return out.getvalue()
 
 
-def malformed_model(data: bytes, swapped: bool = False) -> bytes:
+def malformed_model(data: bytes, swapped: bool = False, outputs: bool = False) -> bytes:
     """The zip with a gradient boosting model whose table of trees has 3,000 columns for one output.
 
     The record states the hash of the new model, has no sender block and no signatures, so no
@@ -180,6 +188,11 @@ def malformed_model(data: bytes, swapped: bool = False) -> bytes:
         from sklearn.ensemble import RandomForestRegressor
 
         model = RandomForestRegressor(n_estimators=3, random_state=0).fit(X, X[:, 0])
+    if outputs:
+        from sklearn.ensemble import RandomForestRegressor
+
+        model = RandomForestRegressor(n_estimators=3, random_state=0).fit(X, X[:, 0])
+        model.n_outputs_ = 2**27
     objects["model"] = model
     model_bytes = artifact.dumps(objects)
     digest = hashlib.sha256(model_bytes).hexdigest()
@@ -299,6 +312,8 @@ def run_case(app, get_result, case_dir: Path, train_text: str, options: dict):
         model_file = change_members(model_file, options["file"])
     if options.get("file") == "malformed":
         model_file = malformed_model(model_file)
+    if options.get("file") == "outputs":
+        model_file = malformed_model(model_file, outputs=True)
     if options.get("file") == "swapped":
         model_file = malformed_model(model_file, swapped=True)
     e1.save(case_dir, "model_file.zip", model_file)
@@ -548,7 +563,14 @@ def main():
         all(
             states[n].get("code") == code
             for n, k, *_ in DESIGN
-            if n not in ("c012_model_zip", "c057_own_record_changed", "c058_malformed_model", "c059_model_swapped")
+            if n
+            not in (
+                "c012_model_zip",
+                "c057_own_record_changed",
+                "c058_malformed_model",
+                "c059_model_swapped",
+                "c060_forest_outputs",
+            )
         ),
         str({n: states[n].get("code") for n in states}),
     )
@@ -616,6 +638,12 @@ def main():
         "c059_model_swapped: the refusal names the model of the record and the model in the file",
         "states a LinearRegression model, and the model in the file is a RandomForestRegressor"
         in str((refusal.get("body") or {}).get("error")),
+        str(refusal)[:300],
+    )
+    refusal = json.loads((cases_dir / "c060_forest_outputs" / "import_response.json").read_text(encoding="utf-8"))
+    check(
+        "c060_forest_outputs: the refusal names the output count",
+        "output count differs" in str((refusal.get("body") or {}).get("error")),
         str(refusal)[:300],
     )
     with open(out / "comparison.csv", "w", newline="", encoding="utf-8") as fh:

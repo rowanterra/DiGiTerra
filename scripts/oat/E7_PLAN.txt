@@ -137,3 +137,14 @@ Addition of 2026-12-24 (UTC), third, written before the first run that has this 
                           refusal must name both classes.
   The base cases and the model cases c040 and c041 are the controls: each record states the
   class of its own model, and each must still open.
+
+Addition of 2026-12-24 (UTC), fourth, written before the first run that has this case
+  Tests on an Ubuntu computer wrote a random forest that states 134 million outputs. The file
+  passed the trial, and one prediction row then took more than 6 GB. The index check now
+  compares the output count of a forest with the count of its trees, and a memory error in
+  the trial is a refusal.
+  c060_forest_outputs     model.skops has a random forest whose n_outputs_ is 2^27. The hashes
+                          of the record agree with the new model, and the record has no sender
+                          block and no signature. The import must answer HTTP 400, the refusal
+                          must name the output count, and the experiment must go on.
+  The model case c040_random_forest is the control: an unchanged forest must still open.

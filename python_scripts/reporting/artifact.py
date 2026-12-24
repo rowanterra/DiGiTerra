@@ -140,6 +140,11 @@ def dumps(objects: dict) -> bytes:
         raise ArtifactError(f"The fitted objects could not be written without a pickle: {e}") from e
 
 
+# The largest sum of the array sizes that a model file may state. A bundle member is
+# held to the same size (DIGITERRA_MAX_BUNDLE_MEMBER_MB).
+MAX_UNPACKED_MB = float(os.environ.get("DIGITERRA_MAX_BUNDLE_MEMBER_MB", "512") or 512)
+
+
 def _describable(objects: dict) -> dict:
     """Replace a model that skops refuses, or that would not load again, with what predicts.
 
@@ -180,10 +185,36 @@ def untrusted_types(data: bytes) -> list[str]:
     return sorted(name for name in asked if not _is_trusted(name))
 
 
+def unpacked_problem(data: bytes) -> str | None:
+    """The reason to refuse a model file by the sizes that its inner zip states, or None.
+
+    DiGiTerra writes the arrays without compression, so the arrays of a file are no
+    larger than the file. A compressed array can state gigabytes in a file of a few
+    megabytes, and reading it takes that memory.
+    """
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as inner:
+            total = sum(int(info.file_size) for info in inner.infolist())
+    except Exception as e:  # noqa: BLE001 - not a zip is not a model file
+        return f"The artifact is not readable: {e}"
+    limit = int(MAX_UNPACKED_MB * 1024 * 1024)
+    if total > limit:
+        return (
+            f"The arrays of the model file state {total / 1e6:,.0f} MB, and the limit is {MAX_UNPACKED_MB:g} MB. "
+            "DiGiTerra did not read the arrays."
+        )
+    return None
+
+
 def loads(data: bytes) -> dict:
     """Build the fitted objects, or refuse and name what the file asked for."""
     import skops.io as sio
 
+    problem = unpacked_problem(data)
+    if problem:
+        raise ArtifactError(problem)
     refused = untrusted_types(data)
     if refused:
         raise ArtifactError(
@@ -340,6 +371,10 @@ def _tree_problem(tree, owner=None, parents=()) -> str | None:
     if getattr(owner, "n_outputs_", int(tree.n_outputs)) != int(tree.n_outputs):
         return "a tree whose output count differs from the count of its estimator"
     for parent in parents:
+        # A forest makes one column for each output that it states, for every row.
+        stated = getattr(parent, "n_outputs_", None)
+        if isinstance(stated, (int, np.integer)) and int(stated) != int(tree.n_outputs):
+            return "a tree whose output count differs from the count of its ensemble"
         outer = _feature_count(parent)
         if outer is None or width > outer:
             return "a tree that reads more features than its ensemble has"
@@ -482,6 +517,27 @@ def _centers_problem(model) -> str | None:
         return None
     if int(centers.shape[1]) != int(width):
         return "a cluster model whose centers do not match its features"
+    import numpy as np
+
+    if centers.shape[0] < 1:
+        return "a cluster model with no centers"
+    if centers.dtype.kind == "f" and not np.all(np.isfinite(centers)):
+        return "a cluster model whose centers are not numbers"
+    return None
+
+
+def _linear_problem(model) -> str | None:
+    """Coefficients of a linear model that are NaN give an empty prediction for every row."""
+    import numpy as np
+    from sklearn.linear_model._base import LinearModel
+
+    if not isinstance(model, LinearModel):
+        return None
+    for name in ("coef_", "intercept_"):
+        values = getattr(model, name, None)
+        if isinstance(values, (float, np.ndarray)) and np.asarray(values).dtype.kind == "f":
+            if not np.all(np.isfinite(np.asarray(values))):
+                return "a linear model whose coefficients are not numbers"
     return None
 
 
@@ -674,6 +730,7 @@ def structure_problem(objects) -> str | None:
                 problem = _libsvm_problem(obj)
             _use_local_thread_count(obj)
             problem = problem or _centers_problem(obj) or _rows_problem(obj) or _boosting_problem(obj)
+            problem = problem or _linear_problem(obj)
             predictors = getattr(obj, "_predictors", None)
             if problem is None and isinstance(predictors, list):
                 width = _feature_count(obj)
