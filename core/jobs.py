@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import sys
 import threading
+import time
 
 # Two runs at once already saturate a small host, because each one fans out over
 # every core inside scikit-learn.
@@ -23,7 +24,9 @@ _active: dict[str, str] = {}  # storage session id -> training id
 # from outside, so the run goes on to its next progress update. The session can
 # start a new run at once, and the stopped run counts toward the process limit
 # until its thread ends.
-_stopping: set[str] = set()
+_stopping: dict[str, float] = {}  # training id -> time of the stop (time.monotonic)
+# After this time a stopped run is reported as one that will not end, with the remedy.
+STOPPED_RUN_WAIT_SECONDS = 300
 
 
 class SlotUnavailable(Exception):
@@ -45,6 +48,14 @@ def acquire(storage_session_id: str, training_id: str) -> None:
         counted = len(_active) + len(_stopping)
         if MAX_CONCURRENT_TRAINING and counted >= MAX_CONCURRENT_TRAINING:
             if len(_active) < MAX_CONCURRENT_TRAINING:
+                longest = max((time.monotonic() - since for since in _stopping.values()), default=0.0)
+                if longest >= STOPPED_RUN_WAIT_SECONDS:
+                    # A fit that never returns holds its slot until the process ends. The
+                    # limit stays, so such fits cannot pile up, and the message names the remedy.
+                    raise SlotUnavailable(
+                        f"A stopped run has not ended after {int(longest // 60)} minutes and holds a training "
+                        "slot. Save what is needed, then close and start DiGiTerra again to free the slot."
+                    )
                 raise SlotUnavailable(
                     "A stopped run is still finishing its current step. Wait for it to end, then run again."
                 )
@@ -56,7 +67,7 @@ def release(storage_session_id: str, training_id: str | None = None) -> None:
     """Free the slot. A stale release for a superseded run is ignored."""
     with _lock:
         if training_id is not None:
-            _stopping.discard(training_id)
+            _stopping.pop(training_id, None)
         current = _active.get(storage_session_id)
         if current is not None and (training_id is None or current == training_id):
             del _active[storage_session_id]
@@ -73,7 +84,7 @@ def release_stopped(storage_session_id: str, training_id: str) -> None:
     with _lock:
         if _active.get(storage_session_id) == training_id:
             del _active[storage_session_id]
-            _stopping.add(training_id)
+            _stopping[training_id] = time.monotonic()
 
 
 def active_sessions() -> set[str]:

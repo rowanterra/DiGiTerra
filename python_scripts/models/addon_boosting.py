@@ -3,7 +3,8 @@
 LightGBM or CatBoost trains the trees. The estimator then copies the trees into
 number arrays, checks that predictions computed from the arrays equal the predictions
 of the library on the training rows, and keeps only the arrays. Predictions are computed from the arrays
-with NumPy.
+with NumPy. The library runs in a worker process (addon_fit_worker.py) and is not
+imported into the DiGiTerra process.
 
 Reason: a model file can come from another person. A file in the format of LightGBM
 or CatBoost is read by compiled code of that library, and LightGBM through 4.7.0
@@ -23,6 +24,8 @@ import importlib
 import importlib.util
 import json
 import os
+import subprocess
+import sys
 import tempfile
 
 import numpy as np
@@ -54,18 +57,61 @@ def library_installed(name: str) -> bool:
         return False
 
 
-def _load(name: str, label: str):
-    try:
-        return importlib.import_module(name)
-    except ImportError as e:
+_WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "addon_fit_worker.py")
+
+
+def _start_worker(folder: str):
+    """Run the fit worker on a job folder and return the finished process."""
+    return subprocess.run(  # noqa: S603 - the command is this Python and a file of this package
+        [sys.executable, _WORKER, folder], capture_output=True, text=True, check=False
+    )
+
+
+def _fit_in_worker(kind: str, label: str, job: dict, X, y, sample_weight=None, check=None) -> tuple[dict, dict]:
+    """Fit with LightGBM or CatBoost in a process of its own and return the export and the arrays.
+
+    The library is not imported into this process. On macOS, LightGBM, scikit-learn and
+    PyTorch each load an OpenMP library, and a LightGBM fit in a process that had run a
+    network ended the process (python_scripts/models/addon_fit_worker.py has the record).
+    """
+    if not library_installed(kind):
         raise AddonNotInstalled(
             f"{label} is not installed. Install the boosting add-on from the project folder: {INSTALL_COMMAND}"
-        ) from e
-    except OSError as e:
-        raise AddonNotInstalled(
-            f"{label} is installed and did not load: {e}. On macOS, LightGBM needs the OpenMP library "
-            "(brew install libomp). On Windows, LightGBM needs the Microsoft Visual C++ Redistributable."
-        ) from e
+        )
+    with tempfile.TemporaryDirectory(prefix="digiterra_addon_fit_") as folder:
+        arrays = {"X": np.asarray(X, dtype=np.float64), "y": np.asarray(y)}
+        if sample_weight is not None:
+            arrays["weight"] = np.asarray(sample_weight, dtype=np.float64)
+        if check is not None:
+            arrays["check"] = np.asarray(check, dtype=np.float64)
+        np.savez(os.path.join(folder, "data.npz"), **arrays)
+        with open(os.path.join(folder, "job.json"), "w", encoding="utf-8") as f:
+            json.dump(dict(job, kind=kind), f)
+        done = _start_worker(folder)
+        result_path = os.path.join(folder, "out.json")
+        if not os.path.exists(result_path):
+            tail = (done.stderr or "").strip().splitlines()[-3:]
+            raise RuntimeError(
+                f"The {label} fit ended without a result (exit code {done.returncode}). "
+                f"DiGiTerra itself is still running. {' '.join(tail)}".strip()
+            )
+        with open(result_path, encoding="utf-8") as f:
+            out = json.load(f)
+        if "error" in out:
+            if out.get("error_kind") == "missing":
+                raise AddonNotInstalled(
+                    f"{label} is not installed. Install the boosting add-on from the project folder: {INSTALL_COMMAND}"
+                )
+            if out.get("error_kind") == "load":
+                raise AddonNotInstalled(
+                    f"{label} is installed and did not load: {out['error']}. On macOS, LightGBM needs the OpenMP "
+                    "library (brew install libomp). On Windows, LightGBM needs the Microsoft Visual C++ "
+                    "Redistributable."
+                )
+            raise ValueError(out["error"])
+        with np.load(os.path.join(folder, "out.npz"), allow_pickle=False) as data:
+            returned = {name: data[name] for name in data.files}
+    return out, returned
 
 
 def addon_status() -> dict:
@@ -148,13 +194,9 @@ def _lightgbm_arrays(model_text: str) -> tuple[dict, dict]:
     return arrays, header
 
 
-def _catboost_arrays(model) -> tuple[dict, dict]:
-    """Read the JSON export that CatBoost writes for its own trained model into arrays."""
-    with tempfile.TemporaryDirectory(prefix="digiterra_catboost_") as folder:
-        path = os.path.join(folder, "model.json")
-        model.save_model(path, format="json")
-        with open(path, encoding="utf-8") as f:
-            exported = json.load(f)
+def _catboost_arrays(exported_text: str) -> tuple[dict, dict]:
+    """Read the JSON export that CatBoost wrote for its own trained model into arrays."""
+    exported = json.loads(exported_text)
     if "oblivious_trees" not in exported:
         raise ValueError("Only CatBoost models with symmetric trees are supported.")
     info = exported.get("features_info", {})
@@ -404,6 +446,17 @@ class _ArrayTreeModel(BaseEstimator):
             raise ValueError(f"{self._library_label} takes one target column.")
         return y
 
+    def _checked(self, fit, *args, **kwargs) -> None:
+        """Run a fit. Rows in `_check_rows` are also predicted by the library in the worker.
+
+        The tests set `_check_rows` to compare the arrays with the library on rows that the
+        fit did not use, without a load of the library into the test process.
+        """
+        rows = self.__dict__.pop("_check_rows", None)
+        raw = fit(*args, check=None if rows is None else self._features(rows, reset=False), **kwargs)
+        if rows is not None:
+            self._check_raw = raw
+
     def tree_problem(self) -> str | None:
         """The first fault in the stored tree arrays, or None. Read after a model file is loaded."""
         for name in ("trees_", "n_features_in_", "n_outputs_", "link_", "link_scale_"):
@@ -452,8 +505,7 @@ class _ArrayTreeModel(BaseEstimator):
 
     # -- LightGBM -----------------------------------------------------------
 
-    def _fit_lightgbm(self, X, y, classifier: bool, sample_weight=None) -> None:
-        lightgbm = _load("lightgbm", "LightGBM")
+    def _fit_lightgbm(self, X, y, classifier: bool, sample_weight=None, check=None):
         settings = dict(
             n_estimators=self.n_estimators,
             learning_rate=self.learning_rate,
@@ -468,23 +520,18 @@ class _ArrayTreeModel(BaseEstimator):
             min_split_gain=self.min_split_gain,
             random_state=self.random_state,
             n_jobs=self.n_jobs,
-            # With these two settings the trees do not depend on the core count.
-            deterministic=True,
-            force_row_wise=True,
-            verbose=-1,
         )
-        if classifier:
-            model = lightgbm.LGBMClassifier(**settings)
-        else:
+        job = {"classifier": classifier, "settings": settings}
+        if not classifier:
             if self.objective not in LIGHTGBM_OBJECTIVES:
                 raise ValueError(
                     f"The LightGBM objective {self.objective!r} is not supported. "
                     f"Use one of: {', '.join(LIGHTGBM_OBJECTIVES)}."
                 )
-            model = lightgbm.LGBMRegressor(objective=self.objective, **settings)
-        model.fit(X, y, sample_weight=sample_weight)
-        booster = model.booster_
-        trees, header = _lightgbm_arrays(booster.model_to_string())
+            job["objective"] = self.objective
+        # The worker adds deterministic and force_row_wise, so the trees do not depend on the core count.
+        out, returned = _fit_in_worker("lightgbm", "LightGBM", job, X, y, sample_weight, check)
+        trees, header = _lightgbm_arrays(out["model"])
         n_outputs = int(header.get("num_tree_per_iteration", "1"))
         objective = header.get("objective", "").split()
         name = objective[0] if objective else ""
@@ -498,21 +545,13 @@ class _ArrayTreeModel(BaseEstimator):
             link = "softmax"
         elif name not in LIGHTGBM_OBJECTIVES:
             raise ValueError(f"The LightGBM objective {name!r} is not supported.")
-        self.library_ = f"lightgbm {lightgbm.__version__}"
-        self._keep(
-            trees,
-            n_outputs,
-            link,
-            link_scale,
-            booster.predict(X, raw_score=True),
-            X,
-            booster.feature_importance(importance_type="gain"),
-        )
+        self.library_ = f"lightgbm {out['version']}"
+        self._keep(trees, n_outputs, link, link_scale, returned["raw"], X, returned["importances"])
+        return returned.get("check_raw")
 
     # -- CatBoost -----------------------------------------------------------
 
-    def _fit_catboost(self, X, y, classifier: bool, n_classes: int = 0, sample_weight=None) -> None:
-        catboost = _load("catboost", "CatBoost")
+    def _fit_catboost(self, X, y, classifier: bool, n_classes: int = 0, sample_weight=None, check=None):
         typed = dict(
             iterations=self.iterations,
             learning_rate=self.learning_rate,
@@ -526,31 +565,21 @@ class _ArrayTreeModel(BaseEstimator):
         # A blank value is not sent, so CatBoost applies its own default. CatBoost sets the
         # learning rate from the data only while learning_rate and l2_leaf_reg are both blank.
         settings = {name: value for name, value in typed.items() if value is not None}
-        settings.update(allow_writing_files=False, verbose=0)
         if classifier:
             loss = "Logloss" if n_classes == 2 else "MultiClass"
-            model = catboost.CatBoostClassifier(loss_function=loss, **settings)
         else:
             loss = self.loss_function
             if loss not in ("RMSE", "MAE"):
                 raise ValueError(f"The CatBoost loss function {loss!r} is not supported. Use RMSE or MAE.")
-            model = catboost.CatBoostRegressor(loss_function=loss, **settings)
-        model.fit(X, y, sample_weight=sample_weight)
-        trees, _ = _catboost_arrays(model)
+        job = {"classifier": classifier, "settings": settings, "loss": loss}
+        out, returned = _fit_in_worker("catboost", "CatBoost", job, X, y, sample_weight, check)
+        trees, _ = _catboost_arrays(out["model"])
         n_outputs = int(trees["bias"].shape[0])
         link = "identity" if not classifier else "sigmoid" if n_outputs == 1 else "softmax"
-        self.library_ = f"catboost {catboost.__version__}"
-        used = model.get_all_params().get("learning_rate")
-        self.learning_rate_ = float(used) if used is not None else None
-        self._keep(
-            trees,
-            n_outputs,
-            link,
-            1.0,
-            model.predict(X, prediction_type="RawFormulaVal"),
-            X,
-            model.get_feature_importance(),
-        )
+        self.library_ = f"catboost {out['version']}"
+        self.learning_rate_ = out.get("learning_rate")
+        self._keep(trees, n_outputs, link, 1.0, returned["raw"], X, returned["importances"])
+        return returned.get("check_raw")
 
 
 class _Regressor(RegressorMixin, _ArrayTreeModel):
@@ -620,7 +649,9 @@ class LightGBMRegressorModel(_Regressor):
 
     def fit(self, X, y, sample_weight=None):
         X = self._features(X, reset=True)
-        self._fit_lightgbm(X, self._target(y).astype(np.float64), classifier=False, sample_weight=sample_weight)
+        self._checked(
+            self._fit_lightgbm, X, self._target(y).astype(np.float64), classifier=False, sample_weight=sample_weight
+        )
         return self
 
 
@@ -662,7 +693,9 @@ class LightGBMClassifierModel(_Classifier):
 
     def fit(self, X, y, sample_weight=None):
         X = self._features(X, reset=True)
-        self._fit_lightgbm(X, self._encode(self._target(y)), classifier=True, sample_weight=sample_weight)
+        self._checked(
+            self._fit_lightgbm, X, self._encode(self._target(y)), classifier=True, sample_weight=sample_weight
+        )
         return self
 
 
@@ -702,7 +735,9 @@ class CatBoostRegressorModel(_Regressor):
 
     def fit(self, X, y, sample_weight=None):
         X = self._features(X, reset=True)
-        self._fit_catboost(X, self._target(y).astype(np.float64), classifier=False, sample_weight=sample_weight)
+        self._checked(
+            self._fit_catboost, X, self._target(y).astype(np.float64), classifier=False, sample_weight=sample_weight
+        )
         return self
 
 
@@ -738,7 +773,9 @@ class CatBoostClassifierModel(_Classifier):
     def fit(self, X, y, sample_weight=None):
         X = self._features(X, reset=True)
         encoded = self._encode(self._target(y))
-        self._fit_catboost(X, encoded, classifier=True, n_classes=len(self.classes_), sample_weight=sample_weight)
+        self._checked(
+            self._fit_catboost, X, encoded, classifier=True, n_classes=len(self.classes_), sample_weight=sample_weight
+        )
         return self
 
 

@@ -219,7 +219,11 @@ def test_the_base_install_has_69_models_and_the_add_on_models_follow_the_librari
     assert not BASE_MODELS & set(ab.ADDON_MODELS)
     expected = {name for name, (package, *_rest) in ab.ADDON_MODELS.items() if importlib.util.find_spec(package)}
     assert set(ADDON_MODELS_INSTALLED) == expected
-    assert set(MODEL_REGISTRY) == BASE_MODELS | expected
+    # The network models of the other optional install are counted apart.
+    from python_scripts.model_registry import NN_MODELS
+
+    assert not BASE_MODELS & NN_MODELS
+    assert set(MODEL_REGISTRY) == BASE_MODELS | expected | NN_MODELS
 
 
 def test_the_add_on_route_states_what_is_installed():
@@ -246,13 +250,62 @@ def test_training_without_the_library_gives_the_install_command(monkeypatch):
             model.fit(X, y)
 
 
-def test_a_library_that_does_not_load_gives_a_message_with_the_cause(monkeypatch):
-    def broken(name):
-        raise OSError("libomp.dylib not found")
+def _worker_answer(monkeypatch, answer, returncode=0, stderr=""):
+    """Replace the worker process: write `answer` as out.json, or nothing when it is None."""
+    import json
+    import os
 
-    monkeypatch.setattr(ab, "importlib", types.SimpleNamespace(import_module=broken))
+    def start(folder):
+        if answer is not None:
+            with open(os.path.join(folder, "out.json"), "w", encoding="utf-8") as f:
+                json.dump(answer, f)
+        return types.SimpleNamespace(returncode=returncode, stderr=stderr, stdout="")
+
+    monkeypatch.setattr(ab, "library_installed", lambda name: True)
+    monkeypatch.setattr(ab, "_start_worker", start)
+
+
+def test_a_library_that_does_not_load_gives_a_message_with_the_cause(monkeypatch):
+    _worker_answer(monkeypatch, {"error": "libomp.dylib not found", "error_kind": "load"})
     with pytest.raises(ab.AddonNotInstalled, match="libomp.dylib not found"):
         ab.LightGBMRegressorModel().fit(np.zeros((30, 2)), np.zeros(30))
+
+
+def test_a_worker_that_ends_without_a_result_gives_a_message_and_no_model(monkeypatch):
+    # A worker that the operating system ended (exit code -11) writes no result.
+    _worker_answer(monkeypatch, None, returncode=-11, stderr="Segmentation fault")
+    model = ab.LightGBMRegressorModel()
+    with pytest.raises(RuntimeError, match=r"ended without a result \(exit code -11\)"):
+        model.fit(np.zeros((30, 2)), np.zeros(30))
+    assert not hasattr(model, "trees_")
+
+
+def test_the_message_of_the_library_reaches_the_run(monkeypatch):
+    _worker_answer(monkeypatch, {"error": "Check failed: (num_leaves) > (1)", "error_kind": "fit"})
+    with pytest.raises(ValueError, match="num_leaves"):
+        ab.LightGBMRegressorModel().fit(np.zeros((30, 2)), np.zeros(30))
+
+
+@pytest.mark.parametrize(
+    "kind", [pytest.param("lightgbm", marks=needs_lightgbm), pytest.param("catboost", marks=needs_catboost)]
+)
+def test_a_fit_does_not_load_the_library_into_this_process(kind):
+    # On macOS, LightGBM in a process with PyTorch ended the process (three OpenMP libraries).
+    # The check runs in a new Python, so an import by another test does not count.
+    import subprocess
+
+    code = (
+        "import sys, numpy as np\n"
+        "from python_scripts.models import addon_boosting as ab\n"
+        "X = np.random.default_rng(0).normal(size=(80, 3)); y = X[:, 0]\n"
+        f"m = ab.{'LightGBMRegressorModel' if kind == 'lightgbm' else 'CatBoostRegressorModel'}(random_state=0)\n"
+        "m.fit(X, y); m.predict(X)\n"
+        "print(sorted(n for n in sys.modules if n.split('.')[0] in ('lightgbm', 'catboost')))\n"
+    )
+    root = __import__("pathlib").Path(__file__).resolve().parents[2]
+    done = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stdout.strip().splitlines()[-1] == "[]"
 
 
 def test_an_add_on_regression_model_takes_one_target_column():
@@ -280,21 +333,25 @@ def _with_blanks(X):
     return out
 
 
+# The library predicts the rows in `_check_rows` in the worker, with the model that the
+# worker trained, so the comparison needs no load of the library into the test process.
+
+
 @needs_lightgbm
 @pytest.mark.parametrize("blanks_in_training", [False, True])
 def test_lightgbm_regression_gives_the_predictions_of_the_library(blanks_in_training):
-    import lightgbm
+    from importlib import metadata
 
     X, y = _regression_rows()
     train = _with_blanks(X[:300]) if blanks_in_training else X[:300]
     new = np.vstack([X[300:], _with_blanks(X[300:])])
-    model = ab.LightGBMRegressorModel(random_state=3).fit(train, y[:300])
-    library = lightgbm.LGBMRegressor(random_state=3, n_jobs=1, deterministic=True, force_row_wise=True, verbose=-1).fit(
-        train, y[:300]
-    )
+    model = ab.LightGBMRegressorModel(random_state=3)
+    model._check_rows = new
+    model.fit(train, y[:300])
     assert model.agreement_ <= 1e-9
-    np.testing.assert_allclose(model.predict(new), library.predict(new), rtol=0, atol=1e-9)
-    assert model.library_ == f"lightgbm {lightgbm.__version__}"
+    np.testing.assert_allclose(model.predict(new), np.ravel(model._check_raw), rtol=0, atol=1e-9)
+    assert np.ptp(model.predict(new)) > 1
+    assert model.library_ == f"lightgbm {metadata.version('lightgbm')}"
     assert abs(model.feature_importances_.sum() - 1) < 1e-9 and model.feature_importances_.argmax() == 0
     assert not hasattr(model, "booster_") and not any("lightgbm" in type(v).__module__ for v in vars(model).values())
 
@@ -302,17 +359,15 @@ def test_lightgbm_regression_gives_the_predictions_of_the_library(blanks_in_trai
 @needs_catboost
 @pytest.mark.parametrize("blanks_in_training", [False, True])
 def test_catboost_regression_gives_the_predictions_of_the_library(blanks_in_training):
-    import catboost
-
     X, y = _regression_rows()
     train = _with_blanks(X[:300]) if blanks_in_training else X[:300]
     new = np.vstack([X[300:], _with_blanks(X[300:])])
-    model = ab.CatBoostRegressorModel(iterations=150, random_state=3).fit(train, y[:300])
-    library = catboost.CatBoostRegressor(
-        iterations=150, depth=6, random_seed=3, thread_count=1, verbose=0, allow_writing_files=False
-    ).fit(train, y[:300])
+    model = ab.CatBoostRegressorModel(iterations=150, random_state=3)
+    model._check_rows = new
+    model.fit(train, y[:300])
     assert model.agreement_ <= 1e-9
-    np.testing.assert_allclose(model.predict(new), library.predict(new), rtol=0, atol=1e-9)
+    np.testing.assert_allclose(model.predict(new), np.ravel(model._check_raw), rtol=0, atol=1e-9)
+    assert np.ptp(model.predict(new)) > 1
     assert not any("catboost" in type(v).__module__ for v in vars(model).values())
 
 
@@ -325,33 +380,33 @@ def _class_rows(n_classes: int):
     return X, labels[np.digitize(score, edges)]
 
 
-@needs_lightgbm
+def _probabilities(raw: np.ndarray, n_classes: int) -> np.ndarray:
+    """Probabilities from the raw scores of the library, with SciPy and not with the code under test."""
+    from scipy.special import expit, softmax
+
+    if n_classes == 2:
+        positive = expit(np.ravel(raw))
+        return np.column_stack([1 - positive, positive])
+    return softmax(np.asarray(raw).reshape(-1, n_classes), axis=1)
+
+
 @pytest.mark.parametrize("n_classes", [2, 3])
-def test_lightgbm_classification_gives_the_probabilities_of_the_library(n_classes):
-    import lightgbm
-
+@pytest.mark.parametrize(
+    "kind", [pytest.param("lightgbm", marks=needs_lightgbm), pytest.param("catboost", marks=needs_catboost)]
+)
+def test_classification_gives_the_probabilities_of_the_library(kind, n_classes):
     X, y = _class_rows(n_classes)
-    model = ab.LightGBMClassifierModel(random_state=3).fit(X[:270], y[:270])
-    library = lightgbm.LGBMClassifier(
-        random_state=3, n_jobs=1, deterministic=True, force_row_wise=True, verbose=-1
-    ).fit(X[:270], y[:270])
-    assert list(model.classes_) == list(library.classes_)
-    np.testing.assert_allclose(model.predict_proba(X[270:]), library.predict_proba(X[270:]), rtol=0, atol=1e-12)
-    assert list(model.predict(X[270:])) == list(library.predict(X[270:]))
-
-
-@needs_catboost
-@pytest.mark.parametrize("n_classes", [2, 3])
-def test_catboost_classification_gives_the_probabilities_of_the_library(n_classes):
-    import catboost
-
-    X, y = _class_rows(n_classes)
-    model = ab.CatBoostClassifierModel(iterations=120, random_state=3).fit(X[:270], y[:270])
-    library = catboost.CatBoostClassifier(
-        iterations=120, depth=6, random_seed=3, thread_count=1, verbose=0, allow_writing_files=False
-    ).fit(X[:270], y[:270])
-    np.testing.assert_allclose(model.predict_proba(X[270:]), library.predict_proba(X[270:]), rtol=0, atol=1e-12)
-    assert list(model.predict(X[270:])) == [str(v) for v in np.ravel(library.predict(X[270:]))]
+    if kind == "lightgbm":
+        model = ab.LightGBMClassifierModel(random_state=3)
+    else:
+        model = ab.CatBoostClassifierModel(iterations=120, random_state=3)
+    model._check_rows = X[270:]
+    model.fit(X[:270], y[:270])
+    expected = _probabilities(model._check_raw, n_classes)
+    assert list(model.classes_) == sorted(set(y))
+    np.testing.assert_allclose(model.predict_proba(X[270:]), expected, rtol=0, atol=1e-12)
+    assert list(model.predict(X[270:])) == [model.classes_[i] for i in expected.argmax(axis=1)]
+    assert np.mean(model.predict(X[270:]) == y[270:]) > 0.6
 
 
 def _fitted(kind: str):

@@ -879,3 +879,21 @@ def test_a_file_of_the_earlier_run_that_cannot_be_deleted_does_not_undo_the_run(
         assert config.stale_outputs(folder) == []
     finally:
         config.reset_session_scope(token)
+
+
+def test_a_stopped_run_that_does_not_end_gets_a_message_with_the_remedy(monkeypatch):
+    # A fit that never returns (a deadlock in compiled code) holds its slot until the process ends.
+    monkeypatch.setattr(jobs, "MAX_CONCURRENT_TRAINING", 1)
+    jobs.acquire("s-stuck", "r-stuck")
+    jobs.release_stopped("s-stuck", "r-stuck")
+    try:
+        with pytest.raises(jobs.SlotUnavailable, match="still finishing"):
+            jobs.acquire("s-other", "r-other")
+        jobs._stopping["r-stuck"] -= jobs.STOPPED_RUN_WAIT_SECONDS + 60
+        with pytest.raises(jobs.SlotUnavailable, match="has not ended after 6 minutes.*start DiGiTerra again"):
+            jobs.acquire("s-other", "r-other")
+    finally:
+        jobs.release("s-stuck", "r-stuck")
+    jobs.acquire("s-other", "r-other")
+    jobs.release("s-other", "r-other")
+    assert not jobs._stopping
