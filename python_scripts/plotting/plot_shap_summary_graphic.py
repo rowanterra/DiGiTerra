@@ -58,6 +58,34 @@ def _estimated_seconds(explainer, rows) -> float:
         np.random.set_state(state)
 
 
+def _seconds_of_the_trial_row(model, rows, n_background: int, n_features: int) -> float:
+    """Estimated time of the model calls for the SHAP values of one row, from two short calls.
+
+    The kernel method asks the model for the background rows times the number of feature
+    subsets, in one call. With 10 features and 100 background rows that is 102,200 rows.
+    A model with a slow prediction, such as TabICL, takes minutes for that call, and the
+    trial row of _estimated_seconds would take that time before the limit is read. The time
+    of each added row is measured here on 16 and on 64 rows, which takes two short calls.
+    """
+    if len(rows) < 2:
+        return 0.0
+    few, more = rows[: min(16, len(rows) // 2)], rows[: min(64, len(rows))]
+    if len(more) <= len(few):
+        return 0.0
+
+    def seconds(batch) -> float:
+        best = float("inf")
+        for _ in range(2):
+            started = time.perf_counter()
+            model.predict(batch)
+            best = min(best, time.perf_counter() - started)
+        return best
+
+    each_row = max(0.0, seconds(more) - seconds(few)) / (len(more) - len(few))
+    subsets = min(2 * n_features + 2048, 2**n_features - 2) if n_features < 30 else 2 * n_features + 2048
+    return each_row * n_background * max(1, subsets)
+
+
 def _save_note_figure(text: str, title: str, file_suffix: str, pdf_pages) -> None:
     """Save a figure that holds a sentence in place of the plot."""
     fig, ax = plt.subplots(figsize=(8, 3))
@@ -149,7 +177,10 @@ def plot_shap_summary(
     # of the plot.
     seconds_limit = shap_time_limit()
     if seconds_limit:
-        estimate = _estimated_seconds(explainer, X_shap)
+        # When the model calls of the trial row alone would pass the limit, the trial is not run.
+        estimate = _seconds_of_the_trial_row(model, X_shap, n_samples, n_features) * len(X_shap)
+        if estimate <= seconds_limit * len(X_shap):
+            estimate = _estimated_seconds(explainer, X_shap)
         if estimate > seconds_limit:
             logger.warning("SHAP summary not computed: estimated %.0f s, limit %.0f s", estimate, seconds_limit)
             _save_note_figure(
