@@ -121,6 +121,8 @@ def test_pca_route_writes_the_figure_the_coordinates_and_the_weights(client):
     assert largest.is_monotonic_decreasing
     assert data["pca"]["weights"][0]["column"] == weights.column[0]
     assert not any("t-SNE" in sentence for sentence in data["text"])
+    first, second = (f"{100 * v:.1f}%" for v in data["pca"]["explained"])
+    assert data["summary"] == f"PC1 has {first} of the variance and PC2 has {second}."
 
 
 def test_color_column_is_not_a_map_column(client):
@@ -154,6 +156,7 @@ def test_tsne_route_states_the_settings_and_the_limits_of_the_map(client):
     assert "perplexity 20." in data["text"][0]
     assert data["text"][1] == "t-SNE started from random positions with seed 5."
     assert DISTANCE in data["text"]
+    assert data["summary"] == DISTANCE
     assert any(sentence.startswith(CHANGES) for sentence in data["text"])
     assert "pca" not in data
     coordinates = _csv(client, data["coordinates_file"])
@@ -242,6 +245,7 @@ def test_color_column_with_many_values_or_blanks(client):
     data = _map(client, frame, method="pca", colorBy="id").get_json()
     assert data["color_kind"] == "none" and data["color_by"] is None
     assert any("120 values" in sentence and "no color" in sentence for sentence in data["text"])
+    assert "120 values" in data["summary"] and "no color" in data["summary"]
     data = client.post("/sample-map", json={"colsIgnore": "all", "method": "pca", "colorBy": "site"}).get_json()
     assert data["color_kind"] == "class"
     assert "10 samples have no value in site and are gray." in data["text"]

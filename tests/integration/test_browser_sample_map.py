@@ -32,12 +32,17 @@ def test_evaluate_draws_a_pca_map_and_the_controls_redraw_the_map(browser, base_
         text = _sentences(page)
         assert text[0].startswith("The map shows 342 samples on the first two principal components of 4")
         assert "of the variance" in text[1]
+        # One sentence is under the figure, and the other sentences are in a closed region.
+        assert page.inner_text("#sampleMapSummary").startswith("PC1 has ")
+        assert page.evaluate("() => document.getElementById('sampleMapMore').open") is False
+        assert page.evaluate("() => document.getElementById('sampleMapText').checkVisibility()") is False
         rows = page.evaluate(
             "() => [...document.querySelectorAll('#sampleMapWeights tbody tr')].map(r => r.cells[0].textContent)"
         )
         assert sorted(rows) == ["bill_depth_mm", "bill_length_mm", "body_mass_g", "flipper_length_mm"]
         # The t-SNE fields are shown for a t-SNE map only.
         assert "hidden" in page.get_attribute("#sampleMapPerplexityControl", "class")
+        assert page.is_visible("#sampleMapPerplexity") is False and page.is_visible("#sampleMapSeed") is False
         options = page.evaluate("() => [...document.getElementById('sampleMapColor').options].map(o => o.value)")
         assert options[0] == "" and "species" in options and "island" in options
 
@@ -55,6 +60,7 @@ def test_evaluate_draws_a_pca_map_and_the_controls_redraw_the_map(browser, base_
         assert "The distance between two groups and the size of a group have no meaning on a t-SNE map." in text
         assert page.evaluate("() => document.querySelectorAll('#sampleMapWeights tr').length") == 0
         assert "hidden" not in page.get_attribute("#sampleMapPerplexityControl", "class")
+        assert page.is_visible("#sampleMapPerplexity") and page.is_visible("#sampleMapSeed")
         assert page.get_attribute("#sampleMapImage", "src").split("?")[0].endswith("sample_map_tsne.png")
         shot = os.environ.get("DIGITERRA_SCREENSHOT_DIR")
         if shot:

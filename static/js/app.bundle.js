@@ -2867,9 +2867,13 @@ function sampleMapPanelHtml() {
             <div class="sample-map-body">
                 <img id="sampleMapImage" class="hidden" alt="">
                 <div class="sample-map-notes">
-                    <ul id="sampleMapText" class="sample-map-text"></ul>
-                    <div id="sampleMapWeights"></div>
+                    <p id="sampleMapSummary" class="sample-map-summary"></p>
                     <div id="sampleMapDownloads" class="corr-downloads"></div>
+                    <details id="sampleMapMore" class="app-details hidden">
+                        <summary>More about this map</summary>
+                        <ul id="sampleMapText" class="sample-map-text"></ul>
+                        <div id="sampleMapWeights"></div>
+                    </details>
                 </div>
             </div>
         </div>
@@ -2986,6 +2990,8 @@ function initSampleMap(baseRequest) {
             image.src = `${data.image}${data.image.includes('?') ? '&' : '?'}t=${Date.now()}`;
             image.alt = (data.text && data.text[0]) || 'Sample map';
             image.classList.remove('hidden');
+            document.getElementById('sampleMapSummary').textContent = data.summary || '';
+            document.getElementById('sampleMapMore').classList.remove('hidden');
             textList.innerHTML = '';
             (data.text || []).forEach((sentence) => {
                 const item = document.createElement('li');

@@ -172,7 +172,7 @@
                     <h4>Sample map</h4>
                     <p class="doc-note">The sample map of Data Exploration draws the rows of the file as points in two dimensions, from the numeric columns in <strong>Columns to explore</strong>. Each column is standardized first. Rows with a blank in a map column are left out, and the map states the count.</p>
                     <ul class="doc-list">
-                        <li><strong>PCA</strong> draws the two directions with the largest variance. The axis labels state the share of variance of each axis. The table states the weight of each column on each axis.</li>
+                        <li><strong>PCA</strong> draws the two directions with the largest variance. The axis labels state the share of variance of each axis. <strong>More about this map</strong> opens the table of the weight of each column on each axis.</li>
                         <li><strong>t-SNE</strong> keeps similar samples together. The distance between two groups and the size of a group have no meaning on a t-SNE map.</li>
                         <li>A t-SNE map changes with the <strong>Perplexity</strong>. With an empty <strong>Seed</strong>, t-SNE starts from the PCA map and the same data draws the same map. A seed starts t-SNE from random positions.</li>
                         <li>A group that stays together for several perplexity values and seeds is more likely a property of the data.</li>
@@ -6256,11 +6256,11 @@
         window.STATIC_ROOT = "{{ static_root }}";
     </script>
     {% if use_js_bundle %}
-    <script src="{{ static_root }}/js/app.bundle.js?v=11"></script>
+    <script src="{{ static_root }}/js/app.bundle.js?v=12"></script>
     {% else %}
     <script src="{{ static_root }}/js/core.js?v=6"></script>
     <script src="{{ static_root }}/js/upload.js?v=7"></script>
-    <script src="{{ static_root }}/js/sample_map.js?v=1"></script>
+    <script src="{{ static_root }}/js/sample_map.js?v=2"></script>
     <script src="{{ static_root }}/js/join.js?v=1"></script>
     <script src="{{ static_root }}/js/preprocess.js?v=6"></script>
     <script src="{{ static_root }}/js/modeling.js?v=6"></script>

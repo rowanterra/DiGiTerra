@@ -585,6 +585,14 @@ def handle_sample_map(
     if len(Z) > MAX_DRAWN_ROWS:
         text.append(f"The figure draws {MAX_DRAWN_ROWS:,} samples selected at random. The file of coordinates has all.")
 
+    # The page shows the summary under the figure and the other sentences in a closed region.
+    if method == "pca":
+        summary = f"PC1 has {_percent(ratio[0])} of the variance and PC2 has {_percent(ratio[1])}."
+    else:
+        summary = "The distance between two groups and the size of a group have no meaning on a t-SNE map."
+    if color_note:
+        summary = f"{summary} {color_note}"
+
     image_name = f"sample_map_{method}.png"
     draw_sample_map(
         coords,
@@ -620,6 +628,7 @@ def handle_sample_map(
             "constant_columns": info["constant_columns"],
             "color_by": color_by if color_kind != "none" else None,
             "color_kind": color_kind,
+            "summary": summary,
             "text": text,
         }
     )
