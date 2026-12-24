@@ -49,6 +49,8 @@ Tests
 
 ### Fixed
 
+- Data Exploration states which file is open in another program when the Sample Map, the Evaluate button, or the pairplot cannot replace a file of an earlier result. On Windows the response was HTTP 500 with "[Errno 13] Permission denied" in the log while a spreadsheet program had `sample_map_pca_weights.csv` open.
+- The Sample Map leaves out a column without a number and names the column. One such column gave the message "The map needs 2 or more numeric columns" for a file with three numeric columns. The message for too few map columns names the columns with one value.
 - Four more kinds of malformed model file are refused when opened: gradient boosting with more trees per round than outputs, a support vector model with a false count array or kind, a histogram tree with no node, and a k-means model with a false thread count.
 - A model file from another copy of DiGiTerra is read and asked for trial predictions in a separate process before the app loads the model. A fault ends that process, and the app refuses the file. `DIGITERRA_TRIAL_PREDICTION=0` turns the trial off.
 - A K-Nearest or Radius Neighbors model with Algorithm `ball_tree`, the metric `manhattan` or `chebyshev`, or `p` other than 2 is written as a file that opens. Each copy refused such a file before.

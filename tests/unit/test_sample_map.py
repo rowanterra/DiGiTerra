@@ -287,3 +287,73 @@ def test_sentences_of_the_map_follow_the_sentence_length_limit(client):
     for item in sentences:
         for sentence in item.replace("t-SNE", "tSNE").split(". "):
             assert len(sentence.split()) <= 25, sentence
+
+
+def test_a_column_without_a_number_is_left_out_and_named(client):
+    frame = _frame()
+    frame["empty"] = np.nan
+    data = _map(client, frame, method="pca").get_json()
+    assert data["rows"] == 120 and data["empty_columns"] == ["empty"] and "empty" not in data["columns"]
+    assert "1 column has no number and is not on the map: empty." in data["text"]
+    # The setting that removes rows with a blank in any column keeps the rows of the map.
+    dropped = client.post(
+        "/sample-map", json={"colsIgnore": "all", "method": "tsne", "dropMissing": "all", "imputeStrategy": "none"}
+    )
+    assert dropped.status_code == 200 and dropped.get_json()["rows"] == 120
+    r = client.post("/sample-map", json={"colsIgnore": [1, 7], "method": "pca"})
+    assert r.status_code == 400
+    assert "1 column has no number and is not on the map: empty." in r.get_json()["error"]
+
+
+def test_too_few_columns_message_names_the_columns_with_one_value(client):
+    frame = _frame()[["x0"]].copy()
+    frame["flat"] = 3.0
+    r = _map(client, frame, method="pca")
+    assert r.status_code == 400 and "These columns have one value: flat." in r.get_json()["error"]
+
+
+def test_no_row_without_a_blank_has_its_own_message(client):
+    frame = _frame(60)[["x0", "x1"]].copy()
+    frame.loc[::2, "x0"] = np.nan
+    frame.loc[1::2, "x1"] = np.nan
+    r = _map(client, frame, method="pca")
+    assert r.status_code == 400 and "no row is left for the map" in r.get_json()["error"]
+
+
+def test_a_map_file_that_is_open_in_another_program_gives_a_message(client, monkeypatch):
+    from python_scripts import app_exploration
+
+    frame = _frame()
+    assert _map(client, frame, method="pca").status_code == 200
+    monkeypatch.setattr(app_exploration, "file_is_held", lambda path: path.name == "sample_map_pca_weights.csv")
+    r = client.post("/sample-map", json={"colsIgnore": "all", "method": "pca"})
+    assert r.status_code == 400
+    message = r.get_json()["error"]
+    assert "sample_map_pca_weights.csv" in message and "open in another program" in message
+    # The t-SNE map does not write the weights file.
+    assert client.post("/sample-map", json={"colsIgnore": "all", "method": "tsne"}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "route, body",
+    [
+        ("/sample-map", {"colsIgnore": "all", "method": "pca"}),
+        ("/correlationMatrices", {"colsIgnore": "all"}),
+        ("/pairplot", {"colsIgnore": "all", "x": "x0", "y": "x1"}),
+    ],
+)
+def test_a_refused_write_gives_a_message_and_not_status_500(client, monkeypatch, route, body):
+    """Errno 13 at the write, as on Windows for a file that a spreadsheet program has open."""
+    import matplotlib.figure
+    import seaborn
+
+    assert _upload(client, _frame()).status_code == 200
+
+    def refuse(self, path, *args, **kwargs):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(matplotlib.figure.Figure, "savefig", refuse)
+    monkeypatch.setattr(seaborn.axisgrid.Grid, "savefig", refuse)
+    r = client.post(route, json=body)
+    assert r.status_code == 400, r.get_json()
+    assert "is open in another program" in r.get_json()["error"] and ".png" in r.get_json()["error"]

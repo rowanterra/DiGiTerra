@@ -1,5 +1,7 @@
 """Data exploration: auto-detect, correlation matrices, pairplot, sample map."""
 
+from pathlib import Path
+
 from flask import Blueprint, jsonify, request
 
 from core.helpers import ensure_user_vis_dir, with_prefix
@@ -13,6 +15,25 @@ from python_scripts.app_exploration import (
 )
 
 bp = Blueprint("exploration", __name__)
+
+
+def _answer(handler, store, data, what):
+    """The answer of a handler, with a message in place of HTTP 500 when an output file is open.
+
+    On Windows a spreadsheet program or a PDF reader keeps an open file locked, and the
+    write that replaces the file fails with "[Errno 13] Permission denied".
+    """
+    try:
+        return handler(store, data, ensure_user_vis_dir(), with_prefix)
+    except PermissionError as error:
+        name = Path(str(error.filename)).name if error.filename else "of the earlier result"
+        return (
+            {
+                "error": f"The file {name} is open in another program. DiGiTerra cannot replace an open file. "
+                f"Close the file, then use the {what} again."
+            },
+            400,
+        )
 
 
 @bp.route("/auto-detect-transformers", methods=["POST"])
@@ -38,7 +59,7 @@ def corr():
     """Generate correlation matrices for numeric columns."""
     store = get_session_storage()
     data = request.json or {}
-    result, status = handle_corr(store, data, ensure_user_vis_dir(), with_prefix)
+    result, status = _answer(handle_corr, store, data, "Evaluate button")
     return jsonify(result), status
 
 
@@ -47,7 +68,7 @@ def pairplot():
     """Generate pairplot visualization for two numeric columns."""
     store = get_session_storage()
     data = request.json or {}
-    result, status = handle_pairplot(store, data, ensure_user_vis_dir(), with_prefix)
+    result, status = _answer(handle_pairplot, store, data, "pairplot")
     return jsonify(result), status
 
 
@@ -56,5 +77,5 @@ def sample_map():
     """Draw the rows of the file as a PCA or t-SNE map."""
     store = get_session_storage()
     data = request.json or {}
-    result, status = handle_sample_map(store, data, ensure_user_vis_dir(), with_prefix)
+    result, status = _answer(handle_sample_map, store, data, "map")
     return jsonify(result), status

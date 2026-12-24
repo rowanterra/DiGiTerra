@@ -15,6 +15,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 from werkzeug.utils import secure_filename
 
 import python_scripts.plotting.plot_style  # noqa: F401 - apply soft seaborn-like style
+from python_scripts.config import file_is_held
 from python_scripts.helpers import preprocess_data, text_cells_as_text
 
 DESCRIPTIVE_DECIMALS = 6
@@ -357,12 +358,39 @@ def handle_pairplot(
     )
 
 
+def _held_output(user_vis_dir: Path, names, what: str) -> str | None:
+    """A message when a file that the request replaces is open in another program, or None.
+
+    On Windows a spreadsheet program keeps an open file locked, and a write to the
+    file fails with "[Errno 13] Permission denied".
+    """
+    for name in names:
+        if file_is_held(user_vis_dir / name):
+            return _held_message(name, what)
+    return None
+
+
+def _held_message(name: str, what: str) -> str:
+    return (
+        f"The file {name} of the earlier {what} is open in another program. "
+        f"DiGiTerra cannot replace an open file. Close the file, then draw the {what} again."
+    )
+
+
 SAMPLE_MAP_METHODS = ("pca", "tsne")
 SAMPLE_MAP_LOADING_ROWS = 8
 
 
 def _percent(value: float) -> str:
     return f"{100 * value:.1f}%"
+
+
+def _no_number(columns: list) -> str:
+    one = len(columns) == 1
+    return (
+        f"{_count(len(columns), 'column has', 'columns have')} no number and "
+        f"{'is' if one else 'are'} not on the map: {', '.join(columns[:10])}."
+    )
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -436,8 +464,22 @@ def handle_sample_map(
     # The color column does not enter the map, so the map shows whether the other
     # columns separate the values of the color column.
     map_columns = [c for c in numeric.columns if color_by is None or str(c) != color_by]
+    # A column without a number would remove each row, so the column is left out and named.
+    values = numeric[map_columns].to_numpy(dtype=float) if map_columns else np.empty((len(df), 0))
+    has_number = np.isfinite(values).any(axis=0)
+    empty_columns = [str(c) for c, ok in zip(map_columns, has_number, strict=True) if not ok]
+    map_columns = [c for c, ok in zip(map_columns, has_number, strict=True) if ok]
     if len(map_columns) < 2:
-        return ({"error": "The map needs 2 or more numeric columns. The color column is not a map column."}, 400)
+        message = "The map needs 2 or more numeric columns. The color column is not a map column."
+        if empty_columns:
+            message += f" {_no_number(empty_columns)}"
+        return ({"error": message}, 400)
+    names_out = [f"sample_map_{method}.png", f"sample_map_{method}_coordinates.csv"]
+    if method == "pca":
+        names_out.append("sample_map_pca_weights.csv")
+    held = _held_output(user_vis_dir, names_out, "map")
+    if held:
+        return ({"error": held}, 400)
     # No target columns: preprocess_data does not fill a target, and the map has none.
     cleaned = preprocess_data(
         df=numeric[map_columns],
@@ -450,7 +492,12 @@ def handle_sample_map(
     )
     Z, info = sample_map_table(cleaned, map_columns)
     if Z.shape[1] < 2:
-        return ({"error": "The map needs 2 or more numeric columns with more than one value."}, 400)
+        message = "The map needs 2 or more numeric columns with more than one value."
+        if len(Z) == 0:
+            message = "Each row has a blank in a map column, so no row is left for the map."
+        elif info["constant_columns"]:
+            message += f" These columns have one value: {', '.join(info['constant_columns'][:10])}."
+        return ({"error": message}, 400)
     if len(Z) < MIN_ROWS:
         return ({"error": f"The map needs {MIN_ROWS} or more rows without a blank in the map columns."}, 400)
 
@@ -582,6 +629,8 @@ def handle_sample_map(
             f"{'is' if len(info['constant_columns']) == 1 else 'are'} not on the map: "
             f"{', '.join(info['constant_columns'][:10])}."
         )
+    if empty_columns:
+        text.append(_no_number(empty_columns))
     if len(Z) > MAX_DRAWN_ROWS:
         text.append(f"The figure draws {MAX_DRAWN_ROWS:,} samples selected at random. The file of coordinates has all.")
 
@@ -626,6 +675,7 @@ def handle_sample_map(
             "rows_left_out": left_out,
             "columns": info["columns"],
             "constant_columns": info["constant_columns"],
+            "empty_columns": empty_columns,
             "color_by": color_by if color_kind != "none" else None,
             "color_kind": color_kind,
             "summary": summary,
