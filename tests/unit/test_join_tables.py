@@ -393,3 +393,94 @@ def test_a_join_costs_the_request_budget_as_an_upload_does(monkeypatch):
         assert send("/join/check").status_code == 429
     finally:
         security.reset_rate_state()
+
+
+# --- a join and past-value columns ------------------------------------------------
+
+PAST = {"timeColumn": "date", "siteColumn": "site", "columns": ["x"], "stepsBack": "1", "meanOver": ""}
+
+
+def _readings(n=12):
+    """Daily readings of two sites."""
+    rows = []
+    for site in ("A", "B"):
+        for i, stamp in enumerate(pd.date_range("2024-01-01", periods=n, freq="D")):
+            rows.append((site, stamp.strftime("%Y-%m-%d"), float(i) + (100.0 if site == "B" else 0.0)))
+    return pd.DataFrame(rows, columns=["site", "date", "x"])
+
+
+def _site_facts(repeat=False):
+    rows = [("A", 310.0), ("B", 455.0)] + ([("A", 999.0)] if repeat else [])
+    return pd.DataFrame(rows, columns=["site", "elevation"])
+
+
+def test_a_join_removes_past_value_columns_and_states_it(client):
+    _upload(client, _readings(), name="readings.csv")
+    added = client.post("/past-values", json=PAST).get_json()
+    assert added["columns"][-1] == "x [1 d before]"
+    check = _post(client, "/join/check", _site_facts(), firstColumns=["site"], secondColumns=["site"]).get_json()
+    assert check["first_columns"] == ["site", "date", "x"]
+    r = _post(
+        client, "/join/apply", _site_facts(repeat=True), firstColumns=["site"], secondColumns=["site"], repeated="all"
+    )
+    assert r.status_code == 200, r.get_json()
+    body = r.get_json()
+    assert body["rows"] == 36 and body["columns"] == ["site", "date", "x", "elevation"]
+    assert body["past_values_removed"] == ["x [1 d before]"]
+    assert "past-value column was removed" in body["past_values_removed_note"]
+    assert body["past_values_removed_note"] in body["warnings"]
+    store = _store(client)
+    assert "past_values" not in store
+    assert list(store["data"].columns) == ["site", "date", "x", "elevation"]
+    # A later request for past values starts from the joined table and not from stale columns.
+    again = client.post("/past-values", json=PAST)
+    assert again.status_code == 400 and "share a site and a time" in again.get_json()["error"]
+    assert list(_store(client)["data"].columns) == ["site", "date", "x", "elevation"]
+
+
+def test_a_join_without_past_value_columns_states_no_removal(client):
+    _upload(client, _readings(), name="readings.csv")
+    body = _post(client, "/join/apply", _site_facts(), firstColumns=["site"], secondColumns=["site"]).get_json()
+    assert "past_values_removed" not in body and "warnings" not in body
+
+
+def test_a_past_value_column_is_not_a_column_of_the_join(client):
+    _upload(client, _readings(), name="readings.csv")
+    client.post("/past-values", json=PAST)
+    second = pd.DataFrame({"x [1 d before]": [1.0, 2.0], "k": [5, 6]})
+    r = _post(client, "/join/apply", second, firstColumns=["x [1 d before]"], secondColumns=["x [1 d before]"])
+    assert r.status_code == 400 and "no column named" in r.get_json()["error"]
+    # A refused join leaves the past-value columns and their record.
+    store = _store(client)
+    assert "x [1 d before]" in store["data"].columns and store["past_values"]["new_columns"] == ["x [1 d before]"]
+
+
+def test_past_values_after_a_join_equal_the_past_values_of_the_first_file(client):
+    readings = _readings()
+    _upload(client, readings, name="readings.csv")
+    alone = client.post("/past-values", json=PAST)
+    expected = _store(client)["data"]["x [1 d before]"].to_numpy()
+    assert alone.status_code == 200
+    _upload(client, readings, name="readings.csv")
+    r = _post(
+        client, "/join/apply", _site_facts(repeat=True), firstColumns=["site"], secondColumns=["site"], repeated="first"
+    )
+    assert r.status_code == 200 and r.get_json()["rows"] == len(readings)
+    body = client.post("/past-values", json=PAST).get_json()
+    assert body["columns"] == ["site", "date", "x", "elevation", "x [1 d before]"]
+    got = _store(client)["data"]["x [1 d before]"].to_numpy()
+    assert np.array_equal(got, expected, equal_nan=True)
+    assert np.nansum(got) > 0
+
+
+def test_past_values_are_refused_on_a_join_that_repeats_site_and_time_rows(client):
+    _upload(client, _readings(), name="readings.csv")
+    r = _post(
+        client, "/join/apply", _site_facts(repeat=True), firstColumns=["site"], secondColumns=["site"], repeated="all"
+    )
+    assert r.status_code == 200 and r.get_json()["rows"] == 36
+    refused = client.post("/past-values", json=PAST)
+    assert refused.status_code == 400
+    assert "24 rows share a site and a time" in refused.get_json()["error"]
+    store = _store(client)
+    assert "past_values" not in store and list(store["data"].columns) == ["site", "date", "x", "elevation"]

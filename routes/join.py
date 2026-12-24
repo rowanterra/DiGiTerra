@@ -49,7 +49,18 @@ from python_scripts.preprocessing.join_tables import (
     suggest_pairs,
 )
 from python_scripts.preprocessing.missing_codes import blank_missing_codes, describe_missing_codes
+from python_scripts.preprocessing.past_values import STORE_KEY as PAST_VALUES_KEY
+from python_scripts.preprocessing.past_values import remove_past_columns
 from python_scripts.reporting.bundle import sha256_file
+
+
+def _past_values_removed_note(count: int) -> str:
+    what = "The past-value column was" if count == 1 else f"The {count} past-value columns were"
+    return (
+        f"{what} removed, because past values are computed from the rows before a join. "
+        "Forecast from past values adds past-value columns to the joined table."
+    )
+
 
 bp = Blueprint("join", __name__)
 logger = logging.getLogger(__name__)
@@ -169,10 +180,14 @@ def _flag(field: str) -> bool:
 
 
 def _first_table(store):
-    """The table of the session with the cells of the file in the detection-limit columns."""
+    """The table of the session with the cells of the file in the detection-limit columns.
+
+    The table has no past-value columns.
+    """
     if store.get("data") is None:
         raise _Refusal("No data uploaded. Upload a file first.")
-    first = store["data"]
+    # Past-value columns are computed from the rows before the join, so the join starts without them.
+    first = remove_past_columns(store["data"], store.get(PAST_VALUES_KEY))
     pending = store.get(PENDING_KEY) or {}
     restored = None
     for name, cells in (pending.get("source") or {}).items():
@@ -308,6 +323,10 @@ def join_apply():
     # The record of an earlier run and the column selections describe the table before the join.
     for stale in ("manifest_written", "last_preprocess_request"):
         store.pop(stale, None)
+    # A join can add, remove or repeat rows, and a past value is read from the rows of one
+    # site in time order. The columns are removed, and the user adds them to the joined table.
+    past = store.pop(PAST_VALUES_KEY, None) or {}
+    past_removed = [str(c) for c in past.get("new_columns", [])]
 
     # The joined table as a file of the session, for a check of the join by eye.
     table_file = None
@@ -336,6 +355,10 @@ def join_apply():
         "table_file": table_file,
     }
     warnings = []
+    if past_removed:
+        response["past_values_removed"] = past_removed
+        response["past_values_removed_note"] = _past_values_removed_note(len(past_removed))
+        warnings.append(response["past_values_removed_note"])
     missing_codes_note = describe_missing_codes({k: v for k, v in (second_codes or {}).items() if k not in second_keys})
     if missing_codes_note:
         warnings.append(missing_codes_note)

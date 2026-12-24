@@ -235,6 +235,12 @@ async function joinApply() {
             if (el) el.innerHTML = '';
         });
         applyUploadedTable(data, uploadedFileName);
+        if (data.past_values_removed && typeof resetPastValues === 'function') {
+            // The join removed the past-value columns, so the page state of those columns ends.
+            resetPastValues();
+            const pastResult = document.getElementById('pastValuesResult');
+            if (pastResult) pastResult.textContent = data.past_values_removed_note || '';
+        }
         const done = joinEl('joinDone');
         // The notes on the cells of the second file follow the sentence of the join.
         done.textContent = [data.join_note || 'The files are joined.', ...(data.warnings || [])].join(' ');
