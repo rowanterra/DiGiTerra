@@ -65,7 +65,13 @@ def test_the_refusal_ends_with_the_run():
     assert jobs.table_change_refusal(sid) is None
 
 
-@pytest.mark.parametrize("body", ["[1, 2]", '"text"', "5", "true", "NaN", "null", "[" * 100_000 + "]" * 100_000])
+# The names are short because pytest puts the name of the test in an environment variable,
+# and Windows refuses a variable above 32,767 characters.
+@pytest.mark.parametrize(
+    "body",
+    ["[1, 2]", '"text"', "5", "true", "NaN", "null", "[" * 100_000 + "]" * 100_000],
+    ids=["list", "text", "number", "true", "nan", "null", "deep-list"],
+)
 @pytest.mark.parametrize("route", ["/what-if", "/past-values", "/sample-map", "/process", "/stop-run"])
 def test_a_json_body_that_is_not_an_object_gets_400_and_a_sentence(session, route, body):
     client, _ = session
