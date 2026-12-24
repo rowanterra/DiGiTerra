@@ -1149,6 +1149,25 @@ def encoded_categories(model) -> dict:
     return {column: list(levels) for column, levels in zip(columns, encoder.categories_, strict=False)}
 
 
+def text_category_columns(model) -> set:
+    """The feature columns that the run encoded as categories and whose categories are text.
+
+    The encoder of such a column compares text, so a new row needs text in the column.
+    A record of the column kinds can name the column a number column, because IDs such
+    as 007 and 123 are read as numbers there. The encoder of the run has the last word.
+    """
+    try:
+        encoded = encoded_categories(model)
+    except Exception as e:
+        logger.debug("Encoder of the run not read: %s", e)
+        return set()
+    return {
+        str(column)
+        for column, levels in encoded.items()
+        if len(levels) and all(isinstance(level, str) for level in levels)
+    }
+
+
 def unseen_category_columns(model, X_new_raw) -> list[str] | None:
     """Per row, the encoded columns whose value is a category that the training rows do not have.
 

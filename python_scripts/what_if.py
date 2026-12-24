@@ -450,7 +450,7 @@ def _outside(fields: list[dict], row: dict) -> list[str]:
 def _predict_frame(store: dict, frame: pd.DataFrame) -> pd.DataFrame:
     """Predict rows as a prediction file is predicted, and return the frame with the prediction columns."""
     from core.helpers import normalize_predict_preprocess_mode
-    from python_scripts.app_prediction import _feature_value_problem, prepare_new_rows
+    from python_scripts.app_prediction import _feature_value_problem, prepare_new_rows, recorded_kinds
     from python_scripts.helpers import prediction
     from python_scripts.preprocessing.target_transform import reset_limited_count
 
@@ -463,9 +463,7 @@ def _predict_frame(store: dict, frame: pd.DataFrame) -> pd.DataFrame:
         )
     features = list(store["feature_order"])
     loaded = store.get("imported_manifest") is not None
-    problem = _feature_value_problem(
-        df, features, None if loaded else store.get("data"), kinds=store.get("input_kinds")
-    )
+    problem = _feature_value_problem(df, features, None if loaded else store.get("data"), kinds=recorded_kinds(store))
     if problem:
         raise WhatIfError(problem.replace("The prediction file has", "The row has").split(" Fix the")[0])
     targets = store.get("predictor_names")

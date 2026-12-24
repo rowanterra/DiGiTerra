@@ -381,13 +381,26 @@ def input_record(store: dict) -> list[dict] | None:
     frame, names = store.get("data"), store.get("feature_order")
     if frame is None or not names or not hasattr(frame, "columns"):
         return None
+    from python_scripts.helpers import text_category_columns
+
+    as_text = text_category_columns(store.get("model"))
     out = []
     for name in names:
         if name not in frame.columns:
             out.append({"name": str(name), "kind": "unknown"})
             continue
         try:
-            out.append(_column_record(str(name), frame[name]))
+            record = _column_record(str(name), frame[name])
+            if str(name) in as_text and record.get("kind") == "number":
+                # IDs such as 007 and 123 read as numbers, and the model compares their text.
+                levels = sorted({str(v) for v in frame[name].dropna()})
+                record = {
+                    "name": str(name),
+                    "kind": "category",
+                    "levels": levels[:MAX_LISTED_LEVELS],
+                    "level_count": len(levels),
+                }
+            out.append(record)
         except Exception as e:
             logger.debug("No input record for %s: %s", name, e)
             out.append({"name": str(name), "kind": "unknown"})

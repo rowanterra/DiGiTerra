@@ -24,7 +24,7 @@ from core.helpers import (
 )
 from core.state import MemoryBudgetExceeded, get_session_id, reserve_transient
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
-from python_scripts.helpers import prediction, preprocess_data
+from python_scripts.helpers import prediction, preprocess_data, text_category_columns
 from python_scripts.plotting.plot_feature_map import MAP_FILE, plot_feature_map
 from python_scripts.plotting.plot_predictor_spread import SPREAD_FILE, plot_predictor_spread
 
@@ -262,7 +262,7 @@ def _run_predict(
         # have, so the kinds of its columns come from the record in the file.
         loaded = store.get("imported_manifest") is not None
         problem = _feature_value_problem(
-            df, required_features, None if loaded else store.get("data"), kinds=store.get("input_kinds")
+            df, required_features, None if loaded else store.get("data"), kinds=recorded_kinds(store)
         )
         if problem:
             return ({"error": problem}, 400)
@@ -638,6 +638,14 @@ def _cell_as_text(value):
     return repr(number)
 
 
+def recorded_kinds(store: dict) -> dict | None:
+    """The column kinds of the record, with the kind category for a column the encoder reads as text."""
+    kinds = dict(store.get("input_kinds") or {})
+    for name in text_category_columns(store.get("model")):
+        kinds[name] = "category"
+    return kinds or None
+
+
 def _text_in_the_model(name: str, table, text_levels: dict) -> bool:
     """True when the column of the model development table, or of the record of a model file, has text."""
     if table is not None and hasattr(table, "columns") and name in table.columns:
@@ -661,7 +669,8 @@ def numbers_where_the_model_expects_numbers(store: dict, data: pd.DataFrame) -> 
     features = [str(c) for c in store.get("feature_order") or []]
     loaded = store.get("imported_manifest") is not None
     table = None if loaded else store.get("data")
-    kinds = store.get("input_kinds") or {}
+    kinds = recorded_kinds(store) or {}
+    encoded_text = text_category_columns(store.get("model"))
     text_levels = {}
     if loaded:
         for record in (store.get("imported_manifest") or {}).get("inputs") or []:
@@ -676,16 +685,21 @@ def numbers_where_the_model_expects_numbers(store: dict, data: pd.DataFrame) -> 
             # The reverse case. The model has text in the column, such as the IDs 007 and 123, and
             # the new file has no cell with a zero in front, so its column is numbers. 123 is then
             # the text 123, as the cell of the file reads.
-            if not pd.api.types.is_bool_dtype(data[name]) and _text_in_the_model(name, table, text_levels):
+            if not pd.api.types.is_bool_dtype(data[name]) and (
+                name in encoded_text or _text_in_the_model(name, table, text_levels)
+            ):
                 if out is data:
                     out = data.copy()
                 out[name] = data[name].map(_cell_as_text).astype(object)
             continue
-        numeric = kinds.get(name) == "number" or (
-            table is not None
-            and hasattr(table, "columns")
-            and name in table.columns
-            and pd.api.types.is_numeric_dtype(table[name])
+        numeric = name not in encoded_text and (
+            kinds.get(name) == "number"
+            or (
+                table is not None
+                and hasattr(table, "columns")
+                and name in table.columns
+                and pd.api.types.is_numeric_dtype(table[name])
+            )
         )
         if not numeric:
             continue

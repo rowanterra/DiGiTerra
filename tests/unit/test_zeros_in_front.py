@@ -184,3 +184,74 @@ def test_the_code_of_a_run_reads_the_id_column_as_text(client):
     answer = build_run_code(store)
     assert answer["available"], answer["reasons"]
     assert "dtype={'site': str}" in answer["code"] or 'dtype={"site": str}' in answer["code"], answer["code"][:600]
+
+
+ID_CELLS = ["007", "7", "010", "10", "0010", "123", "00"]
+
+
+def _train_with_site_ids(client):
+    """Random Forest with the site ID as a category. The IDs read as numbers, and 007 and 7 are two sites."""
+    rng = np.random.default_rng(5)
+    site = rng.choice(ID_CELLS, size=280)
+    level = pd.Series(site).map({cell: 4.0 * i for i, cell in enumerate(ID_CELLS)}).to_numpy()
+    frame = pd.DataFrame({"site": site, "x": rng.normal(size=280)})
+    frame["y"] = level + 0.5 * frame["x"] + rng.normal(scale=0.05, size=280)
+    assert _upload_text(client, frame.to_csv(index=False)).status_code == 200
+    sid = client.get_cookie("digiterra_session").value
+    table = get_session_storage(sid)["data"]
+    assert table["site"].iloc[0] in ID_CELLS
+    _train(
+        sid,
+        table,
+        [0, 1],
+        [2],
+        "RF",
+        scaler="none",
+        hyperparameters={"n_estimators": 30},
+        useTransformer="Yes",
+        transformerCols=[0],
+    )
+    return sid
+
+
+WITH_ZEROS = "site,x\n007,0\n7,0\n010,0\n10,0\n123,0\n00,0\n"
+PLAIN = "site,x\n7,0\n10,0\n123,0\n"
+
+
+@pytest.mark.parametrize("query", ["", "?share=1"])
+def test_a_reopened_model_with_site_ids_as_a_category_predicts_as_before(client, monkeypatch, query):
+    import uuid
+
+    monkeypatch.setenv("DIGITERRA_ALLOW_BUNDLE_IMPORT", "1")
+    _train_with_site_ids(client)
+    before = _predictions(client, _predict(client, WITH_ZEROS))
+    plain_before = _predictions(client, _predict(client, PLAIN))
+    assert len(set(np.round(before, 1))) == 6 and np.allclose(plain_before, before[[1, 3, 4]])
+    exported = client.get(f"/export-bundle{query}")
+    assert exported.status_code == 200, exported.get_json()
+    from python_scripts.reporting.bundle import read_manifest
+
+    record = {r["name"]: r for r in read_manifest(io.BytesIO(exported.data))["inputs"]}
+    assert record["site"]["kind"] == "category" and "007" in record["site"]["levels"]
+
+    client.set_cookie("digiterra_session", uuid.uuid4().hex)
+    opened = client.post("/import-bundle", data={"bundle": (io.BytesIO(exported.data), "model.zip")})
+    assert opened.status_code == 200, opened.get_json()
+    assert np.allclose(_predictions(client, _predict(client, WITH_ZEROS)), before)
+    assert np.allclose(_predictions(client, _predict(client, PLAIN)), plain_before)
+    # A site that the model has not seen is predicted and marked, with letters or with digits.
+    for text in ("site,x\nA12,0\n", "site,x\n999,0\n"):
+        unseen = _predict(client, text)
+        assert unseen.status_code == 200, unseen.get_json()
+
+    # A file written before the record named such a column a category has the kind number.
+    store = get_session_storage(client.get_cookie("digiterra_session").value)
+    store["input_kinds"] = {"site": "number", "x": "number"}
+    assert np.allclose(_predictions(client, _predict(client, WITH_ZEROS)), before)
+    assert np.allclose(_predictions(client, _predict(client, PLAIN)), plain_before)
+
+    # The row of What If is predicted from the reopened model too.
+    page = client.get("/what-if")
+    assert page.status_code == 200, page.get_json()
+    row = client.post("/what-if", json={"values": {"site": "007", "x": 0}})
+    assert row.status_code == 200, row.get_json()

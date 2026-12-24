@@ -7,7 +7,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- A column of a CSV or TSV file stays text when a cell is a whole number with a zero in front, such as the site ID 007. Before, the reader made the number 7 of that cell, so 007 and 7 were one ID. The upload names such columns. Numbers such as 0, 0.5 and 0.05 stay numbers. A model reads such a column as categories and not as numbers. In a prediction file, 007 is the number 7 for a model that has numbers in the column, also for a model file of an earlier version.
+- A column of a CSV or TSV file stays text when a cell is a whole number with a zero in front, such as the site ID 007. Before, the reader made the number 7 of that cell, so 007 and 7 were one ID. The upload names such columns. Numbers such as 0, 0.5 and 0.05 stay numbers. A model reads such a column as categories and not as numbers. In a prediction file, 007 is the number 7 for a model that has numbers in the column, also for a model file of an earlier version. A model with such IDs as categories predicts after the model file is opened again, and the record of the file names the column a category.
 - NumPy is pinned at 2.4.6 in place of 1.26.4, and Python 3.13 is supported together with 3.11 and 3.12. An existing environment needs `pip install -r requirements.txt` again. All 69 models trained and reloaded with NumPy 2.4.6 on Linux, and the first eight predictions of each model agreed with the NumPy 1.26.4 values within a relative difference of 1.4e-13. A model file saved by version 0.3.0 loads.
 - `cryptography` 51.0.1 is a new dependency, for the signature of shared model files.
 
