@@ -1875,6 +1875,14 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # written, or a session that is not saved, leaves names that differ, and the
         # export refuses that set.
         store["run_id"] = run_id
+        # The table that this run read, for the code of the run (Code for this run).
+        try:
+            from python_scripts.reporting.run_code import table_marker
+
+            store["run_table"] = table_marker(store)
+        except Exception as marker_err:
+            store["run_table"] = None
+            logger.warning("Table of the run not recorded (no code is shown): %s", marker_err)
 
         # The run record: what ran, on which bytes, with which versions, and what came out.
         try:

@@ -373,3 +373,90 @@ def test_a_learning_curve_and_scores_by_group_column_leave_the_code_true(file, n
     assert answer["code"] == plain["code"]
     assert "scores by group column" in answer["not_included"]
     assert "learning curve" in answer["not_included"]
+
+
+# --- The table of the run (audit of 2026-12-24) --------------------------------------------
+# The code reads the uploaded file. Each case below has a table or a model that the file does
+# not give, so the region gives the reason and no code.
+
+
+def _session():
+    app.config["TESTING"] = True
+    client = app.test_client()
+    client.set_cookie("digiterra_session", uuid.uuid4().hex)
+    return client
+
+
+def _no_code(client, word):
+    answer = client.get("/run-code").get_json()
+    assert answer["available"] is False and answer["code"] is None, answer["code"]
+    assert any(word in reason for reason in answer["reasons"]), answer["reasons"]
+    assert client.get("/download/run_code.py").status_code == 404
+    return answer
+
+
+def test_past_value_features_get_no_code():
+    from tests.unit import test_past_values as past
+
+    client, frame = _session(), past._series(n=120)
+    past._upload(client, frame)
+    columns = client.post("/past-values", json=past.PAST).get_json()["columns"]
+    past._train(client, columns, past.PAST_FEATURES, "y")
+    _no_code(client, "past-value columns")
+
+
+def test_past_value_columns_that_the_run_does_not_use_get_no_code():
+    from tests.unit import test_past_values as past
+
+    client, frame = _session(), past._series(n=120)
+    past._upload(client, frame)
+    columns = client.post("/past-values", json=past.PAST).get_json()["columns"]
+    past._train(client, columns, ["x"], "y", dropMissing="all")
+    _no_code(client, "past-value columns")
+
+
+def test_a_new_upload_after_the_run_gets_no_code():
+    from tests.unit import test_past_values as past
+
+    client, frame = _session(), past._series(n=120)
+    past._upload(client, frame, "fileA.csv")
+    past._train(client, list(frame.columns), ["x"], "y", model="Ridge")
+    first = client.get("/run-code").get_json()
+    assert first["available"] and 'read_csv("fileA.csv"' in first["code"]
+    past._upload(client, past._series(n=90, seed=5), "fileB.csv")
+    _no_code(client, "table changed after the run")
+
+
+def test_a_model_opened_from_a_file_gets_no_code(monkeypatch):
+    from tests.unit import test_past_values as past
+
+    monkeypatch.setenv("DIGITERRA_ALLOW_BUNDLE_IMPORT", "1")
+    sender, frame = _session(), past._series(n=120)
+    past._upload(sender, frame, "fileA.csv")
+    past._train(sender, list(frame.columns), ["x"], "y", model="Ridge")
+    bundle = sender.get("/export-bundle").data
+
+    client = _session()
+    past._upload(client, frame, "fileA.csv")
+    past._train(client, list(frame.columns), ["x"], "y", model="Linear")
+    assert client.get("/run-code").get_json()["available"]
+    opened = client.post(
+        "/import-bundle", data={"bundle": (io.BytesIO(bundle), "m.zip")}, content_type="multipart/form-data"
+    )
+    assert opened.status_code == 200, opened.get_json()
+    _no_code(client, "opened from a file")
+    # A new run in the session has code again.
+    past._train(client, list(frame.columns), ["x"], "y", model="Ridge")
+    assert client.get("/run-code").get_json()["available"]
+
+
+@pytest.mark.parametrize("name", ["TorchMLP", "TorchResNet_classifier", "CatBoost", "LightGBM_classifier"])
+def test_a_model_of_an_optional_install_gets_no_code(name):
+    """Code is written for the names in TESTED_MODELS only, so a model added later has none until a test compares it."""
+    from python_scripts.reporting.run_code import _reasons
+
+    assert name not in TESTED_MODELS
+    store = {"data_fingerprint": {"filename": "a.csv"}, "predictor_names": ["y"]}
+    assert f"Code for the model {name} is not yet compared with DiGiTerra." in _reasons(
+        store, {}, "regression", name, None
+    )

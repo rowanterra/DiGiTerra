@@ -11,12 +11,14 @@ returns the settings that have no code, and the page shows those in place of cod
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import os
 import re
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
 from python_scripts.preprocessing.utilities import sort_class_labels_numeric_bins
 
@@ -178,6 +180,47 @@ def _name_list(names: list[str], variable: str, width: int = 100) -> list[str]:
     return lines
 
 
+def table_marker(store: dict) -> dict | None:
+    """What identifies the table of the session: the file, a hash of the cells, the past-value columns.
+
+    A run keeps the marker of its table (``store["run_table"]``). The code of a run reads the
+    uploaded file, so the code belongs to the run only while the marker of the session is the
+    marker of the run.
+    """
+    data = store.get("data")
+    if data is None:
+        return None
+    digest = hashlib.sha256()
+    digest.update(repr([str(c) for c in data.columns]).encode("utf-8"))
+    digest.update(pd.util.hash_pandas_object(data, index=True).to_numpy().tobytes())
+    fingerprint = store.get("data_fingerprint") or {}
+    past = store.get("past_values") or {}
+    return {
+        "filename": str(fingerprint.get("filename") or ""),
+        "file_sha256": fingerprint.get("sha256"),
+        "table": digest.hexdigest(),
+        "past_value_columns": [str(c) for c in past.get("new_columns") or []],
+    }
+
+
+def _table_reasons(store: dict) -> list[str]:
+    """Reasons that come from the table of the session and not from a setting of the run."""
+    if store.get("imported_manifest"):
+        return ["The model in use was opened from a file, so the session has no run of that model."]
+    marker = store.get("run_table")
+    if not marker:
+        return ["The session has no record of the table of the run."]
+    out = []
+    now = table_marker(store)
+    if now is None or now["table"] != marker.get("table") or now["filename"] != marker.get("filename"):
+        out.append("The table changed after the run: a new file, a join, or a change of the columns.")
+    if marker.get("past_value_columns") or (now or {}).get("past_value_columns"):
+        out.append(
+            "The table has past-value columns, which DiGiTerra makes from earlier rows and the file does not have."
+        )
+    return out
+
+
 def _reasons(store: dict, request: dict, problem_type: str, model_name: str, result: dict | None) -> list[str]:
     """Settings of the run that have no tested code, in plain words. An empty list means code can be shown."""
     out: list[str] = []
@@ -251,7 +294,7 @@ def build_run_code(store: dict, result: dict | None = None) -> dict:
     if not request or model is None or store.get("data") is None:
         base["reasons"] = ["The session has no finished run."]
         return base
-    reasons = _reasons(store, request, problem_type, model_name, result)
+    reasons = _table_reasons(store) + _reasons(store, request, problem_type, model_name, result)
     import_line = call = None
     if not reasons:
         import_line, call, why = _estimator_call(model)

@@ -11484,7 +11484,7 @@ function runCodeRegion(data) {
         lead.textContent = 'No code is shown for this run.';
         note.appendChild(lead);
         note.appendChild(document.createTextNode(
-            ' Code is shown only for settings whose code gives the scores of DiGiTerra in a test. These settings of the run have no such code yet.'));
+            ' Code is shown only where the code gives the scores of DiGiTerra in a test. The list gives each reason for this run.'));
         const list = document.createElement('ul');
         (data.reasons || []).forEach((reason) => {
             const item = document.createElement('li');
