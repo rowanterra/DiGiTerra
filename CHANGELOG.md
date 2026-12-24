@@ -53,6 +53,7 @@ Tests
 
 ### Fixed
 
+- An open hover explanation that lies over a button or a field no longer takes the click. The click closes the explanation and reaches the control under it.
 - A time-ordered split says again how dates such as 03/04/2024 were read when no cell settles the order of day and month. Numbers such as 202401311400 get a note, and a prediction file without earlier readings is told to check the form of the dates.
 - Join a Second File: joins sent at the same time in one session run one after the other, so the table has the columns of each join that the record lists. A long column name no longer widens the card past a narrow window.
 - The order of day and month of a time column stays with the model, also in a shared model file. A prediction file with dates such as 03/02/2025 is read in the order of the training table, and a file in the other order stops with a message. The time-ordered split reads the order from every row of the table.

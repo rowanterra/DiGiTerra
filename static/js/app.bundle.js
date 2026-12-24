@@ -11852,6 +11852,8 @@ function whatIfChart(options) {
 
     let fields = null;       // the answer of GET /what-if
     let signature = '';
+    let startNote = null;
+    let startText = '';
     let controls = {};       // column name -> {field, slider, box, select, mark}
     let curveColumn = null;
     let startOutputs = null; // outputs of the start row
@@ -12158,6 +12160,7 @@ function whatIfChart(options) {
 
     const toStart = () => {
         measured = null;
+        if (startNote) startNote.textContent = startText;
         fields.inputs.forEach((f) => setValue(f.name, f.start));
         send(true);
     };
@@ -12170,6 +12173,7 @@ function whatIfChart(options) {
             const data = await response.json();
             if (!response.ok) { showError(data.error || 'The row was not read.'); return; }
             measured = data.row;
+            if (startNote) startNote.textContent = `The start values are the values of file row ${number}.`;
             Object.keys(data.row.values).forEach((name) => setValue(name, data.row.values[name]));
             if ((data.row.blank_columns || []).length) {
                 showError(`File row ${number} has a blank in: ${data.row.blank_columns.join(', ')}. These columns keep the start value.`);
@@ -12197,7 +12201,9 @@ function whatIfChart(options) {
             middle: 'The start values are the middle of each range.',
             middle_table_changed: 'The start values are the middle of each range, because the table has changed since the run.',
         };
-        start.appendChild(whatIfElement('p', 'field-note', startTexts[fields.start_from] || startTexts.middle));
+        startText = startTexts[fields.start_from] || startTexts.middle;
+        startNote = whatIfElement('p', 'field-note', startText);
+        start.appendChild(startNote);
         const actions = whatIfElement('div', 'what-if-actions');
         const reset = whatIfElement('button', 'export-button', 'Reset to the Start Values');
         reset.type = 'button';
@@ -13248,6 +13254,16 @@ window.addEventListener('beforeunload', () => {
             fit();
         };
         const close = () => wrap.classList.remove('open');
+        // An open explanation can lie over a button or a field. A click on the explanation
+        // closes it and goes to the control under it.
+        tip.addEventListener('click', (ev) => {
+            close();
+            const under = document.elementFromPoint(ev.clientX, ev.clientY);
+            if (!under || wrap.contains(under)) return;
+            ev.stopPropagation();
+            if (typeof under.focus === 'function') under.focus();
+            under.click();
+        });
         target.addEventListener('mouseenter', open);
         target.addEventListener('mouseleave', (ev) => { if (!wrap.contains(ev.relatedTarget)) close(); });
         wrap.addEventListener('mouseleave', (ev) => { if (ev.relatedTarget !== target && !target.contains(ev.relatedTarget)) close(); });

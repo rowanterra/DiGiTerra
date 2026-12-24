@@ -695,7 +695,20 @@ def test_the_next_row_of_a_prediction_follows_a_day_first_file():
     config = {"spec": summary["spec"], "new_columns": summary["new_columns"]}
     out, note = prepare_prediction_table(table.tail(12), config, ["y [1 d before]"])
     assert "1 row was added" in note
-    assert out["date"].iloc[-1] == "2024-02-10T00:00:00" and out["y [1 d before]"].iloc[-1] == 39.0
+    assert out["date"].iloc[-1] == "2024-02-10" and out["y [1 d before]"].iloc[-1] == 39.0
+
+
+def test_the_next_row_has_a_time_of_day_only_when_the_file_has_one():
+    days = pd.date_range("2024-01-01", periods=40, freq="D")
+    for written, expected in (
+        (days.strftime("%Y-%m-%d"), "2024-02-10"),
+        (days.strftime("%Y-%m-%dT%H:%M:%S"), "2024-02-10T00:00:00"),
+    ):
+        table = pd.DataFrame({"date": written, "y": np.arange(40.0)})
+        _out, summary = add_past_values(table, PastValuesSpec("date", ["y"], [1]))
+        config = {"spec": summary["spec"], "new_columns": summary["new_columns"]}
+        out, _note = prepare_prediction_table(table.tail(12), config, ["y [1 d before]"])
+        assert out["date"].iloc[-1] == expected and out["y [1 d before]"].iloc[-1] == 39.0
 
 
 def test_dates_written_as_one_number_are_dates():
@@ -942,3 +955,32 @@ def test_long_numbers_that_look_like_times_get_a_note_and_an_empty_prediction_na
     new = pd.DataFrame({"date": [f"2025-{d:02d}-02" for d in range(1, 11)], "y": np.arange(10) * 10.0, "x": 1.0})
     with pytest.raises(ValueError, match="dates are written as in the training table"):
         prepare_prediction_table(new, config, [*summary["new_columns"], "x"])
+
+
+def test_the_note_counts_the_forecast_rows_of_the_file_and_names_a_site_without_one():
+    """A site that lacks a reading just before its last one gets no forecast row."""
+    days = pd.date_range("2024-01-01", periods=30, freq="D").strftime("%Y-%m-%d")
+    frame = pd.DataFrame(
+        [(site, day, float(i)) for site in ("north", "south", "west") for i, day in enumerate(days)],
+        columns=["site", "date", "y"],
+    )
+    frame = frame[~((frame["site"] == "west") & (frame["date"] == "2024-01-28"))]
+    frame = frame.sample(frac=1, random_state=3).reset_index(drop=True)
+    _out, summary = add_past_values(frame, PastValuesSpec("date", ["y"], [1, 2, 3], [7], "site"))
+    made = summary["new_columns"]
+    config = {"spec": summary["spec"], "new_columns": made}
+    out, note = prepare_prediction_table(frame, config, [*made, "site"])
+    forecast = out[out["date"] == "2024-01-31"]
+    assert sorted(forecast["site"]) == ["north", "south"]
+    assert "2 rows were added for the time 1 d after the last reading, one for each site with a forecast" in note
+    assert "No forecast for site west, because an earlier reading that the model needs is not in the file." in note
+    assert "3 rows were added" not in note
+
+    # With every reading in the file, each site has its row and no site is named.
+    whole = pd.DataFrame(
+        [(site, day, float(i)) for site in ("north", "south", "west") for i, day in enumerate(days)],
+        columns=["site", "date", "y"],
+    )
+    out, note = prepare_prediction_table(whole, config, [*made, "site"])
+    assert "3 rows were added for the time 1 d after the last reading for each site" in note
+    assert "No forecast" not in note and (out["date"] == "2024-01-31").sum() == 3

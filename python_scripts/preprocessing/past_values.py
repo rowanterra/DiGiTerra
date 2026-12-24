@@ -546,7 +546,12 @@ def add_next_rows(df: pd.DataFrame, spec: PastValuesSpec) -> tuple[pd.DataFrame,
             else:
                 # The new time is written year first, which has one reading beside any other date.
                 has_zone = time_zones(pd.Series([str(last_time)])) not in ([], ["none"])
-                row[spec.time_column] = (stamp if has_zone else stamp.tz_localize(None)).isoformat()
+                written = original.dropna().astype(str)
+                if stamp == stamp.normalize() and not has_zone and not written.str.contains(":").any():
+                    # A column of dates without a time of day gets a date without one.
+                    row[spec.time_column] = stamp.strftime("%Y-%m-%d")
+                else:
+                    row[spec.time_column] = (stamp if has_zone else stamp.tz_localize(None)).isoformat()
         else:
             row[spec.time_column] = float(keys[last_position]) + spec.horizon * spec.step
         if spec.site_column:
@@ -640,6 +645,12 @@ def prepare_prediction_table(data: pd.DataFrame, config: dict, features: list[st
     data, summary = add_past_values(data, spec)
     has_history = data[used].notna().all(axis=1)
     removed = int((~has_history).sum())
+    # The added rows are the last rows. An added row without an earlier reading that the
+    # model needs is removed with the other such rows, and its site has no forecast.
+    is_added = np.arange(len(data)) >= len(data) - added
+    without = is_added & ~has_history.to_numpy()
+    no_forecast = int(without.sum())
+    no_forecast_sites = [str(v) for v in data.loc[without, spec.site_column]] if spec.site_column else []
     if removed == len(data):
         furthest = max(spec.lags + [spec.horizon + w - 1 for w in spec.windows])
         raise ValueError(
@@ -654,10 +665,22 @@ def prepare_prediction_table(data: pd.DataFrame, config: dict, features: list[st
     data = data.loc[has_history].reset_index(drop=True)
     horizon = duration_text(spec.horizon, spec.step, spec.time_kind)
     parts = [f"The past-value columns of the model were made from the rows of this file ({horizon} ahead)."]
-    if added:
-        rows = "1 row was added" if added == 1 else f"{added:,} rows were added"
-        where = " for each site" if spec.site_column else ""
+    forecasts = added - no_forecast
+    if forecasts:
+        rows = "1 row was added" if forecasts == 1 else f"{forecasts:,} rows were added"
+        where = (
+            (" for each site" if not no_forecast else ", one for each site with a forecast") if spec.site_column else ""
+        )
         parts.append(f"{rows} for the time {horizon} after the last reading{where}, so the file has a forecast.")
+    if no_forecast:
+        reason = "because an earlier reading that the model needs is not in the file"
+        if no_forecast_sites:
+            listed = ", ".join(no_forecast_sites[:10]) + (" and others" if no_forecast > 10 else "")
+            word = "site" if no_forecast == 1 else f"{no_forecast:,} sites"
+            parts.append(f"No forecast for {word} {listed}, {reason}.")
+        else:
+            parts.append(f"The file has no forecast, {reason}.")
+    removed -= no_forecast
     if removed:
         rows = "1 row has" if removed == 1 else f"{removed:,} rows have"
         parts.append(f"{rows} no prediction, because an earlier reading is not in the file.")

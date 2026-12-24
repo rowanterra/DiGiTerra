@@ -813,6 +813,16 @@ window.addEventListener('beforeunload', () => {
             fit();
         };
         const close = () => wrap.classList.remove('open');
+        // An open explanation can lie over a button or a field. A click on the explanation
+        // closes it and goes to the control under it.
+        tip.addEventListener('click', (ev) => {
+            close();
+            const under = document.elementFromPoint(ev.clientX, ev.clientY);
+            if (!under || wrap.contains(under)) return;
+            ev.stopPropagation();
+            if (typeof under.focus === 'function') under.focus();
+            under.click();
+        });
         target.addEventListener('mouseenter', open);
         target.addEventListener('mouseleave', (ev) => { if (!wrap.contains(ev.relatedTarget)) close(); });
         wrap.addEventListener('mouseleave', (ev) => { if (ev.relatedTarget !== target && !target.contains(ev.relatedTarget)) close(); });
