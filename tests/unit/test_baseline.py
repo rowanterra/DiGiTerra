@@ -130,3 +130,17 @@ def test_a_small_test_set_without_a_shown_relation_is_called_too_small_to_tell()
     assert info["verdict"] == (
         "The test set of 5 test rows is too small to tell whether the model scores higher than the baseline."
     )
+
+
+def test_the_record_has_the_scores_before_rounding_for_the_page():
+    # 0.93345 rounded to 4 decimals and then to 3 gave 0.934 beside 0.933 of the table.
+    import numpy as np
+
+    from python_scripts.preprocessing.baseline import classification_baseline, regression_baseline
+
+    info = regression_baseline(np.arange(20.0), np.arange(20.0, 40.0), 0.93345)
+    assert info["model_exact"] == 0.93345 and info["model_value"] == round(0.93345, 4)
+    assert abs(info["baseline_exact"] - info["baseline_value"]) < 5e-5
+    labels = ["a"] * 12 + ["b"] * 9
+    cls = classification_baseline(labels, labels, 0.93345)
+    assert cls["model_exact"] == 0.93345 and cls["baseline_exact"] == 12 / 21

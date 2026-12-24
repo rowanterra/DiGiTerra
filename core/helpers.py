@@ -351,8 +351,8 @@ def zeros_in_front_note(names) -> str | None:
     one = len(names) == 1
     return (
         f"{'Column' if one else 'Columns'} {shown} {'is' if one else 'are'} text, because cells such as 007 "
-        f"have a zero in front. The zeros are kept, so 007 and 7 are two values. A model reads "
-        f"{'this column' if one else 'these columns'} as categories and not as numbers."
+        f"have a zero in front. 007 and 7 are two values, and a model reads "
+        f"{'the column' if one else 'the columns'} as categories."
     )
 
 

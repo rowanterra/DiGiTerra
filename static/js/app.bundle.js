@@ -2325,6 +2325,19 @@ function applyUploadedTable(data, fileName) {
         ${warningsHtml}
     `
 
+    // The card of #columnList is not drawn, so the notes of the upload have a block of their own.
+    const uploadNotes = document.getElementById('uploadNotes');
+    if (uploadNotes) {
+        const notes = [];
+        if (data.detection_limits_note) notes.push(String(data.detection_limits_note));
+        (Array.isArray(data.warnings) ? data.warnings : []).forEach((w) => {
+            const text = String(w || '').trim();
+            if (text && !notes.includes(text)) notes.push(text);
+        });
+        uploadNotes.innerHTML = notes.map((n) => `<p class="run-note run-note-warn">${escapeHtml(n)}</p>`).join('');
+        uploadNotes.classList.toggle('hidden', notes.length === 0);
+    }
+
     let redobutton = document.getElementById("redobutton")
     redobutton.classList.remove("hidden")
 
@@ -8414,6 +8427,9 @@ function renderRunNotes(data) {
     }
     const base = data && data.baseline;
     const metric = base && base.metric ? String(base.metric) : 'score';
+    // The values before the 4-decimal rounding of the record, so the line and the table round one number.
+    const baseScore = base ? (base.baseline_exact ?? base.baseline_value) : null;
+    const modelScore = base ? (base.model_exact ?? base.model_value) : null;
     const cmp = data && data.model_comparison;
     if (cmp && cmp.chosen) {
         const name = (r) => String(r.label || r.model).replace('_classifier', '');
@@ -8462,12 +8478,12 @@ function renderRunNotes(data) {
     if (base && base.metric) {
         const better = base.model_beats_baseline;
         if (better === false) {
-            boxes.push(`<p class="run-note run-note-warn"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(base.baseline_value))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(base.model_value))} for the model. ${escapeHtml(base.verdict || 'The model scores no better than the baseline, so the score contains no information beyond the target distribution.')}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(baseScore))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(modelScore))} for the model. ${escapeHtml(base.verdict || 'The model scores no better than the baseline, so the score contains no information beyond the target distribution.')}</p>`);
         } else {
             const what = base.kind === 'classification' && base.majority_class !== undefined
                 ? `most common class (${escapeHtml(String(base.majority_class))})`
                 : 'training mean';
-            row('Baseline', `Predicting the ${what} scores ${escapeHtml(metric)} ${escapeHtml(fmt3(base.baseline_value))} on the test set. The model scores ${escapeHtml(fmt3(base.model_value))}.`);
+            row('Baseline', `Predicting the ${what} scores ${escapeHtml(metric)} ${escapeHtml(fmt3(baseScore))} on the test set. The model scores ${escapeHtml(fmt3(modelScore))}.`);
         }
     }
     const ranges = data && data.score_ranges;
@@ -12505,6 +12521,8 @@ function resetToWelcomeScreen() {
     if (explorationOutput) explorationOutput.innerHTML = '';
     const columnList = document.getElementById('columnList');
     if (columnList) columnList.innerHTML = '<!-- Column headers will be displayed here -->';
+    const uploadNotes = document.getElementById('uploadNotes');
+    if (uploadNotes) { uploadNotes.innerHTML = ''; uploadNotes.classList.add('hidden'); }
     const dataExploration = document.getElementById('dataExploration');
     if (dataExploration) dataExploration.innerHTML = '';
     // Clear client-side state so the app behaves like a fresh start

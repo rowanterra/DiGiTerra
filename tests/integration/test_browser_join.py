@@ -191,3 +191,61 @@ def test_the_join_card_fits_a_narrow_window_and_lists_no_empty_note(browser, bas
             page.locator("#joinCard").screenshot(path=os.path.join(os.environ["DIGITERRA_SHOT_DIR"], "join_420.png"))
     finally:
         session.close()
+
+
+def _upload(page, path):
+    page.evaluate("() => { const b = document.getElementById('startModelingButton'); if (b) b.click(); }")
+    page.set_input_files("#file", str(path))
+    with page.expect_response(lambda r: r.url.endswith("/upload")):
+        page.evaluate("() => document.getElementById('uploadForm').requestSubmit()")
+    page.wait_for_timeout(500)
+
+
+def test_the_note_of_an_upload_is_on_the_page(browser, base_url, tmp_path):  # noqa: F811
+    """The server named the column with 007 and the page drew the note in a card that is never shown."""
+    first = tmp_path / "sites.csv"
+    rows = "".join(f"{i:03d},{6 + (i % 7) / 10},{i * 2}\n" for i in range(1, 296))
+    first.write_text("site,ph,flow\n" + rows, encoding="utf-8")
+    session = Session(browser, base_url, intercept=False)
+    try:
+        page = session.page
+        _upload(page, first)
+        assert page.is_visible("#uploadNotes")
+        note = page.inner_text("#uploadNotes")
+        assert "Column 'site' is text" in note and "007" in note
+        box = page.eval_on_selector(
+            "#uploadNotes", "e => { const r = e.getBoundingClientRect(); return [r.width, r.height]; }"
+        )
+        assert box[0] > 200 and box[1] > 10
+
+    finally:
+        session.close()
+    # A file without a note leaves no block on the page.
+    session = Session(browser, base_url, intercept=False)
+    try:
+        _upload(session.page, os.path.join(EXAMPLES, "penguins.csv"))
+        assert session.page.is_hidden("#uploadNotes")
+    finally:
+        session.close()
+
+
+def test_the_rule_for_repeated_values_is_hidden_when_no_value_repeats(browser, base_url, tmp_path):  # noqa: F811
+    second = tmp_path / "islands.csv"
+    second.write_text("island,area_km2\nBiscoe,59\nDream,6.5\nTorgersen,0.2\n", encoding="utf-8")
+    session = Session(browser, base_url, intercept=False)
+    try:
+        page = session.page
+        _upload(page, os.path.join(EXAMPLES, "penguins.csv"))
+        page.click("#joinDetails > summary")
+        # No value of the second file is known yet, so the rule is not on the page.
+        assert page.is_hidden("#joinRepeatedDiv")
+        with page.expect_response(lambda r: r.url.endswith("/join/check")):
+            page.set_input_files("#joinFile", str(second))
+        page.wait_for_selector(".join-check-table")
+        counts = _table(page)
+        assert "Values repeated in the second file" not in counts, counts
+        assert counts["Rows of the joined table"] != "Select a rule for repeated values", counts
+        assert page.is_hidden("#joinRepeatedDiv")
+        assert not page.is_disabled("#joinApply")
+    finally:
+        session.close()

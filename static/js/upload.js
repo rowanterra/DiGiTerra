@@ -96,6 +96,19 @@ function applyUploadedTable(data, fileName) {
         ${warningsHtml}
     `
 
+    // The card of #columnList is not drawn, so the notes of the upload have a block of their own.
+    const uploadNotes = document.getElementById('uploadNotes');
+    if (uploadNotes) {
+        const notes = [];
+        if (data.detection_limits_note) notes.push(String(data.detection_limits_note));
+        (Array.isArray(data.warnings) ? data.warnings : []).forEach((w) => {
+            const text = String(w || '').trim();
+            if (text && !notes.includes(text)) notes.push(text);
+        });
+        uploadNotes.innerHTML = notes.map((n) => `<p class="run-note run-note-warn">${escapeHtml(n)}</p>`).join('');
+        uploadNotes.classList.toggle('hidden', notes.length === 0);
+    }
+
     let redobutton = document.getElementById("redobutton")
     redobutton.classList.remove("hidden")
 

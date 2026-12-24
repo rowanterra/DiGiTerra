@@ -111,6 +111,9 @@ def regression_baseline(y_train, y_test, model_r2: float | None, y_pred=None) ->
         "metric": "R²",
         "baseline_value": round(r2, 4) if np.isfinite(r2) else None,
         "model_value": round(float(model_r2), 4) if model_r2 is not None and np.isfinite(model_r2) else None,
+        # The page rounds these once. Rounding the 4-decimal values again gave 0.934 beside 0.933 of the table.
+        "baseline_exact": float(r2) if np.isfinite(r2) else None,
+        "model_exact": float(model_r2) if model_r2 is not None and np.isfinite(model_r2) else None,
         "baseline_rmse": round(rmse, 6),
         "training_mean": [float(m) for m in means],
         "model_beats_baseline": beats,
@@ -166,6 +169,8 @@ def classification_baseline(y_train, y_test, model_accuracy: float | None) -> di
         "metric": "accuracy",
         "baseline_value": round(acc, 4),
         "model_value": round(float(model_accuracy), 4) if model_accuracy is not None else None,
+        "baseline_exact": acc,
+        "model_exact": float(model_accuracy) if model_accuracy is not None and np.isfinite(model_accuracy) else None,
         "baseline_balanced_accuracy": round(bal, 4),
         "majority_class": majority,
         "model_beats_baseline": beats,

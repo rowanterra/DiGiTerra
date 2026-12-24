@@ -5268,6 +5268,12 @@ label:has(input[type="radio"][name="modelingMode"]:checked) { background: none; 
     row-gap: 6px;
     margin: 8px 0;
 }
+/* The grid rule above has more weight than .hidden, so a hidden form row stayed on the page. */
+.exploration-card .selectcolumns.hidden,
+.exploration-card .scaling-container.hidden,
+.preprocess-card .scaling-container.hidden,
+.preprocess-setting .scaling-container.hidden { display: none; }
+
 .exploration-card .selectcolumns > label,
 .exploration-card .scaling-container > label,
 .preprocess-card .scaling-container > label {
@@ -6562,7 +6568,8 @@ body.dark-mode #computerCheckLine.check-pass { background: none; }
 }
 .graphic-expand svg { width: 14px !important; height: 14px !important; flex: none; }
 .narrative-views .inference-actions > button.secondary-button {
-    padding: 4px 10px;
+    /* 24px on the left is the room of the arrow of a secondary button. */
+    padding: 4px 10px 4px 24px;
     font-size: 0.85rem;
     height: auto;
 }
@@ -6950,3 +6957,8 @@ body.dark-mode .shared-model .shared-model-block { background: #452525; color: #
 }
 /* An empty error line draws no box. */
 #pastValuesError:empty { display: none; }
+
+/* Notes of the upload on Data Exploration. */
+.upload-notes { margin: 0 0 12px; min-width: 0; max-width: 100%; }
+.upload-notes .run-note { overflow-wrap: anywhere; }
+.upload-notes .run-note:last-child { margin-bottom: 0; }

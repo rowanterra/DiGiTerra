@@ -86,6 +86,8 @@ function resetToWelcomeScreen() {
     if (explorationOutput) explorationOutput.innerHTML = '';
     const columnList = document.getElementById('columnList');
     if (columnList) columnList.innerHTML = '<!-- Column headers will be displayed here -->';
+    const uploadNotes = document.getElementById('uploadNotes');
+    if (uploadNotes) { uploadNotes.innerHTML = ''; uploadNotes.classList.add('hidden'); }
     const dataExploration = document.getElementById('dataExploration');
     if (dataExploration) dataExploration.innerHTML = '';
     // Clear client-side state so the app behaves like a fresh start
