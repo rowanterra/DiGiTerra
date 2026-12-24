@@ -35,11 +35,12 @@ _NO_TORCH = textwrap.dedent(
 
     sys.meta_path.insert(0, NoTorch())
     from app import app
-    from python_scripts.model_registry import MODEL_REGISTRY, NN_MODELS
+    from python_scripts.model_registry import ADDON_MODELS_INSTALLED, MODEL_REGISTRY, NN_MODELS
     client = app.test_client()
     listed = client.get("/nn-models").get_json()
     print(json.dumps({
-        "models": len(MODEL_REGISTRY),
+        # The models of the boosting add-on are counted apart (requirements-boost.txt).
+        "models": len(MODEL_REGISTRY) - len(ADDON_MODELS_INSTALLED),
         "networks": sorted(NN_MODELS),
         "listed": listed,
         "torch_loaded": "torch" in sys.modules,
@@ -238,10 +239,10 @@ def _predict(client, frame):
 
 @needs_torch
 def test_the_registry_and_the_routes_list_the_networks_for_the_advanced_form_only(client):
-    from python_scripts.model_registry import MODEL_REGISTRY, NN_MODELS
+    from python_scripts.model_registry import ADDON_MODELS_INSTALLED, MODEL_REGISTRY, NN_MODELS
 
     assert set(NN_MODEL_INFO) == set(NN_MODELS)
-    assert len(MODEL_REGISTRY) == 69 + len(NN_MODEL_INFO)
+    assert len(MODEL_REGISTRY) - len(ADDON_MODELS_INSTALLED) == 69 + len(NN_MODEL_INFO)
     listed = client.get("/nn-models").get_json()
     assert listed["installed"] is True
     assert {m["name"] for m in listed["models"]} == set(NN_MODEL_INFO)
