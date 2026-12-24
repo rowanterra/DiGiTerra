@@ -15,6 +15,7 @@ from werkzeug.utils import secure_filename
 from core.constants import HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND
 from core.helpers import ensure_user_vis_dir
 from core.state import get_session_storage
+from core.table_change import replaces_table
 from python_scripts.helpers import _as_text_cell, text_cells_as_text
 
 bp = Blueprint("assets", __name__)
@@ -380,6 +381,7 @@ def import_bundle_allowed():
 
 
 @bp.route("/import-bundle", methods=["POST"])
+@replaces_table
 def import_bundle():
     """Load a bundle's fitted objects into this session so /predict can use them.
 
@@ -403,14 +405,8 @@ def import_bundle():
     if not import_allowed():
         return jsonify({"error": "Bundle import is disabled on this deployment."}), HTTP_FORBIDDEN
     # A run writes its model and its files into the session when it ends. A model opened
-    # during the run left the page with the run and the predictions with the opened model.
-    from core import jobs
-    from core.constants import HTTP_CONFLICT
-    from core.state import get_session_id
-
-    refusal = jobs.table_change_refusal(get_session_id())
-    if refusal:
-        return jsonify({"error": refusal}), HTTP_CONFLICT
+    # during the run left the page with the run and the predictions with the opened model,
+    # so replaces_table refuses the request during a run and no run starts during the request.
     tmp, error = _saved_upload()
     if error:
         return error
@@ -451,10 +447,6 @@ def import_bundle():
         return jsonify(
             {"error": "The run record of the file could not be read. DiGiTerra did not load the model."}
         ), HTTP_BAD_REQUEST
-    # The trial of the file takes seconds, and a run can start in that time.
-    refusal = jobs.table_change_refusal(get_session_id())
-    if refusal:
-        return jsonify({"error": refusal}), HTTP_CONFLICT
     for key in STORE_KEYS:
         store[key] = objects.get(key)
     store["model_name"] = (manifest.get("model") or {}).get("name")

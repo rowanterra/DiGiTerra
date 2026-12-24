@@ -85,7 +85,11 @@ RUN_IN_PROGRESS_MESSAGE = (
 
 
 FILE_BEING_READ_MESSAGE = (
-    "A file of this session is still being read. Wait for the file to load, then start the run again."
+    "A request that changes the table or the settings of this session is still in progress. "
+    "Wait for the request to end, then start the run again."
+)
+RUN_WAITING_MESSAGE = (
+    "A run of this session is waiting to start. Wait for the run to end, or stop the run, then send the request again."
 )
 # Sessions with a request in flight that replaces the table, with the count of such requests.
 _changing: dict[str, int] = {}
@@ -117,6 +121,11 @@ def changing_table(storage_session_id: str):
             raise TableChangeRefused(RUN_IN_PROGRESS_MESSAGE)
         _changing[storage_session_id] = _changing.get(storage_session_id, 0) + 1
     try:
+        # A run that waits in the queue trains on the table of the session when its turn
+        # comes, so the table stays as the request for the run saw it. The mark is set
+        # first: /process looks for the mark after it puts a run in the queue.
+        if _session_has_a_waiting_run(storage_session_id):
+            raise TableChangeRefused(RUN_WAITING_MESSAGE)
         yield
     finally:
         with _lock:
@@ -125,6 +134,18 @@ def changing_table(storage_session_id: str):
                 _changing[storage_session_id] = left
             else:
                 _changing.pop(storage_session_id, None)
+
+
+def table_is_changing(storage_session_id: str) -> bool:
+    """True while a request that replaces the table or the settings of the session is in flight."""
+    with _lock:
+        return bool(_changing.get(storage_session_id))
+
+
+def _session_has_a_waiting_run(storage_session_id: str) -> bool:
+    from core import queue
+
+    return queue.queue_enabled() and queue.session_waiting(storage_session_id)
 
 
 def table_change_refusal(storage_session_id: str) -> str | None:

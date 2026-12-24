@@ -213,3 +213,144 @@ def test_the_result_states_that_the_run_record_was_not_written(session, monkeypa
     assert "run record was not written" in result["run_record_note"]
     assert "Errno" not in result["run_record_note"]
     assert "bundle_url" not in result
+
+
+_PREPROCESS = {"indicators": [0, 1, 2], "predictors": [3], "stratify": 0, "outputType": "Regressor"}
+
+
+def test_preprocessing_during_a_run_is_refused_and_the_settings_of_the_run_stay(session):
+    """Rule half, then rule limit during the run: the result named limit and the model file named half."""
+    from core.state import get_session_storage as get_session_storage_for
+
+    client, sid = session
+    assert client.post("/upload", data={"file": (_csv(), "one.csv")}).status_code == 200
+    assert client.post("/preprocess", json=dict(_PREPROCESS, detectionLimitRule="half")).status_code == 200
+    before = dict(get_session_storage_for(sid).get("last_preprocess_request") or {})
+    jobs.acquire(sid, "run-in-flight")
+    answer = client.post("/preprocess", json=dict(_PREPROCESS, detectionLimitRule="limit"))
+    assert answer.status_code == 409, answer.get_json()
+    assert answer.get_json()["error"] == jobs.RUN_IN_PROGRESS_MESSAGE
+    assert dict(get_session_storage_for(sid).get("last_preprocess_request") or {}) == before
+    jobs.release(sid, "run-in-flight")
+    assert client.post("/preprocess", json=dict(_PREPROCESS, detectionLimitRule="limit")).status_code == 200
+
+
+def test_a_shared_model_is_not_opened_during_a_run(session):
+    client, sid = session
+    jobs.acquire(sid, "run-in-flight")
+    answer = client.post("/import-bundle", data={"file": (_csv(), "model.zip")})
+    assert answer.status_code == 409, answer.get_json()
+    assert answer.get_json()["error"] == jobs.RUN_IN_PROGRESS_MESSAGE
+
+
+@pytest.fixture
+def queue_on(tmp_path, monkeypatch):
+    from core import queue
+
+    monkeypatch.setenv("DIGITERRA_QUEUE_PATH", str(tmp_path / "queue.sqlite3"))
+    monkeypatch.setenv("DIGITERRA_QUEUE", "1")
+    monkeypatch.setenv("DIGITERRA_PROFILE", "desktop")
+    queue.reset_for_tests()
+    yield queue
+    queue.reset_for_tests()
+
+
+@pytest.mark.parametrize("route", ["/upload", "/preprocess", "/join/apply", "/past-values"])
+def test_the_table_and_the_settings_stay_while_a_run_of_the_session_waits(session, queue_on, route):
+    """A run that waited trained on the file uploaded during the wait."""
+    client, sid = session
+    assert client.post("/upload", data={"file": (_csv(), "one.csv")}).status_code == 200
+    assert client.post("/preprocess", json=_PREPROCESS).status_code == 200
+    queue_on.enqueue("waiting-run", sid, {"model": "Linear"})
+    if route in ("/upload", "/join/apply"):
+        answer = client.post(route, data={"file": (_csv(), "two.csv")})
+    elif route == "/preprocess":
+        answer = client.post(route, json=dict(_PREPROCESS, detectionLimitRule="limit"))
+    else:
+        answer = client.post(route, json={"remove": True})
+    assert answer.status_code == 409, answer.get_json()
+    assert answer.get_json()["error"] == jobs.RUN_WAITING_MESSAGE
+    assert not jobs.table_is_changing(sid)
+    # Stop ends the waiting run, and the request passes.
+    assert client.post("/stop-run", json={}).status_code == 200
+    if route == "/upload":
+        assert client.post(route, data={"file": (_csv(), "two.csv")}).status_code == 200
+
+
+def test_a_run_is_not_put_in_the_queue_while_a_request_replaces_the_table(session, queue_on, monkeypatch):
+    import routes.upload as upload_route
+    from tests.unit.test_features_2026_12_19 import _request
+
+    client, sid = session
+    assert client.post("/upload", data={"file": (_csv(), "one.csv")}).status_code == 200
+    assert client.post("/preprocess", json=_PREPROCESS).status_code == 200
+    seen = {}
+    real = upload_route.read_table_isolated
+
+    def read(*args, **kwargs):
+        with app.test_client() as other:
+            other.set_cookie("digiterra_session", sid)
+            answer = other.post("/process", json=_request([0, 1, 2], [3], "Linear"))
+            seen["status"], seen["body"] = answer.status_code, answer.get_json()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(upload_route, "read_table_isolated", read)
+    assert client.post("/upload", data={"file": (_csv(), "two.csv")}).status_code == 200
+    assert seen["status"] == 409, seen
+    assert not queue_on.session_waiting(sid)
+
+
+def test_a_session_with_a_run_in_flight_does_not_hold_the_waiting_run_of_another_session(queue_on, monkeypatch):
+    """The oldest waiting run belonged to a session that could not start, and the next one never started."""
+    import routes.modeling as modeling
+
+    started = []
+
+    class _Thread:
+        def __init__(self, target=None, args=(), daemon=None):
+            started.append(args)
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(modeling.threading, "Thread", _Thread)
+    first, second = uuid.uuid4().hex, uuid.uuid4().hex
+    jobs.acquire(first, "run-in-flight")
+    try:
+        queue_on.enqueue("job-first", first, {})
+        queue_on.enqueue("job-second", second, {})
+        modeling._start_next_waiting()
+        assert [args[0] for args in started] == ["job-second"]
+        assert queue_on.get("job-first")["state"] == queue_on.QUEUED
+        assert queue_on.get("job-second")["state"] == queue_on.RUNNING
+    finally:
+        jobs.release(first)
+        jobs.release(second)
+
+
+def test_a_waiting_run_whose_session_is_changing_ends_with_a_sentence_and_the_next_run_starts(queue_on, monkeypatch):
+    import routes.modeling as modeling
+    from python_scripts.preprocessing.progress_tracker import get_result
+
+    started = []
+
+    class _Thread:
+        def __init__(self, target=None, args=(), daemon=None):
+            started.append(args)
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(modeling.threading, "Thread", _Thread)
+    first, second = uuid.uuid4().hex, uuid.uuid4().hex
+    try:
+        with jobs.changing_table(first):
+            queue_on.enqueue("job-a", first, {})
+            queue_on.enqueue("job-b", second, {})
+            modeling._start_next_waiting()
+        assert [args[0] for args in started] == ["job-b"]
+        assert queue_on.get("job-a")["state"] == queue_on.FAILED
+        assert get_result("job-a")["error"] == modeling.WAITING_RUN_ENDED_MESSAGE
+    finally:
+        jobs.release(first)
+        jobs.release(second)

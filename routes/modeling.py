@@ -58,21 +58,43 @@ def _run_model_training(session_id: str, data: dict, storage_session_id: str, jo
             _start_next_waiting()
 
 
+WAITING_RUN_ENDED_MESSAGE = (
+    "The table or the settings of this session changed while the run waited, so the run did not start. "
+    "Start the run again."
+)
+
+
 def _start_next_waiting() -> None:
     """Take the oldest waiting run, if a slot is free, and start it."""
     claimed = None
     try:
         queue.requeue_lost()
-        pending = queue.claim(worker=f"pid-{os.getpid()}")
-        if pending is None:
-            return
-        claimed = pending
-        try:
-            jobs.acquire(pending["session_id"], pending["id"])
-        except jobs.SlotUnavailable:
-            # No slot after all: put it back at the front of the line.
-            queue.finish(pending["id"], queue.QUEUED)
-            return
+        # A session that has a run in flight cannot start its waiting run. The search goes
+        # on to the waiting run of another session, so one session does not hold the others.
+        busy: set[str] = set()
+        while True:
+            claimed = None
+            pending = queue.claim(worker=f"pid-{os.getpid()}", skip_sessions=tuple(busy))
+            if pending is None:
+                return
+            claimed = pending
+            try:
+                jobs.acquire(pending["session_id"], pending["id"])
+            except jobs.TableChanging:
+                # The table or the settings of the session changed while the run waited.
+                # The request of the run names the earlier table, so the run ends with a sentence.
+                queue.finish(pending["id"], queue.FAILED, WAITING_RUN_ENDED_MESSAGE)
+                get_tracker(pending["id"], pending["session_id"])
+                set_result(pending["id"], {"error": WAITING_RUN_ENDED_MESSAGE, "session_id": pending["id"]})
+                continue
+            except jobs.SlotUnavailable:
+                # No slot after all: put it back at the front of the line.
+                queue.finish(pending["id"], queue.QUEUED)
+                if jobs.active_training(pending["session_id"]) is None:
+                    return
+                busy.add(pending["session_id"])
+                continue
+            break
         get_tracker(pending["id"], pending["session_id"])
         threading.Thread(
             target=_run_model_training,
@@ -127,6 +149,10 @@ def process_columns():
             queued = queue.enqueue(session_id, storage_session_id, data)
         except queue.QueueFull as full:
             return jsonify({"error": str(full)}), HTTP_TOO_MANY_REQUESTS
+        if jobs.table_is_changing(storage_session_id):
+            # A request that changes the table began after the check in acquire.
+            queue.cancel(session_id)
+            return jsonify({"error": jobs.FILE_BEING_READ_MESSAGE}), HTTP_CONFLICT
         get_tracker(session_id, storage_session_id)
         return jsonify(
             {
