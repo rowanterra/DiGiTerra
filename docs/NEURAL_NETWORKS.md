@@ -76,3 +76,38 @@ The model file of a network contains the settings, the scaling values, and the w
 When DiGiTerra opens the file, DiGiTerra builds the network from the settings and compares the name and shape of each stored array with the built network. A file whose arrays do not match is refused with a message. A file of a network opens only on an installation with PyTorch. Without PyTorch the message names the install command.
 
 The run record lists the PyTorch version with the other package versions.
+
+## Comparison with the other models
+
+The comparison of 2026-12-23 trained each model with its default settings on 14 cases. No model was tuned. The score is R² for regression and accuracy for classification, on a test set of 20 percent of the rows. The eight small cases have 142 to 760 training rows and five seeds each. The six larger cases have 5,197 to 8,678 training rows and three seeds each. A table with more than 10,000 rows was cut to 10,000 rows. Three cases use a grouped split, in which the rows of one group are all on one side: the AMD REE table of rare earth elements in drainage water by study and site (two cases), and the California housing table by cell of one degree of latitude and longitude.
+
+Mean test score over the seeds. The last column is the best of Random Forest, Gradient Boosting, and Histogram Gradient Boosting.
+
+| Case | Training rows | Linear or logistic | Best tree model | MLP (scikit-learn) | Neural Network (PyTorch) | Residual Network (PyTorch) |
+|---|---|---|---|---|---|---|
+| wine, classes | 142 | 0.989 | 1.000 | 0.989 | 0.994 | 0.972 |
+| penguins, classes | 266 | 0.994 | 0.997 | 0.991 | 0.985 | 0.991 |
+| diabetes | 353 | 0.418 | 0.334 | 0.351 | 0.414 | 0.345 |
+| breast cancer, classes | 455 | 0.981 | 0.967 | 0.972 | 0.970 | 0.975 |
+| AMD REE | 670 | 0.916 | 0.917 | 0.925 | 0.915 | 0.908 |
+| AMD REE, classes | 670 | 0.771 | 0.816 | 0.787 | 0.800 | 0.789 |
+| AMD REE, grouped | 760 | 0.868 | 0.853 | 0.864 | 0.843 | 0.843 |
+| AMD REE, classes, grouped | 760 | 0.672 | 0.736 | 0.681 | 0.749 | 0.716 |
+| wine quality | 5,197 | 0.280 | 0.507 | 0.384 | 0.409 | 0.375 |
+| cpu_act | 6,553 | 0.722 | 0.984 | 0.980 | 0.983 | 0.985 |
+| covertype, classes | 8,000 | 0.618 | 0.800 | 0.766 | 0.779 | 0.788 |
+| California housing | 8,000 | 0.587 | 0.819 | 0.758 | 0.783 | 0.749 |
+| electricity, classes | 8,000 | 0.744 | 0.843 | 0.776 | 0.784 | 0.786 |
+| California housing, grouped | 8,678 | 0.572 | 0.638 | 0.666 | 0.672 | 0.661 |
+
+Result of the comparison:
+
+- With default settings, the two networks did not score above the tree models in general. The Neural Network (PyTorch) scored above the best of the three tree models in 16 of 58 runs, and the Residual Network (PyTorch) in 14 of 58. The median difference was -0.004 and -0.014.
+- On the larger tables with a random split, a tree model had the higher mean score in four of five cases, by 0.01 to 0.10. The fifth case (cpu_act) was a tie within 0.002.
+- The Neural Network (PyTorch) had a higher mean score than the best tree model in four cases: diabetes (a linear model scored the same), breast cancer (by 0.003, below a logistic model), the grouped classes of the AMD REE table, and the grouped California housing table. The standard deviation between seeds in the two grouped cases (0.07 and 0.10) is larger than the difference.
+- The Neural Network (PyTorch) scored above the MLP of scikit-learn in 10 of 14 cases, by 0.07 or less. The differences on the small tables are within the spread between seeds.
+- A fit of a network on about 8,000 rows took 9 to 31 seconds on a CPU, and a fit of a tree model took about 2 seconds or less. Other jobs shared the CPU during the runs, so the times are approximate.
+
+The comparison does not show what tuned settings give. A hyperparameter search of a network can change the order of the models on a table.
+
+The script and the records of the comparison are not in the repository.
