@@ -3,7 +3,7 @@
 Purpose: show that a shared model predicts in a second installation as it predicts for its sender,
 which items of the share step leave the predictions unchanged, and which files are refused.
 Input: none. The script writes the base file from the E3 table (numpy seed 20261221).
-Test: the plan is scripts/oat/E7_PLAN.txt. Three base runs, twelve cases, eight refusals, one negative control.
+Test: the plan is scripts/oat/E7_PLAN.txt. Three base runs, twelve cases, nine refusals, one negative control.
 Output: <out>/cases/<case>/ with every response and file, design.csv, values.csv, comparison.csv,
 env.json, NOTEBOOK.txt, RESULT_<date>.txt.
 Run: python scripts/oat/oat_e7_shared_model.py --out <folder>   (about 5 minutes)
@@ -65,6 +65,14 @@ DESIGN = [
         "as written",
         "0.99",
         {"file": "own_record", "same_key": True},
+    ),
+    (
+        "c058_malformed_model",
+        "refuse",
+        "model.skops in the zip, hashes of the record made to agree",
+        "as written",
+        "gradient boosting table of 3,000 columns",
+        {"file": "malformed"},
     ),
     ("c051_no_accept", "refuse", "accept_other in the import", "sent", "not sent", {"accept": False}),
     ("c052_column_missing", "refuse", "columns of the new rows", "a, b, c", "a, c", {"rows": "missing"}),
@@ -137,6 +145,45 @@ def change_members(data: bytes, kind: str) -> bytes:
             z.writestr(name, payload)
         if kind == "added":
             z.writestr("visualizations.pdf", b"%PDF-1.4 added after the file was written")
+    return out.getvalue()
+
+
+def malformed_model(data: bytes) -> bytes:
+    """The zip with a gradient boosting model whose table of trees has 3,000 columns for one output.
+
+    The record states the hash of the new model, has no sender block and no signatures, so no
+    signature check stands before the read of the model.
+    """
+    import hashlib
+
+    import numpy as np
+    from sklearn.ensemble import GradientBoostingRegressor
+
+    from python_scripts.reporting import artifact
+
+    src = zipfile.ZipFile(io.BytesIO(data))
+    objects = artifact.loads(src.read("model.skops"))
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(60, objects["model"].n_features_in_))
+    model = GradientBoostingRegressor(n_estimators=1, max_depth=1).fit(X, X[:, 0])
+    model.estimators_ = np.repeat(model.estimators_, 3000, axis=1)
+    objects["model"] = model
+    model_bytes = artifact.dumps(objects)
+    digest = hashlib.sha256(model_bytes).hexdigest()
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for name in src.namelist():
+            payload = src.read(name)
+            if name == "model.skops":
+                payload = model_bytes
+            if name in ("manifest.json", "model_card.json"):
+                record = json.loads(payload)
+                record.pop("sender", None)
+                record["artifact"].update(sha256=digest, bytes=len(model_bytes), signature=None, record_signature=None)
+                record["artifact"]["key_id"] = None
+                record["members"]["model.skops"] = digest
+                payload = json.dumps(record).encode("utf-8")
+            z.writestr(name, payload)
     return out.getvalue()
 
 
@@ -237,6 +284,8 @@ def run_case(app, get_result, case_dir: Path, train_text: str, options: dict):
         model_file = change_record(model_file)
     if options.get("file") in ("card", "added", "own_record"):
         model_file = change_members(model_file, options["file"])
+    if options.get("file") == "malformed":
+        model_file = malformed_model(model_file)
     e1.save(case_dir, "model_file.zip", model_file)
     members = zipfile.ZipFile(io.BytesIO(model_file))
     e1.save(case_dir, "manifest.json", members.read("manifest.json"))
@@ -484,7 +533,7 @@ def main():
         all(
             states[n].get("code") == code
             for n, k, *_ in DESIGN
-            if n not in ("c012_model_zip", "c057_own_record_changed")
+            if n not in ("c012_model_zip", "c057_own_record_changed", "c058_malformed_model")
         ),
         str({n: states[n].get("code") for n in states}),
     )
@@ -540,6 +589,12 @@ def main():
         "c057_own_record_changed: the summary does not state that this installation wrote the file unchanged",
         outcomes["c057_own_record_changed"]["summary"].get("origin") == "this_altered",
         str(outcomes["c057_own_record_changed"]["summary"].get("origin")),
+    )
+    refusal = json.loads((cases_dir / "c058_malformed_model" / "import_response.json").read_text(encoding="utf-8"))
+    check(
+        "c058_malformed_model: the refusal names the table of trees",
+        "trees per round" in str((refusal.get("body") or {}).get("error")),
+        str(refusal)[:300],
     )
     with open(out / "comparison.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)

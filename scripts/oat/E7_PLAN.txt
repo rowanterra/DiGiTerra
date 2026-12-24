@@ -113,3 +113,15 @@ Correction of 2026-12-24 (UTC), after the first run with the cases c055 to c057 
   sender code" failed for c057_own_record_changed alone. The case removes the sender block, so
   its file states no code. The fault is in the check, not in the program. The check now leaves
   out c057, as it leaves out the Model ZIP of c012. The records of the run are kept.
+
+Addition of 2026-12-24 (UTC), second, written before the first run that has this case
+  A second audit built model files that passed the index check and ended the process at the
+  first prediction. The check is wider, and a file of another installation is now read and
+  asked for trial predictions in a child process before the application loads the model.
+  Each import of this experiment with accept_other therefore includes the trial.
+  c058_malformed_model    model.skops has a gradient boosting model whose table of trees has
+                          3,000 columns for one output. The hashes of the record agree with the
+                          new model, and the record has no sender block and no signature. The
+                          import must answer HTTP 400, the refusal must name the table of
+                          trees, and the process of the experiment must go on to the next case.
+  The other cases with accept_other are the controls of the trial: each must still open.

@@ -49,6 +49,9 @@ Tests
 
 ### Fixed
 
+- Four more kinds of malformed model file are refused when opened: gradient boosting with more trees per round than outputs, a support vector model with a false count array or kind, a histogram tree with no node, and a k-means model with a false thread count.
+- A model file from another copy of DiGiTerra is read and asked for trial predictions in a separate process before the app loads the model. A fault ends that process, and the app refuses the file. `DIGITERRA_TRIAL_PREDICTION=0` turns the trial off.
+- A K-Nearest or Radius Neighbors model with Algorithm `ball_tree`, the metric `manhattan` or `chebyshev`, or `p` other than 2 is written as a file that opens. Each copy refused such a file before.
 - The setting for blanks on Data Exploration (column mean, column median, 0, or 0.01) reaches the descriptive statistics, the correlation matrices, and the pairplot. Versions 0.2.0 to 0.3.0 left the blanks in place, so the statistics and correlations were those of the file without a fill.
 - The Model ZIP contains the results workbook `model_performance.xlsx`. The export of version 0.3.0 asked for a file name that no run writes.
 - Elastic Net has its Alpha and l1 Ratio fields in Advanced mode. Advanced mode showed no field for this model, and a run used the values of the Simple form.

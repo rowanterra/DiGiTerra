@@ -64,8 +64,19 @@ NN_TRUSTED_TYPES = (
 )
 
 
+# The ball tree and the distance types of a K-Nearest or Radius Neighbors model with
+# Algorithm "ball_tree", metric "manhattan" or "chebyshev", or p other than 2. The census
+# trains each model with its default settings, which use none of these.
+NEIGHBOR_TRUSTED_TYPES = (
+    "sklearn.neighbors._ball_tree.BallTree",
+    "sklearn.metrics._dist_metrics.ManhattanDistance64",
+    "sklearn.metrics._dist_metrics.ChebyshevDistance64",
+    "sklearn.metrics._dist_metrics.MinkowskiDistance64",
+)
+
+
 def _read_allowlist() -> frozenset[str]:
-    names = set(OWN_TRUSTED_TYPES) | set(NN_TRUSTED_TYPES)
+    names = set(OWN_TRUSTED_TYPES) | set(NN_TRUSTED_TYPES) | set(NEIGHBOR_TRUSTED_TYPES)
     try:
         with open(_ALLOWLIST_FILE, encoding="utf-8") as f:
             for line in f:
@@ -346,6 +357,8 @@ def _hist_nodes_problem(nodes, n_features: int | None, predictor=None, mapper=No
     if n_features is None:
         return "a gradient boosting tree in a model that states no feature count"
     n = len(nodes)
+    if nodes.ndim != 1 or n < 1:
+        return "a gradient boosting tree with no node"
     index = np.arange(n)
     inner = nodes["is_leaf"] == 0
     for field in ("left", "right"):
@@ -423,13 +436,20 @@ def _libsvm_problem(model) -> str | None:
         return "a support vector model with sparse arrays"
     if not isinstance(getattr(model, "kernel", "rbf"), str) or model.kernel == "precomputed":
         return "a support vector model with a kernel that DiGiTerra does not train"
+    # libsvm reads the kind of model from `_impl`. The kind is the kind of the class.
+    if getattr(model, "_impl", None) != getattr(type(model), "_impl", None):
+        return "a support vector model whose kind differs from the kind of its class"
     rows = int(vectors.shape[0])
-    counts = np.asarray(counts).ravel()
+    counts = np.asarray(counts)
+    if counts.ndim != 1 or counts.dtype.kind != "i":
+        return "a support vector model whose vector counts do not agree"
     # A classifier counts the vectors of each class. A regressor and the one-class
     # model have one count, in the first place of the array, and two classes in libsvm.
+    # libsvm takes the class count from the length of this array, so a regressor and
+    # the one-class model have two counts, as a fit gives.
     classes = getattr(model, "_impl", "") in ("c_svc", "nu_svc")
-    n_class = len(counts) if classes else 2
-    if len(counts) < 1 or np.any(counts < 0) or n_class < 2:
+    n_class = len(counts)
+    if np.any(counts < 0) or n_class < 2 or (not classes and n_class != 2):
         return "a support vector model whose vector counts do not agree"
     counted = int(np.sum(counts)) if classes else int(counts[0])
     if counted != rows or dual.ndim != 2 or dual.shape != (n_class - 1, rows):
@@ -461,6 +481,58 @@ def _centers_problem(model) -> str | None:
     if int(centers.shape[1]) != int(width):
         return "a cluster model whose centers do not match its features"
     return None
+
+
+def _boosting_problem(model) -> str | None:
+    """The table of trees of a gradient boosting model.
+
+    The compiled code adds the trees of column k to column k of the raw predictions,
+    with no bounds check. The raw predictions have one column for a regressor and
+    for two classes, and one column for each class otherwise.
+    """
+    import numpy as np
+
+    try:
+        from sklearn.ensemble._gb import BaseGradientBoosting
+    except Exception:  # pragma: no cover - scikit-learn is a requirement
+        return None
+    if not isinstance(model, BaseGradientBoosting) or not hasattr(model, "estimators_"):
+        return None
+    trees = model.estimators_
+    if not isinstance(trees, np.ndarray) or trees.ndim != 2 or trees.dtype != object:
+        return "a gradient boosting model whose table of trees is not a table"
+    classes = getattr(model, "classes_", None)
+    if classes is None:
+        columns = 1
+    else:
+        n_classes = len(np.asarray(classes))
+        if n_classes < 2 or getattr(model, "n_classes_", n_classes) != n_classes:
+            return "a gradient boosting model whose class counts do not agree"
+        columns = 1 if n_classes == 2 else n_classes
+        start = getattr(model, "init_", None)
+        for name in ("classes_", "class_prior_"):
+            stated = getattr(start, name, None)
+            if stated is not None and len(np.asarray(stated)) != n_classes:
+                return "a gradient boosting model whose first estimate does not match its classes"
+    if trees.shape[1] != columns or getattr(model, "n_trees_per_iteration_", columns) != columns:
+        return "a gradient boosting model with more or fewer trees per round than its outputs"
+    for member in trees.ravel():
+        tree = getattr(member, "tree_", None)
+        if tree is None or int(tree.n_outputs) != 1:
+            return "a gradient boosting model with a member that is not a tree of one output"
+    return None
+
+
+def _use_local_thread_count(model) -> None:
+    """Replace the thread count of the file with the count of this computer.
+
+    The k-means models store the thread count of the computer that fitted them, and
+    the compiled code allocates by that number.
+    """
+    if isinstance(getattr(model, "_n_threads", None), (int, np_integer())) and hasattr(model, "cluster_centers_"):
+        from sklearn.utils._openmp_helpers import _openmp_effective_n_threads
+
+        model._n_threads = _openmp_effective_n_threads()
 
 
 def _rows_problem(model) -> str | None:
@@ -508,6 +580,8 @@ def structure_problem(objects) -> str | None:
     their stored rows, support vector models, the centers of the k-means family, and
     sparse matrices. The tree arrays of a LightGBM or CatBoost model of the boosting
     add-on are read with the same rules.
+
+    The thread count of a k-means model is set to the count of this computer.
 
     The check is a list of known cases. It is not a proof that no array of a file
     can end the process: a compiled reader that this list does not name is not
@@ -596,7 +670,8 @@ def structure_problem(objects) -> str | None:
         elif not isinstance(obj, (dict, list, tuple, set, frozenset)):
             if BaseLibSVM and isinstance(obj, BaseLibSVM):
                 problem = _libsvm_problem(obj)
-            problem = problem or _centers_problem(obj) or _rows_problem(obj)
+            _use_local_thread_count(obj)
+            problem = problem or _centers_problem(obj) or _rows_problem(obj) or _boosting_problem(obj)
             predictors = getattr(obj, "_predictors", None)
             if problem is None and isinstance(predictors, list):
                 width = _feature_count(obj)

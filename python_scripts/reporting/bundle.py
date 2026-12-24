@@ -938,6 +938,15 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
         model_bytes = artifact_dumps(fitted_objects(store))
     except ArtifactError as e:
         raise ValueError(str(e)) from e
+    from python_scripts.reporting.artifact import untrusted_types
+
+    refused = untrusted_types(model_bytes)
+    if refused:
+        # A file with such a type is refused by each copy, the copy of the writer too.
+        raise ValueError(
+            "This model has a type that a model file cannot contain: " + ", ".join(refused[:3]) + ". "
+            "No copy of DiGiTerra opens such a file, so the file was not written."
+        )
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     _check_one_run(store, vis_dir, manifest)
@@ -1394,6 +1403,14 @@ def load_bundle(
                 "The bundle's run record (manifest.json) does not match its signature. The record was altered "
                 "after export. DiGiTerra refused the bundle before it read the artifact."
             )
+    if other and member == MODEL_NAME:
+        # No signature of this file can be checked here. The model is read and asked
+        # for predictions in a separate process first, so a fault ends that process.
+        from python_scripts.reporting.trial import trial_problem
+
+        problem = trial_problem(model_bytes)
+        if problem:
+            raise BundleError(problem if "did not load" in problem else f"{problem} DiGiTerra did not load the model.")
     # After the signatures: each file of the zip is compared with the hashes in the record.
     # trust_unsigned is the choice of the operator to trust the file whole.
     checked = {"problem": None} if trust_unsigned else member_check(bundle_path, manifest)

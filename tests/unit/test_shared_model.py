@@ -1076,3 +1076,213 @@ def test_the_documentation_does_not_state_that_no_training_data_is_in_the_file()
     assert "is not in the file" not in page
     assert "does not contain those rows" not in page
     assert "Some model types keep rows of the training data inside the model" in page
+
+
+# --- second audit of 2026-12-24 -----------------------------------------------------------
+
+
+def _boosting_with_more_columns():
+    from sklearn.ensemble import GradientBoostingRegressor
+
+    X, y = _small_data()
+    model = GradientBoostingRegressor(n_estimators=1, max_depth=1).fit(X, y)
+    model.estimators_ = np.repeat(model.estimators_, 3000, axis=1)
+    return model
+
+
+def _boosting_classifier_with_more_columns():
+    from sklearn.ensemble import GradientBoostingClassifier
+
+    X, y = _small_data()
+    model = GradientBoostingClassifier(n_estimators=1, max_depth=1).fit(X, np.digitize(y, [0.33, 0.66]))
+    model.estimators_ = np.repeat(model.estimators_, 1000, axis=1)
+    return model
+
+
+def _boosting_with_more_classes_than_its_first_estimate():
+    from sklearn.ensemble import GradientBoostingClassifier
+
+    X, y = _small_data()
+    model = GradientBoostingClassifier(n_estimators=1, max_depth=1).fit(X, np.digitize(y, [0.33, 0.66]))
+    model.classes_ = np.arange(9)
+    model.n_classes_ = 9
+    model.n_trees_per_iteration_ = 9
+    model.estimators_ = np.repeat(model.estimators_, 3, axis=1)
+    return model
+
+
+def _many_counts(model):
+    counts = np.zeros(20000, dtype=np.int32)
+    counts[0] = len(model.support_vectors_)
+    model._n_support = counts
+    return model
+
+
+def _regressor_with_many_vector_counts():
+    from sklearn.svm import SVR
+
+    X, y = _small_data()
+    return _many_counts(SVR().fit(X, y))
+
+
+def _one_class_with_many_vector_counts():
+    from sklearn.svm import OneClassSVM
+
+    X, _ = _small_data()
+    return _many_counts(OneClassSVM().fit(X))
+
+
+def _classifier_that_states_the_kind_of_a_regressor():
+    from sklearn.svm import SVC
+
+    X, y = _small_data()
+    model = SVC().fit(X, (y > 0.5).astype(int))
+    model._impl = "epsilon_svr"
+    return _many_counts(model)
+
+
+def _hist_with_no_node():
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    X, y = _small_data()
+    model = HistGradientBoostingRegressor(max_iter=3, random_state=0).fit(X, y)
+    model._predictors[0][0].nodes = model._predictors[0][0].nodes[:0].copy()
+    return model
+
+
+@pytest.mark.parametrize(
+    "build, words",
+    [
+        (_boosting_with_more_columns, "trees per round"),
+        (_boosting_classifier_with_more_columns, "trees per round"),
+        (_boosting_with_more_classes_than_its_first_estimate, "first estimate"),
+        (_regressor_with_many_vector_counts, "vector counts"),
+        (_one_class_with_many_vector_counts, "vector counts"),
+        (_classifier_that_states_the_kind_of_a_regressor, "kind of its class"),
+        (_hist_with_no_node, "no node"),
+    ],
+)
+def test_the_files_of_the_second_audit_do_not_pass_the_structure_check(build, words):
+    """Each object passed the check of the first audit and ended the process at predict."""
+    back = artifact.loads(artifact.dumps({"model": build()}))
+    problem = artifact.structure_problem(back)
+    assert problem and words in problem, problem
+
+
+@pytest.mark.parametrize("threads", [-5, 2**30])
+def test_the_thread_count_of_a_k_means_file_is_replaced_by_the_count_of_this_computer(threads):
+    from sklearn.cluster import KMeans, MiniBatchKMeans
+    from sklearn.utils._openmp_helpers import _openmp_effective_n_threads
+
+    X, _ = _small_data()
+    for kind in (KMeans(n_clusters=3, n_init=1, random_state=0), MiniBatchKMeans(n_clusters=3, n_init=1)):
+        model = kind.fit(X)
+        expected = model.predict(X)
+        model._n_threads = threads
+        back = artifact.loads(artifact.dumps({"model": model}))
+        artifact.check_structure(back)
+        assert back["model"]._n_threads == _openmp_effective_n_threads()
+        assert np.array_equal(back["model"].predict(X), expected)
+
+
+def test_fitted_boosting_and_support_vector_models_of_each_kind_pass():
+    from sklearn.ensemble import GradientBoostingClassifier, GradientBoostingRegressor
+    from sklearn.svm import SVC, SVR, NuSVC, NuSVR, OneClassSVM
+
+    X, y = _small_data()
+    two, three = (y > 0.5).astype(int), np.digitize(y, [0.33, 0.66])
+    models = [
+        GradientBoostingRegressor(n_estimators=3).fit(X, y),
+        GradientBoostingRegressor(n_estimators=3, init="zero").fit(X, y),
+        GradientBoostingClassifier(n_estimators=3).fit(X, two),
+        GradientBoostingClassifier(n_estimators=3).fit(X, three),
+        GradientBoostingClassifier(n_estimators=3, init="zero").fit(X, three),
+        SVR().fit(X, y),
+        NuSVR().fit(X, y),
+        OneClassSVM().fit(X),
+        SVC().fit(X, three),
+        NuSVC().fit(X, two),
+    ]
+    for model in models:
+        assert artifact.structure_problem({"model": model}) is None, type(model).__name__
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"algorithm": "ball_tree"},
+        {"metric": "manhattan"},
+        {"p": 1},
+        {"metric": "chebyshev"},
+        {"p": 3},
+    ],
+)
+def test_a_neighbor_model_with_a_ball_tree_or_another_distance_is_written_and_read(settings):
+    """These models were written as files that each copy refused, the copy of the writer too."""
+    from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor, RadiusNeighborsRegressor
+
+    X, y = _small_data()
+    for model in (
+        KNeighborsRegressor(**settings).fit(X, y),
+        KNeighborsClassifier(**settings).fit(X, (y > 0.5).astype(int)),
+        RadiusNeighborsRegressor(radius=2.0, **settings).fit(X, y),
+    ):
+        data = artifact.dumps({"model": model})
+        assert artifact.untrusted_types(data) == []
+        back = artifact.loads(data)
+        artifact.check_structure(back)
+        assert np.array_equal(back["model"].predict(X), model.predict(X))
+
+
+def test_a_model_with_a_type_outside_the_list_is_not_written_as_a_file(client, monkeypatch):
+    _shared_file(client, monkeypatch)
+    monkeypatch.setattr(artifact, "untrusted_types", lambda data: ["some.module.Type"])
+    r = client.get("/export-bundle?share=1")
+    assert r.status_code == 404, r.status_code
+    assert "No copy of DiGiTerra opens such a file" in r.get_json()["error"]
+
+
+def _fault(_model_bytes):
+    """Stands for compiled code that ends its process."""
+    import os
+
+    os.abort()
+
+
+def test_a_fault_at_the_trial_prediction_ends_the_child_and_the_file_is_refused(monkeypatch):
+    from python_scripts.reporting import trial
+
+    X, y = _small_data()
+    from sklearn.ensemble import RandomForestRegressor
+
+    data = artifact.dumps({"model": RandomForestRegressor(n_estimators=3).fit(X, y)})
+    assert trial.trial_problem(data) is None
+    result = trial.trial_prediction(data)
+    assert result["problem"] is None and result["calls"] >= 1
+    refused = trial.trial_prediction(artifact.dumps({"model": _boosting_with_more_columns()}))
+    assert "trees per round" in refused["problem"]
+    monkeypatch.setattr(trial, "trial_prediction", _fault)
+    assert trial.trial_problem(data) == "A trial prediction with the model ended the test process."
+    monkeypatch.setenv("DIGITERRA_TRIAL_PREDICTION", "0")
+    assert trial.trial_problem(data) is None
+
+
+def test_the_trial_runs_for_a_file_of_another_installation_and_not_for_a_file_of_this_one(client, monkeypatch):
+    from python_scripts.reporting import trial
+
+    data, _ = _shared_file(client, monkeypatch)
+    calls = []
+
+    def problem(model_bytes):
+        calls.append(len(model_bytes))
+        return "A trial prediction with the model ended the test process."
+
+    monkeypatch.setattr(trial, "trial_problem", problem)
+    client.set_cookie("digiterra_session", uuid.uuid4().hex)
+    assert _post(client, "/import-bundle", data).status_code == 200
+    assert calls == []
+    _as_recipient(client, monkeypatch)
+    r = _post(client, "/import-bundle", data, accept_other="1")
+    assert r.status_code == 400 and len(calls) == 1
+    assert "trial prediction" in r.get_json()["error"] and "did not load" in r.get_json()["error"]
+    assert client.get("/share-info").status_code == 404

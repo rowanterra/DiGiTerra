@@ -133,7 +133,7 @@ Each run writes `manifest.json`, `model_card.json`, and `model_card.html` into t
 
 The signature can be checked only after the model file is read, so the zip is checked first. `core.helpers.preflight_zip` reads the central directory and refuses more than 32 members, any file name outside the eight that a bundle may contain, a member over `DIGITERRA_MAX_BUNDLE_MEMBER_MB` (512), a total over `DIGITERRA_MAX_BUNDLE_TOTAL_MB` (1024), or a compression ratio over 200. The central directory can be falsified, so `read_zip_member_bounded` stops reading each member at the same limit. The manifest is read the same way with a 4 MB limit. The workbook reader uses the same preflight.
 
-`python_scripts/reporting/artifact.py` writes the fitted objects with skops, which stores objects as data with their type names and rebuilds only allowed types. The allowed types are those in the scikit-learn, NumPy, SciPy, and pandas packages, together with the eleven DiGiTerra names in `OWN_TRUSTED_TYPES`. The names are `apply_group_map`, which a fitted preprocessor references, the RadiusNeighbors fallback estimator, the polynomial regression estimator, the Birch centroid record, the log target transform, the records of the novelty score and the prediction interval, and the four models of the optional boosting add-on. A file that names any other type is refused before any object is built, and the message names the type. The optional network models (`docs/NEURAL_NETWORKS.md`) add the four names in `NN_TRUSTED_TYPES`. A network is written as its settings and its weights in NumPy arrays, so the file names no PyTorch type. After the file is read, the arrays are compared with the network that the settings describe, and a file whose arrays do not match is refused.
+`python_scripts/reporting/artifact.py` writes the fitted objects with skops, which stores objects as data with their type names and rebuilds only allowed types. The allowed types are those in the scikit-learn, NumPy, SciPy, and pandas packages, together with the eleven DiGiTerra names in `OWN_TRUSTED_TYPES`. The names are `apply_group_map`, which a fitted preprocessor references, the RadiusNeighbors fallback estimator, the polynomial regression estimator, the Birch centroid record, the log target transform, the records of the novelty score and the prediction interval, and the four models of the optional boosting add-on. A file that names any other type is refused before any object is built, and the message names the type. `NEIGHBOR_TRUSTED_TYPES` adds the ball tree and three distance types of scikit-learn. A K-Nearest or Radius Neighbors model with Algorithm `ball_tree`, the metric `manhattan` or `chebyshev`, or `p` other than 2 contains these types. Before 2026-12-24 such a model was exported as a file that each installation refused. The export now also refuses to write a file with a type outside the list. The optional network models (`docs/NEURAL_NETWORKS.md`) add the four names in `NN_TRUSTED_TYPES`. A network is written as its settings and its weights in NumPy arrays, so the file names no PyTorch type. After the file is read, the arrays are compared with the network that the settings describe, and a file whose arrays do not match is refused.
 
 `scripts/check_artifact_roundtrip.py` trains each registered estimator, writes and reads the fitted objects, and compares the predictions, or the labels for clustering models without `predict`. Each row of the record names the dataset and its SHA-256, the seed, the estimator class, the SHA-256 of the artifact, and the first eight predictions before and after the round trip at full precision, compared for equality. `docs/artifact_roundtrip_2026-12-23.json` records 69 of 69 estimators with equal predictions. skops cannot write a fitted `Birch` model, so a Birch run is written as `BirchCentroids` (`python_scripts/reporting/birch_centroids.py`), which contains the arrays that `Birch.predict` uses and predicts the same labels.
 
@@ -193,15 +193,32 @@ The allowlist decides which types are built. The compiled prediction code of sci
 - a histogram gradient boosting tree with a child index outside its node array, a feature index outside the features of the model, or a category split outside the category table of its predictor;
 - a KD tree or ball tree whose row index or node range is outside its rows, whose node that is not a leaf has no children in the node array, or whose distance weights do not have the width of its rows;
 - a neighbor model whose stored rows do not have the width of its features;
-- a support vector model whose vector counts, coefficient array, intercepts, vector index, probability arrays, or classes disagree, or whose arrays are sparse;
+- a support vector model whose vector counts, coefficient array, intercepts, vector index, probability arrays, or classes disagree, whose arrays are sparse, or whose kind (`_impl`) is not the kind of its class. A regressor and the one-class model have two vector counts, as a fit gives;
+- a gradient boosting model whose table of trees has more or fewer columns than the model has outputs, or whose first estimate has another class count;
+- a histogram gradient boosting tree with no node;
 - a k-means model whose centers do not have the width of its features;
 - a sparse matrix whose index arrays point outside the matrix.
 
 The feature count of a tree is a value of the file. The limit for a feature index is therefore the feature count of the estimator, which scikit-learn compares with the width of the table in Python before the compiled code runs.
 
+A second audit of 2026-12-24 built four more kinds of file that passed the check and ended the process: the gradient boosting table (a write outside its memory), the vector counts and the kind of a support vector model, an empty histogram tree, and a negative thread count of a k-means model. The check now refuses the first three. The check replaces the thread count of a k-means model with the count of this computer.
+
 The optional network models store settings and NumPy arrays. `check_stored_state` builds the network from the settings in Python and refuses arrays whose shapes do not fit.
 
-The check is a list of known cases and is not a proof. It does not cover a compiled structure outside this list, and a malformed file that this list does not name can still end the process. `tests/unit/test_shared_model.py` builds malformed objects of each kind in the list.
+The check is a list of known cases and is not a proof. It does not cover a compiled structure outside this list.
+
+### Trial prediction in a separate process
+
+A bundle of another installation has no signature that this installation can check. Before `POST /import-bundle` loads such a bundle, `python_scripts/reporting/trial.py` starts a child process (`core/worker.py`, spawn method, time limit `DIGITERRA_TRIAL_TIMEOUT_SECONDS`, 120 seconds). The child reads the model through the allowlist, runs the index check, and calls `transform`, `predict`, `predict_proba`, `decision_function`, and `score_samples` of each fitted object on 256 test rows. A child that ends with no result, or that runs past the limit, is a refusal of the file, and the application does not load the model.
+
+Limits of the trial:
+
+- The trial finds a fault that its test rows reach. A fault that only other rows reach is not found, and such a file can still end the process at a later prediction.
+- Later predictions run in the application process, not in a child.
+- The child has no memory limit, because macOS does not apply one.
+- A bundle of this installation has a verified signature and has no trial.
+- `DIGITERRA_TRIAL_PREDICTION=0` turns the trial off.
+- The trial was not run in the built desktop applications at the time of writing. `tests/unit/test_shared_model.py` builds malformed objects of each kind in the list.
 
 ### What a bundle states about the training data
 
