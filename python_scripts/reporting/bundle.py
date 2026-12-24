@@ -1213,7 +1213,8 @@ def record_problem(manifest) -> str | None:
         for name in names:
             if manifest.get(name) is not None and not isinstance(manifest[name], kind):
                 return f"The part {name} of the run record is not {word}."
-    for name in ("model", "artifact"):
+    # A record of the first format has no model part.
+    for name in ("model", "artifact") if manifest.get("format") == BUNDLE_FORMAT else ("artifact",):
         if not isinstance(manifest.get(name), dict):
             return f"The run record of the file has no part {name}."
     for name in _RECORD_LISTS:
@@ -1531,6 +1532,14 @@ def load_bundle(
         raise BundleError(str(e)) from e
     stated = recorded_estimator(manifest)
     loaded_kind = type(objects.get("model")).__name__
+    if member == MODEL_NAME:
+        # Without a class in the record, the comparison below has nothing to compare.
+        named = (manifest.get("model") or {}).get("estimator")
+        written = (manifest.get("artifact") or {}).get("estimator")
+        if not isinstance(named, str) or not named or (other and (not isinstance(written, str) or not written)):
+            raise BundleError(
+                "The run record does not state the class of the model in the file. DiGiTerra did not load the model."
+            )
     run_kind = (manifest.get("model") or {}).get("estimator") if isinstance(manifest.get("model"), dict) else None
     if isinstance(run_kind, str) and run_kind and not run_kind.endswith(_REPLACED_AT_EXPORT) and stated:
         # The model card prints model.estimator, so the two names of the record must agree.

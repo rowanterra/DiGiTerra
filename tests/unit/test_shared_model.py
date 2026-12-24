@@ -1351,7 +1351,22 @@ def test_a_file_whose_model_is_of_another_kind_than_its_record_states_is_refused
         return payload
 
     r = _post(client, "/import-bundle", _rezip(changed, older), accept_other="1")
-    assert r.status_code == 400 and "states a LinearRegression model" in r.get_json()["error"]
+    assert r.status_code == 400 and "does not state the class of the model" in r.get_json()["error"]
+
+    # The recheck on Windows: with model.estimator removed, null or a list, no comparison ran.
+    for value in ("absent", None, ["RandomForestRegressor"], ""):
+
+        def unnamed(name, payload, value=value):
+            if name in ("manifest.json", "model_card.json"):
+                record = json.loads(payload)
+                record["artifact"].pop("estimator")
+                record["model"].pop("estimator") if value == "absent" else record["model"].update(estimator=value)
+                return json.dumps(record).encode()
+            return payload
+
+        r = _post(client, "/import-bundle", _rezip(changed, unnamed), accept_other="1")
+        assert r.status_code == 400, (value, r.get_json())
+        assert "does not state the class of the model" in r.get_json()["error"]
 
     def two_names(name, payload):
         if name in ("manifest.json", "model_card.json"):
