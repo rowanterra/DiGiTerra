@@ -11,6 +11,7 @@ from python_scripts.preprocessing.past_values import (
     PastValuesSpec,
     add_past_values,
     parse_steps,
+    parse_time_step,
     remove_past_columns,
 )
 
@@ -72,15 +73,21 @@ def past_values():
         chosen = body.get("columns")
         if not isinstance(chosen, (list, tuple)):
             chosen = [chosen] if chosen not in (None, "") else []
+        typed_step, step_has_unit = parse_time_step(body.get("timeStep"))
         spec = PastValuesSpec(
             time_column=_column_name(body.get("timeColumn"), names) or "",
             site_column=_column_name(body.get("siteColumn"), names),
             columns=[_column_name(c, names) for c in chosen],
             lags=parse_steps(body.get("stepsBack"), "Steps back"),
             windows=parse_steps(body.get("meanOver"), "Mean over"),
-            step=body.get("timeStep") if body.get("timeStep") not in (None, "") else None,
+            step=typed_step,
         )
         frame, summary = add_past_values(base, spec)
+        if step_has_unit and summary["spec"].get("time_kind") != "datetime":
+            raise ValueError(
+                f"The time column '{spec.time_column}' holds numbers. Enter the time between readings as a "
+                "number in the units of that column, without s, min, h or d."
+            )
     except (ValueError, TypeError) as e:
         return jsonify({"error": str(e)}), HTTP_BAD_REQUEST
     try:

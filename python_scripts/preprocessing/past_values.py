@@ -26,6 +26,7 @@ a column mean is not a stand-in for the reading of a missing day.
 from __future__ import annotations
 
 import math
+import re
 import warnings
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
@@ -168,6 +169,78 @@ def time_keys(values: pd.Series, column: str) -> tuple[np.ndarray, str]:
     return seconds, "datetime"
 
 
+# A zone counts only right after a clock time, so the day of "06:00 2024-01-05" is not read as one.
+_ZONE_AT_END = re.compile(r"\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(Z|UTC|GMT|[+-]\d{2}(?::?\d{2})?)\s*$", re.IGNORECASE)
+_HAS_CLOCK = re.compile(r"\d{1,2}:\d{2}")
+
+
+def time_zones(values: pd.Series) -> list[str]:
+    """The time zones written in a column of date text, such as ["+05:00", "Z", "none"].
+
+    "none" stands for cells with a time and no zone. A column of numbers, of dates
+    without a time of day, or of dates that the file reader already parsed gives [].
+    """
+    if pd.api.types.is_numeric_dtype(values) or pd.api.types.is_datetime64_any_dtype(values):
+        return []
+    found = set()
+    for cell in values.dropna().astype(str).str.strip().unique():
+        if not _HAS_CLOCK.search(cell):
+            continue
+        match = _ZONE_AT_END.search(cell)
+        if match:
+            zone = match.group(1).upper()
+            found.add("Z" if zone in {"Z", "UTC", "GMT", "+00:00", "+0000", "+00", "-00:00"} else zone)
+        else:
+            found.add("none")
+    return sorted(found)
+
+
+def check_time_zones(values: pd.Series, column: str) -> str:
+    """Stop for a column that mixes times with and without a zone. Returns a note for several zones."""
+    zones = time_zones(values)
+    if "none" in zones and len(zones) > 1:
+        stated = ", ".join(z for z in zones if z != "none")
+        raise ValueError(
+            f"The time column '{column}' has times with a time zone ({stated}) and times with no time zone. "
+            "DiGiTerra cannot tell how far apart such times are. Write every time in one time zone, "
+            "then upload the file again."
+        )
+    if len(zones) > 1:
+        return (
+            f" The time column has times in {len(zones)} time zones ({', '.join(zones)}). DiGiTerra compares "
+            "them as the same clock (UTC), so readings at one local hour in two zones are hours apart."
+        )
+    return ""
+
+
+def parse_time_step(value) -> tuple[float | None, bool]:
+    """The typed time between readings as (number, has_unit). With a unit the number is seconds.
+
+    "" gives (None, False). 900 gives (900.0, False). "15 min", "1 h" and "1D" give seconds.
+    """
+    if value in (None, ""):
+        return None, False
+    if isinstance(value, bool):
+        raise ValueError("The time between readings has to be a number above 0.")
+    if isinstance(value, (int, float)):
+        return float(value), False
+    text = str(value).strip()
+    match = re.fullmatch(r"([0-9]*\.?[0-9]+(?:[eE][+-]?[0-9]+)?)\s*([A-Za-z]*)", text)
+    units = {"s": 1.0, "sec": 1.0, "second": 1.0, "min": 60.0, "minute": 60.0, "h": 3600.0, "hr": 3600.0}
+    units.update({"hour": 3600.0, "d": 86400.0, "day": 86400.0, "w": 604800.0, "week": 604800.0})
+    if match:
+        unit = match.group(2).lower()
+        unit = unit[:-1] if len(unit) > 1 and unit.endswith("s") else unit
+        if not unit:
+            return float(match.group(1)), False
+        if unit in units:
+            return float(match.group(1)) * units[unit], True
+    raise ValueError(
+        f"The time between readings '{text[:40]}' was not understood. Enter a number, or a number with "
+        "s, min, h or d, such as 15 min or 1 d. Leave the field empty to use the most common time between readings."
+    )
+
+
 def _site_labels(df: pd.DataFrame, spec: PastValuesSpec) -> np.ndarray:
     if not spec.site_column:
         return np.zeros(len(df), dtype=int)
@@ -269,6 +342,7 @@ def add_past_values(df: pd.DataFrame, spec: PastValuesSpec) -> tuple[pd.DataFram
     for name in [spec.time_column, *spec.columns] + ([spec.site_column] if spec.site_column else []):
         if name not in df.columns:
             raise ValueError(f"The table has no column '{name}'.")
+    zone_note = check_time_zones(df[spec.time_column], spec.time_column)
     keys, kind = time_keys(df[spec.time_column], spec.time_column)
     if spec.time_kind and spec.time_kind != kind:
         was = "dates" if spec.time_kind == "datetime" else "numbers"
@@ -358,6 +432,7 @@ def add_past_values(df: pd.DataFrame, spec: PastValuesSpec) -> tuple[pd.DataFram
         "step_text": duration_text(1, step, kind) if kind == "datetime" else f"{step:g}",
         "horizon_text": duration_text(horizon, step, kind),
     }
+    summary["time_zone_note"] = zone_note.strip() or None
     summary["note"] = describe(summary)
     return out, summary
 
@@ -377,10 +452,11 @@ def describe(summary: dict | None) -> str | None:
     gap_part = ""
     if summary.get("gaps"):
         gap_part = f" The record has {summary['gaps']:,} gaps longer than one step."
+    zone_part = f" {summary['time_zone_note']}" if summary.get("time_zone_note") else ""
     return (
         f"{len(summary['new_columns'])} past-value columns were added from column '{spec['time_column']}' "
         f"with {summary['step_text']}{unit} between readings. A model with these columns predicts "
-        f"{summary['horizon_text']} ahead.{site_part}{gap_part} "
+        f"{summary['horizon_text']} ahead.{site_part}{gap_part}{zone_part} "
         f"{summary['rows_incomplete']:,} of {summary['rows']:,} rows have no earlier reading for a new column. "
         "A run that uses the column removes these rows."
     )
@@ -619,6 +695,7 @@ __all__ = [
     "parse_steps",
     "forecast_distance",
     "prediction_file_columns",
+    "parse_time_step",
     "prepare_prediction_table",
     "remove_past_columns",
     "reset_last_value",

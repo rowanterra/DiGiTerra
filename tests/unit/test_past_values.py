@@ -179,7 +179,7 @@ def test_requests_that_cannot_be_used_are_refused_with_a_reason():
 
 
 def test_dates_written_in_two_ways_are_read():
-    frame = pd.DataFrame({"time": ["2024-01-01", "2024-01-02T00:00:00+00:00", "2024-01-03 00:00"], "x": [1.0, 2, 3]})
+    frame = pd.DataFrame({"time": ["2024-01-01", "2024-01-02T00:00:00", "2024-01-03 00:00"], "x": [1.0, 2, 3]})
     out, _ = add_past_values(frame, PastValuesSpec("time", ["x"], [1]))
     np.testing.assert_array_equal(out["x [1 d before]"], [np.nan, 1, 2])
 
@@ -562,3 +562,56 @@ def test_the_gap_of_the_time_split_removes_only_rows_inside_the_forecast_distanc
     plain = SplitPlan(method="time", column="date")
     train, _test = split_indices(table, 0.2, 0, plan=plain)
     assert len(train) == 160
+
+
+def _zone_table(stamps):
+    days = pd.date_range("2024-01-01", periods=30, freq="D")
+    rows = [{"time": day.strftime("%Y-%m-%d") + stamps[i % len(stamps)], "v": float(i)} for i, day in enumerate(days)]
+    return pd.DataFrame(rows)
+
+
+def test_times_with_and_without_a_zone_stop_the_request():
+    # Windows tests of 8fad678, M3. Daily readings written with Z, +05:00, no zone and -08:00
+    # gave a step of 19 h and no message.
+    table = _zone_table(["T06:00:00Z", "T06:00:00+05:00", " 06:00:00", "T06:00:00-08:00"])
+    with pytest.raises(ValueError) as stop:
+        add_past_values(table, PastValuesSpec("time", ["v"], [1], []))
+    message = str(stop.value)
+    assert "times with a time zone (+05:00, -08:00, Z) and times with no time zone" in message
+
+
+def test_several_zones_are_named_and_one_zone_is_not():
+    from python_scripts.preprocessing.past_values import time_zones
+
+    table = _zone_table(["T06:00:00Z", "T06:00:00+05:00"])
+    _out, summary = add_past_values(table, PastValuesSpec("time", ["v"], [1], []))
+    assert "times in 2 time zones (+05:00, Z)" in summary["note"]
+    for stamps in ([" 06:00:00"], ["T06:00:00-05:00"], [""], ["T06:00Z", "T06:00:00+00:00"]):
+        _out, summary = add_past_values(_zone_table(stamps), PastValuesSpec("time", ["v"], [1], []))
+        assert summary["time_zone_note"] is None and "time zones" not in summary["note"], stamps
+        assert summary["step_text"] == "1 d"
+    # A date that ends in a day number has no zone.
+    assert time_zones(pd.Series(["06:00 2024-01-05", "2024-01-05", "1/5/2024 6:00"])) == ["none"]
+    assert time_zones(pd.Series([1.0, 2.0])) == []
+
+
+def test_a_time_step_with_a_unit_is_read(client):
+    # Windows tests of 8fad678, L4. "1D" gave "could not convert string to float".
+    from python_scripts.preprocessing.past_values import parse_time_step
+
+    assert parse_time_step("1D") == (86400.0, True)
+    assert parse_time_step("15 min") == (900.0, True)
+    assert parse_time_step("2 hours") == (7200.0, True)
+    assert parse_time_step("900") == (900.0, False) and parse_time_step(900) == (900.0, False)
+    assert parse_time_step("") == (None, False)
+    frame = _series(n=60)
+    assert _upload(client, frame).status_code == 200
+    body = client.post("/past-values", json={**PAST, "timeStep": "1D"}).get_json()
+    assert "predicts 1 d ahead" in body["past_values_note"]
+    r = client.post("/past-values", json={**PAST, "timeStep": "one day"})
+    assert r.status_code == 400 and "was not understood" in r.get_json()["error"]
+    assert "could not convert" not in r.get_json()["error"]
+    frame["date"] = np.tile(np.arange(60), 2)
+    assert _upload(client, frame).status_code == 200
+    r = client.post("/past-values", json={**PAST, "timeStep": "1D"})
+    assert r.status_code == 400 and "holds numbers" in r.get_json()["error"]
