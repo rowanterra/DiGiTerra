@@ -442,3 +442,31 @@ def test_an_unsupported_loss_function_is_refused():
     X, y = _regression_rows()
     with pytest.raises(ValueError, match="RMSE or MAE"):
         ab.CatBoostRegressorModel(loss_function="Poisson").fit(X, np.abs(y))
+
+
+@pytest.mark.parametrize(
+    ("name", "csv", "features", "target", "param", "value"),
+    [
+        pytest.param("LightGBM", "examples/diabetes.csv", list(range(10)), [10], "num_leaves", 7, marks=needs_lightgbm),
+        pytest.param("CatBoost", "examples/diabetes.csv", list(range(10)), [10], "depth", 4, marks=needs_catboost),
+        pytest.param(
+            "LightGBM_classifier", "examples/iris.csv", [0, 1, 2, 3], [4], "n_estimators", 20, marks=needs_lightgbm
+        ),
+        pytest.param(
+            "CatBoost_classifier", "examples/iris.csv", [0, 1, 2, 3], [4], "iterations", 40, marks=needs_catboost
+        ),
+    ],
+)
+def test_a_typed_value_reaches_the_fitted_add_on_model(name, csv, features, target, param, value):
+    from app import app
+    from tests.unit.test_pipelines import _train
+
+    store = {}
+    _train(store, csv, features, target, name, modelingMode="advanced", estimatorParams={param: value})
+    model = store["model"]
+    fitted = model.steps[-1][1] if hasattr(model, "steps") else model
+    assert fitted.get_params()[param] == value
+    answer = app.test_client().get(f"/model-defaults/{name}").get_json()
+    assert answer["editable"] is True
+    shown = {p["name"]: p["default"] for p in answer["params"]}[param]
+    assert shown != value

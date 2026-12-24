@@ -62,7 +62,19 @@ def test_the_security_review_names_the_current_server_file_names_and_types():
     from python_scripts.reporting.artifact import OWN_TRUSTED_TYPES
 
     text = Path("docs/SECURITY_REVIEW.md").read_text(encoding="utf-8")
-    words = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine"}
+    words = {
+        2: "two",
+        3: "three",
+        4: "four",
+        5: "five",
+        6: "six",
+        7: "seven",
+        8: "eight",
+        9: "nine",
+        10: "ten",
+        11: "eleven",
+        12: "twelve",
+    }
     assert f"the {words[len(OWN_TRUSTED_TYPES)]} DiGiTerra names" in text
     assert "gunicorn runs" not in text
     assert "File names pass through `werkzeug.utils.secure_filename`" not in text

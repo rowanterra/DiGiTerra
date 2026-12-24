@@ -45,7 +45,10 @@ def _inner(model):
 
 
 def test_the_cases_cover_the_models_the_page_lists():
-    assert sorted(_page_models()) == sorted(case[0] for case in CASES)
+    # tests/unit/test_addon_boosting.py covers the models of the boosting add-on.
+    from python_scripts.models.addon_boosting import ADDON_MODELS
+
+    assert sorted(set(_page_models()) - set(ADDON_MODELS)) == sorted(case[0] for case in CASES)
 
 
 @pytest.mark.parametrize("name", [case[0] for case in CASES])
