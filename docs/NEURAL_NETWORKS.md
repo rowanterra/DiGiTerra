@@ -22,7 +22,7 @@ The CPU-only command is the one on the PyTorch install page. The command was not
 
 After the install, DiGiTerra is started again. Advanced mode then lists the models under Neural Networks, for regression and for classification. Simple mode, AutoML mode, and the guided page do not list them.
 
-The desktop builds do not include PyTorch, so a built desktop application does not list the network models.
+The desktop builds do not include PyTorch, so a built desktop application does not list the network models. The build files exclude PyTorch, also when the build environment has the package.
 
 ## Models
 

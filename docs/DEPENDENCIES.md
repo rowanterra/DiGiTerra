@@ -44,4 +44,4 @@ The script imports the packages in `requirements.txt` and lists those that fail 
 
 ## Builds
 
-The desktop build (PyInstaller) uses the environment where `pip install -r requirements.txt` ran. `docs/BUILD_INSTRUCTIONS.md` has the platform steps.
+The desktop build (PyInstaller) uses the environment where `pip install -r requirements.txt` ran. The build files exclude PyTorch, LightGBM, and CatBoost, so the optional installs are not part of a desktop application. `docs/BUILD_INSTRUCTIONS.md` has the platform steps.

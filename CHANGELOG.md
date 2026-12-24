@@ -40,6 +40,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The desktop build files exclude PyTorch, LightGBM, and CatBoost. A Windows build from an environment with both optional installs contained PyTorch (1,168 MB) and CatBoost and listed their models, and LightGBM was absent. The documents state that a desktop application has the 69 base models.
 - "Code for this run" gives a reason and no code when the table or the model of the session is not the table or the model of the run: past-value columns in the table, a new file or a join after the run, and a model opened from a file. A run keeps a hash of its table for this check. Before the change the code read a past-value column that the file does not have, or named the file of a later upload.
 - File rows after a join and for a text file with blank lines. The file row in the largest errors, test_row_predictions.csv, the coordinates of the sample map, and Start From This Row of What If is now the row of the uploaded file. Before, a join that removed or copied rows, and each blank line of a CSV file, shifted the numbers to other rows.
 - Join a Second File: a number typed as text, such as "2.0", now equals the number 2, and a date cell equals a date typed as 2024-01-31. Text with zeros in front, such as "007", stays text. The sentences of the check now agree with a count of 1.

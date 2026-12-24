@@ -78,3 +78,19 @@ def test_the_security_review_names_the_current_server_file_names_and_types():
     assert f"the {words[len(OWN_TRUSTED_TYPES)]} DiGiTerra names" in text
     assert "gunicorn runs" not in text
     assert "File names pass through `werkzeug.utils.secure_filename`" not in text
+
+
+def test_the_desktop_build_files_exclude_the_optional_libraries():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    specs = sorted((root / "build").glob("*.spec"))
+    assert len(specs) == 3
+    for spec in specs:
+        text = spec.read_text(encoding="utf-8")
+        line = next(row for row in text.splitlines() if row.strip().startswith("excludes="))
+        for library in ("torch", "lightgbm", "catboost"):
+            assert f'"{library}"' in line, (spec.name, library)
+    assert "exclude PyTorch, LightGBM, and CatBoost" in (root / "docs" / "BUILD_INSTRUCTIONS.md").read_text(
+        encoding="utf-8"
+    )

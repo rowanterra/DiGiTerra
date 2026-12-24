@@ -38,6 +38,10 @@ sudo apt-get install build-essential pkg-config libcairo2-dev libgirepository-2.
 
 Running the built app on Ubuntu needs `gir1.2-webkit2-4.1`. The browser tests (`tests/integration/test_browser_*.py`) need `libnss3`, `libnspr4`, and `libasound2t64`, or `playwright install --with-deps chromium`, which installs them.
 
+### Optional installs
+
+The three build files exclude PyTorch, LightGBM, and CatBoost (`excludes` in `build/*.spec`). A desktop application therefore has the 69 base models, also when the build environment has `requirements-nn.txt` or `requirements-boost.txt` installed. A build of 2026-12-24 on Windows without the exclusion contained PyTorch (1,168 MB in `dist`) and CatBoost and did not contain the LightGBM library. The optional models run from a source install (`python app.py` or `python desktop_app.py`).
+
 ## macOS
 
 Script:
