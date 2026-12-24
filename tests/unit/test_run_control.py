@@ -897,3 +897,95 @@ def test_a_stopped_run_that_does_not_end_gets_a_message_with_the_remedy(monkeypa
     jobs.acquire("s-other", "r-other")
     jobs.release("s-other", "r-other")
     assert not jobs._stopping
+
+
+# --- a stopped run that still works while a new run of the session trains ----------
+
+
+@pytest.mark.parametrize("stopped_run_ends", ["before_the_new_run_writes", "after_the_new_run_wrote"])
+def test_a_stopped_run_that_ends_late_leaves_the_results_of_the_new_run(client, stopped_run_ends):
+    """A stopped fit goes on to its next progress update (51 to 57 s for TabICL on Windows, 2026-12-24).
+
+    The session starts a new run in that time. The stopped thread writes no model, no
+    record and no file, and the removal of its staging folder leaves the folder of the new run.
+    """
+    import threading
+
+    from python_scripts import config
+
+    _run(client, _frame(), [0, 1, 2], [3], "Ridge")
+    sid = client.get_cookie("digiterra_session").value
+    store = state.get_session_storage(sid)
+    token = config.set_session_scope(sid)
+    try:
+        folder = config.VIS_DIR.session_dir()
+    finally:
+        config.reset_session_scope(token)
+
+    def held_run(model):
+        run_id = uuid.uuid4().hex
+        tracker = get_tracker(run_id, sid)
+        original = tracker.begin_commit
+        at_the_end, go = threading.Event(), threading.Event()
+
+        def wait_then_commit():
+            at_the_end.set()
+            assert go.wait(120)
+            original()
+
+        tracker.begin_commit = wait_then_commit
+        jobs.acquire(sid, run_id)
+
+        def work():
+            # The route sets the folder of the session for the thread of a run.
+            config.set_session_scope(sid)
+            try:
+                run_model_training(run_id, _request([0, 1, 2], [3], model), sid, state.get_session_storage)
+            finally:
+                jobs.release(sid, run_id)
+
+        thread = threading.Thread(target=work, daemon=True)
+        thread.start()
+        assert at_the_end.wait(120)
+        return run_id, thread, go
+
+    # The first run has its plots in its staging folder and is inside its last step.
+    stopped_id, stopped_thread, stopped_go = held_run("Linear")
+    assert client.post("/stop-run").get_json()["stopped"] is True
+    assert stopped_thread.is_alive()
+
+    new_id, new_thread, new_go = held_run("Lasso")
+    staged = sorted(p.parent.name for p in folder.glob(config.STAGING_PREFIX + "*/model_performance.xlsx"))
+    assert len(staged) == 2
+
+    def end_the_stopped_run():
+        stopped_go.set()
+        stopped_thread.join(120)
+        assert not stopped_thread.is_alive()
+        assert get_result(stopped_id) == {"error": STOPPED_MESSAGE, "cancelled": True, "session_id": stopped_id}
+
+    if stopped_run_ends == "before_the_new_run_writes":
+        end_the_stopped_run()
+        # The folder of the new run stays, with its files.
+        left = [p.parent.name for p in folder.glob(config.STAGING_PREFIX + "*/model_performance.xlsx")]
+        assert len(left) == 1
+        assert store["model_name"] == "Ridge"
+
+    new_go.set()
+    new_thread.join(120)
+    assert "error" not in get_result(new_id)
+    assert store["model_name"] == "Lasso"
+    model_of_the_new_run = store["model"]
+    files_of_the_new_run = {
+        name: content for name, content in _folder_state(folder).items() if not name.startswith(config.STAGING_PREFIX)
+    }
+    assert "model_performance.xlsx" in files_of_the_new_run
+
+    if stopped_run_ends == "after_the_new_run_wrote":
+        end_the_stopped_run()
+
+    assert store["model_name"] == "Lasso"
+    assert store["model"] is model_of_the_new_run
+    assert _folder_state(folder) == files_of_the_new_run
+    assert list(folder.glob(config.STAGING_PREFIX + "*")) == []
+    assert stopped_id not in jobs._stopping

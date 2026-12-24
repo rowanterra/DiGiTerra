@@ -119,6 +119,10 @@ The preparation took 12 seconds for 2,000 rows of 8 columns and 42 seconds for 5
 
 On a table with 128 training rows and 3 features, a run with the SHAP plot took about 2.5 minutes, and about 15 seconds without the plot. The SHAP plot calls the model for many rows. When the estimate for the plot is above the limit (`DIGITERRA_SHAP_MAX_SECONDS`, 180 seconds), the plot is left out and a note takes its place, as for any model. With the 10 features of the diabetes example the plot is left out.
 
+### Stop during a run
+
+Stop Model takes effect after the step in progress. The page shows "The run was stopped." at once, and the stopped run writes no model and no file. The step itself runs to its end, which took 51 to 57 seconds for a TabICL fit in a test on Windows and 7 to 22 seconds for 2,400 training rows of 8 columns on Linux. The session can start one new run in that time, and the results on the page are the results of the new run. A second new run waits for the stopped step to end, with the message "A stopped run is still finishing its current step."
+
 ### Result in the comparison
 
 TabICL 2 was run with the 14 cases of the comparison below, outside the application and with default settings. The six larger cases have more training rows than the limit above, so their scores do not describe a run in DiGiTerra. TabICL 2 had the highest mean score of the compared models in 10 of the 14 cases, one of them a tie, and was within 0.003 of the highest in 2 more. It scored above the best of the three tree models in 37 of 58 runs, and the median difference was +0.011. On the five larger tables with a random split, its mean score was 0.005 to 0.056 above the best tree model. On the grouped California housing case its mean score (0.634) was 0.004 below the best tree model and 0.038 below the Neural Network (PyTorch). The comparison has three grouped cases and no case with a split by time, so it does not show how TabICL scores on such splits in general.
