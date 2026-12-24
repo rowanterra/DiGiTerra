@@ -679,3 +679,29 @@ def test_stop_in_the_app_ends_the_fit_and_frees_the_training_slot():
         assert run_id not in jobs._stopping
         assert not set(_worker_processes()) - before
         assert get_result(run_id)["cancelled"] is True
+
+
+def test_a_worker_that_does_not_load_its_library_in_time_is_ended_with_a_message(monkeypatch, tmp_path):
+    import time
+
+    # A stand-in worker that never writes started.txt, as the Windows worker did while NumPy loaded.
+    stuck = tmp_path / "stuck_worker.py"
+    stuck.write_text("import time\ntime.sleep(600)\n", encoding="utf-8")
+    monkeypatch.setattr(ab, "_WORKER", str(stuck))
+    monkeypatch.setattr(ab, "library_installed", lambda name: True)
+    monkeypatch.setenv("DIGITERRA_ADDON_START_SECONDS", "2")
+    began = time.monotonic()
+    with pytest.raises(ab.AddonWorkerLost, match="did not load its library within 2 seconds"):
+        ab.LightGBMRegressorModel().fit(np.zeros((50, 2)), np.zeros(50))
+    assert time.monotonic() - began < 30
+
+
+def test_the_worker_does_not_read_its_standard_input():
+    # On Windows, a pending read on the standard input pipe blocked the loading of NumPy
+    # in the worker (GitHub run 51545843212), so the worker watches a process id instead.
+    import inspect
+
+    from python_scripts.models import addon_fit_worker
+
+    assert "stdin" not in inspect.getsource(addon_fit_worker).replace("standard input", "")
+    assert "stdin=subprocess.DEVNULL" in inspect.getsource(ab._start_worker)

@@ -72,6 +72,18 @@ _STOP_CHECK: ContextVar = ContextVar("addon_fit_stop_check", default=None)
 _POLL_SECONDS = 0.1
 
 
+class AddonWorkerLost(RuntimeError):
+    """The worker process ended without a result, or did not load its library in time."""
+
+
+def _start_limit_seconds() -> float:
+    """Seconds the worker has to load NumPy and its library (300 unless the environment sets it)."""
+    try:
+        return max(1.0, float(os.environ.get("DIGITERRA_ADDON_START_SECONDS", "") or 300))
+    except ValueError:
+        return 300.0
+
+
 def set_stop_check(check) -> None:
     """Name the function that answers True when the run of this thread was stopped."""
     _STOP_CHECK.set(check)
@@ -80,18 +92,33 @@ def set_stop_check(check) -> None:
 def _start_worker(folder: str):
     """Run the fit worker on a job folder and return its exit code and error text.
 
-    The worker reads its standard input until the end, and the end arrives when this
-    process ends for any reason, so the worker does not outlast DiGiTerra. A stopped
+    The worker gets the id of this process and ends when this process ends for any
+    reason, so the worker does not outlast DiGiTerra. A stopped
     run ends the worker here, which frees the core and the training slot at once.
     """
     stopped = _STOP_CHECK.get()
     log_path = os.path.join(folder, "stderr.txt")
     with open(log_path, "w", encoding="utf-8") as log:
         process = subprocess.Popen(  # noqa: S603 - the command is this Python and a file of this package
-            [sys.executable, _WORKER, folder], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log
+            [sys.executable, _WORKER, folder, "--parent", str(os.getpid())],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=log,
+            # No console window when DiGiTerra itself runs without a console on Windows.
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
+        began = time.monotonic()
+        started_path, loaded = os.path.join(folder, "started.txt"), False
         try:
             while process.poll() is None:
+                loaded = loaded or os.path.exists(started_path)
+                if not loaded and time.monotonic() - began > _start_limit_seconds():
+                    raise AddonWorkerLost(
+                        f"The fit worker did not load its library within {int(_start_limit_seconds())} seconds "
+                        "and was ended. DiGiTerra itself is still running. A fit has no time limit, and this "
+                        "limit applies only to the start of the worker. The environment variable "
+                        "DIGITERRA_ADDON_START_SECONDS sets another limit."
+                    )
                 if stopped is not None and stopped():
                     from python_scripts.preprocessing.progress_tracker import STOPPED_MESSAGE, RunCancelled
 
@@ -101,13 +128,8 @@ def _start_worker(folder: str):
             if process.poll() is None:
                 process.kill()
             process.wait()
-            process.stdin.close()
     with open(log_path, encoding="utf-8", errors="replace") as log:
         return SimpleNamespace(returncode=process.returncode, stderr=log.read())
-
-
-class AddonWorkerLost(RuntimeError):
-    """The worker process ended without a result (ended from outside, or out of memory)."""
 
 
 def _fit_in_worker(kind: str, label: str, job: dict, X, y, sample_weight=None, check=None) -> tuple[dict, dict]:

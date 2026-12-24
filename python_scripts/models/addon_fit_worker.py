@@ -17,12 +17,14 @@ Run: python addon_fit_worker.py FOLDER. DiGiTerra starts it (addon_boosting._fit
 The file imports nothing of DiGiTerra, so the worker loads only NumPy and one library.
 """
 
+import importlib
 import json
 import os
 import shutil
 import sys
 import tempfile
 import threading
+import time
 
 
 def _lightgbm(job, X, y, weight, check):
@@ -85,6 +87,11 @@ def main(folder: str) -> int:
             weight = data["weight"] if "weight" in data.files else None
             check = data["check"] if "check" in data.files else None
         fit = {"lightgbm": _lightgbm, "catboost": _catboost}[job["kind"]]
+        importlib.import_module(job["kind"])
+        # DiGiTerra waits a limited time for this file, which states that NumPy and the
+        # library are loaded and the fit begins.
+        with open(os.path.join(folder, "started.txt"), "w", encoding="utf-8") as f:
+            f.write(job["kind"])
         out, arrays = fit(job, X, y, weight, check)
         np.savez(os.path.join(folder, "out.npz"), **{k: np.asarray(v, dtype=np.float64) for k, v in arrays.items()})
     except ImportError as e:
@@ -101,27 +108,54 @@ def main(folder: str) -> int:
     return 0
 
 
-def _end_with_the_parent(folder: str) -> None:
-    """End this process and remove the job folder when the process that started it ends.
+def _wait_for_the_end_of(parent: int) -> bool:
+    """Return True when the process with this id has ended, False when it cannot be watched."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
 
-    DiGiTerra keeps the standard input of the worker open and writes nothing. The read
-    below returns when DiGiTerra ends for any reason (closed, ended by a signal, ended by
-    the task manager). Without this, the fit ran to its end and the folder, which contains
-    the table of the run, stayed in the temporary folder of the computer.
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        handle = kernel.OpenProcess(0x00100000, False, parent)  # SYNCHRONIZE
+        if not handle:
+            return False
+        return kernel.WaitForSingleObject(handle, 0xFFFFFFFF) == 0  # INFINITE, WAIT_OBJECT_0
+    # On POSIX the parent id of a process changes when its parent ends.
+    while os.getppid() == parent:
+        time.sleep(0.5)
+    return True
+
+
+def _end_with_the_parent(folder: str, parent: int) -> None:
+    """End this process and remove the job folder when the DiGiTerra process ends.
+
+    Without this, the fit ran to its end after DiGiTerra was closed or ended, and the
+    folder, which contains the table of the run, stayed in the temporary folder of the
+    computer. The watch uses the process id that DiGiTerra passes on the command line.
+    An earlier version read the standard input until its end, and with that version the
+    Windows jobs of the test workflow did not return (run 51545843212), so the worker
+    does not read or inherit a pipe.
     """
 
     def watch():
         try:
-            sys.stdin.buffer.read()
-        except (OSError, ValueError):
-            pass
-        shutil.rmtree(folder, ignore_errors=True)
-        os._exit(3)
+            ended = _wait_for_the_end_of(parent)
+        except Exception:
+            ended = False
+        if ended:
+            shutil.rmtree(folder, ignore_errors=True)
+            os._exit(3)
 
     threading.Thread(target=watch, daemon=True).start()
 
 
 if __name__ == "__main__":
-    if "--keep-running-without-parent" not in sys.argv[2:]:
-        _end_with_the_parent(sys.argv[1])
-    sys.exit(main(sys.argv[1]))
+    if len(sys.argv) > 3 and sys.argv[2] == "--parent":
+        _end_with_the_parent(sys.argv[1], int(sys.argv[3]))
+    code = main(sys.argv[1])
+    sys.stderr.flush()
+    # The interpreter is not finalized: a watch thread is still waiting, and the result is on disk.
+    os._exit(code)
