@@ -5,6 +5,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- NumPy is pinned at 2.4.6 in place of 1.26.4, and Python 3.13 is supported together with 3.11 and 3.12. An existing environment needs `pip install -r requirements.txt` again after this change. With NumPy 2.4.6 on Python 3.11 and 3.13 under Linux, 69 of 69 models trained and reloaded, and the first eight predictions of each model agreed with the NumPy 1.26.4 values within a relative difference of 1.4e-13. A model file saved by version 0.3.0 loads. scikit-learn stays at 1.9.0, because scikit-learn 1.10.0 removed the two Passive Aggressive estimators.
+
 ### Added
 
 - Join a Second File on Data Exploration. The card reads a second file and adds its columns to the rows of the uploaded table that have the same value in a matching column, such as a sample ID. Up to 5 pairs of matching columns are accepted. Before the join, the page states the rows of each file with a match and with no match, the rows with a blank in a matching column, and the matching values that are in more than one row of the second file. A join with such repeated values waits for a rule (the first row of each value, or every match). A number is compared as a number, text is compared without outer spaces, and a blank matches no row. Rows to Keep selects all rows of the first file or the matching rows only. A column of the second file with a name of the first file is added with the ending ` (file 2)`. The joined table then goes through Data Exploration, Model Preprocessing, and Modeling as an uploaded file does. The run record lists each join under `data.joins` with the name and SHA-256 of the second file, matching columns, rules, and counts. The model card and the run notes state the join, and the left rail names the second file. After a join, Joined Table CSV saves the joined table (`joined_table.csv`). The routes are `POST /join/check` and `POST /join/apply`. The region "Code for this run" shows no code for a joined table. A join removes past-value columns and states the removal, because past values are computed from the rows before a join.

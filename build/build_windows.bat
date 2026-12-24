@@ -21,14 +21,14 @@ if not exist "%PY%" (
     echo Make the environment with the README steps:
     echo   py -3.12 -m venv .venv
     echo   .venv\Scripts\python -m pip install -r requirements.txt
-    echo Or set DIGITERRA_PYTHON to a Python 3.11 or 3.12 that has the packages.
+    echo Or set DIGITERRA_PYTHON to a Python 3.11, 3.12, or 3.13 that has the packages.
     pause
     exit /b 1
 )
 
-"%PY%" -c "import sys; sys.exit(0 if sys.version_info[:2] in ((3, 11), (3, 12)) else 1)"
+"%PY%" -c "import sys; sys.exit(0 if sys.version_info[:2] in ((3, 11), (3, 12), (3, 13)) else 1)"
 if errorlevel 1 (
-    echo %PY% is not Python 3.11 or 3.12. DiGiTerra builds on these two versions.
+    echo %PY% is not Python 3.11, 3.12, or 3.13. DiGiTerra builds on these three versions.
     pause
     exit /b 1
 )

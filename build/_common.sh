@@ -22,11 +22,11 @@ select_python() {
     else
         echo "No Python for the build was found."
         echo "Make the project environment with the README install steps (.venv),"
-        echo "or set DIGITERRA_PYTHON to a Python 3.11 or 3.12 that has the packages."
+        echo "or set DIGITERRA_PYTHON to a Python 3.11, 3.12, or 3.13 that has the packages."
         exit 1
     fi
-    if ! "$PY" -c "import sys; sys.exit(0 if sys.version_info[:2] in ((3, 11), (3, 12)) else 1)"; then
-        echo "$PY is not Python 3.11 or 3.12. DiGiTerra builds on these two versions."
+    if ! "$PY" -c "import sys; sys.exit(0 if sys.version_info[:2] in ((3, 11), (3, 12), (3, 13)) else 1)"; then
+        echo "$PY is not Python 3.11, 3.12, or 3.13. DiGiTerra builds on these three versions."
         exit 1
     fi
     if ! "$PY" -c "import flask, sklearn, shap, webview" 2>/dev/null; then

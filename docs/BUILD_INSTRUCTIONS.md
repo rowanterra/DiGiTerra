@@ -21,7 +21,7 @@ The page loads `static/js/init.js`, `core.js`, `upload.js`, `preprocess.js`, `mo
 
 ## Prerequisites
 
-The build needs Python 3.11 or 3.12, pip, and the packages in `requirements.txt` (`docs/DEPENDENCIES.md` lists the pins). Support for Python 3.13 is planned.
+The build needs Python 3.11, 3.12, or 3.13, pip, and the packages in `requirements.txt` (`docs/DEPENDENCIES.md` lists the pins).
 
 The build scripts use the Python of the project environment that the README install steps make, `.venv/bin/python` on macOS and Linux and `.venv\Scripts\python.exe` on Windows. `DIGITERRA_PYTHON` names another Python. Without a `.venv` folder, the macOS and Linux scripts use the `python` of the active environment. The scripts stop when the selected Python is not version 3.11 or 3.12 or does not have the DiGiTerra packages.
 

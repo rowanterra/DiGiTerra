@@ -3,7 +3,7 @@
 [![tests](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml/badge.svg)](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-forestgreen.svg)](https://github.com/rowanterra/DiGiTerra/blob/main/LICENSE)
 [![DOI: 10.5281/zenodo.25490756](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25490756-forestgreen.svg)](https://doi.org/10.5281/zenodo.25490756)
-![Python 3.11 and 3.12](https://img.shields.io/badge/python-3.11%20%7C%203.12-forestgreen.svg)
+![Python 3.11 to 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-forestgreen.svg)
 
 DiGiTerra is a graphical interface for data exploration and machine learning on tabular data (CSV, delimited text, Excel, and Parquet files). It runs in a browser or as a desktop application on macOS, Windows, and Linux.
 
@@ -11,9 +11,9 @@ DiGiTerra is written for researchers who would like to produce predictive models
 
 ## Install and run
 
-DiGiTerra runs on Python 3.11 and 3.12. Python 3.13 and later are not supported yet, because the pinned NumPy and SHAP versions do not install on them.
+DiGiTerra runs on Python 3.11, 3.12, and 3.13. Python 3.14 is not supported yet.
 
-From the project root (the directory with `app.py` and `requirements.txt`), on macOS or a Linux system that has Python 3.11 or 3.12 with pip:
+From the project root (the directory with `app.py` and `requirements.txt`), on macOS or a Linux system that has Python 3.11, 3.12, or 3.13 with pip:
 
 ```bash
 python3.12 -m venv .venv

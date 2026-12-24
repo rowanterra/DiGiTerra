@@ -11,7 +11,7 @@ gave no expression; the full license text of each package is in its own distribu
 | flask | 3.1.3 | BSD-3-Clause | https://github.com/pallets/flask/ |
 | waitress | 3.0.2 | ZPL-2.1 | https://github.com/Pylons/waitress |
 | matplotlib | 3.11.1 | Python Software Foundation License | https://matplotlib.org |
-| numpy | 1.26.4 | BSD License | https://numpy.org |
+| numpy | 2.4.6 | BSD License | https://numpy.org |
 | openpyxl | 3.1.5 | MIT | https://openpyxl.readthedocs.io |
 | pandas | 2.3.3 | BSD License | https://pandas.pydata.org |
 | scikit-learn | 1.9.0 | BSD-3-Clause | https://scikit-learn.org |
