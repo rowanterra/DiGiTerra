@@ -416,19 +416,41 @@ def test_a_setting_that_tabicl_does_not_have_stops_the_run_with_its_name(client)
 # --- the SHAP plot of a model with a slow prediction ----------------------------------
 
 
+class _Clock:
+    """A clock that the test moves, in place of the clock of the computer.
+
+    The estimate is the difference of two timed calls. With real waits, a loaded macOS
+    runner changed that difference, and the test failed there on two commits (GitHub,
+    2026-12-24). With this clock the time of a call is the time that the model states.
+    """
+
+    def __init__(self):
+        self.now = 0.0
+
+    def perf_counter(self):
+        return self.now
+
+
 class _Slow:
     """A model whose prediction takes a fixed time for each row, like a pretrained model."""
 
-    def __init__(self, seconds_each_row):
+    def __init__(self, seconds_each_row, clock):
         self.seconds_each_row = seconds_each_row
+        self.clock = clock
         self.rows_asked = []
 
     def predict(self, X):
-        import time
-
         self.rows_asked.append(len(X))
-        time.sleep(self.seconds_each_row * len(X))
+        self.clock.now += self.seconds_each_row * len(X)
         return np.asarray(X)[:, 0] * 2.0
+
+
+def _simulated_clock(monkeypatch):
+    from python_scripts.plotting import plot_shap_summary_graphic as shap_plot
+
+    clock = _Clock()
+    monkeypatch.setattr(shap_plot, "time", clock)
+    return clock
 
 
 def test_the_shap_plot_of_a_slow_model_is_left_out_before_the_trial_row(monkeypatch):
@@ -436,11 +458,9 @@ def test_the_shap_plot_of_a_slow_model_is_left_out_before_the_trial_row(monkeypa
 
     X = np.random.default_rng(0).normal(size=(150, 10))
     names = [f"c{i}" for i in range(10)]
-    # 2 ms for each row: the 102,200 rows of the trial would take about 200 seconds. With
-    # 0.2 ms the two timed calls differed by 10 ms, less than the jitter of a loaded
-    # macOS runner, and the estimate there was 0 (GitHub, 2026-12-24).
-    slow = _Slow(0.002)
-    assert shap_plot._seconds_of_the_trial_row(slow, X, 100, 10) > 10
+    # 2 ms for each row: the 102,200 rows of the trial take 204.4 seconds.
+    slow = _Slow(0.002, _simulated_clock(monkeypatch))
+    assert shap_plot._seconds_of_the_trial_row(slow, X, 100, 10) == pytest.approx(204.4)
     monkeypatch.setenv("DIGITERRA_SHAP_MAX_SECONDS", "5")
 
     def no_trial(explainer, rows):
@@ -456,9 +476,12 @@ def test_the_shap_plot_of_a_slow_model_is_left_out_before_the_trial_row(monkeypa
     assert max(slow.rows_asked) <= 100
 
 
-def test_the_estimate_of_a_fast_model_is_below_the_limit_and_the_trial_decides():
+def test_the_estimate_of_a_fast_model_is_below_the_limit_and_the_trial_decides(monkeypatch):
     from python_scripts.plotting import plot_shap_summary_graphic as shap_plot
 
     X = np.random.default_rng(0).normal(size=(150, 10))
-    assert shap_plot._seconds_of_the_trial_row(_Slow(0.0), X, 100, 10) < 5
-    assert shap_plot._seconds_of_the_trial_row(_Slow(0.0), X[:1], 100, 10) == 0.0
+    clock = _simulated_clock(monkeypatch)
+    # 10 microseconds for each row: 1.022 seconds for the rows of the trial.
+    assert shap_plot._seconds_of_the_trial_row(_Slow(0.00001, clock), X, 100, 10) == pytest.approx(1.022)
+    assert shap_plot._seconds_of_the_trial_row(_Slow(0.0, clock), X, 100, 10) == 0.0
+    assert shap_plot._seconds_of_the_trial_row(_Slow(0.0, clock), X[:1], 100, 10) == 0.0
