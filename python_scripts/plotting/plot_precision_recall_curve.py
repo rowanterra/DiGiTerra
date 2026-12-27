@@ -11,10 +11,11 @@ import numpy as np
 
 matplotlib.use("Agg")  # Use non-interactive backend
 import matplotlib.pyplot as plt
-from sklearn.metrics import PrecisionRecallDisplay, average_precision_score
+from sklearn.metrics import PrecisionRecallDisplay
 
-import python_scripts.plotting.plot_style  # noqa: F401
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.plot_roc_curve import binary_scores
+from python_scripts.plotting.plot_style import drawing
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,7 @@ def _finite_metric(x):
         return False
 
 
+@drawing()
 def plot_precision_recall_curve(
     y_true,
     y_score,
@@ -66,12 +68,6 @@ def plot_precision_recall_curve(
     Returns:
         PrecisionRecallDisplay object
     """
-    # Compute average precision
-    try:
-        avg_precision = average_precision_score(y_true, y_score, sample_weight=sample_weight, pos_label=pos_label)
-    except Exception:
-        avg_precision = None
-
     # Create display from predictions
     disp = PrecisionRecallDisplay.from_predictions(
         y_true,
@@ -87,6 +83,7 @@ def plot_precision_recall_curve(
     )
 
     # Add title
+    avg_precision = getattr(disp, "average_precision", None)
     title_base = f"{model_name} | Precision-Recall Curve"
     if _finite_metric(avg_precision):
         title_base += f" (AP = {float(avg_precision):.3f})"
@@ -133,7 +130,7 @@ def plot_precision_recall_curve_from_estimator(
     **kwargs,
 ):
     """
-    Plot precision-recall curve from an estimator using scikit-learn's PrecisionRecallDisplay.from_estimator.
+    Plot precision-recall curve of a classifier with two classes.
 
     Args:
         estimator: Fitted classifier
@@ -156,45 +153,21 @@ def plot_precision_recall_curve_from_estimator(
     Returns:
         PrecisionRecallDisplay object
     """
-    # Create display from estimator
-    disp = PrecisionRecallDisplay.from_estimator(
-        estimator,
-        X,
+    # The model predicts here, before the drawing step of plot_precision_recall_curve().
+    scores, pos_label = binary_scores(estimator, X, pos_label, response_method)
+    return plot_precision_recall_curve(
         y,
+        scores,
+        model_name,
+        pdf_pages=pdf_pages,
         sample_weight=sample_weight,
         drop_intermediate=drop_intermediate,
-        response_method=response_method,
         pos_label=pos_label,
-        name=name or model_name,
+        name=name,
         ax=ax,
         plot_chance_level=plot_chance_level,
         despine=despine,
+        file_suffix=file_suffix,
+        label_suffix=label_suffix,
         **kwargs,
     )
-
-    # Add title
-    title_base = f"{model_name} | Precision-Recall Curve"
-    if _finite_metric(getattr(disp, "average_precision", None)):
-        title_base += f" (AP = {float(disp.average_precision):.3f})"
-    elif getattr(disp, "average_precision", None) is not None:
-        logger.debug("Average precision from estimator is non-finite; omitting from title")
-    title_with_label = f"{title_base} {label_suffix}" if label_suffix else title_base
-    if disp.ax_ is not None:
-        disp.ax_.set_title(title_with_label, fontsize=14, pad=20)
-
-    plt.tight_layout()
-
-    # Save to file
-    plot_filename = f"precision_recall_curve{file_suffix}.png"
-    plot_path = VIS_DIR / plot_filename
-    if disp.figure_ is not None:
-        disp.figure_.savefig(plot_path, dpi=150, bbox_inches="tight", facecolor="white")
-        logger.debug("Precision-Recall curve plot saved to %s", plot_path)
-
-        # Save to PDF if provided
-        if pdf_pages is not None:
-            pdf_pages.savefig(disp.figure_, bbox_inches="tight", facecolor="white")
-        if ax is None:
-            plt.close(disp.figure_)
-
-    return disp

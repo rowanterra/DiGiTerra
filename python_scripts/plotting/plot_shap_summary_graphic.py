@@ -2,6 +2,7 @@
 
 import logging
 import os
+import threading
 import time
 
 import matplotlib
@@ -10,11 +11,29 @@ import numpy as np
 matplotlib.use("Agg")  # Use non-interactive backend
 import matplotlib.pyplot as plt
 import shap
+import shap.explainers._kernel as _shap_kernel
 
-import python_scripts.plotting.plot_style  # noqa: F401 - apply soft seaborn-like style
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.plot_style import drawing
 
 logger = logging.getLogger(__name__)
+
+# The kernel method draws its feature subsets with np.random, one generator for the whole
+# process, so two runs at the same time would change the SHAP values of each other. In
+# the module of the kernel method, np.random is the generator of the calling thread.
+_own_random = threading.local()
+
+
+class _NumpyWithOwnRandom:
+    @property
+    def random(self):
+        return getattr(_own_random, "generator", None) or np.random
+
+    def __getattr__(self, name):
+        return getattr(np, name)
+
+
+_shap_kernel.np = _NumpyWithOwnRandom()
 
 
 # Most features for which the SHAP summary is computed. DIGITERRA_SHAP_MAX_FEATURES changes it; 0 removes the limit.
@@ -46,16 +65,16 @@ def shap_time_limit() -> float:
 def _estimated_seconds(explainer, rows) -> float:
     """Time of the SHAP values for one row, multiplied by the row count.
 
-    The trial row restores the state of the NumPy random generator, so the values
-    of a run that computes the plot are the values without the trial.
+    The trial row restores the state of the random generator, so the values of a run
+    that computes the plot are the values without the trial.
     """
-    state = np.random.get_state()
+    state = _own_random.generator.get_state()
     try:
         started = time.perf_counter()
         explainer.shap_values(rows[:1], silent=True)
         return (time.perf_counter() - started) * len(rows)
     finally:
-        np.random.set_state(state)
+        _own_random.generator.set_state(state)
 
 
 def _seconds_of_the_trial_row(model, rows, n_background: int, n_features: int) -> float:
@@ -105,6 +124,7 @@ def _count_rows(explainer, n_rows: int, on_row) -> None:
     explainer.explain = explain_and_count
 
 
+@drawing()
 def _save_note_figure(text: str, title: str, file_suffix: str, pdf_pages) -> None:
     """Save a figure that holds a sentence in place of the plot."""
     fig, ax = plt.subplots(figsize=(8, 3))
@@ -171,11 +191,11 @@ def plot_shap_summary(
     # Background and subset sampling both draw at random; an explicit generator
     # keeps the plot the same across two runs with the same seed.
     rng = np.random.RandomState(seed)
+    _own_random.generator = np.random.RandomState(seed)
     n_samples = min(100, len(X_train_array))
     if len(X_train_array) > n_samples:
         # Use k-means to summarize background data
         try:
-            np.random.seed(seed)
             background_data = shap.kmeans(X_train_array, n_samples)
             logger.debug(f"Using {n_samples} background samples (k-means summary) for SHAP computation")
         except Exception:
@@ -238,6 +258,18 @@ def plot_shap_summary(
     if shap_values.shape[0] != X_shap.shape[0]:
         raise ValueError(f"SHAP values shape {shap_values.shape} doesn't match X_shap shape {X_shap.shape}")
 
+    with drawing():
+        _draw_summary(
+            shap_values, X_shap, feature_names, model_name, pdf_pages, file_suffix, label_suffix, seed, output_scale
+        )
+
+    return shap_values, explainer  # Return both shap_values and explainer
+
+
+def _draw_summary(
+    shap_values, X_shap, feature_names, model_name, pdf_pages, file_suffix, label_suffix, seed, output_scale
+):
+    """Draw the summary of computed SHAP values and save it. Called inside drawing()."""
     # Create the summary plot
     # shap.summary_plot creates its own figure internally, so don't create one beforehand
     plot_created = False
@@ -338,5 +370,3 @@ def plot_shap_summary(
     current_fig_nums = set(plt.get_fignums())
     for fig_num in current_fig_nums - initial_fig_nums:
         plt.close(fig_num)
-
-    return shap_values, explainer  # Return both shap_values and explainer

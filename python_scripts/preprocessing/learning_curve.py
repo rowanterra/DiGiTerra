@@ -224,33 +224,36 @@ def plot_curve(curve: dict, out_path: Path, model_label: str = "") -> Path:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    from python_scripts.plotting.plot_style import drawing
+
     points = curve["points"]
     rows = [p["rows"] for p in points]
-    fig, ax = plt.subplots(figsize=(6.5, 4.0))
-    ax.fill_between(
-        rows, [p["low"] for p in points], [p["high"] for p in points], color="#9aa7a3", alpha=0.35, linewidth=0
-    )
-    ax.plot(
-        rows, [p["validation"] for p in points], color="black", marker="o", markersize=5, linewidth=1.3,
-        label=f"Rows left out of the fit (mean of {curve['folds']} folds, band: lowest to highest fold)",
-    )  # fmt: skip
-    ax.plot(
-        rows, [p["training"] for p in points], color="black", marker="s", markersize=4, markerfacecolor="white",
-        linewidth=1.0, linestyle="--", label="Rows used in the fit",
-    )  # fmt: skip
-    ax.set_xlabel("Training rows used in the fit", fontsize=9)
-    ax.set_ylabel(f"Cross-validated {curve['score_label']}", fontsize=9)
-    ax.set_xticks(rows)
-    ax.tick_params(labelsize=8)
-    ax.grid(False)
-    for side in ("top", "right"):
-        ax.spines[side].set_visible(False)
-    title = "Learning curve from the training rows of the run"
-    ax.set_title(f"{title}: {model_label}" if model_label else title, fontsize=9, loc="left")
-    ax.legend(fontsize=7.5, frameon=False, loc="best")
-    fig.tight_layout()
-    fig.savefig(out_path, dpi=150, facecolor="white")
-    plt.close(fig)
+    with drawing():
+        fig, ax = plt.subplots(figsize=(6.5, 4.0))
+        ax.fill_between(
+            rows, [p["low"] for p in points], [p["high"] for p in points], color="#9aa7a3", alpha=0.35, linewidth=0
+        )
+        ax.plot(
+            rows, [p["validation"] for p in points], color="black", marker="o", markersize=5, linewidth=1.3,
+            label=f"Rows left out of the fit (mean of {curve['folds']} folds, band: lowest to highest fold)",
+        )  # fmt: skip
+        ax.plot(
+            rows, [p["training"] for p in points], color="black", marker="s", markersize=4, markerfacecolor="white",
+            linewidth=1.0, linestyle="--", label="Rows used in the fit",
+        )  # fmt: skip
+        ax.set_xlabel("Training rows used in the fit", fontsize=9)
+        ax.set_ylabel(f"Cross-validated {curve['score_label']}", fontsize=9)
+        ax.set_xticks(rows)
+        ax.tick_params(labelsize=8)
+        ax.grid(False)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        title = "Learning curve from the training rows of the run"
+        ax.set_title(f"{title}: {model_label}" if model_label else title, fontsize=9, loc="left")
+        ax.legend(fontsize=7.5, frameon=False, loc="best")
+        fig.tight_layout()
+        fig.savefig(out_path, dpi=150, facecolor="white")
+        plt.close(fig)
     return out_path
 
 

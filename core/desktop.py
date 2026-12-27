@@ -5,7 +5,6 @@ Save-file dialogs via js_api (DesktopApi). See docs/CONFIGURATION.md.
 
 import logging
 import os
-import shutil
 import socket
 import sys
 import threading
@@ -15,6 +14,7 @@ from pathlib import Path
 
 import webview
 
+from core.files import copy_beside_then_replace
 from core.flask_app import create_app
 from python_scripts import config
 
@@ -163,7 +163,7 @@ class DesktopApi:
             chosen = Path(result[0] if isinstance(result, (list, tuple)) else result)
             destination = destination_with_extension(chosen, source_path.suffix)
             try:
-                shutil.copyfile(source_path, destination)
+                copy_beside_then_replace(source_path, destination)
             except OSError as error:
                 _log_exception("Failed to save file", error)
                 return _save_answer(False, message=_save_failure_sentence(destination, error))

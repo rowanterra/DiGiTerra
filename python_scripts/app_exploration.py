@@ -14,9 +14,9 @@ import seaborn as sns
 from matplotlib.backends.backend_pdf import PdfPages
 from werkzeug.utils import secure_filename
 
-import python_scripts.plotting.plot_style  # noqa: F401 - apply soft seaborn-like style
 from python_scripts.config import file_is_held
 from python_scripts.helpers import preprocess_data, text_cells_as_text
+from python_scripts.plotting.plot_style import drawing
 
 DESCRIPTIVE_DECIMALS = 6
 
@@ -25,6 +25,13 @@ logger = logging.getLogger(__name__)
 IMAGE_DPI = 150
 CORRELATION_HEATMAP_LINEWIDTH = 0.5
 CORRELATION_CBAR_SHRINK = 0.8
+
+
+def _selected_columns(df, positions):
+    """The names of the columns at these positions, each one once. TypeError or IndexError for other input."""
+    if not isinstance(positions, list) or not all(type(position) is int for position in positions):
+        raise TypeError("The columns must be a list of column positions.")
+    return df.columns[list(dict.fromkeys(positions))]
 
 
 def handle_auto_detect_transformers(store: dict, data: dict):
@@ -165,8 +172,7 @@ def handle_corr(
         cols_names = df.columns
     else:
         try:
-            cols_indices = data["colsIgnore"]
-            cols_names = df.columns[cols_indices]
+            cols_names = _selected_columns(df, data["colsIgnore"])
         except (KeyError, IndexError, TypeError) as e:
             logger.error("Error accessing column indices: %s", e, exc_info=True)
             return ({"error": "Invalid column indices provided."}, 400)
@@ -205,58 +211,61 @@ def handle_corr(
         # in the cells when the matrix is small enough to read them.
         n_cols = len(corr_matrix.columns)
         side = min(4.2 + 0.25 * max(n_cols - 6, 0), 7.0)
-        fig, ax = plt.subplots(figsize=(side, side))
-        sns.heatmap(
-            corr_matrix,
-            ax=ax,
-            cmap="vlag",
-            center=0,
-            vmin=-1,
-            vmax=1,
-            annot=n_cols <= 8,
-            fmt=".2f",
-            annot_kws={"fontsize": 9},
-            linewidths=CORRELATION_HEATMAP_LINEWIDTH,
-            linecolor="white",
-            cbar_kws={"shrink": CORRELATION_CBAR_SHRINK},
-        )
-        ax.tick_params(labelsize=9 if n_cols <= 12 else 7)
-        ax.set_title(title, fontsize=11)
-        plt.tight_layout()
-        fig.savefig(correlation_image_path, dpi=IMAGE_DPI)
-        plt.close(fig)
+        with drawing():
+            fig, ax = plt.subplots(figsize=(side, side))
+            sns.heatmap(
+                corr_matrix,
+                ax=ax,
+                cmap="vlag",
+                center=0,
+                vmin=-1,
+                vmax=1,
+                annot=n_cols <= 8,
+                fmt=".2f",
+                annot_kws={"fontsize": 9},
+                linewidths=CORRELATION_HEATMAP_LINEWIDTH,
+                linecolor="white",
+                cbar_kws={"shrink": CORRELATION_CBAR_SHRINK},
+            )
+            ax.tick_params(labelsize=9 if n_cols <= 12 else 7)
+            ax.set_title(title, fontsize=11)
+            plt.tight_layout()
+            fig.savefig(correlation_image_path, dpi=IMAGE_DPI)
+            plt.close(fig)
         correlation_images[method] = with_prefix_fn(f"/user-visualizations/correlation_{method}.png")
     pdf_path = user_vis_dir / "correlation_matrices.pdf"
     pairplot_image = None
     with PdfPages(pdf_path) as pdf_pages:
         for title, method in corr_methods:
             corr_matrix = df_corr.corr(method=method)
-            fig, ax = plt.subplots(figsize=(7, 7))
-            sns.heatmap(
-                corr_matrix,
-                ax=ax,
-                cmap="vlag",
-                center=0,
-                annot=True,
-                fmt=".2f",
-                linewidths=CORRELATION_HEATMAP_LINEWIDTH,
-                linecolor="white",
-                cbar_kws={"shrink": 0.8},
-            )
-            ax.set_title(title)
-            plt.tight_layout()
-            pdf_pages.savefig(fig)
-            plt.close(fig)
+            with drawing():
+                fig, ax = plt.subplots(figsize=(7, 7))
+                sns.heatmap(
+                    corr_matrix,
+                    ax=ax,
+                    cmap="vlag",
+                    center=0,
+                    annot=True,
+                    fmt=".2f",
+                    linewidths=CORRELATION_HEATMAP_LINEWIDTH,
+                    linecolor="white",
+                    cbar_kws={"shrink": 0.8},
+                )
+                ax.set_title(title)
+                plt.tight_layout()
+                pdf_pages.savefig(fig)
+                plt.close(fig)
         numeric_columns = df_corr.columns.tolist()
         if len(numeric_columns) >= 2:
             x_col, y_col = numeric_columns[0], numeric_columns[1]
             safe_x = secure_filename(str(x_col))
             safe_y = secure_filename(str(y_col))
             pairplot_path = user_vis_dir / f"pairplot_{safe_x}_{safe_y}.png"
-            grid = sns.pairplot(df_corr[[x_col, y_col]], diag_kind="hist", height=2.0)
-            grid.savefig(pairplot_path, dpi=IMAGE_DPI)
-            pdf_pages.savefig(grid.fig)
-            plt.close("all")
+            with drawing():
+                grid = sns.pairplot(df_corr[[x_col, y_col]], diag_kind="hist", height=2.0)
+                grid.savefig(pairplot_path, dpi=IMAGE_DPI)
+                pdf_pages.savefig(grid.figure)
+                plt.close(grid.figure)
             pairplot_image = with_prefix_fn(f"/user-visualizations/pairplot_{safe_x}_{safe_y}.png")
     xlsx_path = user_vis_dir / "correlation_matrices.xlsx"
     with pd.ExcelWriter(xlsx_path, engine="openpyxl") as writer:
@@ -354,9 +363,10 @@ def handle_pairplot(
     # The same column in X and Y is one variable: a histogram. Selecting it twice
     # built a frame with a duplicated column name, which seaborn rejects.
     columns = [x_col] if x_col == y_col else [x_col, y_col]
-    grid = sns.pairplot(df_numeric[columns], diag_kind="hist", height=2.0)
-    grid.savefig(pairplot_path, dpi=150)
-    plt.close("all")
+    with drawing():
+        grid = sns.pairplot(df_numeric[columns], diag_kind="hist", height=2.0)
+        grid.savefig(pairplot_path, dpi=150)
+        plt.close(grid.figure)
     return (
         {"pairplot_image": with_prefix_fn(f"/user-visualizations/pairplot_{safe_x}_{safe_y}.png")},
         200,
@@ -441,7 +451,7 @@ def handle_sample_map(
         cols_names = df.columns
     else:
         try:
-            cols_names = df.columns[data["colsIgnore"]]
+            cols_names = _selected_columns(df, data["colsIgnore"])
         except (KeyError, IndexError, TypeError):
             return ({"error": "Invalid column indices provided."}, 400)
     color_by = data.get("colorBy")

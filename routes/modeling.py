@@ -9,6 +9,7 @@ from flask import Blueprint, g, jsonify, request
 
 from core import jobs, queue
 from core.constants import HTTP_ACCEPTED, HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_TOO_MANY_REQUESTS
+from core.files import error_text
 from core.state import forget_session, get_session_id, get_session_storage
 from python_scripts import config
 from python_scripts.app_model_training import run_model_training, validate_training_request
@@ -28,7 +29,7 @@ def _report_unreported_failure(session_id: str, error: BaseException) -> None:
 
     try:
         if get_result(session_id) is None:
-            text = str(error) or type(error).__name__
+            text = error_text(error)
             set_result(session_id, {"error": text, "session_id": session_id})
             get_tracker(session_id).fail(text)
     except Exception:  # noqa: BLE001 - the original error is raised again by the caller
@@ -49,7 +50,7 @@ def _run_model_training(session_id: str, data: dict, storage_session_id: str, jo
     except BaseException as e:
         _report_unreported_failure(session_id, e)
         if job_id:
-            queue.finish(job_id, queue.FAILED, str(e)[:500])
+            queue.finish(job_id, queue.FAILED, error_text(e)[:500])
         raise
     finally:
         jobs.release(storage_session_id, session_id)
@@ -104,7 +105,7 @@ def _start_next_waiting() -> None:
     except Exception as e:
         logger.warning("A waiting run could not be started: %s", e)
         if claimed is not None:
-            queue.finish(claimed["id"], queue.FAILED, str(e)[:500])
+            queue.finish(claimed["id"], queue.FAILED, error_text(e)[:500])
 
 
 @bp.route("/process", methods=["POST"])

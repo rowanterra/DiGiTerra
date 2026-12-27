@@ -6,7 +6,6 @@ import os
 import re
 import uuid
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from sklearn.linear_model import LinearRegression
@@ -83,27 +82,22 @@ def test_the_value_is_the_share_of_the_finished_parts():
     assert seen == [(20.0, "First"), (40.0, "Second"), (70.0, "Second: row 1 of 2")]
 
 
-def test_a_stop_while_the_figures_are_made_closes_the_new_figures_and_the_pdf():
+def test_a_stop_while_the_figures_are_made_closes_the_pdf():
     class Pdf:
         closed = False
 
         def close(self):
             self.closed = True
 
-    before = plt.figure()
     pdf = Pdf()
     tracker = ProgressTracker(uuid.uuid4().hex)
     tracker.start()
     graphics = GraphicsProgress(tracker, [("First", 1), ("Second", 1)], pdf)
     graphics.begin("First")
-    new = plt.figure()
     assert tracker.cancel() is True
     with pytest.raises(RunCancelled):
         graphics.begin("Second")
     assert pdf.closed
-    assert before.number in plt.get_fignums()
-    assert new.number not in plt.get_fignums()
-    plt.close(before)
 
 
 def test_counting_the_rows_changes_no_shap_value():

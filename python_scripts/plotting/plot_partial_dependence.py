@@ -10,11 +10,12 @@ import matplotlib
 matplotlib.use("Agg")  # Use non-interactive backend
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.figure import Figure
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 from sklearn.inspection import PartialDependenceDisplay
 
-import python_scripts.plotting.plot_style  # noqa: F401
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.plot_style import drawing
 
 
 def _original_units_formatter(x_scaler, name):
@@ -154,19 +155,17 @@ def plot_partial_dependence(
     n_panels = len(features)
     grid_cols = max(1, min(int(n_cols), n_panels))
     grid_rows = int(np.ceil(n_panels / grid_cols))
-    fig, grid = plt.subplots(
-        grid_rows, grid_cols, figsize=(3.6 * grid_cols, 3.1 * grid_rows), squeeze=False, constrained_layout=True
-    )
-    panel_axes = list(grid.ravel())
-    for extra in panel_axes[n_panels:]:
-        extra.remove()
+    size = (3.6 * grid_cols, 3.1 * grid_rows)
 
+    # The model predicts many times here, so the values are computed before the drawing step.
+    # The display always draws, and this first figure belongs to no pyplot list and is dropped.
+    first = Figure(figsize=size)
     # Create display from estimator
     disp = PartialDependenceDisplay.from_estimator(
         estimator,
         X,
         features,
-        ax=panel_axes[:n_panels],
+        ax=[first.add_subplot(1, n_panels, i + 1) for i in range(n_panels)],
         sample_weight=sample_weight,
         categorical_features=categorical_features,
         feature_names=feature_names,
@@ -184,6 +183,35 @@ def plot_partial_dependence(
         random_state=random_state,
         **kwargs,
     )
+
+    with drawing():
+        _draw_partial_dependence(
+            disp,
+            (grid_rows, grid_cols),
+            size,
+            n_cols,
+            centered,
+            model_name,
+            pdf_pages,
+            file_suffix,
+            label_suffix,
+            x_scaler,
+            y_scaler,
+            **kwargs,
+        )
+    return disp
+
+
+def _draw_partial_dependence(
+    disp, shape, size, n_cols, centered, model_name, pdf_pages, file_suffix, label_suffix, x_scaler, y_scaler, **kwargs
+):
+    """Draw the computed curves into a figure with one panel for each feature, and save it."""
+    n_panels = len(disp.features)
+    fig, grid = plt.subplots(*shape, figsize=size, squeeze=False, constrained_layout=True)
+    panel_axes = list(grid.ravel())
+    for extra in panel_axes[n_panels:]:
+        extra.remove()
+    disp.plot(ax=panel_axes[:n_panels], n_cols=n_cols, centered=centered, **kwargs)
 
     label_panels(disp, x_scaler, y_scaler)
 
@@ -207,5 +235,3 @@ def plot_partial_dependence(
         if pdf_pages is not None:
             pdf_pages.savefig(disp.figure_, bbox_inches="tight", facecolor="white")
         plt.close(disp.figure_)
-
-    return disp

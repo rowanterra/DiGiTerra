@@ -20,6 +20,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from python_scripts.plotting.plot_style import drawing
+
 logger = logging.getLogger(__name__)
 
 MAP_FILE = "training_feature_map.json"
@@ -115,6 +117,7 @@ def project_rows(record: dict, rows: pd.DataFrame) -> tuple[np.ndarray, pd.Index
     return Z @ np.asarray(record["components"]).T, X.index
 
 
+@drawing()
 def plot_feature_map(
     map_path: Path,
     new_rows: pd.DataFrame,

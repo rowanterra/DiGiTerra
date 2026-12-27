@@ -167,6 +167,8 @@ def _name_list(field: str) -> list[str]:
         return []
     try:
         value = json.loads(raw)
+    except RecursionError as e:
+        raise _Refusal(f"{field} must be a list of column names.") from e
     except ValueError:
         value = raw
     if isinstance(value, str):

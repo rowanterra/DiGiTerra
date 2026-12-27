@@ -12,7 +12,6 @@ from sklearn.metrics import (
     confusion_matrix,
 )
 
-import python_scripts.plotting.plot_style  # noqa: F401 - apply soft seaborn-like style
 from python_scripts.config import VIS_DIR
 from python_scripts.estimator_params import apply_estimator_params
 from python_scripts.plotting.bundles import CLASSIFICATION_PARTS, export_plots

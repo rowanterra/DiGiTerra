@@ -10,10 +10,11 @@ matplotlib.use("Agg")  # Use non-interactive backend
 import matplotlib.pyplot as plt
 from sklearn.metrics import ConfusionMatrixDisplay, confusion_matrix
 
-import python_scripts.plotting.plot_style  # noqa: F401 - apply soft seaborn-like style
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.plot_style import drawing
 
 
+@drawing()
 def plot_confusion_matrix(
     y_true,
     y_pred,
@@ -97,6 +98,7 @@ def plot_confusion_matrix(
     return disp
 
 
+@drawing()
 def plot_confusion_matrix_from_estimator(
     estimator,
     X,

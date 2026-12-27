@@ -212,14 +212,11 @@ class GraphicsProgress:
     earlier part is finished or was not needed. within(done, total) counts the steps of the
     current part. The value rises with finished work alone; no clock changes it.
 
-    Each update can end a stopped run. The PDF file and the figures of this run are closed
-    first: Windows does not remove an open file, and an open figure goes into the PDF of
-    the next run.
+    Each update can end a stopped run. The PDF file is closed first, because Windows does
+    not remove an open file. The figures are closed by drawing() of plot_style.
     """
 
     def __init__(self, tracker, parts, pdf_pages=None, start: float = 0.0, end: float = 100.0):
-        import matplotlib.pyplot as plt
-
         self._tracker = tracker
         self._parts = list(parts)
         self._names = [name for name, _weight in self._parts]
@@ -228,7 +225,6 @@ class GraphicsProgress:
         self._start = start
         self._end = end
         self._current = 0
-        self._figures_before = set(plt.get_fignums())
 
     def begin(self, name: str) -> None:
         self._current = self._names.index(name)
@@ -247,16 +243,9 @@ class GraphicsProgress:
         try:
             self._tracker.update_stage("visualization", "running", round(value, 1), f"{name}{detail}")
         except RunCancelled:
-            self._close()
+            if self._pdf_pages is not None:
+                self._pdf_pages.close()
             raise
-
-    def _close(self) -> None:
-        import matplotlib.pyplot as plt
-
-        for number in set(plt.get_fignums()) - self._figures_before:
-            plt.close(number)
-        if self._pdf_pages is not None:
-            self._pdf_pages.close()
 
 
 # Global progress trackers (session_id -> ProgressTracker)

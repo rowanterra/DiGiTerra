@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 
 from python_scripts.plotting.plot_feature_map import principal_axes
+from python_scripts.plotting.plot_style import drawing
 
 # t-SNE time grows faster than the row count, so a larger table is sampled.
 MAX_TSNE_ROWS = 5000
@@ -109,6 +110,7 @@ def _class_order(labels: pd.Series) -> list[str]:
         return sorted(values)
 
 
+@drawing()
 def draw_sample_map(
     coords: np.ndarray,
     out_path: Path,

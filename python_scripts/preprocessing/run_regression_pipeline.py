@@ -17,7 +17,6 @@ from python_scripts.plotting.bundles import REGRESSION_PARTS, SHAP_PART, export_
 from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.plotting.plot_shap_summary_graphic import plot_shap_summary
-from python_scripts.plotting.plot_style import apply_plot_style
 from python_scripts.plotting.visualize_predictions import visualize_predictions
 from python_scripts.preprocessing.applicability import record_applicability, set_applicability
 from python_scripts.preprocessing.baseline import regression_baseline
@@ -342,7 +341,6 @@ def run_regression(
             if modeling_mode == "simple"
             else ("DiGiTerra Advanced Modeling" if modeling_mode == "advanced" else "DiGiTerra AutoML")
         )
-        apply_plot_style()
         visualize_predictions(
             model_name,
             y_train,
@@ -831,7 +829,6 @@ def run_regression(
 
     graphics_suffix = "_advanced" if has_advanced_options else ""
     plot_run_id = int(time.time() * 1000)
-    apply_plot_style()
     progress.begin("Target plots")
     # Use y_train_actual instead of y_train to match the filtered predictions after outlier removal
     visualize_predictions(

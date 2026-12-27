@@ -12,10 +12,10 @@ import numpy as np
 
 matplotlib.use("Agg")  # Use non-interactive backend
 import matplotlib.pyplot as plt
-from sklearn.metrics import RocCurveDisplay, roc_auc_score
+from sklearn.metrics import RocCurveDisplay
 
-import python_scripts.plotting.plot_style  # noqa: F401
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.plot_style import drawing
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +52,22 @@ def _finalize_roc_figure(disp, default_legend_name: str):
         disp.figure_.subplots_adjust(left=0.16, bottom=0.14)
 
 
+def binary_scores(estimator, X, pos_label=None, response_method="auto"):
+    """(scores of the positive class, positive class) of a classifier with two classes."""
+    classes = list(estimator.classes_)
+    if len(classes) != 2:
+        raise ValueError(f"The curve needs a classifier with two classes, and this one has {len(classes)}.")
+    if pos_label is None:
+        pos_label = classes[1]
+    if pos_label not in classes:
+        raise ValueError(f"pos_label={pos_label!r} is not a class of the model.")
+    if response_method != "decision_function" and hasattr(estimator, "predict_proba"):
+        return np.asarray(estimator.predict_proba(X))[:, classes.index(pos_label)], pos_label
+    scores = np.asarray(estimator.decision_function(X)).ravel()
+    return (scores if pos_label == classes[1] else -scores), pos_label
+
+
+@drawing()
 def plot_roc_curve(
     y_true,
     y_score,
@@ -90,12 +106,6 @@ def plot_roc_curve(
     Returns:
         RocCurveDisplay object
     """
-    # Compute ROC AUC
-    try:
-        roc_auc = roc_auc_score(y_true, y_score, sample_weight=sample_weight, pos_label=pos_label)
-    except Exception:
-        roc_auc = None
-
     # Create display from predictions
     disp = RocCurveDisplay.from_predictions(
         y_true,
@@ -111,6 +121,7 @@ def plot_roc_curve(
     )
 
     # Add title (NaN is not None — only show AUC when finite)
+    roc_auc = getattr(disp, "roc_auc", None)
     title_base = f"{model_name} | ROC Curve"
     if _finite_metric(roc_auc):
         title_base += f" (AUC = {float(roc_auc):.3f})"
@@ -158,7 +169,7 @@ def plot_roc_curve_from_estimator(
     **kwargs,
 ):
     """
-    Plot ROC curve from an estimator using scikit-learn's RocCurveDisplay.from_estimator.
+    Plot ROC curve of a classifier with two classes.
 
     Args:
         estimator: Fitted classifier
@@ -181,45 +192,21 @@ def plot_roc_curve_from_estimator(
     Returns:
         RocCurveDisplay object
     """
-    # Create display from estimator
-    disp = RocCurveDisplay.from_estimator(
-        estimator,
-        X,
+    # The model predicts here, before the drawing step of plot_roc_curve().
+    scores, pos_label = binary_scores(estimator, X, pos_label, response_method)
+    return plot_roc_curve(
         y,
+        scores,
+        model_name,
+        pdf_pages=pdf_pages,
         sample_weight=sample_weight,
         drop_intermediate=drop_intermediate,
-        response_method=response_method,
         pos_label=pos_label,
-        name=name or model_name,
+        name=name,
         ax=ax,
         plot_chance_level=plot_chance_level,
         despine=despine,
+        file_suffix=file_suffix,
+        label_suffix=label_suffix,
         **kwargs,
     )
-
-    # Add title (disp.roc_auc can be NaN — np.nan is not None)
-    title_base = f"{model_name} | ROC Curve"
-    if _finite_metric(getattr(disp, "roc_auc", None)):
-        title_base += f" (AUC = {float(disp.roc_auc):.3f})"
-    elif getattr(disp, "roc_auc", None) is not None:
-        logger.debug("ROC AUC from estimator is non-finite; omitting from title")
-    title_with_label = f"{title_base} {label_suffix}" if label_suffix else title_base
-    if disp.ax_ is not None:
-        disp.ax_.set_title(title_with_label, fontsize=14, pad=20)
-
-    _finalize_roc_figure(disp, name or model_name)
-
-    # Save to file
-    plot_filename = f"roc_curve{file_suffix}.png"
-    plot_path = VIS_DIR / plot_filename
-    if disp.figure_ is not None:
-        disp.figure_.savefig(plot_path, dpi=150, bbox_inches="tight", facecolor="white")
-        logger.debug("ROC curve plot saved to %s", plot_path)
-
-        # Save to PDF if provided
-        if pdf_pages is not None:
-            pdf_pages.savefig(disp.figure_, bbox_inches="tight", facecolor="white")
-        if ax is None:
-            plt.close(disp.figure_)
-
-    return disp

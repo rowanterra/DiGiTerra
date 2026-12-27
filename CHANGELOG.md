@@ -60,7 +60,13 @@ Tests
 
 - Share This Model in the desktop application saves with the same Save dialog as the other files, states that the file was saved, and closes. Before, the dialog stayed open with no message, and Windows opened a download panel in the window.
 - The welcome screen of a server that opens no model files has no Open a Shared Model button. Before, the button was there and did nothing.
-- The Graphics PDF has every graphic of the results. Before, the PDF of a regression run had only the plots of the target and the SHAP summary, a classification run had one page, and a clustering run had no PDF.
+- The Graphics PDF has the graphics of the trained model. The results page also has the learning curve and the graphics of the comparison model without feature selection or outlier handling, which are not in this PDF. Before, the PDF of a regression run had only the plots of the target and the SHAP summary, a classification run had one page, and a clustering run had no PDF.
+- Graphics that are drawn at the same time no longer mix. Before, Evaluate or a map during a run, or two runs of different sessions, could draw into the figure of the other one. A picture or a PDF page then had the data of the other session, or was blank. Each figure is now drawn, saved, and closed before the next one starts. The slow computations, such as the SHAP values, run at the same time as before.
+- The SHAP values of a run no longer depend on another run at the same time.
+- A save in the desktop application that fails, such as on a full disk, leaves the earlier file of that name as it was.
+- A message with a folder that does not allow writing no longer shows the full path of the folder on the server.
+- A direction character in a column name no longer reverses the rest of a message. A cell value in a message that equals a column name is no longer shown as a column.
+- `POST /sample-map`, `POST /correlationMatrices`, and `POST /join/apply` answer an unusual list of columns with a message in place of a server error.
 - An open hover explanation that lies over a button or a field no longer takes the click. The click closes the explanation and reaches the control under it.
 - A time-ordered split says again how dates such as 03/04/2024 were read when no cell settles the order of day and month. Numbers such as 202401311400 get a note, and a prediction file without earlier readings is told to check the form of the dates.
 - Join a Second File: joins sent at the same time in one session run one after the other, so the table has the columns of each join that the record lists. A long column name no longer widens the card past a narrow window.

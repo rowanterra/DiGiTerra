@@ -1,9 +1,12 @@
 """Data exploration: auto-detect, correlation matrices, pairplot, sample map."""
 
+import logging
+import os
 from pathlib import Path
 
 from flask import Blueprint, jsonify, request
 
+from core.files import error_text
 from core.helpers import ensure_user_vis_dir, with_prefix
 from core.state import get_session_storage
 from python_scripts.app_exploration import (
@@ -15,6 +18,7 @@ from python_scripts.app_exploration import (
 )
 
 bp = Blueprint("exploration", __name__)
+logger = logging.getLogger(__name__)
 
 
 def _answer(handler, store, data, what):
@@ -25,7 +29,11 @@ def _answer(handler, store, data, what):
     """
     try:
         return handler(store, data, ensure_user_vis_dir(), with_prefix)
-    except PermissionError as error:
+    except OSError as error:
+        logger.exception("The files of the %s were not written", what)
+        folder = Path(str(error.filename)).parent if error.filename else None
+        if not isinstance(error, PermissionError) or (folder is not None and not os.access(folder, os.W_OK)):
+            return {"error": error_text(error)}, 400
         name = Path(str(error.filename)).name if error.filename else "of the earlier result"
         return (
             {

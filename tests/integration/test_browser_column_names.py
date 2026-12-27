@@ -36,6 +36,46 @@ def test_a_quoted_column_name_is_drawn_as_code(session):  # noqa: F811
     assert not session.errors, session.errors
 
 
+def test_cell_values_after_such_as_are_no_column_names(session):  # noqa: F811
+    p = session.page
+    message = (
+        "The column 'x' has 3 cells that are not numbers, such as 'y', 'driver's' and 'z'. The column 'y' has none."
+    )
+    assert _badges(p, message, ["x", "y", "z"])[0] == ["x", "y"]
+    assert _badges(p, "Rows repeat (values such as 'y', 'z'). Select 'z'.", ["y", "z"])[0] == ["z"]
+    assert not session.errors, session.errors
+
+
+def test_a_direction_character_in_a_name_turns_no_other_text(session):  # noqa: F811
+    p = session.page
+    name = "ab\u202ecd"
+    badges, html = _badges(p, f"The column '{name}' is in text format, and '{name}x' is not.", [name])
+    # The badge keeps the name for a copy. The other text of the message loses the character.
+    assert badges == [name]
+    assert html.count("\u202e") == 1
+    ordered = p.evaluate(
+        """(html) => {
+            const line = document.createElement('p');
+            line.style.cssText = 'position:fixed;top:0;left:0;white-space:nowrap';
+            line.innerHTML = html;
+            document.body.appendChild(line);
+            const text = line.lastChild;
+            const left = (i) => {
+                const range = document.createRange();
+                range.setStart(text, i);
+                range.setEnd(text, i + 1);
+                return range.getBoundingClientRect().left;
+            };
+            const out = left(1) < left(4) && left(4) < left(10);
+            line.remove();
+            return out;
+        }""",
+        html,
+    )
+    assert ordered
+    assert not session.errors, session.errors
+
+
 def test_the_preprocessing_page_says_that_a_column_is_in_text_format(session):  # noqa: F811
     p = session.page
     with p.expect_response(lambda r: r.url.endswith("/upload")):

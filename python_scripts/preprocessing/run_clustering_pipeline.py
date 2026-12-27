@@ -14,7 +14,6 @@ from sklearn.metrics import (
 )
 from sklearn.mixture import GaussianMixture
 
-import python_scripts.plotting.plot_style  # noqa: F401
 from python_scripts.config import VIS_DIR
 from python_scripts.estimator_params import apply_estimator_params
 from python_scripts.plotting.bundles import CLUSTER_PARTS, export_plots

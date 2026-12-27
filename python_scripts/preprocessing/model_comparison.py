@@ -310,43 +310,46 @@ def plot_comparison(scores: dict, summary: list[dict], task: str, seeds: int, fo
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    from python_scripts.plotting.plot_style import drawing
+
     order = [r["model"] for r in summary][::-1]  # best at the top of a horizontal plot
     data = [scores[n] for n in order]
-    fig, ax = plt.subplots(figsize=(6.5, max(2.4, 0.42 * len(order) + 1.2)))
-    box = ax.boxplot(
-        data,
-        orientation="horizontal",
-        widths=0.6,
-        patch_artist=True,
-        showfliers=False,
-        medianprops={"color": "black", "linewidth": 1.2},
-        whiskerprops={"color": "black", "linewidth": 0.9},
-        capprops={"color": "black", "linewidth": 0.9},
-        boxprops={"linewidth": 0.9, "edgecolor": "black", "facecolor": "white"},
-    )
-    box["boxes"][-1].set_facecolor("#9aa7a3")  # the chosen model, filled
-    rng = np.random.default_rng(0)
-    for i, vals in enumerate(data, start=1):
-        ax.scatter(
-            vals,
-            i + rng.uniform(-0.15, 0.15, len(vals)),
-            s=9,
-            facecolors="none",
-            edgecolors="black",
-            linewidths=0.6,
-            zorder=3,
+    with drawing():
+        fig, ax = plt.subplots(figsize=(6.5, max(2.4, 0.42 * len(order) + 1.2)))
+        box = ax.boxplot(
+            data,
+            orientation="horizontal",
+            widths=0.6,
+            patch_artist=True,
+            showfliers=False,
+            medianprops={"color": "black", "linewidth": 1.2},
+            whiskerprops={"color": "black", "linewidth": 0.9},
+            capprops={"color": "black", "linewidth": 0.9},
+            boxprops={"linewidth": 0.9, "edgecolor": "black", "facecolor": "white"},
         )
-    ax.set_yticks(range(1, len(order) + 1))
-    ax.set_yticklabels([label(n) for n in order], fontsize=8)
-    ax.set_xlabel(
-        f"Cross-validated {SCORE_LABEL[task]} ({folds} folds, {seeds} seed{'s' if seeds != 1 else ''})", fontsize=9
-    )
-    ax.tick_params(axis="x", labelsize=8)
-    ax.grid(False)
-    for side in ("top", "right"):
-        ax.spines[side].set_visible(False)
-    ax.set_title("Candidate models on the same folds; the filled box is the model chosen", fontsize=9, loc="left")
-    fig.tight_layout()
-    fig.savefig(out_path, dpi=150, facecolor="white")
-    plt.close(fig)
+        box["boxes"][-1].set_facecolor("#9aa7a3")  # the chosen model, filled
+        rng = np.random.default_rng(0)
+        for i, vals in enumerate(data, start=1):
+            ax.scatter(
+                vals,
+                i + rng.uniform(-0.15, 0.15, len(vals)),
+                s=9,
+                facecolors="none",
+                edgecolors="black",
+                linewidths=0.6,
+                zorder=3,
+            )
+        ax.set_yticks(range(1, len(order) + 1))
+        ax.set_yticklabels([label(n) for n in order], fontsize=8)
+        ax.set_xlabel(
+            f"Cross-validated {SCORE_LABEL[task]} ({folds} folds, {seeds} seed{'s' if seeds != 1 else ''})", fontsize=9
+        )
+        ax.tick_params(axis="x", labelsize=8)
+        ax.grid(False)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        ax.set_title("Candidate models on the same folds; the filled box is the model chosen", fontsize=9, loc="left")
+        fig.tight_layout()
+        fig.savefig(out_path, dpi=150, facecolor="white")
+        plt.close(fig)
     return out_path

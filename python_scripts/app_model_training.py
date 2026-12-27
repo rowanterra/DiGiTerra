@@ -2002,11 +2002,14 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             reset_fill_plan(locals()["fill_plan_token"])
         # The result and the terminal progress value are set before the log line, so
         # that a failure of the log line cannot leave the page waiting for the run.
-        error_result = {"error": str(e), "session_id": session_id}
+        from core.files import error_text
+
+        text = error_text(e)
+        error_result = {"error": text, "session_id": session_id}
         set_result(session_id, error_result)
         # fail() drives progress to the terminal value so the stream delivers this
         # result. Removing the tracker here would delete the result with it.
-        tracker.fail(str(e))
+        tracker.fail(text)
         _log_without_raising(logging.ERROR, f"Error in model training: {e}", exc_info=True)
     finally:
         # A run that did not commit leaves the files of the earlier run as they were.
