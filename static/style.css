@@ -6022,6 +6022,7 @@ body.dark-mode .link-button { color: var(--app-accent-text); }
 /* The two landing actions share one center line. */
 .welcome .welcome-actions { align-items: center; }
 .welcome .welcome-action { display: flex; align-items: center; }
+.welcome .welcome-action.hidden { display: none; }
 .welcome #tryExampleButton { margin: 0; }
 
 /* Inference results in the layout of the Modeling results: one panel with a head,
@@ -6721,7 +6722,7 @@ body.dark-mode #computerCheckLine.check-pass { background: none; }
     left: 50%;
     bottom: 24px;
     transform: translateX(-50%);
-    z-index: 3000;
+    z-index: 10000; /* above an open dialog */
     max-width: min(640px, 90vw);
     display: flex;
     align-items: center;

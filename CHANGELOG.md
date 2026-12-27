@@ -58,6 +58,8 @@ Tests
 
 ### Fixed
 
+- Share This Model in the desktop application saves with the same Save dialog as the other files, states that the file was saved, and closes. Before, the dialog stayed open with no message, and Windows opened a download panel in the window.
+- The welcome screen of a server that opens no model files has no Open a Shared Model button. Before, the button was there and did nothing.
 - The Graphics PDF has every graphic of the results. Before, the PDF of a regression run had only the plots of the target and the SHAP summary, a classification run had one page, and a clustering run had no PDF.
 - An open hover explanation that lies over a button or a field no longer takes the click. The click closes the explanation and reaches the control under it.
 - A time-ordered split says again how dates such as 03/04/2024 were read when no cell settles the order of day and month. Numbers such as 202401311400 get a note, and a prediction file without earlier readings is told to check the form of the dates.

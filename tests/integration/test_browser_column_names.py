@@ -105,9 +105,9 @@ def test_copy_all_code_and_no_shared_model_part_after_a_run(live_session):  # no
     p.wait_for_timeout(1000)
     assert p.is_visible("#uploadPredictDf")
     assert p.is_hidden("#sharedModelPanel")
-    # The welcome screen still opens one.
+    # This server does not open model files, so the welcome screen has no button for one.
     p.reload()
     p.wait_for_load_state("networkidle")
-    p.click("#openSharedModelButton")
-    p.wait_for_selector("#sharedModelPanel", state="visible", timeout=10000)
+    assert p.is_visible("#tryExampleMenu")
+    assert p.is_hidden("#openSharedModelButton")
     assert not s.errors, s.errors

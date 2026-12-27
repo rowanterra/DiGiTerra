@@ -732,6 +732,38 @@ function sharedModelSummaryHtml(summary, loaded) {
     note.addEventListener('input', setLink);
     plots.addEventListener('change', setLink);
     document.getElementById('shareCloseButton').addEventListener('click', close);
+    // The window of the desktop app does not tell the page when a download has ended, and Windows
+    // opens a download panel of its own. So the desktop app writes the file first and saves it
+    // with the Save dialog of the other downloads, which answers whether the file was saved.
+    let saving = false;
+    link.addEventListener('click', async (event) => {
+        const api = window.pywebview && window.pywebview.api;
+        if (!api || !api.save_file) return;
+        event.preventDefault();
+        if (saving) return;
+        saving = true;
+        try {
+            const response = await fetch(withApiRoot(link.getAttribute('href')), { credentials: 'same-origin' });
+            if (!response.ok) {
+                const body = await response.json().catch(() => ({}));
+                showSaveNotice(body.error || 'The model file could not be written.', true);
+                return;
+            }
+            const named = /filename="?([^";]+)/.exec(response.headers.get('Content-Disposition') || '');
+            const answer = await api.save_file('model_bundle.zip', named ? named[1] : 'digiterra_shared_model.zip');
+            if (answer && answer.saved) {
+                close();
+                showSaveNotice(answer.message || 'The model file was saved.', false);
+            } else {
+                showSaveAnswer(answer);
+            }
+        } catch (error) {
+            console.error('Error saving the model file:', error);
+            showSaveNotice('DiGiTerra could not save the file. Select another folder and save again.', true);
+        } finally {
+            saving = false;
+        }
+    });
     popup.addEventListener('click', (event) => { if (event.target === popup) close(); });
     document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && popup.style.display === 'flex') close();

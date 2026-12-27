@@ -147,7 +147,34 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     with zipfile.ZipFile(path) as z:
         assert sorted(z.namelist()) == ["manifest.json", "model.skops", "model_card.html", "model_card.json"]
         assert json.loads(z.read("manifest.json"))["share"]["note"] == "Progression score. For teaching."
-    page.keyboard.press("Escape")
+
+    # In the desktop window the Save dialog of the app saves the file and answers the page.
+    page.evaluate(
+        """() => { window.calls = []; window.answers = [{ saved: false, cancelled: true }, { saved: true }];
+        window.pywebview = { api: { save_file: (...names) => {
+            window.calls.push(names); return Promise.resolve(window.answers.shift()); } } }; }"""
+    )
+    page.click("#shareDownloadLink button")
+    page.wait_for_function("() => window.calls.length === 1")
+    page.wait_for_timeout(200)
+    assert page.is_visible("#sharePopup"), "a cancelled save leaves the dialog open"
+    page.click("#shareDownloadLink button")
+    page.wait_for_selector("#sharePopup", state="hidden")
+    assert page.inner_text("#saveNotice .save-notice-text") == "The model file was saved."
+    assert page.evaluate("() => window.calls") == [["model_bundle.zip", "digiterra_Linear_shared_model.zip"]] * 2
+    page.evaluate("() => { delete window.pywebview; }")
+
+    # Inference has no part for a model file, because this session trained a model.
+    page.evaluate("() => showTab('historic')")
+    page.wait_for_timeout(1000)
+    assert page.is_visible("#uploadPredictDf")
+    assert page.is_hidden("#sharedModelPanel")
+    # The welcome screen still opens one, and the part stays after the state is read again.
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    page.click("#openSharedModelButton")
+    page.wait_for_timeout(1500)
+    assert page.is_visible("#sharedModelPanel")
     assert page.is_hidden("#sharePopup")
     assert not errors
 
