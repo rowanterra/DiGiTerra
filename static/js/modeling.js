@@ -2778,14 +2778,14 @@ function renderRunNotes(data) {
         const warnings = Array.isArray(checks.warnings) ? checks.warnings : [];
         if (blocking.length > 0) {
             const reason = checks.override_reason ? ` Reason given: ${escapeHtml(checks.override_reason)}` : '';
-            boxes.push(`<p class="run-note run-note-block"><strong>Less valid for conclusion making. Data checks blocked this run and the override trained it anyway.</strong> ${escapeHtml(blocking.map(f => f.message).join(' '))}${reason}</p>`);
+            boxes.push(`<p class="run-note run-note-block"><strong>Less valid for conclusion making. Data checks blocked this run and the override trained it anyway.</strong> ${columnNamesHtml(blocking.map(f => f.message).join(' '))}${reason}</p>`);
         }
         if (warnings.length > 0) {
-            boxes.push(`<p class="run-note run-note-warn"><strong>Data checks.</strong> ${escapeHtml(warnings.map(f => f.message).join(' '))}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Data checks.</strong> ${columnNamesHtml(warnings.map(f => f.message).join(' '))}</p>`);
         }
         const repairs = Array.isArray(checks.repairs) ? checks.repairs : [];
         if (repairs.length > 0) {
-            boxes.push(`<p class="run-note run-note-warn"><strong>Values changed by DiGiTerra.</strong> ${escapeHtml(repairs.join(' '))}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Values changed by DiGiTerra.</strong> ${columnNamesHtml(repairs.join(' '))}</p>`);
         }
         if (blocking.length === 0 && warnings.length === 0) {
             row('Data checks', `Passed: ${escapeHtml(String(checks.n_rows))} rows, ${escapeHtml(String(checks.n_features))} feature columns`);
@@ -2822,16 +2822,16 @@ function renderRunNotes(data) {
         row('Target', 'Fitted on the base 10 logarithm. Metrics, figures and predictions are in data units.');
     }
     if (data && data.detection_limits_note) {
-        row('Detection limits', escapeHtml(String(data.detection_limits_note)));
+        row('Detection limits', columnNamesHtml(data.detection_limits_note));
     }
     if (data && data.join_note) {
-        row('Joined files', escapeHtml(String(data.join_note)));
+        row('Joined files', columnNamesHtml(data.join_note));
     }
     if (data && data.split_note) {
-        row('Split', escapeHtml(String(data.split_note)));
+        row('Split', columnNamesHtml(data.split_note));
     }
     if (data && data.past_values_note) {
-        row('Past values', escapeHtml(String(data.past_values_note)));
+        row('Past values', columnNamesHtml(data.past_values_note));
     }
     if (data && data.last_value && data.last_value.sentence) {
         const sentence = escapeHtml(String(data.last_value.sentence));

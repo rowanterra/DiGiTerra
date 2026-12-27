@@ -56,7 +56,7 @@ def test_one_error_code_leaves_the_column_numeric(code):
     assert np.isnan(out.loc[3, "a"]) and out["a"].notna().sum() == 99
     assert summary == {"a": {"count": 1, "codes": [code]}}
     assert describe_missing_codes(summary) == (
-        f"Column a has 1 cell that is not a number, such as {code}. The cell is read as a blank."
+        f"The column 'a' has 1 cell that is not a number, such as {code}. The cell is read as a blank."
     )
 
 
@@ -101,7 +101,7 @@ def test_a_file_with_one_div0_cell_trains_on_the_numbers(client):
     frame.loc[10, "a"] = "#DIV/0!"
     r = client.post("/upload", data={"file": (_csv(frame), "div0.csv")})
     body = r.get_json()
-    assert "Column a has 1 cell that is not a number, such as #DIV/0!" in body["missing_codes_note"]
+    assert "The column 'a' has 1 cell that is not a number, such as #DIV/0!" in body["missing_codes_note"]
     types = {c["name"]: c for c in client.get("/column-types").get_json()["columns"]}
     assert types["a"]["numeric"] is True and types["a"]["missing"] == 1
     result = _run(client, frame, [0, 1], [2], "Linear", dropMissing="indicatorAndTarget")
@@ -117,10 +117,10 @@ def test_a_file_with_one_div0_cell_trains_on_the_numbers(client):
 
 def test_the_message_for_no_rows_names_the_blank_column():
     text = _no_rows_message(120, {"b": 0}, ["y"], "table.csv")
-    assert text.startswith("No rows are left for the model. Column 'b' has no value in any row.")
+    assert text.startswith("No rows are left for the model. The column 'b' has no value in any row.")
     assert "formula" not in text
     text = _no_rows_message(99, {"y": 1}, ["y"], "book.xlsx")
-    assert "Column 'y' has a value in 1 of 99 rows." in text and "A formula cell with no saved result" in text
+    assert "The column 'y' has a value in 1 of 99 rows." in text and "A formula cell with no saved result" in text
     assert _no_rows_message(0, {}, ["y"], "t.csv").startswith("The file has no data rows.")
 
 
@@ -129,7 +129,7 @@ def test_a_blank_column_stops_training_with_its_name(client, blank):
     frame = _frame()
     frame[blank] = np.nan
     result = _run(client, frame, [0, 1], [2], "Linear", expect_error=True, dropMissing="indicatorAndTarget")
-    assert f"Column '{blank}' has no value in any row." in result["error"]
+    assert f"The column '{blank}' has no value in any row." in result["error"]
     assert "n_samples" not in result["error"] and "one class" not in result["error"]
 
 
@@ -380,7 +380,7 @@ def _numbers_frame(cells):
 def test_a_whole_column_of_formatted_numbers_stops_the_run(cell, shown):
     messages = _blocks(_numbers_frame([cell] * 60))
     assert len(messages) == 1
-    assert "Column 'a' has 60 cells that are numbers written with other characters" in messages[0]
+    assert "The column 'a' has 60 cells that are numbers written with other characters" in messages[0]
     assert shown in messages[0]
     assert "then upload the file again" in messages[0]
     assert "replacement rule" not in messages[0]

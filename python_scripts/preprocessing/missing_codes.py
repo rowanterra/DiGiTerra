@@ -127,7 +127,7 @@ def describe_missing_codes(summary: dict) -> str | None:
         codes = ", ".join(str(c) for c in info["codes"])
         cells = "1 cell that is not a number" if count == 1 else f"{count:,} cells that are not numbers"
         verb = "The cell is read as a blank." if count == 1 else "The cells are read as blanks."
-        out.append(f"Column {name} has {cells}, such as {codes}. {verb}")
+        out.append(f"The column '{name}' has {cells}, such as {codes}. {verb}")
     return " ".join(out)
 
 

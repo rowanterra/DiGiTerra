@@ -76,7 +76,10 @@ def test_the_upload_keeps_the_zeros_and_states_the_column(client):
     r = _upload_text(client, "site,ph\n007,6.5\n7,7.0\n010,7.5\n")
     assert r.status_code == 200, r.get_json()
     body = r.get_json()
-    assert "Column 'site' is text" in body["zeros_in_front_note"] and body["zeros_in_front_note"] in body["warnings"]
+    assert (
+        "The column 'site' is in text format" in body["zeros_in_front_note"]
+        and body["zeros_in_front_note"] in body["warnings"]
+    )
     store = get_session_storage(client.get_cookie("digiterra_session").value)
     assert store["data"]["site"].tolist() == ["007", "7", "010"]
     plain = _upload_text(client, "site,ph\n7,6.5\n8,0.5\n10,0\n").get_json()

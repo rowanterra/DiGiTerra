@@ -293,7 +293,7 @@ def test_detection_limit_cells_of_the_second_file_wait_for_the_rule(client):
     r = _post(client, "/join/apply", sites, firstColumns=["site"], secondColumns=["site"])
     body = r.get_json()
     assert body["detection_limit_count"] == 2  # two rows of the first file have site A
-    assert "Column Mn has 1 cell that is not a number" in body["missing_codes_note"]
+    assert "The column 'Mn' has 1 cell that is not a number" in body["missing_codes_note"]
     store = _store(client)
     assert store["detection_limits"] == {"rule": None, "columns": {}}
     assert store["detection_limits_pending"]["source"]["Fe"][:3] == ["<0.5", "<0.5", "1.2"]

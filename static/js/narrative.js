@@ -503,7 +503,7 @@ const CHOICE_PAGES = [
             const fill = impute && impute.value && impute.value !== 'none' ? (/^[0-9.]+$/.test(impute.value) ? `filled with ${impute.value}` : `filled with the ${impute.value}`) : 'rows removed';
             return `${fill} (${scope})`;
         }, ids: ['dataCleaningMissingWrapper', 'imputeDiv'] },
-        { name: 'Text columns', read: () => {
+        { name: 'Category columns', read: () => {
             const use = document.getElementById('useTransformer');
             const cols = document.getElementById('transformerColumn');
             if (!use) return '';

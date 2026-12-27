@@ -1890,10 +1890,11 @@ function detectionLimitLine() {
     return line;
 }
 
-function preprocessSentence(text, panelKey) {
+/* html: text of the page, with columnListHtml or columnNamesHtml for the names of the file. */
+function preprocessSentence(html, panelKey) {
     const line = document.createElement('p');
     line.className = 'preprocess-finding';
-    line.appendChild(document.createTextNode(text + ' '));
+    line.innerHTML = `${html} `;
     const panel = panelKey ? document.getElementById(`preprocessPanel_${panelKey}`) : null;
     if (panel) {
         const link = document.createElement('button');
@@ -1970,7 +1971,7 @@ async function runPreprocessDetection() {
     if (window.uploadDetectionLimitNote) {
         // On this page the pointer to this page is dropped; the rule menu sits under the note.
         const note = String(window.uploadDetectionLimitNote).replace(/\s*Select the rule for these values on Model Preprocessing\.?\s*$/, '');
-        host.appendChild(preprocessSentence(note, null));
+        host.appendChild(preprocessSentence(columnNamesHtml(note), null));
     }
     if (window.uploadDetectionLimitCount > 0) {
         found = true;
@@ -2006,18 +2007,30 @@ async function runPreprocessDetection() {
     }
     if (clean && clean.zero_columns && clean.zero_columns.length) {
         found = true;
-        const names = clean.zero_columns.join(' and ');
-        host.appendChild(preprocessSentence(`${names} contain a zero. DiGiTerra will keep the zeros.`, 'cleaning'));
+        const one = clean.zero_columns.length === 1;
+        const sentence = `The ${one ? 'column' : 'columns'} ${columnListHtml(clean.zero_columns)} ${one ? 'contains' : 'contain'} a zero.`;
+        host.appendChild(preprocessSentence(`${sentence} DiGiTerra will keep the zeros.`, 'cleaning'));
     }
     if (text && Array.isArray(text.transformer_indices) && text.transformer_indices.length) {
         found = true;
         const names = window.uploadedColumnNames || [];
-        const labels = text.transformer_indices.map((i) => names[i] || indexToColumn(i)).join(' and ');
-        const one = text.transformer_indices.length === 1;
-        const sentence = one
-            ? `${labels} is text. DiGiTerra will one-hot encode the column.`
-            : `${labels} are text. DiGiTerra will one-hot encode the columns.`;
-        host.appendChild(preprocessSentence(sentence, 'text'));
+        const codes = text.number_code_indices || [];
+        const columnsAre = (indices) => {
+            const one = indices.length === 1;
+            const labels = columnListHtml(indices.map((i) => names[i] || indexToColumn(i)));
+            return { subject: `The ${one ? 'column' : 'columns'} ${labels}`, one };
+        };
+        const inText = text.transformer_indices.filter((i) => !codes.includes(i));
+        if (inText.length) {
+            const { subject, one } = columnsAre(inText);
+            host.appendChild(preprocessSentence(
+                `${subject} ${one ? 'is' : 'are'} in text format. DiGiTerra will one-hot encode the ${one ? 'column' : 'columns'}.`, 'text'));
+        }
+        if (codes.length) {
+            const { subject, one } = columnsAre(codes);
+            host.appendChild(preprocessSentence(
+                `${subject} ${one ? 'has' : 'have'} few different whole numbers. DiGiTerra will read the numbers as categories.`, 'text'));
+        }
         if (setDefaults) {
             setPreprocessDefault('useTransformer', 'Yes');
             setPreprocessDefault('transformerColumn', text.transformer_indices.map(indexToColumn).join(', '));

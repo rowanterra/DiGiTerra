@@ -332,7 +332,7 @@ def test_system_check_states_the_version(client):
 def test_a_column_that_waits_for_the_rule_is_not_reported_as_text(client):
     assert _upload_plain(client, _limit_frame()).status_code == 200
     note = _upload_plain(client, _limit_frame()).get_json()["detection_limits_note"]
-    assert note.startswith("Column b has 1 value below a detection limit.")
+    assert note.startswith("The column 'b' has 1 value below a detection limit.")
     assert "(" not in note
     r = client.post("/auto-detect-transformers", json={"indicators": [0, 1, 2]})
     assert r.status_code == 200, r.get_json()

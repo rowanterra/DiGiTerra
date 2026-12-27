@@ -28,11 +28,13 @@ def _categories_in(X) -> int:
     lowest, highest = numbers.min().min(), numbers.max().max()
     if lowest < 0:
         column = str(numbers.min().idxmin())
-        raise ValueError(no_scaling_message(f"Column {column} has a value below 0."))
+        raise ValueError(no_scaling_message(f"The column '{column}' has a value below 0."))
     if highest >= MOST_CATEGORY_CODES:
         column = str(numbers.max().idxmax())
         raise ValueError(
-            no_scaling_message(f"Column {column} has the value {highest:g}, above the limit of {MOST_CATEGORY_CODES}.")
+            no_scaling_message(
+                f"The column '{column}' has the value {highest:g}, above the limit of {MOST_CATEGORY_CODES}."
+            )
         )
     return max(2, int(highest) + 1)
 

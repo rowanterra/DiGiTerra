@@ -36,6 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STE_PY = ("core", "routes", "python_scripts")
 STE_JS = (
     "static/js/app.js",
+    "static/js/column_names.js",
     "static/js/core.js",
     "static/js/upload.js",
     "static/js/sample_map.js",

@@ -192,8 +192,8 @@ predictionForm.addEventListener('submit', async (e) => {
         }
         else {
             predictionErrorDiv.classList.remove('hidden')
-            // Sanitize error message to prevent XSS
-            const safeError = escapeHtml(String(data.error || 'Unknown error'));
+            // columnNamesHtml escapes the message
+            const safeError = columnNamesHtml(data.error || 'Unknown error');
             predictionErrorDiv.innerHTML = `<p>Error: ${safeError}</p>`
             predictionResults.classList.add('hidden')
         }
@@ -408,6 +408,11 @@ function sharedModelSenderHtml(summary, loaded) {
 }
 
 /* The summary of a run record as HTML. Every value from the file is escaped. */
+/** The column names of the record, which is not the record of the uploaded table. */
+function sharedModelNames(summary) {
+    return [...(summary.inputs || []).map((input) => input.name), ...(summary.targets || [])];
+}
+
 function sharedModelSummaryHtml(summary, loaded) {
     const targets = (summary.targets || []).join(', ');
     const units = summary.units ? ` (${summary.units})` : '';
@@ -460,7 +465,7 @@ function sharedModelSummaryHtml(summary, loaded) {
         boxes.push(`<div class="run-note-box shared-model-block"><strong>Trained past a blocking data check.</strong> ${escapeHtml((summary.blocking || []).join(' '))}</div>`);
     }
     if ((summary.warnings || []).length) {
-        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Warnings of the run.</strong> ${escapeHtml(summary.warnings.join(' '))}</div>`);
+        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Warnings of the run.</strong> ${columnNamesHtml(summary.warnings.join(' '), sharedModelNames(summary))}</div>`);
     }
     if ((summary.package_drift || []).length) {
         boxes.push(`<div class="run-note-box shared-model-warn"><strong>Package versions differ from the run.</strong> ${escapeHtml(summary.package_drift.join(', '))}. Predictions can differ in the last digits.</div>`);
@@ -507,6 +512,8 @@ function sharedModelSummaryHtml(summary, loaded) {
     const welcomeButton = document.getElementById('openSharedModelButton');
     if (!panel || !input) return;
     let allowed = false;
+    // Set by the welcome button until the Inference view closes.
+    let openRequested = false;
 
     const post = (url, extra) => {
         const body = new FormData();
@@ -528,6 +535,9 @@ function sharedModelSummaryHtml(summary, loaded) {
             card.innerHTML = loaded ? sharedModelSummaryHtml(state.summary, true)
                 + '<p class="shared-model-template"><a href="/model-template.csv" download>Download a blank template (CSV)</a> with the column names of this model.</p>' : '';
         }
+        // A model trained in this session needs no model file, so the part is not on the
+        // page. The welcome button shows the part also with a trained model.
+        panel.classList.toggle('hidden', !allowed || (hasModel && !loaded && !openRequested));
         if (details && !hasModel) details.open = true;
         document.body.classList.toggle('model-from-file', loaded);
         // The rail names the model in use.
@@ -547,7 +557,6 @@ function sharedModelSummaryHtml(summary, loaded) {
         .then((answer) => {
             allowed = !!(answer && answer.allowed);
             if (!allowed) return;
-            panel.classList.remove('hidden');
             if (welcomeAction) welcomeAction.classList.remove('hidden');
         })
         .catch(() => {})
@@ -557,13 +566,18 @@ function sharedModelSummaryHtml(summary, loaded) {
     // the Modeling page gives the session a model.
     const host = document.getElementById('predictionDiv');
     if (host) {
-        new MutationObserver(() => { if (!host.classList.contains('hidden')) refresh(); })
+        new MutationObserver(() => {
+            if (host.classList.contains('hidden')) openRequested = false;
+            else refresh();
+        })
             .observe(host, { attributes: true, attributeFilter: ['class'] });
     }
 
     if (welcomeButton) {
         welcomeButton.addEventListener('click', () => {
             if (typeof showTab === 'function') showTab('historic');
+            openRequested = true;
+            panel.classList.remove('hidden');
             if (details) details.open = true;
             input.focus();
         });
@@ -838,7 +852,7 @@ function showDetectionLimitLine(note) {
     if (!host) return
     const line = document.createElement('span')
     line.id = 'detectionLimitSummary'
-    line.textContent = String(note)
+    line.innerHTML = columnNamesHtml(note)
     host.appendChild(line)
 }
 
@@ -849,7 +863,7 @@ function showPastValuesLine(note) {
     if (!host) return
     const line = document.createElement('span')
     line.id = 'pastValuesSummary'
-    line.textContent = String(note)
+    line.innerHTML = columnNamesHtml(note)
     host.appendChild(line)
 }
 
@@ -860,7 +874,7 @@ function showCappingLine(note) {
     if (!host) return
     const line = document.createElement('span')
     line.id = 'outlierCappingSummary'
-    line.textContent = String(note)
+    line.innerHTML = columnNamesHtml(note)
     host.appendChild(line)
 }
 
@@ -871,7 +885,7 @@ function showPredictionNotes(notes) {
     notes.forEach((note) => {
         const line = document.createElement('span')
         line.className = 'prediction-note'
-        line.textContent = String(note)
+        line.innerHTML = columnNamesHtml(note)
         host.appendChild(line)
     })
 }

@@ -24,6 +24,7 @@ def visualize_predictions(
     file_suffix="",
     label_suffix="",
     plot_run_id=None,
+    on_target=None,
 ):
     apply_plot_style()
 
@@ -181,6 +182,8 @@ def visualize_predictions(
         plt.savefig(VIS_DIR / res_filename, dpi=150, bbox_inches="tight", facecolor="white")
         pdf_pages.savefig(fig_res)
         plt.close(fig_res)
+        if on_target is not None:
+            on_target(i + 1, len(target_names))
 
 
 def plot_inference_pred_vs_actual(

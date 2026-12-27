@@ -738,7 +738,7 @@
                             <div id="columnPicker" class="column-picker" hidden></div>
                         </div>
 
-                        <h3 class="preprocess-section-title">Text columns</h3>
+                        <h3 class="preprocess-section-title">Category columns</h3>
                         <div id="transformerOptionWrapper">
                         <div class="scaling-container" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
                             <label for="useTransformer">Are any columns non-numeric?</label>
@@ -6255,17 +6255,18 @@
         window.STATIC_ROOT = "{{ static_root }}";
     </script>
     {% if use_js_bundle %}
-    <script src="{{ static_root }}/js/app.bundle.js?v=17"></script>
+    <script src="{{ static_root }}/js/app.bundle.js?v=18"></script>
     {% else %}
-    <script src="{{ static_root }}/js/core.js?v=6"></script>
-    <script src="{{ static_root }}/js/upload.js?v=7"></script>
-    <script src="{{ static_root }}/js/sample_map.js?v=4"></script>
+    <script src="{{ static_root }}/js/column_names.js?v=1"></script>
+    <script src="{{ static_root }}/js/core.js?v=7"></script>
+    <script src="{{ static_root }}/js/upload.js?v=8"></script>
+    <script src="{{ static_root }}/js/sample_map.js?v=5"></script>
     <script src="{{ static_root }}/js/join.js?v=3"></script>
-    <script src="{{ static_root }}/js/preprocess.js?v=6"></script>
-    <script src="{{ static_root }}/js/modeling.js?v=8"></script>
+    <script src="{{ static_root }}/js/preprocess.js?v=7"></script>
+    <script src="{{ static_root }}/js/modeling.js?v=9"></script>
     <script src="{{ static_root }}/js/narrative.js?v=5"></script>
-    <script src="{{ static_root }}/js/inference.js?v=7"></script>
-    <script src="{{ static_root }}/js/run_code.js?v=3"></script>
+    <script src="{{ static_root }}/js/inference.js?v=8"></script>
+    <script src="{{ static_root }}/js/run_code.js?v=4"></script>
     <script src="{{ static_root }}/js/what_if.js?v=6"></script>
     <script src="{{ static_root }}/js/system_check.js?v=1"></script>
     <script src="{{ static_root }}/js/app.js?v=7"></script>

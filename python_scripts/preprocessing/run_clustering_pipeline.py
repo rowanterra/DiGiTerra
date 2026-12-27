@@ -17,11 +17,12 @@ from sklearn.mixture import GaussianMixture
 import python_scripts.plotting.plot_style  # noqa: F401
 from python_scripts.config import VIS_DIR
 from python_scripts.estimator_params import apply_estimator_params
-from python_scripts.plotting.bundles import export_plots
+from python_scripts.plotting.bundles import CLUSTER_PARTS, export_plots
 from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.preprocessing.applicability import record_applicability, set_applicability
 from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, get_cap_bounds
+from python_scripts.preprocessing.progress_tracker import GraphicsProgress
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
 from python_scripts.preprocessing.uncertainty import set_conformal
 from python_scripts.preprocessing.utilities import _scale_pairs, get_feature_names, make_preprocessor
@@ -476,11 +477,12 @@ def run_clustering(
 
     if progress_tracker:
         progress_tracker.update_stage("model_training", "completed", 100, "Model training complete")
-        progress_tracker.update_stage("visualization", "running", 10, "Generating visualizations...")
     pdf_pages = PdfPages(VIS_DIR / "visualizations.pdf")
-    export_plots(art, pdf_pages)
+    export_plots(art, pdf_pages, progress=GraphicsProgress(progress_tracker, CLUSTER_PARTS, pdf_pages))
 
     pdf_pages.close()
+    if progress_tracker:
+        progress_tracker.finish_graphics()
     logger.info("Clustering pipeline completed")
     logger.debug(f"Train scores: {train_scores}")
     logger.debug(f"Test scores: {test_scores}")

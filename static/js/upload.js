@@ -63,7 +63,7 @@ function applyUploadedTable(data, fileName) {
             <div class="upload-warning" style="background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 4px; padding: 12px; margin-top: 12px; margin-bottom: 12px;">
                 <strong style="color: #856404;">Warning:</strong>
                 <ul style="margin: 8px 0 0 0; padding-left: 20px; color: #856404;">
-                    ${data.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}
+                    ${data.warnings.map(w => `<li>${columnNamesHtml(w)}</li>`).join('')}
                 </ul>
             </div>
         `;
@@ -92,7 +92,7 @@ function applyUploadedTable(data, fileName) {
                 ${data.total_cells ? `<tr><th>Total cells</th><td>${data.total_cells.toLocaleString()}</td></tr>` : ''}
             </tbody>
         </table>
-        ${data.detection_limits_note ? `<p class="upload-detection-note">${escapeHtml(String(data.detection_limits_note))}</p>` : ''}
+        ${data.detection_limits_note ? `<p class="upload-detection-note">${columnNamesHtml(data.detection_limits_note)}</p>` : ''}
         ${warningsHtml}
     `
 
@@ -105,7 +105,7 @@ function applyUploadedTable(data, fileName) {
             const text = String(w || '').trim();
             if (text && !notes.includes(text)) notes.push(text);
         });
-        uploadNotes.innerHTML = notes.map((n) => `<p class="run-note run-note-warn">${escapeHtml(n)}</p>`).join('');
+        uploadNotes.innerHTML = notes.map((n) => `<p class="run-note run-note-warn">${columnNamesHtml(n)}</p>`).join('');
         uploadNotes.classList.toggle('hidden', notes.length === 0);
     }
 
@@ -234,7 +234,7 @@ async function sendPastValues(body) {
     const added = data.past_values.new_columns || [];
     const first = data.numcols - added.length;
     const note = document.createElement('p');
-    note.textContent = data.past_values_note || '';
+    note.innerHTML = columnNamesHtml(data.past_values_note || '');
     const where = document.createElement('p');
     where.textContent = `The new columns are ${getColumnLetter(first)} to ${getColumnLetter(data.numcols - 1)}. `
         + 'Simple and AutoML runs now test on the latest rows in time.';

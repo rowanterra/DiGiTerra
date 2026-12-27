@@ -217,6 +217,7 @@ function initModelingModeSelectionSync() {
 
 // HTML escape utility. Escapes the five characters that matter in both text and
 // attribute position, so the result is safe inside value="..." as well.
+/* eslint-disable-next-line no-unused-vars */
 function escapeHtml(text) {
     return String(text ?? '')
         .replace(/&/g, '&amp;')
@@ -250,8 +251,8 @@ const _showError = (target, message, useErrorClass = true) => {
     if (element) {
         showElement(element);
         const className = useErrorClass ? 'error-message' : '';
-        // Sanitize message to prevent XSS - escape HTML and use textContent for safety
-        const sanitizedMessage = escapeHtml(String(message));
+        // columnNamesHtml escapes the message, and draws the column names as badges.
+        const sanitizedMessage = columnNamesHtml(String(message));
         element.innerHTML = `<div class="${className}"><p class="error-text">${sanitizedMessage}</p></div>`;
         // Announce to screen readers (use original message for screen reader, but sanitized for display)
         announceToScreenReader(String(message), 'assertive');

@@ -15,7 +15,7 @@ from sklearn.metrics import (
 import python_scripts.plotting.plot_style  # noqa: F401 - apply soft seaborn-like style
 from python_scripts.config import VIS_DIR
 from python_scripts.estimator_params import apply_estimator_params
-from python_scripts.plotting.bundles import export_plots
+from python_scripts.plotting.bundles import CLASSIFICATION_PARTS, export_plots
 from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.preprocessing.applicability import record_applicability, set_applicability
@@ -24,6 +24,7 @@ from python_scripts.preprocessing.feature_selection import apply_feature_selecti
 from python_scripts.preprocessing.holdout_rows import record_holdout_rows, set_holdout_rows
 from python_scripts.preprocessing.hyperparameter_search import apply_hyperparameter_search
 from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, get_cap_bounds
+from python_scripts.preprocessing.progress_tracker import GraphicsProgress
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
 from python_scripts.preprocessing.splitting import get_split_plan, keep_train_groups, split_indices
 from python_scripts.preprocessing.uncertainty import set_conformal
@@ -433,16 +434,22 @@ def run_classification(
     }
 
     _stage("model_training", "completed", 100, "Model training complete")
-    _stage("visualization", "running", 10, "Generating visualizations...")
     pdf_pages = PdfPages(VIS_DIR / "visualizations.pdf")
     svctrue = False
     if model_name == "SVC":
         svctrue = True
 
-    export_plots(art, pdf_pages, units=units, svctrue=svctrue)
+    progress = GraphicsProgress(
+        progress_tracker,
+        CLASSIFICATION_PARTS,
+        pdf_pages,
+        end=progress_tracker.graphics_end if progress_tracker else 100,
+    )
+    export_plots(art, pdf_pages, units=units, svctrue=svctrue, progress=progress)
 
     pdf_pages.close()
-    _stage("visualization", "completed", 100, "Visualizations generated")
+    if progress_tracker:
+        progress_tracker.finish_graphics()
 
     logger.info("Classification pipeline completed")
     quantileBinResults = ""

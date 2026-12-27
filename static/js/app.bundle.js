@@ -57,6 +57,74 @@ window.goToModelPreprocessing = window.goToModelPreprocessing || function() {
 };
 
 
+// === column_names.js ===
+/* Column names in the messages of the page.
+   A server message names a column in single quotes, as in: The column 'sex' is in text
+   format. The page draws the name as a badge in place of the quotes. The full page and
+   the guided page both load this file, so it uses nothing from the other scripts. */
+
+function columnNameEscape(text) {
+    const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    return String(text).replace(/[&<>"']/g, (c) => entities[c]);
+}
+
+/** The HTML of one column name. */
+function columnNameHtml(name) {
+    return `<code class="column-name">${columnNameEscape(name)}</code>`;
+}
+
+/** The HTML of a list of column names: a, b, and c. */
+/* eslint-disable-next-line no-unused-vars */
+function columnListHtml(names) {
+    const badges = names.map(columnNameHtml);
+    if (badges.length < 3) return badges.join(' and ');
+    return `${badges.slice(0, -1).join(', ')}, and ${badges[badges.length - 1]}`;
+}
+
+/* The names of the uploaded table and of a model opened from a file. */
+function knownColumnNames() {
+    const model = window.loadedSharedModel || {};
+    const inputs = (model.inputs || []).map((input) => input && input.name);
+    return [...(window.uploadedColumnNames || []), ...inputs, ...(model.targets || [])];
+}
+
+/** The HTML of a message, with each quoted column name as a badge.
+    A quoted text is a column name when it is one of `names`, or when the words before
+    it say so ("column 'x'"). A cell value after "such as" keeps its quotes. */
+/* eslint-disable-next-line no-unused-vars */
+function columnNamesHtml(message, names) {
+    const text = String(message);
+    const known = [...new Set((names || knownColumnNames()).map(String))]
+        .filter(Boolean)
+        .sort((a, b) => b.length - a.length);
+    let html = '';
+    let plain = '';
+    let afterName = false;
+    let i = 0;
+    while (i < text.length) {
+        let name = null;
+        if (text[i] === "'" && !/\w$/.test(plain) && !/such as $/.test(plain)) {
+            name = known.find((n) => text.startsWith(`${n}'`, i + 1)) || null;
+            const stated = /\bcolumns? $/i.test(plain) || (afterName && /^(, | and |, and )$/.test(plain));
+            if (name === null && stated) {
+                const end = text.indexOf("'", i + 1);
+                if (end > i + 1) name = text.slice(i + 1, end);
+            }
+        }
+        if (name === null) {
+            plain += text[i];
+            i += 1;
+        } else {
+            html += columnNameEscape(plain) + columnNameHtml(name);
+            plain = '';
+            afterName = true;
+            i += name.length + 2;
+        }
+    }
+    return html + columnNameEscape(plain);
+}
+
+
 // === core.js ===
 /**
  * DiGiTerra front-end logic. Handoff note: All API calls, uploads, progress polling,
@@ -277,6 +345,7 @@ function initModelingModeSelectionSync() {
 
 // HTML escape utility. Escapes the five characters that matter in both text and
 // attribute position, so the result is safe inside value="..." as well.
+/* eslint-disable-next-line no-unused-vars */
 function escapeHtml(text) {
     return String(text ?? '')
         .replace(/&/g, '&amp;')
@@ -310,8 +379,8 @@ const _showError = (target, message, useErrorClass = true) => {
     if (element) {
         showElement(element);
         const className = useErrorClass ? 'error-message' : '';
-        // Sanitize message to prevent XSS - escape HTML and use textContent for safety
-        const sanitizedMessage = escapeHtml(String(message));
+        // columnNamesHtml escapes the message, and draws the column names as badges.
+        const sanitizedMessage = columnNamesHtml(String(message));
         element.innerHTML = `<div class="${className}"><p class="error-text">${sanitizedMessage}</p></div>`;
         // Announce to screen readers (use original message for screen reader, but sanitized for display)
         announceToScreenReader(String(message), 'assertive');
@@ -2292,7 +2361,7 @@ function applyUploadedTable(data, fileName) {
             <div class="upload-warning" style="background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 4px; padding: 12px; margin-top: 12px; margin-bottom: 12px;">
                 <strong style="color: #856404;">Warning:</strong>
                 <ul style="margin: 8px 0 0 0; padding-left: 20px; color: #856404;">
-                    ${data.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}
+                    ${data.warnings.map(w => `<li>${columnNamesHtml(w)}</li>`).join('')}
                 </ul>
             </div>
         `;
@@ -2321,7 +2390,7 @@ function applyUploadedTable(data, fileName) {
                 ${data.total_cells ? `<tr><th>Total cells</th><td>${data.total_cells.toLocaleString()}</td></tr>` : ''}
             </tbody>
         </table>
-        ${data.detection_limits_note ? `<p class="upload-detection-note">${escapeHtml(String(data.detection_limits_note))}</p>` : ''}
+        ${data.detection_limits_note ? `<p class="upload-detection-note">${columnNamesHtml(data.detection_limits_note)}</p>` : ''}
         ${warningsHtml}
     `
 
@@ -2334,7 +2403,7 @@ function applyUploadedTable(data, fileName) {
             const text = String(w || '').trim();
             if (text && !notes.includes(text)) notes.push(text);
         });
-        uploadNotes.innerHTML = notes.map((n) => `<p class="run-note run-note-warn">${escapeHtml(n)}</p>`).join('');
+        uploadNotes.innerHTML = notes.map((n) => `<p class="run-note run-note-warn">${columnNamesHtml(n)}</p>`).join('');
         uploadNotes.classList.toggle('hidden', notes.length === 0);
     }
 
@@ -2463,7 +2532,7 @@ async function sendPastValues(body) {
     const added = data.past_values.new_columns || [];
     const first = data.numcols - added.length;
     const note = document.createElement('p');
-    note.textContent = data.past_values_note || '';
+    note.innerHTML = columnNamesHtml(data.past_values_note || '');
     const where = document.createElement('p');
     where.textContent = `The new columns are ${getColumnLetter(first)} to ${getColumnLetter(data.numcols - 1)}. `
         + 'Simple and AutoML runs now test on the latest rows in time.';
@@ -3003,12 +3072,12 @@ function initSampleMap(baseRequest) {
             image.src = `${data.image}${data.image.includes('?') ? '&' : '?'}t=${Date.now()}`;
             image.alt = (data.text && data.text[0]) || 'Sample map';
             image.classList.remove('hidden');
-            document.getElementById('sampleMapSummary').textContent = data.summary || '';
+            document.getElementById('sampleMapSummary').innerHTML = columnNamesHtml(data.summary || '');
             document.getElementById('sampleMapMore').classList.remove('hidden');
             textList.innerHTML = '';
             (data.text || []).forEach((sentence) => {
                 const item = document.createElement('li');
-                item.textContent = sentence;
+                item.innerHTML = columnNamesHtml(sentence);
                 textList.appendChild(item);
             });
             sampleMapWeightsTable(data.pca);
@@ -5249,10 +5318,11 @@ function detectionLimitLine() {
     return line;
 }
 
-function preprocessSentence(text, panelKey) {
+/* html: text of the page, with columnListHtml or columnNamesHtml for the names of the file. */
+function preprocessSentence(html, panelKey) {
     const line = document.createElement('p');
     line.className = 'preprocess-finding';
-    line.appendChild(document.createTextNode(text + ' '));
+    line.innerHTML = `${html} `;
     const panel = panelKey ? document.getElementById(`preprocessPanel_${panelKey}`) : null;
     if (panel) {
         const link = document.createElement('button');
@@ -5329,7 +5399,7 @@ async function runPreprocessDetection() {
     if (window.uploadDetectionLimitNote) {
         // On this page the pointer to this page is dropped; the rule menu sits under the note.
         const note = String(window.uploadDetectionLimitNote).replace(/\s*Select the rule for these values on Model Preprocessing\.?\s*$/, '');
-        host.appendChild(preprocessSentence(note, null));
+        host.appendChild(preprocessSentence(columnNamesHtml(note), null));
     }
     if (window.uploadDetectionLimitCount > 0) {
         found = true;
@@ -5365,18 +5435,30 @@ async function runPreprocessDetection() {
     }
     if (clean && clean.zero_columns && clean.zero_columns.length) {
         found = true;
-        const names = clean.zero_columns.join(' and ');
-        host.appendChild(preprocessSentence(`${names} contain a zero. DiGiTerra will keep the zeros.`, 'cleaning'));
+        const one = clean.zero_columns.length === 1;
+        const sentence = `The ${one ? 'column' : 'columns'} ${columnListHtml(clean.zero_columns)} ${one ? 'contains' : 'contain'} a zero.`;
+        host.appendChild(preprocessSentence(`${sentence} DiGiTerra will keep the zeros.`, 'cleaning'));
     }
     if (text && Array.isArray(text.transformer_indices) && text.transformer_indices.length) {
         found = true;
         const names = window.uploadedColumnNames || [];
-        const labels = text.transformer_indices.map((i) => names[i] || indexToColumn(i)).join(' and ');
-        const one = text.transformer_indices.length === 1;
-        const sentence = one
-            ? `${labels} is text. DiGiTerra will one-hot encode the column.`
-            : `${labels} are text. DiGiTerra will one-hot encode the columns.`;
-        host.appendChild(preprocessSentence(sentence, 'text'));
+        const codes = text.number_code_indices || [];
+        const columnsAre = (indices) => {
+            const one = indices.length === 1;
+            const labels = columnListHtml(indices.map((i) => names[i] || indexToColumn(i)));
+            return { subject: `The ${one ? 'column' : 'columns'} ${labels}`, one };
+        };
+        const inText = text.transformer_indices.filter((i) => !codes.includes(i));
+        if (inText.length) {
+            const { subject, one } = columnsAre(inText);
+            host.appendChild(preprocessSentence(
+                `${subject} ${one ? 'is' : 'are'} in text format. DiGiTerra will one-hot encode the ${one ? 'column' : 'columns'}.`, 'text'));
+        }
+        if (codes.length) {
+            const { subject, one } = columnsAre(codes);
+            host.appendChild(preprocessSentence(
+                `${subject} ${one ? 'has' : 'have'} few different whole numbers. DiGiTerra will read the numbers as categories.`, 'text'));
+        }
         if (setDefaults) {
             setPreprocessDefault('useTransformer', 'Yes');
             setPreprocessDefault('transformerColumn', text.transformer_indices.map(indexToColumn).join(', '));
@@ -8412,14 +8494,14 @@ function renderRunNotes(data) {
         const warnings = Array.isArray(checks.warnings) ? checks.warnings : [];
         if (blocking.length > 0) {
             const reason = checks.override_reason ? ` Reason given: ${escapeHtml(checks.override_reason)}` : '';
-            boxes.push(`<p class="run-note run-note-block"><strong>Less valid for conclusion making. Data checks blocked this run and the override trained it anyway.</strong> ${escapeHtml(blocking.map(f => f.message).join(' '))}${reason}</p>`);
+            boxes.push(`<p class="run-note run-note-block"><strong>Less valid for conclusion making. Data checks blocked this run and the override trained it anyway.</strong> ${columnNamesHtml(blocking.map(f => f.message).join(' '))}${reason}</p>`);
         }
         if (warnings.length > 0) {
-            boxes.push(`<p class="run-note run-note-warn"><strong>Data checks.</strong> ${escapeHtml(warnings.map(f => f.message).join(' '))}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Data checks.</strong> ${columnNamesHtml(warnings.map(f => f.message).join(' '))}</p>`);
         }
         const repairs = Array.isArray(checks.repairs) ? checks.repairs : [];
         if (repairs.length > 0) {
-            boxes.push(`<p class="run-note run-note-warn"><strong>Values changed by DiGiTerra.</strong> ${escapeHtml(repairs.join(' '))}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Values changed by DiGiTerra.</strong> ${columnNamesHtml(repairs.join(' '))}</p>`);
         }
         if (blocking.length === 0 && warnings.length === 0) {
             row('Data checks', `Passed: ${escapeHtml(String(checks.n_rows))} rows, ${escapeHtml(String(checks.n_features))} feature columns`);
@@ -8456,16 +8538,16 @@ function renderRunNotes(data) {
         row('Target', 'Fitted on the base 10 logarithm. Metrics, figures and predictions are in data units.');
     }
     if (data && data.detection_limits_note) {
-        row('Detection limits', escapeHtml(String(data.detection_limits_note)));
+        row('Detection limits', columnNamesHtml(data.detection_limits_note));
     }
     if (data && data.join_note) {
-        row('Joined files', escapeHtml(String(data.join_note)));
+        row('Joined files', columnNamesHtml(data.join_note));
     }
     if (data && data.split_note) {
-        row('Split', escapeHtml(String(data.split_note)));
+        row('Split', columnNamesHtml(data.split_note));
     }
     if (data && data.past_values_note) {
-        row('Past values', escapeHtml(String(data.past_values_note)));
+        row('Past values', columnNamesHtml(data.past_values_note));
     }
     if (data && data.last_value && data.last_value.sentence) {
         const sentence = escapeHtml(String(data.last_value.sentence));
@@ -10362,7 +10444,7 @@ const CHOICE_PAGES = [
             const fill = impute && impute.value && impute.value !== 'none' ? (/^[0-9.]+$/.test(impute.value) ? `filled with ${impute.value}` : `filled with the ${impute.value}`) : 'rows removed';
             return `${fill} (${scope})`;
         }, ids: ['dataCleaningMissingWrapper', 'imputeDiv'] },
-        { name: 'Text columns', read: () => {
+        { name: 'Category columns', read: () => {
             const use = document.getElementById('useTransformer');
             const cols = document.getElementById('transformerColumn');
             if (!use) return '';
@@ -10774,8 +10856,8 @@ predictionForm.addEventListener('submit', async (e) => {
         }
         else {
             predictionErrorDiv.classList.remove('hidden')
-            // Sanitize error message to prevent XSS
-            const safeError = escapeHtml(String(data.error || 'Unknown error'));
+            // columnNamesHtml escapes the message
+            const safeError = columnNamesHtml(data.error || 'Unknown error');
             predictionErrorDiv.innerHTML = `<p>Error: ${safeError}</p>`
             predictionResults.classList.add('hidden')
         }
@@ -10990,6 +11072,11 @@ function sharedModelSenderHtml(summary, loaded) {
 }
 
 /* The summary of a run record as HTML. Every value from the file is escaped. */
+/** The column names of the record, which is not the record of the uploaded table. */
+function sharedModelNames(summary) {
+    return [...(summary.inputs || []).map((input) => input.name), ...(summary.targets || [])];
+}
+
 function sharedModelSummaryHtml(summary, loaded) {
     const targets = (summary.targets || []).join(', ');
     const units = summary.units ? ` (${summary.units})` : '';
@@ -11042,7 +11129,7 @@ function sharedModelSummaryHtml(summary, loaded) {
         boxes.push(`<div class="run-note-box shared-model-block"><strong>Trained past a blocking data check.</strong> ${escapeHtml((summary.blocking || []).join(' '))}</div>`);
     }
     if ((summary.warnings || []).length) {
-        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Warnings of the run.</strong> ${escapeHtml(summary.warnings.join(' '))}</div>`);
+        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Warnings of the run.</strong> ${columnNamesHtml(summary.warnings.join(' '), sharedModelNames(summary))}</div>`);
     }
     if ((summary.package_drift || []).length) {
         boxes.push(`<div class="run-note-box shared-model-warn"><strong>Package versions differ from the run.</strong> ${escapeHtml(summary.package_drift.join(', '))}. Predictions can differ in the last digits.</div>`);
@@ -11089,6 +11176,8 @@ function sharedModelSummaryHtml(summary, loaded) {
     const welcomeButton = document.getElementById('openSharedModelButton');
     if (!panel || !input) return;
     let allowed = false;
+    // Set by the welcome button until the Inference view closes.
+    let openRequested = false;
 
     const post = (url, extra) => {
         const body = new FormData();
@@ -11110,6 +11199,9 @@ function sharedModelSummaryHtml(summary, loaded) {
             card.innerHTML = loaded ? sharedModelSummaryHtml(state.summary, true)
                 + '<p class="shared-model-template"><a href="/model-template.csv" download>Download a blank template (CSV)</a> with the column names of this model.</p>' : '';
         }
+        // A model trained in this session needs no model file, so the part is not on the
+        // page. The welcome button shows the part also with a trained model.
+        panel.classList.toggle('hidden', !allowed || (hasModel && !loaded && !openRequested));
         if (details && !hasModel) details.open = true;
         document.body.classList.toggle('model-from-file', loaded);
         // The rail names the model in use.
@@ -11129,7 +11221,6 @@ function sharedModelSummaryHtml(summary, loaded) {
         .then((answer) => {
             allowed = !!(answer && answer.allowed);
             if (!allowed) return;
-            panel.classList.remove('hidden');
             if (welcomeAction) welcomeAction.classList.remove('hidden');
         })
         .catch(() => {})
@@ -11139,13 +11230,18 @@ function sharedModelSummaryHtml(summary, loaded) {
     // the Modeling page gives the session a model.
     const host = document.getElementById('predictionDiv');
     if (host) {
-        new MutationObserver(() => { if (!host.classList.contains('hidden')) refresh(); })
+        new MutationObserver(() => {
+            if (host.classList.contains('hidden')) openRequested = false;
+            else refresh();
+        })
             .observe(host, { attributes: true, attributeFilter: ['class'] });
     }
 
     if (welcomeButton) {
         welcomeButton.addEventListener('click', () => {
             if (typeof showTab === 'function') showTab('historic');
+            openRequested = true;
+            panel.classList.remove('hidden');
             if (details) details.open = true;
             input.focus();
         });
@@ -11420,7 +11516,7 @@ function showDetectionLimitLine(note) {
     if (!host) return
     const line = document.createElement('span')
     line.id = 'detectionLimitSummary'
-    line.textContent = String(note)
+    line.innerHTML = columnNamesHtml(note)
     host.appendChild(line)
 }
 
@@ -11431,7 +11527,7 @@ function showPastValuesLine(note) {
     if (!host) return
     const line = document.createElement('span')
     line.id = 'pastValuesSummary'
-    line.textContent = String(note)
+    line.innerHTML = columnNamesHtml(note)
     host.appendChild(line)
 }
 
@@ -11442,7 +11538,7 @@ function showCappingLine(note) {
     if (!host) return
     const line = document.createElement('span')
     line.id = 'outlierCappingSummary'
-    line.textContent = String(note)
+    line.innerHTML = columnNamesHtml(note)
     host.appendChild(line)
 }
 
@@ -11453,7 +11549,7 @@ function showPredictionNotes(notes) {
     notes.forEach((note) => {
         const line = document.createElement('span')
         line.className = 'prediction-note'
-        line.textContent = String(note)
+        line.innerHTML = columnNamesHtml(note)
         host.appendChild(line)
     })
 }
@@ -11535,11 +11631,16 @@ function showCheckBlock(check) {
 // When a setting of the run has no code, the region lists the setting instead.
 
 const RUN_CODE_FILE = 'run_code.py';
+const COPY_CODE_LABEL = 'Copy All Code';
 
 function runCodeCopy(text, button) {
     const done = (ok) => {
-        button.textContent = ok ? 'Copied' : 'Copy did not work';
-        window.setTimeout(() => { button.textContent = 'Copy code'; }, 2500);
+        button.focus();
+        button.textContent = ok ? 'Copied' : 'Code selected: press Ctrl+C or Cmd+C';
+        announceToScreenReader(ok ? 'The code is copied.' : 'The code is selected. Press Control C or Command C.');
+        // The page could not write to the clipboard, so the code is selected for the copy keys.
+        if (!ok) runCodeSelect(button);
+        window.setTimeout(() => { button.textContent = COPY_CODE_LABEL; }, ok ? 2500 : 8000);
     };
     const fallback = () => {
         const area = document.createElement('textarea');
@@ -11561,6 +11662,14 @@ function runCodeCopy(text, button) {
         }
     } catch (error) { /* the fallback below copies the text */ }
     fallback();
+}
+
+function runCodeSelect(button) {
+    const holder = button.closest('.run-code-holder');
+    const code = holder && holder.querySelector('.run-code-text');
+    if (!code) return;
+    holder.querySelector('.run-code-region').open = true;
+    window.getSelection().selectAllChildren(code);
 }
 
 function runCodeRegion(data) {
@@ -11609,12 +11718,6 @@ function runCodeRegion(data) {
 
     const actions = document.createElement('div');
     actions.className = 'run-code-actions';
-    const copy = document.createElement('button');
-    copy.type = 'button';
-    copy.className = 'export-button';
-    copy.textContent = 'Copy code';
-    copy.addEventListener('click', () => runCodeCopy(data.code, copy));
-    actions.appendChild(copy);
     const downloadName = `run_code_${formatDateTimeForFilename()}.py`;
     const link = document.createElement('a');
     link.href = `${withApiRoot('/download/' + RUN_CODE_FILE)}?download_name=${encodeURIComponent(downloadName)}`;
@@ -11658,36 +11761,50 @@ function runCodeRegion(data) {
     return region;
 }
 
+/* The button is on the title line of the region, so the code can be copied while the region is closed. */
+function runCodeCopyButton(text) {
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'export-button run-code-copy';
+    copy.textContent = COPY_CODE_LABEL;
+    copy.addEventListener('click', () => runCodeCopy(text, copy));
+    return copy;
+}
+
 /* eslint-disable-next-line no-unused-vars */
 function showRunCode() {
     const panels = ['', 'Advanced', 'AutoML'].flatMap(
         (mode) => ['NumericResultDiv', 'ClusterResultDiv', 'ClassifierResultDiv'].map((name) => mode + name));
     const panel = panels.map((id) => document.getElementById(id))
         .find((el) => el && !el.classList.contains('hidden') && !el.closest('.hidden'));
-    document.querySelectorAll('.run-code-region').forEach((old) => old.remove());
+    document.querySelectorAll('.run-code-holder').forEach((old) => old.remove());
     if (!panel) return;
     // The closed region is on the page as soon as the results are, so the text of the results
     // does not change when the code arrives.
+    const holder = document.createElement('div');
+    holder.className = 'run-code-holder';
     const shell = document.createElement('details');
     shell.className = 'run-code-region';
     const title = document.createElement('summary');
     title.textContent = 'Code for this run';
     shell.appendChild(title);
+    holder.appendChild(shell);
     // The button that leads to Inference stays the last item of the results.
     const forward = panel.querySelector('.results-forward');
-    if (forward) panel.insertBefore(shell, forward);
-    else panel.appendChild(shell);
+    if (forward) panel.insertBefore(holder, forward);
+    else panel.appendChild(holder);
     fetch(withApiRoot('/run-code'), { credentials: 'same-origin' })
         .then((response) => (response.ok ? response.json() : null))
         .then((data) => {
             if (!document.body.contains(shell)) return;
-            if (!data) { shell.remove(); return; }
+            if (!data) { holder.remove(); return; }
             const region = runCodeRegion(data);
             region.open = shell.open;
             shell.replaceWith(region);
+            if (data.available) holder.prepend(runCodeCopyButton(data.code));
         })
         .catch((error) => {
-            shell.remove();
+            holder.remove();
             console.error('Run code not loaded:', error);
         });
 }
@@ -13113,7 +13230,7 @@ window.addEventListener('beforeunload', () => {
         outputType1: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The example sets this choice. Change it if the proposal does not fit the data.',
         indicators: 'Columns used as model inputs, as spreadsheet letters: "B-G" or "B,C,E". Identifier columns and anything that leaks the target should be left out.',
         predictors: 'The target column, as a spreadsheet letter. Regression takes several columns for most models, as in "C-D". The selected task sets regression or classification.',
-        useTransformer: 'Text columns cannot enter an estimator as they are. One-hot encoding turns each text value into its own 0/1 column. The page detects text columns itself. This setting overrides the detection.',
+        useTransformer: 'Text columns cannot enter an estimator as they are. One-hot encoding turns each text value into its own 0/1 column. The page detects text columns itself. The page also reads whole numbers of 0 or more as categories when a column has at most 50 different values. This setting overrides the detection.',
         transformerColumn: 'The text columns to one-hot encode, as letters.',
         imputeStrategy: 'What to do with a blank in a modeling column. The row is removed, or the blank is filled with the column mean or median of the training rows, with 0, or with 0.01.',
         zeroHandle: 'What to do with zeros in the modeling columns, for data where zero means not measured: keep them, remove the rows, or fill them.',

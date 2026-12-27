@@ -51,7 +51,7 @@ def test_a_value_below_zero_gives_a_message_that_names_the_column_and_the_settin
     frame = pd.read_csv(WINE)
     frame.iloc[0, 0] = -1.0
     result, _ = _run(frame, scaler="none")
-    assert result["error"] == no_scaling_message(f"Column {frame.columns[0]} has a value below 0.")
+    assert result["error"] == no_scaling_message(f"The column '{frame.columns[0]}' has a value below 0.")
     assert "Gaussian Naive Bayes" in result["error"] and "Select a scaler" in result["error"]
 
 
@@ -60,7 +60,7 @@ def test_a_value_above_the_limit_of_codes_gives_a_message_and_no_large_table():
     frame.iloc[0, 1] = MOST_CATEGORY_CODES * 2.5
     result, _ = _run(frame, scaler="none")
     assert result["error"].startswith("Categorical Naive Bayes with scaling set to None")
-    assert f"Column {frame.columns[1]} has the value 250000" in result["error"]
+    assert f"The column '{frame.columns[1]}' has the value 250000" in result["error"]
 
 
 @pytest.fixture

@@ -139,7 +139,7 @@ def test_the_color_column_moves_no_point(client, method):
         assert coordinates["File row"].tolist() == base["File row"].tolist()
     colored = client.post("/sample-map", json={"colsIgnore": "all", "method": method, "colorBy": "y"}).get_json()
     assert colored["color_by"] == "y" and colored["color_kind"] == "numeric"
-    assert "The color column y is also a map column, so the map uses its values." in colored["text"]
+    assert "The color column 'y' is also a map column, so the map uses its values." in colored["text"]
     by_text = client.post("/sample-map", json={"colsIgnore": "all", "method": method, "colorBy": "site"}).get_json()
     assert by_text["color_kind"] == "class" and not any("also a map column" in t for t in by_text["text"])
     assert _csv(client, by_text["coordinates_file"])["site"].tolist() == frame["site"].tolist()
@@ -254,7 +254,7 @@ def test_color_column_with_many_values_or_blanks(client):
     assert "120 values" in data["summary"] and "no color" in data["summary"]
     data = client.post("/sample-map", json={"colsIgnore": "all", "method": "pca", "colorBy": "site"}).get_json()
     assert data["color_kind"] == "class"
-    assert "10 samples have no value in site and are gray." in data["text"]
+    assert "10 samples have no value in 'site' and are gray." in data["text"]
 
 
 def test_refusals(client):
@@ -300,7 +300,7 @@ def test_a_column_without_a_number_is_left_out_and_named(client):
     frame["empty"] = np.nan
     data = _map(client, frame, method="pca").get_json()
     assert data["rows"] == 120 and data["empty_columns"] == ["empty"] and "empty" not in data["columns"]
-    assert "1 column has no number and is not on the map: empty." in data["text"]
+    assert "1 column has no number and is not on the map: 'empty'." in data["text"]
     # The setting that removes rows with a blank in any column keeps the rows of the map.
     dropped = client.post(
         "/sample-map", json={"colsIgnore": "all", "method": "tsne", "dropMissing": "all", "imputeStrategy": "none"}
@@ -308,14 +308,14 @@ def test_a_column_without_a_number_is_left_out_and_named(client):
     assert dropped.status_code == 200 and dropped.get_json()["rows"] == 120
     r = client.post("/sample-map", json={"colsIgnore": [1, 7], "method": "pca"})
     assert r.status_code == 400
-    assert "1 column has no number and is not on the map: empty." in r.get_json()["error"]
+    assert "1 column has no number and is not on the map: 'empty'." in r.get_json()["error"]
 
 
 def test_too_few_columns_message_names_the_columns_with_one_value(client):
     frame = _frame()[["x0"]].copy()
     frame["flat"] = 3.0
     r = _map(client, frame, method="pca")
-    assert r.status_code == 400 and "These columns have one value: flat." in r.get_json()["error"]
+    assert r.status_code == 400 and "These columns have one value: 'flat'." in r.get_json()["error"]
 
 
 def test_no_row_without_a_blank_has_its_own_message(client):

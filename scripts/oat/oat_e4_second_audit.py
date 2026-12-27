@@ -259,12 +259,14 @@ def main():
         )
     limit_note = str(predict_body("c020_limit_point").get("detection_limits_note"))
     check(
-        "c020: the response names column a", "Column a has 1 value below a detection limit." in limit_note, limit_note
+        "c020: the response names column a",
+        "The column 'a' has 1 value below a detection limit." in limit_note,
+        limit_note,
     )
     above_note = str(predict_body("c030_above_limit").get("detection_limits_note"))
     check(
         "c030: the response states 1 above a limit",
-        "Column a has 1 value above a detection limit." in above_note,
+        "The column 'a' has 1 value above a detection limit." in above_note,
         above_note,
     )
     measured = predict_body("c040_measured_limit").get("check") or {}

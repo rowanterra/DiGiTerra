@@ -13,7 +13,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 
 from python_scripts.config import VIS_DIR
 from python_scripts.estimator_params import apply_estimator_params
-from python_scripts.plotting.bundles import export_plots
+from python_scripts.plotting.bundles import REGRESSION_PARTS, SHAP_PART, export_plots
 from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.plotting.plot_shap_summary_graphic import plot_shap_summary
@@ -30,6 +30,7 @@ from python_scripts.preprocessing.hyperparameter_search import (
     fit_with_plan_folds,
 )
 from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, get_cap_bounds
+from python_scripts.preprocessing.progress_tracker import GraphicsProgress
 from python_scripts.preprocessing.repairs import note_repair
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
 from python_scripts.preprocessing.splitting import get_split_plan, keep_train_groups, split_indices
@@ -44,6 +45,10 @@ from python_scripts.preprocessing.utilities import (
 )
 
 logger = logging.getLogger(__name__)
+
+# A run with feature selection or outlier handling also draws the target plots and the SHAP
+# summary of the model without them. This is their share of the visualization stage.
+BASELINE_GRAPHICS_SHARE = 0.4
 
 
 def run_regression(
@@ -238,6 +243,7 @@ def run_regression(
     record_applicability(X_train_s, seed)
 
     # Save baseline state (before advanced options) for baseline graphics
+    graphics_end = progress_tracker.graphics_end if progress_tracker else 100.0
     has_advanced_options = (feature_selection_method != "none" and feature_selection_k) or outlier_method != "none"
 
     # Generate baseline graphics if advanced options will be applied
@@ -319,9 +325,16 @@ def run_regression(
             baseline_y_te_pred = pd.DataFrame(baseline_y_te_pred_s, columns=y.columns, index=y_test.index)
 
         # Generate baseline graphics
-        if progress_tracker:
-            progress_tracker.update_stage("visualization", "running", 10, "Generating baseline visualizations...")
         baseline_pdf_pages = PdfPages(VIS_DIR / "visualizations_baseline.pdf")
+        one_target = np.asarray(target_variables).size == 1
+        baseline_progress = GraphicsProgress(
+            progress_tracker,
+            [("Target plots without the advanced settings", 12)]
+            + ([("SHAP summary without the advanced settings", SHAP_PART[1])] if one_target else []),
+            baseline_pdf_pages,
+            end=BASELINE_GRAPHICS_SHARE * graphics_end,
+        )
+        baseline_progress.begin("Target plots without the advanced settings")
 
         # Determine mode label for baseline graphics
         mode_label = (
@@ -342,6 +355,7 @@ def run_regression(
             baseline_pdf_pages,
             file_suffix="",
             label_suffix=f"({mode_label})",
+            on_target=baseline_progress.within,
         )
 
         # Generate baseline SHAP if single target
@@ -370,6 +384,7 @@ def run_regression(
                 if np.isinf(baseline_shap_array).any():
                     baseline_shap_array = np.nan_to_num(baseline_shap_array, nan=0.0, posinf=0.0, neginf=0.0)
 
+                baseline_progress.begin("SHAP summary without the advanced settings")
                 plot_shap_summary(
                     baseline_model,
                     baseline_shap_array,
@@ -380,6 +395,7 @@ def run_regression(
                     label_suffix=f"({mode_label})",
                     seed=seed,
                     output_scale=shap_output_scale(y_scaler_type),
+                    on_row=lambda done, rows: baseline_progress.within(done, rows, "row"),
                 )
             except Exception as error:
                 logger.warning(f"Baseline SHAP summary failed: {error}", exc_info=True)
@@ -756,10 +772,21 @@ def run_regression(
 
     if progress_tracker:
         progress_tracker.update_stage("model_training", "completed", 100, "Model training complete")
-        progress_tracker.update_stage("visualization", "running", 0, "Generating visualizations...")
     pdf_pages = PdfPages(VIS_DIR / "visualizations.pdf")
     quantileBin_results = ""
-    if use_strat and strat_col_used and strat_col_used in train_data.columns:
+    scores_by_group = bool(use_strat and strat_col_used and strat_col_used in train_data.columns)
+    progress = GraphicsProgress(
+        progress_tracker,
+        ([("Scores by group", 4)] if scores_by_group else [])
+        + [("Target plots", 12), *REGRESSION_PARTS]
+        + ([SHAP_PART] if np.asarray(target_variables).size == 1 else []),
+        pdf_pages,
+        # With advanced settings the graphics of the model without them came first.
+        start=BASELINE_GRAPHICS_SHARE * graphics_end if has_advanced_options else 0,
+        end=graphics_end,
+    )
+    if scores_by_group:
+        progress.begin("Scores by group")
         # Bin stratification writes BIN_LABEL, quantile stratification writes
         # QUANTILE_STRATIFY, and a user column keeps its own name.
         test_metadata = train_data.loc[X_test.index][[strat_col_used]]
@@ -805,6 +832,7 @@ def run_regression(
     graphics_suffix = "_advanced" if has_advanced_options else ""
     plot_run_id = int(time.time() * 1000)
     apply_plot_style()
+    progress.begin("Target plots")
     # Use y_train_actual instead of y_train to match the filtered predictions after outlier removal
     visualize_predictions(
         model_name,
@@ -819,6 +847,7 @@ def run_regression(
         file_suffix=graphics_suffix,
         label_suffix=f"({mode_label})",
         plot_run_id=plot_run_id,
+        on_target=progress.within,
     )
     inference_plot_filename = f"target_plot_1{graphics_suffix}_{plot_run_id}.png"
     # Copy to standard name so Modeling page dropdown can display it
@@ -865,7 +894,7 @@ def run_regression(
     except Exception as e:
         logger.debug("Could not write training_plot_data.json for inference: %s", e)
 
-    export_plots(art, pdf_pages, units=units)
+    export_plots(art, pdf_pages, units=units, progress=progress)
 
     # Construct shap_path using graphics_suffix to match what plot_shap_summary actually creates
     shap_filename = f"shap_summary{graphics_suffix}.png"
@@ -944,6 +973,7 @@ def run_regression(
             if np.isnan(shap_array).any():
                 raise ValueError("NaN values still present in SHAP input array after all processing")
 
+            progress.begin(SHAP_PART[0])
             plot_shap_summary(
                 model,
                 shap_array,
@@ -954,6 +984,7 @@ def run_regression(
                 label_suffix=f"({mode_label})",
                 seed=seed,
                 output_scale=shap_output_scale(y_scaler_type),
+                on_row=lambda done, rows: progress.within(done, rows, "row"),
             )
         except Exception as error:
             logger.error(f"SHAP summary failed: {error}", exc_info=True)
@@ -965,7 +996,7 @@ def run_regression(
 
     pdf_pages.close()
     if progress_tracker:
-        progress_tracker.update_stage("visualization", "completed", 100, "Visualizations generated")
+        progress_tracker.finish_graphics()
     # evaluate_by_quantile above filled this in when the split was stratified;
     # returning it is what puts the "quantile Bin Results" sheet in the workbook.
     quantileBinResults = quantileBin_results

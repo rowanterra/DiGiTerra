@@ -212,7 +212,7 @@ def test_the_note_of_an_upload_is_on_the_page(browser, base_url, tmp_path):  # n
         _upload(page, first)
         assert page.is_visible("#uploadNotes")
         note = page.inner_text("#uploadNotes")
-        assert "Column 'site' is text" in note and "007" in note
+        assert "The column site is in text format" in note and "007" in note
         box = page.eval_on_selector(
             "#uploadNotes", "e => { const r = e.getBoundingClientRect(); return [r.width, r.height]; }"
         )

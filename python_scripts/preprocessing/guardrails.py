@@ -296,7 +296,7 @@ def repeated_samples_finding(df: pd.DataFrame, targets: list[str], split_method:
     return Finding(
         "repeated_samples",
         "warn",
-        f"Column '{c}' has {k:,} values, and one value is in {mean_rows:.1f} rows on average. "
+        f"The column '{c}' has {k:,} values, and one value is in {mean_rows:.1f} rows on average. "
         "If rows with one value are repeated samples of one site or sample, select the column as the "
         "Group Column under Train/Test Split. A random split puts such rows on both sides, and the test "
         "score is then higher than the score for a new site.",
@@ -347,14 +347,14 @@ def _numbers_as_text_message(column: str, info: dict) -> str:
             "cells that are numbers written with other characters",
         )
         return (
-            f"Column '{column}' {has} {cells}, such as {examples}. {as_text} "
+            f"The column '{column}' {has} {cells}, such as {examples}. {as_text} "
             "Write each number with digits and a period as the decimal mark, with no separator, unit, or "
             "other character, then upload the file again."
         )
     if tokens and not unknown and not formatted:
         cells = _count_phrase(tokens, "detection-limit cell", "detection-limit cells")
         return (
-            f"Column '{column}' {has} {cells}, such as {examples}. {as_text} "
+            f"The column '{column}' {has} {cells}, such as {examples}. {as_text} "
             "Select a replacement rule for values below a detection limit in Model Preprocessing."
         )
     not_read = unknown + formatted
@@ -368,7 +368,7 @@ def _numbers_as_text_message(column: str, info: dict) -> str:
         limit_cells = _count_phrase(tokens, "detection-limit cell", "detection-limit cells")
         also = f" The column also has {limit_cells}. The rule in Model Preprocessing applies after the correction."
     return (
-        f"Column '{column}' {has} {cells}, such as {examples}. {as_text} "
+        f"The column '{column}' {has} {cells}, such as {examples}. {as_text} "
         f"Correct or remove those cells in the file, then upload the file again.{also}"
     )
 
@@ -465,10 +465,11 @@ def run_guardrails(
     # --- features -------------------------------------------------------------
     constant = [c for c in features if df[c].nunique(dropna=True) <= 1]
     if constant:
+        names = ", ".join(f"'{c}'" for c in constant)
         report.add(
             "constant_columns",
             "warn",
-            f"These columns have one value and add no information. {', '.join(constant)}.",
+            f"These columns have one value and add no information. {names}.",
             constant,
         )
     id_like = []
@@ -508,7 +509,8 @@ def run_guardrails(
             report.add(
                 "digits_with_text",
                 "warn",
-                f"Column '{c}' has {cells} with digits and other characters, such as {', '.join(info['examples'])}. "
+                f"The column '{c}' has {cells} with digits and other characters, such as "
+                f"{', '.join(info['examples'])}. "
                 "DiGiTerra reads the column as text, so each value is a category. If the cells are measurements, "
                 "write each number with digits and a period as the decimal mark, then upload the file again.",
                 [c],

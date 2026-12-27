@@ -6962,3 +6962,12 @@ body.dark-mode .shared-model .shared-model-block { background: #452525; color: #
 .upload-notes { margin: 0 0 12px; min-width: 0; max-width: 100%; }
 .upload-notes .run-note { overflow-wrap: anywhere; }
 .upload-notes .run-note:last-child { margin-bottom: 0; }
+
+/* A column name inside a sentence of the page. */
+.column-name { padding: 1px 5px; border: 1px solid var(--app-hairline); border-radius: 4px; background: var(--app-sunken); color: var(--app-ink); font-family: var(--doc-mono, Consolas, "Liberation Mono", Menlo, Courier, monospace); font-size: 0.9em; overflow-wrap: anywhere; }
+
+/* The copy button on the title line of the code region. */
+.run-code-holder { position: relative; margin: 16px 0; }
+.run-code-holder .run-code-region { margin: 0; }
+.run-code-holder .run-code-copy { position: absolute; top: 5px; right: 6px; margin: 0; padding: 0 12px; min-height: 0; height: 30px; font-size: 0.875rem; line-height: 1; z-index: 1; }
+@media (max-width: 760px) { .run-code-holder .run-code-copy { position: static; margin-bottom: 6px; } }

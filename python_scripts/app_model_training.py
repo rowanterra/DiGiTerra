@@ -351,7 +351,7 @@ def _no_rows_message(rows_before: int, blank_columns: dict, targets: list, filen
     parts = []
     for name, filled in list(blank_columns.items())[:5]:
         where = "no value in any row" if not filled else f"a value in {filled:,} of {rows_before:,} rows"
-        parts.append(f"Column '{name[:60]}' has {where}.")
+        parts.append(f"The column '{name[:60]}' has {where}.")
     message = "No rows are left for the model. " + " ".join(parts)
     if any(c in targets for c in blank_columns):
         message += " A target needs a value in each row that the model uses. Select a target that has values."
@@ -767,6 +767,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
 
         # A learning curve is drawn when the request asks for one. The curve changes no other part of the run.
         draw_learning_curve = curve_wanted(data.get("learningCurve", False))
+        # The learning curve follows the graphics in the same stage and fits the model many times.
+        if draw_learning_curve and not is_cluster_run:
+            tracker.graphics_end = 60.0
 
         if seed is not None:  # if user gives seed add to storage
             store["seed"] = seed
@@ -1618,7 +1621,10 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
 
                     def _curve_step(done, total):
                         tracker.update_stage(
-                            "visualization", "in_progress", 90, f"Learning curve: size {done + 1} of {total}"
+                            "visualization",
+                            "running",
+                            tracker.graphics_end + (100 - tracker.graphics_end) * done / max(1, total),
+                            f"Learning curve: size {done + 1} of {total}",
                         )
 
                     curve = learning_curve_values(

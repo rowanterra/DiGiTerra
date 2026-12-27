@@ -19,6 +19,7 @@ import pytest
 
 from app import app
 from python_scripts import config, helpers
+from python_scripts.preprocessing import run_clustering_pipeline
 from python_scripts.preprocessing.progress_tracker import get_result
 from tests.unit.test_features_2026_12_19 import _request
 from tests.unit.test_run_control import _csv, _frame
@@ -262,6 +263,8 @@ def test_the_result_offers_no_graphics_pdf_when_the_pdf_on_disk_is_from_an_earli
         return real(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "unlink", unlink)
+    # The second run draws no graphic, so the PDF on disk stays the one of the first run.
+    monkeypatch.setattr(run_clustering_pipeline, "export_plots", lambda *args, **kwargs: None)
     assert (
         client.post("/preprocess", json={"indicators": [0, 1, 2], "predictors": [], "stratify": 0}).status_code == 200
     )

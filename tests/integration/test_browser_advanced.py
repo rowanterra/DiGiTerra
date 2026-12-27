@@ -655,7 +655,7 @@ def test_the_page_states_what_the_detection_found(session):
     p.wait_for_selector("#preprocessFindings .preprocess-finding", timeout=30000)
     text = p.inner_text("#preprocessFindings")
     assert "11 rows have a blank" in text, text
-    assert "island and sex are text" in text, text
+    assert "The columns island and sex are in text format" in text, text
     # The controls stay behind the sentence until a reader asks for them.
     # Each sentence opens its own panel (pass 4); the wrapper itself is not toggled.
     panel_hidden = (

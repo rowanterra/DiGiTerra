@@ -43,6 +43,7 @@ def handle_auto_detect_transformers(store: dict, data: dict):
         except (KeyError, IndexError, TypeError):
             indicator_names = df.columns[selected_indicators].tolist()
         categorical_indices = []
+        number_code_indices = []
         max_cardinality = 50
         # A column with values such as "<0.5" is text until the rule is chosen on Model
         # Preprocessing. The rule makes the column numeric, so the column is not categorical.
@@ -64,9 +65,13 @@ def handle_auto_detect_transformers(store: dict, data: dict):
                         is_integer_like = True
             if is_object_type or (is_low_cardinality and is_integer_like):
                 categorical_indices.append(col_idx)
+                if not is_object_type:
+                    number_code_indices.append(col_idx)
         return (
             {
                 "transformer_indices": categorical_indices,
+                # Numeric columns of the list above: whole numbers with few different values.
+                "number_code_indices": number_code_indices,
                 "message": f"Found {len(categorical_indices)} categorical column(s) to transform.",
             },
             200,
@@ -381,6 +386,11 @@ SAMPLE_MAP_METHODS = ("pca", "tsne")
 SAMPLE_MAP_LOADING_ROWS = 8
 
 
+def _quoted(names) -> str:
+    """Column names in quotes. The page draws a quoted column name as a badge."""
+    return ", ".join(f"'{name}'" for name in names)
+
+
 def _percent(value: float) -> str:
     return f"{100 * value:.1f}%"
 
@@ -389,7 +399,7 @@ def _no_number(columns: list) -> str:
     one = len(columns) == 1
     return (
         f"{_count(len(columns), 'column has', 'columns have')} no number and "
-        f"{'is' if one else 'are'} not on the map: {', '.join(columns[:10])}."
+        f"{'is' if one else 'are'} not on the map: {_quoted(columns[:10])}."
     )
 
 
@@ -438,7 +448,7 @@ def handle_sample_map(
     color_by = None if color_by in (None, "") else str(color_by)
     names = {str(c): c for c in df.columns}
     if color_by is not None and color_by not in names:
-        return ({"error": f"The color column {color_by} is not in the file."}, 400)
+        return ({"error": f"The color column '{color_by}' is not in the file."}, 400)
     # No seed: t-SNE starts from the PCA coordinates. A seed: t-SNE starts from random positions.
     seed = None
     if method == "tsne" and data.get("seed") not in (None, ""):
@@ -496,7 +506,7 @@ def handle_sample_map(
         if len(Z) == 0:
             message = "Each row has a blank in a map column, so no row is left for the map."
         elif info["constant_columns"]:
-            message += f" These columns have one value: {', '.join(info['constant_columns'][:10])}."
+            message += f" These columns have one value: {_quoted(info['constant_columns'][:10])}."
         return ({"error": message}, 400)
     if len(Z) < MIN_ROWS:
         return ({"error": f"The map needs {MIN_ROWS} or more rows without a blank in the map columns."}, 400)
@@ -609,13 +619,13 @@ def handle_sample_map(
         color_kind, color, reason = color_values(df[names[color_by]].reindex(Z.index))
         if color_kind == "none":
             color = None
-            color_note = f"The column {color_by} {reason}. The map has no color."
+            color_note = f"The column '{color_by}' {reason}. The map has no color."
         else:
             if color_by in info["columns"]:
-                text.append(f"The color column {color_by} is also a map column, so the map uses its values.")
+                text.append(f"The color column '{color_by}' is also a map column, so the map uses its values.")
             blank = int(color.isna().sum())
             if blank:
-                text.append(f"{_count(blank, 'sample has', 'samples have')} no value in {color_by} and are gray.")
+                text.append(f"{_count(blank, 'sample has', 'samples have')} no value in '{color_by}' and are gray.")
     if color_note:
         text.append(color_note)
     left_out = int(len(df) - n_complete)
@@ -628,7 +638,7 @@ def handle_sample_map(
         text.append(
             f"{_count(len(info['constant_columns']), 'column has', 'columns have')} one value and "
             f"{'is' if len(info['constant_columns']) == 1 else 'are'} not on the map: "
-            f"{', '.join(info['constant_columns'][:10])}."
+            f"{_quoted(info['constant_columns'][:10])}."
         )
     if empty_columns:
         text.append(_no_number(empty_columns))

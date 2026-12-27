@@ -412,7 +412,7 @@ def add_past_values(df: pd.DataFrame, spec: PastValuesSpec, stop_when_empty: boo
         bad = values.isna() & df[column].notna()
         if bad.any():
             raise ValueError(
-                f"Column '{column}' has values such as '{df[column][bad].iloc[0]}', which are not numbers. "
+                f"The column '{column}' has values such as '{df[column][bad].iloc[0]}', which are not numbers. "
                 "Past values are made for columns of numbers."
             )
         numeric[column] = values.to_numpy(dtype=float)

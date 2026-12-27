@@ -95,7 +95,9 @@
     if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
     return j;
   }
-  function showError(msg) { const e = $('errors'); e.textContent = msg; e.classList.remove('hidden'); e.focus(); }
+  // columnNamesHtml escapes the text and draws the column names as badges.
+  function named(t) { return columnNamesHtml(t, state.columns); }
+  function showError(msg) { const e = $('errors'); e.innerHTML = named(msg); e.classList.remove('hidden'); e.focus(); }
   function clearError() { const e = $('errors'); e.textContent = ''; e.classList.add('hidden'); }
   function esc(t) { return String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
@@ -231,7 +233,7 @@
       let t;
       try { t = await getJSON('/column-types'); } catch (e2) { throw new Error('The file was received, but its columns could not be read. ' + e2.message); }
       state.types = t.columns;
-      $('uploadStatus').textContent = j.filename + ': ' + j.rows + ' rows, ' + j.numcols + ' columns.' + (j.warnings ? ' ' + j.warnings.join(' ') : '');
+      $('uploadStatus').innerHTML = esc(j.filename + ': ' + j.rows + ' rows, ' + j.numcols + ' columns.') + (j.warnings ? ' ' + named(j.warnings.join(' ')) : '');
       fillColumns();
       openStep(3);   // target and model are filled with proposals, so both open at once
       showStep(2, true);
@@ -482,9 +484,9 @@
       rows.forEach((k) => out.push('<tr><th scope="row" data-metric="' + k + '">' + METRIC_LABELS[k] + '</th><td class="num">' + esc(res[k]) + '</td></tr>'));
       out.push('</tbody></table>');
     }
-    if (res.train_n !== undefined) out.push('<p>' + esc(res.train_n) + ' training rows, ' + esc(res.test_n) + ' test rows.' + (res.split_note ? ' ' + esc(res.split_note) : '') + '</p>');
+    if (res.train_n !== undefined) out.push('<p>' + esc(res.train_n) + ' training rows, ' + esc(res.test_n) + ' test rows.' + (res.split_note ? ' ' + named(res.split_note) : '') + '</p>');
     if (res.target_transform === 'log10') out.push('<p>The model fitted the base 10 logarithm of the target. The metrics and figures are in the units of the data.</p>');
-    if (res.detection_limits_note) out.push('<p>' + esc(res.detection_limits_note) + '</p>');
+    if (res.detection_limits_note) out.push('<p>' + named(res.detection_limits_note) + '</p>');
     if (res.baseline) {
       const b = res.baseline;
       out.push('<p>Baseline (' + esc(b.description || 'baseline') + '): ' + esc(b.metric || '') + ' ' + esc(b.baseline_value) + ' compared with the model’s ' + esc(b.model_value) + '. ' + (b.model_beats_baseline ? 'The model scores higher than the baseline.' : esc(b.verdict || 'The model does not score higher than the baseline.')) + '</p>');
@@ -494,8 +496,8 @@
     const dc = res.data_checks;
     if (dc && ((dc.blocking && dc.blocking.length) || (dc.warnings && dc.warnings.length))) {
       out.push('<h3>Data checks</h3><ul class="checks">');
-      (dc.blocking || []).forEach((c) => out.push('<li><span class="block-sev">blocking</span>: ' + esc(c.message) + '</li>'));
-      (dc.warnings || []).forEach((c) => out.push('<li><span class="warn-sev">warning</span>: ' + esc(c.message) + '</li>'));
+      (dc.blocking || []).forEach((c) => out.push('<li><span class="block-sev">blocking</span>: ' + named(c.message) + '</li>'));
+      (dc.warnings || []).forEach((c) => out.push('<li><span class="warn-sev">warning</span>: ' + named(c.message) + '</li>'));
       out.push('</ul>');
     } else if (dc) {
       out.push('<p>Data checks: no findings on ' + esc(dc.n_rows) + ' rows and ' + esc(dc.n_features) + ' features.</p>');

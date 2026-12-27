@@ -7,6 +7,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The Visualization stage of a run shows a percentage for each finished figure, and for each row of the SHAP summary. Before, the stage stayed at 10 percent until every figure was finished.
+- Text in the desktop application can be selected and copied with Ctrl+C or Cmd+C. Code for this run has the button Copy All Code on its title line.
+- Inference shows Open a Shared Model only when no model was trained in the session. The button on the welcome screen opens a model file at any time.
+- A message that names a column shows the name as code, as in "The column `sex` is in text format". A column of few different whole numbers, such as codes 1 and 2, gets a sentence of its own and is no longer called text.
 - The color column of the Sample Map moves no point. Before, a numeric color column was left out of the map columns, so the PCA or t-SNE map changed with the color. Columns to explore sets the map columns.
 - A column of a CSV or TSV file stays text when a cell is a whole number with a zero in front, such as the site ID 007. Before, the reader made the number 7 of that cell, so 007 and 7 were one ID. The upload names such columns in a note on Data Exploration. Numbers such as 0, 0.5 and 0.05 stay numbers. A model reads such a column as categories and not as numbers. In a prediction file, 007 is the number 7 for a model that has numbers in the column, also for a model file of an earlier version. A model with such IDs as categories predicts after the model file is opened again, and the record of the file names the column a category.
 - Data Exploration shows the notes of an upload. Before, the page wrote the notes into a card that is not drawn. The rule for repeated values of Join a Second File is on the page only when a value repeats. The Baseline line of a run and the score table round the same number. The arrow of Predict another file no longer overlaps the label.
@@ -54,6 +58,7 @@ Tests
 
 ### Fixed
 
+- The Graphics PDF has every graphic of the results. Before, the PDF of a regression run had only the plots of the target and the SHAP summary, a classification run had one page, and a clustering run had no PDF.
 - An open hover explanation that lies over a button or a field no longer takes the click. The click closes the explanation and reaches the control under it.
 - A time-ordered split says again how dates such as 03/04/2024 were read when no cell settles the order of day and month. Numbers such as 202401311400 get a note, and a prediction file without earlier readings is told to check the form of the dates.
 - Join a Second File: joins sent at the same time in one session run one after the other, so the table has the columns of each join that the record lists. A long column name no longer widens the card past a narrow window.

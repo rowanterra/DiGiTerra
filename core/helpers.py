@@ -350,8 +350,8 @@ def zeros_in_front_note(names) -> str | None:
     shown = ", ".join(f"'{n[:60]}'" for n in names[:5]) + (", and more" if len(names) > 5 else "")
     one = len(names) == 1
     return (
-        f"{'Column' if one else 'Columns'} {shown} {'is' if one else 'are'} text, because cells such as 007 "
-        f"have a zero in front. 007 and 7 are two values, and a model reads "
+        f"{'The column' if one else 'The columns'} {shown} {'is' if one else 'are'} in text format, "
+        f"because cells such as 007 have a zero in front. 007 and 7 are two values, and a model reads "
         f"{'the column' if one else 'the columns'} as categories."
     )
 

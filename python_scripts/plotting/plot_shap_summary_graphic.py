@@ -86,6 +86,25 @@ def _seconds_of_the_trial_row(model, rows, n_background: int, n_features: int) -
     return each_row * n_background * max(1, subsets)
 
 
+def _count_rows(explainer, n_rows: int, on_row) -> None:
+    """Call on_row(done, n_rows) after each row that the explainer explains.
+
+    shap_values() calls explain() once for each row. The wrapper returns the answer of
+    explain() as it is, so the SHAP values do not change.
+    """
+    explain = explainer.explain
+    done = 0
+
+    def explain_and_count(*args, **kwargs):
+        nonlocal done
+        values = explain(*args, **kwargs)
+        done += 1
+        on_row(done, n_rows)
+        return values
+
+    explainer.explain = explain_and_count
+
+
 def _save_note_figure(text: str, title: str, file_suffix: str, pdf_pages) -> None:
     """Save a figure that holds a sentence in place of the plot."""
     fig, ax = plt.subplots(figsize=(8, 3))
@@ -99,7 +118,16 @@ def _save_note_figure(text: str, title: str, file_suffix: str, pdf_pages) -> Non
 
 
 def plot_shap_summary(
-    model, X_train, feature_names, model_name, pdf_pages, file_suffix="", label_suffix="", seed=42, output_scale=""
+    model,
+    X_train,
+    feature_names,
+    model_name,
+    pdf_pages,
+    file_suffix="",
+    label_suffix="",
+    seed=42,
+    output_scale="",
+    on_row=None,
 ):
     """
     Generate SHAP summary plot with optimized background sampling.
@@ -114,6 +142,7 @@ def plot_shap_summary(
         feature_names: List of feature names
         model_name: Name of the model
         pdf_pages: PdfPages object for saving to PDF
+        on_row: called with (rows done, rows) after the SHAP values of each row
     """
     # Convert to numpy array if needed
     if hasattr(X_train, "values"):
@@ -193,6 +222,8 @@ def plot_shap_summary(
             )
             return None, None
 
+    if on_row is not None:
+        _count_rows(explainer, len(X_shap), on_row)
     shap_values = explainer.shap_values(X_shap)
 
     # Validate SHAP values

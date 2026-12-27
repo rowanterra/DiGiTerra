@@ -399,6 +399,9 @@ def main():
             height=860,
             min_size=(1024, 768),
             resizable=True,
+            # The window library turns text selection off unless this is set, and then no
+            # message, table or code of the page can be copied.
+            text_select=True,
             localization={"global.quitConfirmation": CLOSE_DURING_RUN_QUESTION},
         )
         api._window = window

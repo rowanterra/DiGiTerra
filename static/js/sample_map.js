@@ -163,12 +163,12 @@ function initSampleMap(baseRequest) {
             image.src = `${data.image}${data.image.includes('?') ? '&' : '?'}t=${Date.now()}`;
             image.alt = (data.text && data.text[0]) || 'Sample map';
             image.classList.remove('hidden');
-            document.getElementById('sampleMapSummary').textContent = data.summary || '';
+            document.getElementById('sampleMapSummary').innerHTML = columnNamesHtml(data.summary || '');
             document.getElementById('sampleMapMore').classList.remove('hidden');
             textList.innerHTML = '';
             (data.text || []).forEach((sentence) => {
                 const item = document.createElement('li');
-                item.textContent = sentence;
+                item.innerHTML = columnNamesHtml(sentence);
                 textList.appendChild(item);
             });
             sampleMapWeightsTable(data.pca);

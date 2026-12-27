@@ -31,6 +31,40 @@ from python_scripts.plotting.plot_style import apply_plot_style
 
 logger = logging.getLogger(__name__)
 
+# The graphics of each bundle in drawing order, with the share of the drawing time that
+# each one takes in an ordinary run. The progress of the visualization stage reads them.
+# The SHAP summary calls the model many times for each row, so it takes the largest share.
+SHAP_PART = ("SHAP summary", 110)
+REGRESSION_PARTS = (
+    ("Predicted and actual values", 3),
+    ("Residuals histogram", 3),
+    ("Residuals and fitted values", 3),
+    ("Density of predicted and actual values", 3),
+    ("Feature importance", 6),
+    ("Partial dependence", 10),
+)
+CLASSIFICATION_PARTS = (
+    ("Confusion matrix", 4),
+    ("ROC curves", 6),
+    ("Precision-recall curve", 4),
+    ("Calibration curves", 6),
+    SHAP_PART,
+    ("Feature importance", 6),
+    ("Partial dependence", 10),
+)
+CLUSTER_PARTS = (("Silhouette plot", 4), ("Cluster map", 5), ("Cluster sizes", 2))
+
+
+def _save_graphic(fig, path: Path, pdf_pages) -> None:
+    """Save a figure as the picture of the results page and as a page of the graphics PDF."""
+    fig.savefig(path, dpi=150, bbox_inches="tight", facecolor="white")
+    if pdf_pages is not None:
+        pdf_pages.savefig(fig, bbox_inches="tight", facecolor="white")
+
+
+def _no_progress(_name: str) -> None:
+    """Stands in for the progress of a bundle that is drawn outside a run."""
+
 
 def _y_test_aligned_with_classifier(y_test, int_to_label: dict | None) -> pd.Series:
     """
@@ -167,7 +201,8 @@ def _plot_permutation_importance(
     return True
 
 
-def plot_regression_bundle(art: dict, units: str = ""):
+def plot_regression_bundle(art: dict, units: str = "", progress=None, pdf_pages=None):
+    begin = progress.begin if progress is not None else _no_progress
     apply_plot_style()
     # Pred vs Actual, Residuals hist, Residuals vs Fitted, 2D density
     import matplotlib.pyplot as plt
@@ -185,12 +220,13 @@ def plot_regression_bundle(art: dict, units: str = ""):
     yp = y_pred[tname] if isinstance(y_pred, pd.DataFrame) else pd.Series(np.ravel(y_pred), name="ŷ")
 
     def save_plot(filename: str) -> None:
-        plt.savefig(VIS_DIR / filename, dpi=150, bbox_inches="tight", facecolor="white")
+        _save_graphic(plt.gcf(), VIS_DIR / filename, pdf_pages)
 
     lo, hi = float(min(yt.min(), yp.min())), float(max(yt.max(), yp.max()))
     res = yt.values - yp.values
 
     # 1) Pred vs Actual
+    begin("Predicted and actual values")
     fig, ax = plt.subplots(figsize=(6, 6))
     if sns is not None:
         sns.scatterplot(x=yt, y=yp, alpha=0.65, s=28, ax=ax, color=".4")
@@ -205,6 +241,7 @@ def plot_regression_bundle(art: dict, units: str = ""):
     plt.close(fig)
 
     # 2) Residuals histogram (seaborn histplot with KDE when available)
+    begin("Residuals histogram")
     fig, ax = plt.subplots(figsize=(6, 4))
     if sns is not None:
         sns.histplot(res, bins=30, kde=True, ax=ax, color=".5", edgecolor="white", linewidth=0.8)
@@ -219,6 +256,7 @@ def plot_regression_bundle(art: dict, units: str = ""):
     plt.close(fig)
 
     # 3) Residuals vs Fitted
+    begin("Residuals and fitted values")
     fig, ax = plt.subplots(figsize=(6, 4))
     if sns is not None:
         sns.scatterplot(x=yp, y=res, alpha=0.65, s=28, ax=ax, color=".4")
@@ -233,6 +271,7 @@ def plot_regression_bundle(art: dict, units: str = ""):
     plt.close(fig)
 
     # 4) Actual vs Predicted density
+    begin("Density of predicted and actual values")
     # The bin count follows the row count, so a small test set still fills cells: about
     # the square root of n per axis, between 8 and 40. No cell is hidden by a threshold.
     density_bins = int(min(40, max(8, round(np.sqrt(len(yt))))))
@@ -253,6 +292,7 @@ def plot_regression_bundle(art: dict, units: str = ""):
     plt.close(fig)
 
     # 5) Importance (model-based or permutation)
+    begin("Feature importance")
     model = art["model"]
     feat_names = art.get("feature_names", [])
     X_test = art["splits"]["X_test"]
@@ -279,6 +319,7 @@ def plot_regression_bundle(art: dict, units: str = ""):
         )
         if ok_perm:
             save_plot("regression_permutation_importance.png")
+            plt.close()
 
     # 6) Partial Dependence Plots (for tree-based models)
     try:
@@ -290,12 +331,13 @@ def plot_regression_bundle(art: dict, units: str = ""):
             top_features = [feat_names[i] if i < len(feat_names) else i for i in top_features_idx]
 
             if top_features:
+                begin("Partial dependence")
                 plot_partial_dependence(
                     model,
                     X_test,
                     features=top_features,
                     model_name=art.get("model_name", "Model"),
-                    pdf_pages=None,
+                    pdf_pages=pdf_pages,
                     feature_names=feat_names,
                     n_cols=3,
                     grid_resolution=50,
@@ -306,7 +348,7 @@ def plot_regression_bundle(art: dict, units: str = ""):
         logger.debug(f"Could not generate partial dependence plots: {e}")
 
 
-def _plot_single_confusion_matrix(y_true, y_pred, classes, plot_path: Path, title_suffix: str = ""):
+def _plot_single_confusion_matrix(y_true, y_pred, classes, plot_path: Path, title_suffix: str = "", pdf_pages=None):
     """Draw and save one confusion matrix to plot_path. Uses consistent string labels and clear grid."""
     import numpy as np
 
@@ -332,11 +374,12 @@ def _plot_single_confusion_matrix(y_true, y_pred, classes, plot_path: Path, titl
     ax.tick_params(axis="both", labelsize=10)
     ax.set_aspect("equal")
     plt.tight_layout()
-    plt.savefig(plot_path, bbox_inches="tight", dpi=150, facecolor="white")
+    _save_graphic(fig, plot_path, pdf_pages)
     plt.close(fig)
 
 
-def plot_classification_bundle(art: dict, svctrue: bool):
+def plot_classification_bundle(art: dict, svctrue: bool, progress=None, pdf_pages=None):
+    begin = progress.begin if progress is not None else _no_progress
     # Confusion matrix (train + test), ROC, PR, Calibration
     import matplotlib.pyplot as plt
     import numpy as np
@@ -361,9 +404,12 @@ def plot_classification_bundle(art: dict, svctrue: bool):
     y_for_sklearn = _y_test_aligned_with_classifier(y_test, int_to_label)
 
     # 1) Confusion matrix – test set only (train matrix removed; no separate train confusion matrix)
+    begin("Confusion matrix")
     y_test_1d = np.asarray(y_test).ravel()
     y_pred_labels = _to_labels(y_pred)
-    _plot_single_confusion_matrix(y_test_1d, y_pred_labels, classes, VIS_DIR / "confusion_matrix.png", "Test")
+    _plot_single_confusion_matrix(
+        y_test_1d, y_pred_labels, classes, VIS_DIR / "confusion_matrix.png", "Test", pdf_pages
+    )
 
     # prepare scores
     # Binarize y for multi-class. For binary problems sklearn returns shape (n, 1); expand to (n, 2)
@@ -392,6 +438,7 @@ def plot_classification_bundle(art: dict, svctrue: bool):
     # The micro-average is what the option names: every one-against-rest score
     # pooled into a single curve, which is defined for any number of classes.
     if y_score is not None:
+        begin("ROC curves")
         if len(classes) == 2:
             try:
                 plot_roc_curve_from_estimator(
@@ -399,7 +446,7 @@ def plot_classification_bundle(art: dict, svctrue: bool):
                     X_test,
                     y_for_sklearn,
                     model_name=art.get("model_name", "Model"),
-                    pdf_pages=None,
+                    pdf_pages=pdf_pages,
                     plot_chance_level=True,
                     despine=True,
                 )
@@ -425,7 +472,7 @@ def plot_classification_bundle(art: dict, svctrue: bool):
                 ax_micro.set_ylim([0, 1.05])
                 ax_micro.grid(True, alpha=0.7)
                 plt.tight_layout()
-                plt.savefig(VIS_DIR / "roc_curve.png", dpi=150, bbox_inches="tight", facecolor="white")
+                _save_graphic(plt.gcf(), VIS_DIR / "roc_curve.png", pdf_pages)
                 plt.close(fig_micro)
             except Exception as e:
                 logger.warning(f"Could not generate the micro-average ROC: {e}")
@@ -445,12 +492,13 @@ def plot_classification_bundle(art: dict, svctrue: bool):
             ax_roc.set_ylim([0, 1.05])
             ax_roc.grid(True, alpha=0.7)
             plt.tight_layout()
-            plt.savefig(VIS_DIR / "roc_curve_per_class.png", dpi=150, bbox_inches="tight", facecolor="white")
+            _save_graphic(plt.gcf(), VIS_DIR / "roc_curve_per_class.png", pdf_pages)
             plt.close(fig_roc)
         except Exception as e2:
             logger.warning(f"Could not generate per-class ROC: {e2}")
 
         # 3) PR curves using scikit-learn's PrecisionRecallDisplay
+        begin("Precision-recall curve")
         try:
             # The positive class is the estimator's second class, whatever the labels
             # are called; without it string labels raised "pos_label=1 is not a valid
@@ -460,7 +508,7 @@ def plot_classification_bundle(art: dict, svctrue: bool):
                 X_test,
                 y_for_sklearn,
                 model_name=art.get("model_name", "Model"),
-                pdf_pages=None,
+                pdf_pages=pdf_pages,
                 plot_chance_level=True,
                 despine=True,
                 pos_label=(list(getattr(model, "classes_", [None, None]))[1] if len(classes) == 2 else None),
@@ -492,13 +540,14 @@ def plot_classification_bundle(art: dict, svctrue: bool):
                 ax.set_ylim([0, 1.05])
                 ax.grid(True, alpha=0.7)
                 plt.tight_layout()
-                plt.savefig(VIS_DIR / "precision_recall_curve.png", dpi=150, bbox_inches="tight", facecolor="white")
+                _save_graphic(plt.gcf(), VIS_DIR / "precision_recall_curve.png", pdf_pages)
                 plt.close(fig)
             except Exception as e2:
                 logger.warning(f"Could not generate fallback PR curve: {e2}")
 
         # 4) Calibration curves (require predict_proba; decision_function scores not in [0,1])
         if not svctrue and hasattr(model, "predict_proba"):
+            begin("Calibration curves")
             # A class seen in the file but not in the training rows has no probability
             # column, so only the columns both arrays have are drawn (probe of
             # 2026-12-18: a 5-row file stopped here with an index error).
@@ -527,7 +576,7 @@ def plot_classification_bundle(art: dict, svctrue: bool):
                 ax_cal.grid(False)
                 plt.tight_layout()
                 if i == 0:
-                    fig_cal.savefig(VIS_DIR / "calibration_curve.png", dpi=150, bbox_inches="tight", facecolor="white")
+                    _save_graphic(fig_cal, VIS_DIR / "calibration_curve.png", pdf_pages)
                 plt.close(fig_cal)
 
     # 4b) SHAP feature importance for classifiers
@@ -538,19 +587,22 @@ def plot_classification_bundle(art: dict, svctrue: bool):
         if not shap_feat_names and hasattr(X_train_art, "columns"):
             shap_feat_names = X_train_art.columns.tolist()
         if shap_feat_names and len(X_train_art) > 0:
+            begin(SHAP_PART[0])
             plot_shap_summary(
                 effective_model,
                 X_train_art,
                 shap_feat_names,
                 art.get("model_name", "Model"),
-                pdf_pages=None,
+                pdf_pages=pdf_pages,
                 file_suffix="",
                 seed=int(art.get("seed", 42)),
+                on_row=(lambda done, rows: progress.within(done, rows, "row")) if progress is not None else None,
             )
     except Exception as e:
         logger.warning("Could not generate SHAP for classifier: %s", e)
 
     # 5) Feature importance / permutation (fallback when SHAP not used)
+    begin("Feature importance")
     feat_names = art.get("feature_names", [])
     ok = _plot_feature_importance(model, feat_names, title="Feature importance (model)")
     if not ok:
@@ -572,12 +624,13 @@ def plot_classification_bundle(art: dict, svctrue: bool):
                 top_features = feat_names[:6] if len(feat_names) >= 6 else feat_names
 
             if top_features:
+                begin("Partial dependence")
                 plot_partial_dependence(
                     model,
                     X_test,
                     features=top_features,
                     model_name=art.get("model_name", "Model"),
-                    pdf_pages=None,
+                    pdf_pages=pdf_pages,
                     feature_names=feat_names,
                     n_cols=3,
                     grid_resolution=50,
@@ -587,7 +640,8 @@ def plot_classification_bundle(art: dict, svctrue: bool):
         logger.debug(f"Could not generate partial dependence plots: {e}")
 
 
-def plot_clustering_bundle(art: dict):
+def plot_clustering_bundle(art: dict, progress=None, pdf_pages=None):
+    begin = progress.begin if progress is not None else _no_progress
     # Silhouette plot, PCA scatter (train/test), cluster size bar
     apply_plot_style()
     import matplotlib.pyplot as plt
@@ -610,6 +664,7 @@ def plot_clustering_bundle(art: dict):
     labels_test_ok = n_test > 0 and labels_test is not None and lt.size == n_test
 
     # 1) Silhouette plot (iterate actual cluster labels — not range(best_k), which breaks for DBSCAN etc.)
+    begin("Silhouette plot")
     if len(np.unique(labels_train)) > 1:
         sample_sil = silhouette_samples(X_train, labels_train)
         y_lower = 10
@@ -634,10 +689,11 @@ def plot_clustering_bundle(art: dict):
         ax.set_title("Silhouette plot (train)")
         ax.grid(False)
         plt.tight_layout()
-        plt.savefig(VIS_DIR / "cluster_silhouette.png", dpi=150, bbox_inches="tight", facecolor="white")
+        _save_graphic(plt.gcf(), VIS_DIR / "cluster_silhouette.png", pdf_pages)
         plt.close(fig)
 
     # 2) PCA scatter (matplotlib RGB per point — avoids matplotlib.category INFO from seaborn)
+    begin("Cluster map")
     if X_train.shape[1] >= 2:
         pca = PCA(n_components=2, random_state=42).fit(X_train)
         Z = pca.transform(X_train)
@@ -648,7 +704,7 @@ def plot_clustering_bundle(art: dict):
         ax.set_xlabel("PC1")
         ax.set_ylabel("PC2")
         plt.tight_layout()
-        plt.savefig(VIS_DIR / "cluster_pca_train.png", dpi=150, bbox_inches="tight", facecolor="white")
+        _save_graphic(plt.gcf(), VIS_DIR / "cluster_pca_train.png", pdf_pages)
         plt.close(fig)
 
         if X_test is not None and labels_test_ok:
@@ -659,10 +715,11 @@ def plot_clustering_bundle(art: dict):
             ax.set_xlabel("PC1")
             ax.set_ylabel("PC2")
             plt.tight_layout()
-            plt.savefig(VIS_DIR / "cluster_pca_test.png", dpi=150, bbox_inches="tight", facecolor="white")
+            _save_graphic(plt.gcf(), VIS_DIR / "cluster_pca_test.png", pdf_pages)
             plt.close(fig)
 
     # 3) Cluster sizes (matplotlib bar + numeric x — avoids seaborn → matplotlib.category INFO)
+    begin("Cluster sizes")
     counts = pd.Series(labels_train).value_counts().sort_index()
     fig, ax = plt.subplots(figsize=(6, 4))
     x_vals = counts.index.astype(float).to_numpy()
@@ -682,22 +739,23 @@ def plot_clustering_bundle(art: dict):
     ax.set_title("Cluster sizes (train)")
     ax.grid(False)
     plt.tight_layout()
-    plt.savefig(VIS_DIR / "cluster_sizes.png", dpi=150, bbox_inches="tight", facecolor="white")
+    _save_graphic(plt.gcf(), VIS_DIR / "cluster_sizes.png", pdf_pages)
     plt.close(fig)
 
 
-def export_plots(art: dict, pdf_pages, units: str = "", svctrue=False) -> str | None:
+def export_plots(art: dict, pdf_pages, units: str = "", svctrue=False, progress=None) -> str | None:
     """
-    Auto-detects problem type from art['config'].problem_type and generates a bundle of plots.
-    If out_pdf_path is provided, saves all current figures to that PDF and returns the path.
+    Generate the bundle of plots of the problem type art['type'].
+    Each plot of the results page is also a page of pdf_pages.
+    progress: a GraphicsProgress whose parts include those of the bundle, or None.
     """
     ptype = art["type"]
     if ptype == "regression":
-        plot_regression_bundle(art, units=units)
+        plot_regression_bundle(art, units=units, progress=progress, pdf_pages=pdf_pages)
     elif ptype == "classification":
-        plot_classification_bundle(art, svctrue=svctrue)
+        plot_classification_bundle(art, svctrue=svctrue, progress=progress, pdf_pages=pdf_pages)
     elif ptype == "cluster":
-        plot_clustering_bundle(art)
+        plot_clustering_bundle(art, progress=progress, pdf_pages=pdf_pages)
     else:
         raise ValueError("Unknown problem type for export_plots.")
 

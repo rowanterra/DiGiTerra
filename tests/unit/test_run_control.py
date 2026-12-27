@@ -493,7 +493,8 @@ def test_a_classification_run_reports_its_training_and_plot_stages(client):
     training = [p for stage, status, p in seen if stage == "model_training" and status == "running"]
     assert max(training) >= 70 and len(set(training)) >= 4
     assert ("model_training", "completed", 100) in seen
-    assert ("visualization", "running", 10) in seen
+    graphics = [p for stage, status, p in seen if stage == "visualization" and status == "running"]
+    assert len(set(graphics)) >= 5 and graphics == sorted(graphics)
     assert ("visualization", "completed", 100) in seen
 
 
