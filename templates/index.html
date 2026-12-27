@@ -175,7 +175,7 @@
                         <li><strong>PCA</strong> draws the two directions with the largest variance. <strong>More about this map</strong> opens a table with the weight of each column on each axis.</li>
                         <li><strong>t-SNE</strong> draws similar samples close together. The distance between two groups and the size of a group have no meaning on a t-SNE map. t-SNE uses at most 5,000 rows, selected at random from a larger file.</li>
                         <li>A t-SNE map changes with the <strong>Perplexity</strong> and with a <strong>Seed</strong>. A group that stays together for several values is more likely a property of the data. With an empty Seed, the same data draws the same map.</li>
-                        <li><strong>Color by</strong> colors the points by one column, which is then left out of the map columns. A text column with more than 20 values draws no color.</li>
+                        <li><strong>Color by</strong> colors the points by one column and does not move a point. <strong>Columns to explore</strong> sets the columns of the map. A text column with more than 20 values draws no color.</li>
                     </ul>
 
                     <h4>Share a model</h4>
@@ -6255,11 +6255,11 @@
         window.STATIC_ROOT = "{{ static_root }}";
     </script>
     {% if use_js_bundle %}
-    <script src="{{ static_root }}/js/app.bundle.js?v=16"></script>
+    <script src="{{ static_root }}/js/app.bundle.js?v=17"></script>
     {% else %}
     <script src="{{ static_root }}/js/core.js?v=6"></script>
     <script src="{{ static_root }}/js/upload.js?v=7"></script>
-    <script src="{{ static_root }}/js/sample_map.js?v=3"></script>
+    <script src="{{ static_root }}/js/sample_map.js?v=4"></script>
     <script src="{{ static_root }}/js/join.js?v=3"></script>
     <script src="{{ static_root }}/js/preprocess.js?v=6"></script>
     <script src="{{ static_root }}/js/modeling.js?v=8"></script>

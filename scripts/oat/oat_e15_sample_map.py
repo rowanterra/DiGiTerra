@@ -343,8 +343,8 @@ def main():
             "",
         ),
         (
-            "c021: y is not a map column, and the coordinates differ",
-            table["c021_color_numeric"]["columns"] == list("abcdef") and not close("c000_base_a", "c021_color_numeric"),
+            "c021: y stays a map column, and the coordinates equal the base case",
+            table["c021_color_numeric"]["columns"] == b0["columns"] and close("c000_base_a", "c021_color_numeric", 0),
             str(table["c021_color_numeric"]["columns"]),
         ),
         (

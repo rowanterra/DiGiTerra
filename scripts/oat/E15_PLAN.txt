@@ -102,3 +102,11 @@ Saved outputs
   Per run: E15_base.csv, design.csv, values.csv, rate.csv, rate_summary.csv, env.json,
   NOTEBOOK.txt, RESULT_<date>.txt, and under examples/ the PCA and t-SNE figures of
   penguins.csv colored by species. Size limit 50 MB per file.
+
+Amendment 2026-12-27 (the plan above is unchanged; this run is E15b)
+  Cause: the color column was left out of the map columns, so a numeric color column that
+  was a map column changed the coordinates. Rowan reported the moving points on 2026-12-27.
+  Change: the color column does not change the map columns.
+  c021 now expects: the map columns equal the base case; the coordinates equal the base case
+  with tolerance 0. The earlier expectation (6 columns, coordinates differ) holds for the
+  records up to 693532d.

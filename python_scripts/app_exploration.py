@@ -461,16 +461,16 @@ def handle_sample_map(
     if isinstance(zero_handle, str) and zero_handle in {"0", "0.01"}:
         zero_handle = float(zero_handle)
     numeric = df[cols_names].select_dtypes(include="number")
-    # The color column does not enter the map, so the map shows whether the other
-    # columns separate the values of the color column.
-    map_columns = [c for c in numeric.columns if color_by is None or str(c) != color_by]
+    # The color column does not change the map columns, so a change of the color
+    # changes no coordinate. Columns to explore sets the map columns.
+    map_columns = list(numeric.columns)
     # A column without a number would remove each row, so the column is left out and named.
     values = numeric[map_columns].to_numpy(dtype=float) if map_columns else np.empty((len(df), 0))
     has_number = np.isfinite(values).any(axis=0)
     empty_columns = [str(c) for c, ok in zip(map_columns, has_number, strict=True) if not ok]
     map_columns = [c for c, ok in zip(map_columns, has_number, strict=True) if ok]
     if len(map_columns) < 2:
-        message = "The map needs 2 or more numeric columns. The color column is not a map column."
+        message = "The map needs 2 or more numeric columns."
         if empty_columns:
             message += f" {_no_number(empty_columns)}"
         return ({"error": message}, 400)
@@ -611,7 +611,8 @@ def handle_sample_map(
             color = None
             color_note = f"The column {color_by} {reason}. The map has no color."
         else:
-            text.append(f"The color column {color_by} is not a map column.")
+            if color_by in info["columns"]:
+                text.append(f"The color column {color_by} is also a map column, so the map uses its values.")
             blank = int(color.isna().sum())
             if blank:
                 text.append(f"{_count(blank, 'sample has', 'samples have')} no value in {color_by} and are gray.")

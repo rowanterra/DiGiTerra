@@ -50,7 +50,18 @@ def test_evaluate_draws_a_pca_map_and_the_controls_redraw_the_map(browser, base_
             page.select_option("#sampleMapColor", "species")
         assert colored.value.json()["color_kind"] == "class"
         page.wait_for_timeout(600)
-        assert "The color column species is not a map column." in _sentences(page)
+        measurements = ["bill_depth_mm", "bill_length_mm", "body_mass_g", "flipper_length_mm"]
+        assert sorted(colored.value.json()["columns"]) == measurements
+        # A numeric color column stays a map column, so the color moves no point.
+        with page.expect_response(lambda r: r.url.endswith("/sample-map"), timeout=60000) as by_number:
+            page.select_option("#sampleMapColor", "body_mass_g")
+        assert sorted(by_number.value.json()["columns"]) == measurements
+        assert by_number.value.json()["pca"]["explained"] == colored.value.json()["pca"]["explained"]
+        page.wait_for_timeout(600)
+        assert "The color column body_mass_g is also a map column, so the map uses its values." in _sentences(page)
+        with page.expect_response(lambda r: r.url.endswith("/sample-map"), timeout=60000):
+            page.select_option("#sampleMapColor", "species")
+        page.wait_for_timeout(600)
 
         with page.expect_response(lambda r: r.url.endswith("/sample-map"), timeout=120000) as tsne:
             page.select_option("#sampleMapType", "tsne")

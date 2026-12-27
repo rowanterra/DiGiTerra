@@ -125,17 +125,23 @@ def test_pca_route_writes_the_figure_the_coordinates_and_the_weights(client):
     assert data["summary"] == f"PC1 has {first} of the variance and PC2 has {second}."
 
 
-def test_color_column_is_not_a_map_column(client):
+@pytest.mark.parametrize("method", ["pca", "tsne"])
+def test_the_color_column_moves_no_point(client, method):
     frame = _frame()
-    plain = _map(client, frame, method="pca").get_json()
-    colored = client.post("/sample-map", json={"colsIgnore": "all", "method": "pca", "colorBy": "y"}).get_json()
-    assert "y" in plain["columns"] and "y" not in colored["columns"]
+    plain = _map(client, frame, method=method).get_json()
+    base = _csv(client, plain["coordinates_file"])
+    axes = list(base.columns[1:3])
+    for color in ["y", "x0", "site"]:
+        colored = client.post("/sample-map", json={"colsIgnore": "all", "method": method, "colorBy": color}).get_json()
+        assert colored["columns"] == plain["columns"] and colored["rows"] == plain["rows"]
+        coordinates = _csv(client, colored["coordinates_file"])
+        assert np.array_equal(coordinates[axes].to_numpy(), base[axes].to_numpy())
+        assert coordinates["File row"].tolist() == base["File row"].tolist()
+    colored = client.post("/sample-map", json={"colsIgnore": "all", "method": method, "colorBy": "y"}).get_json()
     assert colored["color_by"] == "y" and colored["color_kind"] == "numeric"
-    assert "The color column y is not a map column." in colored["text"]
-    coordinates = _csv(client, colored["coordinates_file"])
-    assert np.allclose(coordinates["y"], frame["y"])
-    by_text = client.post("/sample-map", json={"colsIgnore": "all", "method": "pca", "colorBy": "site"}).get_json()
-    assert by_text["color_kind"] == "class" and by_text["columns"] == plain["columns"]
+    assert "The color column y is also a map column, so the map uses its values." in colored["text"]
+    by_text = client.post("/sample-map", json={"colsIgnore": "all", "method": method, "colorBy": "site"}).get_json()
+    assert by_text["color_kind"] == "class" and not any("also a map column" in t for t in by_text["text"])
     assert _csv(client, by_text["coordinates_file"])["site"].tolist() == frame["site"].tolist()
 
 
@@ -265,7 +271,7 @@ def test_refusals(client):
     assert r.status_code == 400 and "2 or more numeric columns" in r.get_json()["error"]
     # Two numeric columns, and one of the two is the color column.
     r = client.post("/sample-map", json={"colsIgnore": [1, 2], "method": "pca", "colorBy": "x0"})
-    assert r.status_code == 400
+    assert r.status_code == 200 and len(r.get_json()["columns"]) == 2
     r = _map(client, _frame().head(4), method="pca")
     assert r.status_code == 400 and "5 or more rows" in r.get_json()["error"]
 
