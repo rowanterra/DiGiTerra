@@ -32,6 +32,7 @@ from python_scripts.nn.trainers import small_table_message, tabicl_message
 from python_scripts.plotting.graphics_pdf import begin_run_pdf, end_run_pdf
 from python_scripts.preprocessing.applicability import get_applicability, set_applicability
 from python_scripts.preprocessing.detection_limits import describe as describe_detection_limits
+from python_scripts.preprocessing.feature_selection import set_selection_targets
 from python_scripts.preprocessing.guardrails import (
     Finding,
     log_back_transform_finding,
@@ -551,6 +552,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 MAX_SELECTED_FEATURES,
                 DEFAULT_SELECTED_FEATURES,
             )
+        # Set for each run. The pipeline reads the choice for a regression run with several targets.
+        set_selection_targets(data.get("featureSelectionTargets"))
         outlier_method = data.get("outlierMethod", "none")
         outlier_action = data.get("outlierAction", "remove")
         modeling_mode = data.get("modelingMode", "simple")  # 'simple', 'advanced', or 'automl'

@@ -232,7 +232,11 @@ def _reasons(store: dict, request: dict, problem_type: str, model_name: str, res
     if str(request.get("hyperparameterSearch", "none") or "none") != "none":
         out.append(f"The run used hyperparameter search ({request.get('hyperparameterSearch')}).")
     if str(request.get("featureSelectionMethod", "none") or "none") != "none":
-        out.append(f"The run used feature selection ({request.get('featureSelectionMethod')}).")
+        from python_scripts.reporting.run_history import selection_text
+
+        names = store.get("predictor_names")
+        targets = [] if names is None else [str(t) for t in names]
+        out.append(f"The run used feature selection ({selection_text(request, problem_type, targets)}).")
     if str(request.get("outlierMethod", "none") or "none") != "none":
         out.append(f"The run used outlier handling ({request.get('outlierMethod')}).")
     if str(request.get("splitMethod") or "random").strip().lower() != "random":

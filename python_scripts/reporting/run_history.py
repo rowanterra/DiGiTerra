@@ -50,6 +50,17 @@ def _text(value) -> str:
     return "" if value is None else str(value)
 
 
+def selection_text(request: dict, problem_type: str, targets) -> str:
+    """The feature selection method, with the targets that it read when the run has several."""
+    from python_scripts.preprocessing.feature_selection import describe_selection_targets
+
+    method = _setting(request.get("featureSelectionMethod"))
+    if not method or problem_type != "regression":
+        return method
+    read = describe_selection_targets(str(request.get("featureSelectionTargets") or "all"), targets)
+    return f"{method}, {read[0].lower()}{read[1:]}" if read else method
+
+
 def _setting(value, off=("", "none", "None", None)) -> str:
     return "" if value in off else str(value)
 
@@ -108,7 +119,7 @@ def build_entry(
         "scaler": _text(scaler),
         "split": _text(result.get("split_note")) or "Random split.",
         "target_transform": _setting(result.get("target_transform")),
-        "feature_selection": _setting(request.get("featureSelectionMethod")),
+        "feature_selection": selection_text(request, problem_type, targets),
         "outliers": _setting(request.get("outlierMethod")),
         "hyperparameter_search": search,
         "cross_validation": cross_validation,

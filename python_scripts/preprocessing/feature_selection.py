@@ -1,5 +1,7 @@
 """Feature selection utilities for DiGiTerra."""
 
+from contextvars import ContextVar
+
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
@@ -7,6 +9,36 @@ from sklearn.feature_selection import RFE, SelectFromModel, SelectKBest, f_class
 from sklearn.preprocessing import StandardScaler
 
 from core.jobs import job_n_jobs
+
+# How the selection of a regression run with several targets reads them. The choice travels in a
+# context variable, as the fill plan does, because the train_* wrappers pass a fixed argument list.
+SELECTION_TARGETS = ("all", "first")
+_SELECTION_TARGETS: ContextVar = ContextVar("digiterra_selection_targets", default="all")
+
+
+def parse_selection_targets(value) -> str:
+    """The choice of a request. An empty value is the default, all targets equally."""
+    choice = str(value or "all").strip().lower()
+    if choice not in SELECTION_TARGETS:
+        raise ValueError("Targets for Feature Selection must be 'all' or 'first'.")
+    return choice
+
+
+def set_selection_targets(choice: str) -> None:
+    """Make the choice active for this run. Each run sets it, so none keeps the choice of an earlier one."""
+    _SELECTION_TARGETS.set(parse_selection_targets(choice))
+
+
+def get_selection_targets() -> str:
+    return _SELECTION_TARGETS.get()
+
+
+def describe_selection_targets(choice: str, targets) -> str | None:
+    """The choice in words, or None for one target, where the choices are the same."""
+    names = [str(t) for t in targets]
+    if len(names) < 2:
+        return None
+    return f"First target only ({names[0]})" if choice == "first" else "All targets equally"
 
 
 def _mean_f_score(X, Y):

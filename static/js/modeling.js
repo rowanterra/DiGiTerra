@@ -2211,6 +2211,7 @@ processForm.addEventListener('submit', async (e) => {
         searchNIter: parseInt(searchNIter),
         featureSelectionMethod: featureSelectionMethod,
         featureSelectionK: featureSelectionK ? parseInt(featureSelectionK) : null,
+        featureSelectionTargets: selectionTargetsChoice(currentMode),
         outlierMethod: outlierMethod,
         outlierAction: outlierAction,
         modelingMode: currentMode,
@@ -3297,6 +3298,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <table class="stats-table model-stats-table">
                                 <tr><th>Property</th><th>Value</th></tr>
                                 <tr><td>Method</td><td>${data.feature_selection_info.method || 'N/A'}</td></tr>
+                                ${data.feature_selection_info.targets ? `<tr><td>Targets</td><td>${escapeHtml(data.feature_selection_info.targets)}</td></tr>` : ''}
                                 <tr><td>K Requested</td><td>${data.feature_selection_info.k_requested || 'N/A'}</td></tr>
                                 <tr><td>Original Features</td><td>${data.feature_selection_info.original_count || 'N/A'}</td></tr>
                                 <tr><td>Selected Features</td><td>${data.feature_selection_info.selected_count || 'N/A'}</td></tr>
@@ -3556,6 +3558,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <table class="stats-table model-stats-table">
                                 <tr><th>Property</th><th>Value</th></tr>
                                 <tr><td>Method</td><td>${data.feature_selection_info.method || 'N/A'}</td></tr>
+                                ${data.feature_selection_info.targets ? `<tr><td>Targets</td><td>${escapeHtml(data.feature_selection_info.targets)}</td></tr>` : ''}
                                 <tr><td>K Requested</td><td>${data.feature_selection_info.k_requested || 'N/A'}</td></tr>
                                 <tr><td>Original Features</td><td>${data.feature_selection_info.original_count || 'N/A'}</td></tr>
                                 <tr><td>Selected Features</td><td>${data.feature_selection_info.selected_count || 'N/A'}</td></tr>
@@ -3763,6 +3766,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                         <table class="stats-table model-stats-table">
                             <tr><th>Property</th><th>Value</th></tr>
                             <tr><td>Method</td><td>${data.feature_selection_info.method || 'N/A'}</td></tr>
+                            ${data.feature_selection_info.targets ? `<tr><td>Targets</td><td>${escapeHtml(data.feature_selection_info.targets)}</td></tr>` : ''}
                             <tr><td>K Requested</td><td>${data.feature_selection_info.k_requested || 'N/A'}</td></tr>
                             <tr><td>Original Features</td><td>${data.feature_selection_info.original_count || 'N/A'}</td></tr>
                             <tr><td>Selected Features</td><td>${data.feature_selection_info.selected_count || 'N/A'}</td></tr>

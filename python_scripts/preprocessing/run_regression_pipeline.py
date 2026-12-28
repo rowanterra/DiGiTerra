@@ -22,7 +22,11 @@ from python_scripts.plotting.visualize_predictions import visualize_predictions
 from python_scripts.preprocessing.applicability import record_applicability, set_applicability
 from python_scripts.preprocessing.baseline import regression_baseline
 from python_scripts.preprocessing.evaluate_by_quantile import evaluate_by_quantile
-from python_scripts.preprocessing.feature_selection import apply_feature_selection
+from python_scripts.preprocessing.feature_selection import (
+    apply_feature_selection,
+    describe_selection_targets,
+    get_selection_targets,
+)
 from python_scripts.preprocessing.holdout_rows import record_holdout_rows, set_holdout_rows
 from python_scripts.preprocessing.hyperparameter_search import (
     _estimate_param_combinations,
@@ -516,9 +520,13 @@ def run_regression(
                 0,
                 f"Selecting {feature_selection_k} features using {feature_selection_method}...",
             )
-        # One target gives a Series. Several targets give a table, and each one counts equally.
-        make = pd.Series if y_train_fit.ndim == 1 else pd.DataFrame
-        y_train_for_selection = make(y_train_fit, index=X_train_s.index)
+        # One target gives a Series. Several targets give a table, and each one counts equally,
+        # unless the run selects on the first target only.
+        y_for_selection = y_train_fit
+        if y_for_selection.ndim > 1 and get_selection_targets() == "first":
+            y_for_selection = y_for_selection[:, 0]
+        make = pd.Series if y_for_selection.ndim == 1 else pd.DataFrame
+        y_train_for_selection = make(y_for_selection, index=X_train_s.index)
 
         X_train_s, X_test_s, feature_selector = apply_feature_selection(
             X_train_s,
@@ -1035,6 +1043,9 @@ def run_regression(
             "selected_count": len(selected_features),
             "selected_features": selected_features,
         }
+        read_targets = describe_selection_targets(get_selection_targets(), target_variables)
+        if read_targets:
+            feature_selection_info["targets"] = read_targets
 
     # Use processed data shapes (after outlier removal and feature selection) for accurate sample counts
     # X_train_s and X_test_s are the final processed data used for training

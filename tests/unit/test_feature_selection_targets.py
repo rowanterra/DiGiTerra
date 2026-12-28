@@ -6,6 +6,7 @@ import pytest
 from sklearn.feature_selection import SelectKBest, f_regression
 
 from python_scripts.preprocessing.feature_selection import _mean_f_score, apply_feature_selection
+from python_scripts.reporting.run_code import build_run_code
 from tests.unit.test_cleaning_agrees import _run
 
 METHODS = ["SelectKBest", "RFE", "SelectFromModel"]
@@ -83,3 +84,41 @@ def test_a_number_of_features_below_one_is_refused(wrong):
     # Without feature selection the number has no effect.
     settings["featureSelectionMethod"] = "none"
     assert "error" not in _run(_table(), list("abcdef"), ["y"], **settings)[2]
+
+
+@pytest.mark.parametrize("method", METHODS)
+@pytest.mark.parametrize("targets", [["y", "z"], ["z", "y"]])
+def test_first_target_only_selects_as_a_run_with_that_target_alone(method, targets):
+    settings = dict(featureSelectionMethod=method, featureSelectionK=2, modelingMode="advanced")
+    alone = _run(_table(), list("abcdef"), targets[:1], **settings)[2]["feature_selection_info"]
+    assert "targets" not in alone
+    first = _run(_table(), list("abcdef"), targets, featureSelectionTargets="first", **settings)[2]
+    assert first["feature_selection_info"]["selected_features"] == alone["selected_features"]
+    assert first["feature_selection_info"]["targets"] == f"First target only ({targets[0]})"
+    # The next run in the same process has its own choice again.
+    both = _run(_table(), list("abcdef"), targets, **settings)[2]["feature_selection_info"]
+    assert both["targets"] == "All targets equally" and set(both["selected_features"]) == {"a", "d"}
+
+
+@pytest.mark.parametrize(
+    "choice, words", [("all", "All targets equally"), ("first", "First target only (y)"), (None, "All targets equally")]
+)
+def test_the_choice_is_stated_wherever_the_run_is_described(choice, words):
+    settings = dict(featureSelectionMethod="SelectKBest", featureSelectionK=2, modelingMode="advanced")
+    if choice:
+        settings["featureSelectionTargets"] = choice
+    client, store, result, folder = _run(_table(), list("abcdef"), ["y", "z"], **settings)
+    sheet = pd.read_excel(folder / "model_performance.xlsx", sheet_name="Feature Selection")
+    assert dict(zip(sheet["Property"], sheet["Value"], strict=True))["Targets"] == words
+    assert words in (folder / "model_card.html").read_text(encoding="utf-8")
+    listed = f"SelectKBest, {words[0].lower()}{words[1:]}"
+    assert result["run_history"][-1]["feature_selection"] == listed
+    assert any(listed in reason for reason in build_run_code(store)["reasons"])
+
+
+def test_an_unknown_choice_is_refused_and_one_target_has_none():
+    settings = dict(featureSelectionMethod="RFE", featureSelectionK=2, modelingMode="advanced")
+    refused = _run(_table(), list("abcdef"), ["y", "z"], featureSelectionTargets="second", **settings)[2]
+    assert "Targets for Feature Selection must be" in refused["error"]
+    one = _run(_table(), list("abcdef"), ["y"], featureSelectionTargets="first", **settings)[2]
+    assert "targets" not in one["feature_selection_info"] and one["run_history"][-1]["feature_selection"] == "RFE"

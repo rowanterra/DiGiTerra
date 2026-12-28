@@ -1536,7 +1536,46 @@ function updateAutomlSettingsDisplay() {
     }
     setSettingDetail(hyperparameterDisplay, hyperparameterSearch);
     setSettingDetail(cvDisplay, crossValidation);
+    updateSelectionTargets();
 }
+
+/* Feature selection with several regression targets reads all of them or the first one.
+   Each mode has its own field, shown only when the run has a use for the choice. */
+const SELECTION_TARGETS_FIELDS = {
+    advanced: { select: 'featureSelectionTargets', row: 'featureSelectionTargetsRow',
+        selects: () => (document.getElementById('featureSelectionMethod') || {}).value !== 'none' },
+    automl: { select: 'automlFeatureSelectionTargets', row: 'automlFeatureSelectionTargetsRow',
+        selects: () => (document.getElementById('automlIntensity') || {}).value !== 'quick' },
+};
+
+function selectionTargetColumns() {
+    if ((document.getElementById('outputType1') || {}).value !== 'Numeric') return [];
+    const typed = ((document.getElementById('predictors') || {}).value || '').toUpperCase().replace(/\s/g, '');
+    return typed ? getColumnIndices(typed) : [];
+}
+
+function updateSelectionTargets() {
+    const targets = selectionTargetColumns();
+    const name = (window.uploadedColumnNames || [])[targets[0]];
+    Object.values(SELECTION_TARGETS_FIELDS).forEach((field) => {
+        const select = document.getElementById(field.select);
+        const row = document.getElementById(field.row);
+        if (!select || !row) return;
+        row.classList.toggle('hidden', targets.length < 2 || !field.selects());
+        select.options[1].textContent = name === undefined ? 'First target only' : `First target only (${name})`;
+    });
+}
+
+/* The value for the request: 'all' when the field has no use for the run. */
+/* eslint-disable-next-line no-unused-vars */
+function selectionTargetsChoice(mode) {
+    const field = SELECTION_TARGETS_FIELDS[mode];
+    if (!field || selectionTargetColumns().length < 2 || !field.selects()) return 'all';
+    return (document.getElementById(field.select) || {}).value || 'all';
+}
+
+document.addEventListener('change', updateSelectionTargets);
+document.addEventListener('input', updateSelectionTargets);
 
 // Writes a setting value with any part in parentheses as indented sub-points:
 // "Randomized (20 iterations, 3 CV folds)" shows "Randomized" over two bullets.

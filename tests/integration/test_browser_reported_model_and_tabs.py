@@ -188,3 +188,38 @@ def test_the_guided_page_gets_nothing_of_the_model_of_another_tab(browser, base_
         )
     finally:
         window.close()
+
+
+def test_the_targets_of_the_feature_selection_are_a_choice_with_several_targets(browser, base_url):  # noqa: F811
+    session = Session(browser, base_url, intercept=False)
+    hidden = "(id) => document.getElementById(id).classList.contains('hidden')"
+    row, automl_row = "featureSelectionTargetsRow", "automlFeatureSelectionTargetsRow"
+    try:
+        page = session.page
+        session.upload_and_preprocess("diabetes.csv", "Numeric", "A-H", "J-K")
+        session.select_advanced("advancedNModels", "Ridge")
+        assert page.evaluate(hidden, row)
+        page.select_option("#featureSelectionMethod", "SelectKBest", force=True)
+        page.fill("#featureSelectionK", "2", force=True)
+        assert not page.evaluate(hidden, row) and page.is_visible("#featureSelectionTargets")
+        name = page.evaluate("() => window.uploadedColumnNames[9]")
+        options = page.locator("#featureSelectionTargets option").all_text_contents()
+        assert options == ["All targets equally", f"First target only ({name})"]
+        page.select_option("#featureSelectionTargets", "first")
+        _run(page, "#advancedOptimizationSubmitButton", "AdvancedNumericResultDiv")
+        page.select_option("#advancedAdditionalTableToggle", "featureselection")
+        assert f"First target only ({name})" in page.inner_text("#AdvancedNumericResultDiv")
+        # AutoML has its own field, which Quick does not need.
+        assert not page.evaluate(hidden, automl_row)
+        page.select_option("#automlIntensity", "quick", force=True)
+        assert page.evaluate(hidden, automl_row)
+        assert page.evaluate("() => selectionTargetsChoice('automl')") == "all"
+        # One target has no use for the choice.
+        page.evaluate(
+            "() => { const p = document.getElementById('predictors'); p.value = 'K';"
+            " p.dispatchEvent(new Event('change', {bubbles: true})); }"
+        )
+        assert page.evaluate(hidden, row)
+        assert page.evaluate("() => selectionTargetsChoice('advanced')") == "all"
+    finally:
+        session.close()

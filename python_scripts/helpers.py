@@ -312,6 +312,9 @@ def _write_cv_and_selection(writer, cross_validation_summary, feature_selection_
                 else "N/A",
             ],
         }
+        if feature_selection_info.get("targets"):
+            fs_data["Property"].insert(1, "Targets")
+            fs_data["Value"].insert(1, feature_selection_info["targets"])
         fs_df = pd.DataFrame(fs_data)
         excel_table(fs_df).to_excel(writer, sheet_name="Feature Selection", index=False)
 
