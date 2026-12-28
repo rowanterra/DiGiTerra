@@ -26,6 +26,10 @@ EXPLAINED_BY_THEIR_WORDS = {
 # A box without a label of its own belongs to the label or the heading before it.
 EXPLAINED_BY_ANOTHER_LABEL = {
     "hidden_layer_sizes2",
+    "advancedHidden_layer_sizes2",
+    "advancedHidden_layer_sizes3",
+    "advancedClass_hidden_layer_sizes2",
+    "advancedClass_hidden_layer_sizes3",
     "hidden_layer_sizes3",
     "Class_hidden_layer_sizes2",
     "Class_hidden_layer_sizes3",
