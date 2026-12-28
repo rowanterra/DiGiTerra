@@ -3,6 +3,7 @@
 import threading
 from functools import wraps
 
+import numpy as np
 from flask import jsonify, make_response, request
 
 from core import jobs
@@ -105,3 +106,34 @@ def replaces_table(view):
             return jsonify({"error": refused.reason}), HTTP_CONFLICT
 
     return guarded
+
+
+_KIND_OF_COLUMNS = {"indicators": "feature", "predictors": "target"}
+
+
+def column_letter(index: int) -> str:
+    """0 -> A, 25 -> Z, 26 -> AA."""
+    letters = ""
+    while index >= 0:
+        letters = chr(index % 26 + 65) + letters
+        index = index // 26 - 1
+    return letters
+
+
+def refusal_of_columns(field: str, value, n_cols: int) -> str | None:
+    """The sentence for the first column of a selection that the table does not have, or None.
+
+    A selection is a whole number from 0 to n_cols - 1, alone or in a list. A string, a bool, a
+    fraction or a negative number is refused: a negative index would silently count from the
+    right-hand end of the file.
+    """
+    for item in value if isinstance(value, (list, tuple)) else [value]:
+        whole = isinstance(item, (int, np.integer)) and not isinstance(item, bool)
+        if whole and 0 <= int(item) < n_cols:
+            continue
+        named = f"column {column_letter(int(item))}" if whole and int(item) >= 0 else f"{item!r}"
+        return (
+            f"The {_KIND_OF_COLUMNS[field]} columns include {named}, which the file does not have. The file has "
+            f"{n_cols} columns (A to {column_letter(n_cols - 1)}). Column letters are written like A-D or A-D,F,H."
+        )
+    return None

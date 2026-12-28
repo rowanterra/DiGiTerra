@@ -394,9 +394,8 @@ def join_apply():
     fingerprint["rows"], fingerprint["columns"] = int(len(joined)), int(len(joined.columns))
     fingerprint[JOINS_KEY] = [*(fingerprint.get(JOINS_KEY) or []), record]
     store["data_fingerprint"] = fingerprint
-    # The record of an earlier run and the column selections describe the table before the join.
-    for stale in ("manifest_written", "last_preprocess_request"):
-        store.pop(stale, None)
+    # The record of an earlier run describes the table before the join.
+    store.pop("manifest_written", None)
     # A join can add, remove or repeat rows, and a past value is read from the rows of one
     # site in time order. The columns are removed, and the user adds them to the joined table.
     # A row of the joined table keeps the row number of its row in the uploaded file.

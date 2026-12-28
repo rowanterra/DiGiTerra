@@ -296,6 +296,8 @@ def admit_frame(session_id: str, df) -> int:
         store.pop(MODEL_BYTES_KEY, None)
         _make_room(session_id, nbytes)
         store["data"] = df
+        # The column selections name the columns of the earlier table by position.
+        store.pop("last_preprocess_request", None)
         store[TABLE_ID_KEY] = uuid.uuid4().hex
         store[DATA_BYTES_KEY] = nbytes
         return nbytes

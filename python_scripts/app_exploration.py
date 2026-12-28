@@ -16,6 +16,7 @@ import seaborn as sns
 from matplotlib.backends.backend_pdf import PdfPages
 from werkzeug.utils import secure_filename
 
+from core.table_change import refusal_of_columns
 from python_scripts.config import file_is_held
 from python_scripts.helpers import excel_table, preprocess_data, text_cells_as_text
 from python_scripts.plotting.plot_style import drawing
@@ -66,6 +67,9 @@ def handle_auto_detect_transformers(store: dict, data: dict):
     try:
         df = store["data"]
         selected_indicators = data["indicators"]
+        refusal = refusal_of_columns("indicators", selected_indicators, len(df.columns))
+        if refusal:
+            return ({"error": refusal}, 400)
         if isinstance(selected_indicators, (int, np.integer)):
             selected_indicators = [selected_indicators]
         try:
@@ -125,6 +129,10 @@ def handle_auto_detect_nan_zeros(store: dict, data: dict):
             inds = [inds]
         if preds is None:
             preds = []
+        for field, selection in (("indicators", inds), ("predictors", preds)):
+            refusal = refusal_of_columns(field, selection, len(df.columns))
+            if refusal:
+                return ({"error": refusal}, 400)
         if isinstance(preds, (int, np.integer)):
             preds = [preds]
         indices = list(dict.fromkeys(list(inds) + list(preds)))

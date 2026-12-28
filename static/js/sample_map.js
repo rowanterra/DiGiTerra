@@ -94,7 +94,7 @@ function sampleMapWeightsTable(pca) {
 
 function sampleMapDownloadLink(file, downloadName, label) {
     const link = document.createElement('a');
-    link.href = `/download/${file}?download_name=${encodeURIComponent(downloadName)}${fileQuery(file)}`;
+    link.href = `${withApiRoot('/download/' + file)}?download_name=${encodeURIComponent(downloadName)}${fileQuery(file)}`;
     link.addEventListener('click', (event) => {
         if (!downloadFile(file, downloadName)) event.preventDefault();
     });

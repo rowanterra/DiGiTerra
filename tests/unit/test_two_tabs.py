@@ -318,3 +318,34 @@ def test_an_upload_that_ends_during_a_run_is_refused(two_tabs, monkeypatch):
         jobs.release(sid, "a-run")
     assert answer.status_code == 409 and answer.get_json()["error"] == jobs.RUN_IN_PROGRESS_MESSAGE
     assert state.get_session_storage(sid)["data"] is before
+
+
+@pytest.mark.parametrize("change", ["upload", "past values"])
+def test_a_script_preprocesses_again_after_the_table_has_changed(two_tabs, change):
+    """The run trained the new table on the columns at the positions that named the earlier one."""
+    client, _ = two_tabs
+    if change == "upload":
+        assert client.post("/upload", **_file(_numbers(5.0))).status_code == 200
+    else:
+        frame = _numbers()
+        frame.insert(0, "day", range(len(frame)))
+        assert client.post("/upload", **_file(frame)).status_code == 200
+        assert client.post("/preprocess", json=SELECTED).status_code == 200
+        answer = client.post("/past-values", json={"timeColumn": 0, "columns": [1], "stepsBack": "1"})
+        assert answer.status_code == 200, answer.get_json()
+    answer = _process(client)
+    assert answer.status_code == 400
+    assert answer.get_json()["error"] == "Run Model Preprocessing before Modeling."
+    assert client.post("/preprocess", json=SELECTED).status_code == 200
+    assert "error" not in _finish(client, _process(client))
+
+
+@pytest.mark.parametrize("path", ["/auto-detect-nan-zeros", "/auto-detect-transformers", "/preprocess"])
+def test_a_column_that_the_file_does_not_have_is_named_by_its_letter(two_tabs, path):
+    client, _ = two_tabs
+    answer = client.post(path, json=dict(SELECTED, indicators=[0, 701]))
+    assert answer.status_code == 400
+    assert "The feature columns include column ZZ, which the file does not have." in answer.get_json()["error"]
+    if path != "/auto-detect-transformers":
+        answer = client.post(path, json=dict(SELECTED, predictors=[26]))
+        assert answer.status_code == 400 and "target columns include column AA" in answer.get_json()["error"]

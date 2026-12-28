@@ -3,6 +3,19 @@
  */
 // Shared across the split files (they run in one script scope).
 let stratifyColumnNumber = '';
+
+/** Open the panel of a field and mark the field that the message is about. */
+function pointToPreprocessField(field) {
+    if (!field) return;
+    const panel = field.closest('.preprocess-panel');
+    if (panel) {
+        panel.classList.remove('hidden');
+        syncPreprocessLinks();
+    }
+    field.setAttribute('aria-invalid', 'true');
+    manageFocus(field);
+}
+
 async function handlePreprocessFormSubmit(e) {
     if (!e.target || e.target.id !== 'preprocessform') return;
     const stratErrorDiv = document.getElementById('stratErrorDiv');
@@ -27,20 +40,14 @@ async function handlePreprocessFormSubmit(e) {
         showError(stratErrorDiv, 'Enter a stratify variable. Quantiles and bins both need one.', false);
         // Set aria-invalid on the stratify field
         const stratifyInput = document.getElementById('specificVariableSelect');
-        if (stratifyInput) {
-            stratifyInput.setAttribute('aria-invalid', 'true');
-            manageFocus(stratifyInput);
-        }
+        pointToPreprocessField(stratifyInput);
     }
 
     else if (quantileBins =='quantiles' && quantiles==''){
         e.preventDefault();
         showError(stratErrorDiv, 'Enter the number of quantiles.', false);
         const quantilesInput = document.getElementById('quantiles');
-        if (quantilesInput) {
-            quantilesInput.setAttribute('aria-invalid', 'true');
-            manageFocus(quantilesInput);
-        }
+        pointToPreprocessField(quantilesInput);
     }
 
     else if (quantileBins =='Bins' && (bins=='' || binsLabel=='')){
@@ -48,13 +55,7 @@ async function handlePreprocessFormSubmit(e) {
         showError(stratErrorDiv, 'Enter the bin thresholds and the bin labels.', false);
         const binsInput = document.getElementById('bins');
         const binsLabelInput = document.getElementById('binsLabel');
-        if (binsInput && !binsInput.value) {
-            binsInput.setAttribute('aria-invalid', 'true');
-            manageFocus(binsInput);
-        } else if (binsLabelInput && !binsLabelInput.value) {
-            binsLabelInput.setAttribute('aria-invalid', 'true');
-            manageFocus(binsLabelInput);
-        }
+        pointToPreprocessField(binsInput && !binsInput.value ? binsInput : binsLabelInput);
     }
 
     // A stratify column with neither bins nor quantiles is the categorical case: the
@@ -65,10 +66,7 @@ async function handlePreprocessFormSubmit(e) {
         e.preventDefault();
         showError(stratErrorDiv, 'Enter a target column. Classification and regression both need one.', false);
         const predictorsInput = document.getElementById('predictors');
-        if (predictorsInput) {
-            predictorsInput.setAttribute('aria-invalid', 'true');
-            manageFocus(predictorsInput);
-        }
+        pointToPreprocessField(predictorsInput);
     }
     else if (stratifyColumn.trim() !== '' && (quantileBins === 'quantiles' || quantileBins === 'Bins') && predictors.trim() !== '' && outputType !== 'Cluster' && outputType !== 'Classifier') {
         const pCols = getColumnIndices(predictors.toUpperCase().replace(/\s/g, ''));
@@ -77,10 +75,7 @@ async function handlePreprocessFormSubmit(e) {
             e.preventDefault();
             showError(stratErrorDiv, 'Stratifying by the target column leaks target information into the train/test split, so a different stratify column is required.', false);
             const stratifyInput = document.getElementById('specificVariableSelect');
-            if (stratifyInput) {
-                stratifyInput.setAttribute('aria-invalid', 'true');
-                manageFocus(stratifyInput);
-            }
+            pointToPreprocessField(stratifyInput);
         }
     }
 
@@ -123,8 +118,7 @@ async function handlePreprocessFormSubmit(e) {
         if (window.uploadDetectionLimitCount > 0) {
             const rule = document.getElementById('preprocessDetectionLimitRule')?.value || '';
             if (!rule) {
-                // The message goes beside the select. The split panel, which has the
-                // other messages of this step, can be collapsed and out of view.
+                // The message goes beside the select, which the page scrolls to.
                 const ruleSelect = document.getElementById('preprocessDetectionLimitRule');
                 const ruleError = document.getElementById('preprocessDetectionLimitError');
                 const message = 'Select a rule for values below a detection limit.';
@@ -1955,9 +1949,21 @@ async function runPreprocessDetection() {
     const body = JSON.stringify({ indicators: indicators, predictors: target });
     const post = (path) => fetch(`${API_ROOT}${path}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body,
-    }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    }).then(async (r) => {
+        const answer = await r.json().catch(() => ({}));
+        if (r.ok) return answer;
+        refusals.add(answer.error || 'DiGiTerra cannot check the selected columns for blanks, zeros and text.');
+        return null;
+    }).catch(() => {
+        refusals.add('DiGiTerra gives no answer. The selected columns are not checked for blanks, zeros and text.');
+        return null;
+    });
 
-    const [clean, text] = await Promise.all([post('/auto-detect-nan-zeros'), post('/auto-detect-transformers')]);
+    const refusals = new Set();
+    const answers = await Promise.all([post('/auto-detect-nan-zeros'), post('/auto-detect-transformers')]);
+    // With one check refused the page states the refusal alone and sets no defaults, so the
+    // next check that has an answer sets them.
+    const [clean, text] = refusals.size ? [null, null] : answers;
     lastNumericColumns = clean && Array.isArray(clean.numeric_columns) ? clean.numeric_columns : [];
     // A panel opened while the detection ran (the rail's change button) stays open.
     const wasOpen = Object.keys(FINDING_PANELS).filter((key) => {
@@ -1984,8 +1990,14 @@ async function runPreprocessDetection() {
         window.uploadSerial || 0, window.uploadedColumnNames || [], window.uploadDetectionLimitCount || 0, indicators, target,
         (document.getElementById('outputType1') || {}).value || '',
     ]);
-    const setDefaults = defaultsKey !== lastPreprocessDefaultsKey;
-    lastPreprocessDefaultsKey = defaultsKey;
+    const setDefaults = !refusals.size && defaultsKey !== lastPreprocessDefaultsKey;
+    if (!refusals.size) lastPreprocessDefaultsKey = defaultsKey;
+    refusals.forEach((message) => {
+        const line = preprocessSentence(columnNamesHtml(message), null);
+        line.classList.add('error-text');
+        line.setAttribute('role', 'alert');
+        host.appendChild(line);
+    });
     if (clean && clean.blank_rows) {
         found = true;
         if (setDefaults) {
@@ -2036,7 +2048,7 @@ async function runPreprocessDetection() {
             setPreprocessDefault('transformerColumn', text.transformer_indices.map(indexToColumn).join(', '));
         }
     }
-    if (!found) {
+    if (!found && !refusals.size) {
         host.appendChild(preprocessSentence('No blanks or zeros in the selected columns.', 'cleaning'));
     }
     // Each panel sits under the last sentence that opens it and starts closed; a
@@ -2154,6 +2166,11 @@ function initPreprocessPage() {
     });
     const strategy = document.getElementById('imputeStrategy');
     if (strategy) strategy.addEventListener('change', syncBlankRowsSentence);
+    // The reason for a refused step describes the settings before a change by hand.
+    host.addEventListener('change', (event) => {
+        const refusal = document.getElementById('stratErrorDiv');
+        if (event.isTrusted && refusal) refusal.innerHTML = '';
+    });
 }
 
 document.addEventListener('DOMContentLoaded', initPreprocessPage);

@@ -127,23 +127,16 @@ function fileQuery(name, run = '') {
 /* eslint-disable-next-line no-unused-vars */
 const resultQuery = () => fileQuery('', runsOfPage.results);
 
+/** Add the address prefix to the links and images of root, and to root itself. */
 function rewritePrefixedAssetUrls(root = document) {
-    const anchors = root.querySelectorAll(
-        ['/download/', '/user-visualizations/', '/export-bundle', '/model-template.csv'].map((path) => `a[href^="${path}"]`).join(', '));
-    anchors.forEach((anchor) => {
-        const href = anchor.getAttribute('href');
-        if (href) {
-            anchor.setAttribute('href', withApiRoot(href));
-        }
-    });
-
-    const images = root.querySelectorAll('img[src^="/user-visualizations/"]');
-    images.forEach((image) => {
-        const src = image.getAttribute('src');
-        if (src) {
-            image.setAttribute('src', withApiRoot(src));
-        }
-    });
+    const rewrite = (selector, attribute) => {
+        const found = [...root.querySelectorAll(selector)];
+        if (root instanceof Element && root.matches(selector)) found.push(root);
+        found.forEach((element) => element.setAttribute(attribute, withApiRoot(element.getAttribute(attribute))));
+    };
+    rewrite(['/download/', '/user-visualizations/', '/export-bundle', '/model-template.csv']
+        .map((path) => `a[href^="${path}"]`).join(', '), 'href');
+    rewrite('img[src^="/user-visualizations/"]', 'src');
 }
 
 const nativeFetch = window.fetch.bind(window);

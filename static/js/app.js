@@ -627,7 +627,7 @@ function stopRunOnLeave() {
     // A beacon is sent even while the page unloads. A beacon has no headers, so the token goes in the form.
     const form = new FormData();
     form.append('csrf_token', csrfToken());
-    navigator.sendBeacon('/stop-run', form);
+    navigator.sendBeacon(withApiRoot('/stop-run'), form);
     progressEventSource.close();
     progressEventSource = null;
 }

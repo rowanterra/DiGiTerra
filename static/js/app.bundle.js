@@ -274,23 +274,16 @@ function fileQuery(name, run = '') {
 /* eslint-disable-next-line no-unused-vars */
 const resultQuery = () => fileQuery('', runsOfPage.results);
 
+/** Add the address prefix to the links and images of root, and to root itself. */
 function rewritePrefixedAssetUrls(root = document) {
-    const anchors = root.querySelectorAll(
-        ['/download/', '/user-visualizations/', '/export-bundle', '/model-template.csv'].map((path) => `a[href^="${path}"]`).join(', '));
-    anchors.forEach((anchor) => {
-        const href = anchor.getAttribute('href');
-        if (href) {
-            anchor.setAttribute('href', withApiRoot(href));
-        }
-    });
-
-    const images = root.querySelectorAll('img[src^="/user-visualizations/"]');
-    images.forEach((image) => {
-        const src = image.getAttribute('src');
-        if (src) {
-            image.setAttribute('src', withApiRoot(src));
-        }
-    });
+    const rewrite = (selector, attribute) => {
+        const found = [...root.querySelectorAll(selector)];
+        if (root instanceof Element && root.matches(selector)) found.push(root);
+        found.forEach((element) => element.setAttribute(attribute, withApiRoot(element.getAttribute(attribute))));
+    };
+    rewrite(['/download/', '/user-visualizations/', '/export-bundle', '/model-template.csv']
+        .map((path) => `a[href^="${path}"]`).join(', '), 'href');
+    rewrite('img[src^="/user-visualizations/"]', 'src');
 }
 
 const nativeFetch = window.fetch.bind(window);
@@ -2770,8 +2763,8 @@ corrForm.addEventListener('submit', async(e) => {
         const timestamp = formatDateTimeForFilename()
         const pdfDownloadName = `dataexploration_exploration_graphics_${timestamp}.pdf`
         const xlsxDownloadName = `dataexploration_exploration_stats_${timestamp}.xlsx`
-        const pdfHref = `/download/correlation_matrices.pdf?download_name=${encodeURIComponent(pdfDownloadName)}${fileQuery('correlation_matrices.pdf')}`
-        const xlsxHref = `/download/correlation_matrices.xlsx?download_name=${encodeURIComponent(xlsxDownloadName)}${fileQuery('correlation_matrices.xlsx')}`
+        const pdfHref = `${withApiRoot('/download/correlation_matrices.pdf')}?download_name=${encodeURIComponent(pdfDownloadName)}${fileQuery('correlation_matrices.pdf')}`
+        const xlsxHref = `${withApiRoot('/download/correlation_matrices.xlsx')}?download_name=${encodeURIComponent(xlsxDownloadName)}${fileQuery('correlation_matrices.xlsx')}`
         dataExploration.innerHTML = `
             <a href="${pdfHref}" onclick="return downloadFile('correlation_matrices.pdf', '${pdfDownloadName}')">
                 <button type="button" class="export-button">Graphics PDF</button>
@@ -3156,7 +3149,7 @@ function sampleMapWeightsTable(pca) {
 
 function sampleMapDownloadLink(file, downloadName, label) {
     const link = document.createElement('a');
-    link.href = `/download/${file}?download_name=${encodeURIComponent(downloadName)}${fileQuery(file)}`;
+    link.href = `${withApiRoot('/download/' + file)}?download_name=${encodeURIComponent(downloadName)}${fileQuery(file)}`;
     link.addEventListener('click', (event) => {
         if (!downloadFile(file, downloadName)) event.preventDefault();
     });
@@ -3586,6 +3579,19 @@ joinWire();
  */
 // Shared across the split files (they run in one script scope).
 let stratifyColumnNumber = '';
+
+/** Open the panel of a field and mark the field that the message is about. */
+function pointToPreprocessField(field) {
+    if (!field) return;
+    const panel = field.closest('.preprocess-panel');
+    if (panel) {
+        panel.classList.remove('hidden');
+        syncPreprocessLinks();
+    }
+    field.setAttribute('aria-invalid', 'true');
+    manageFocus(field);
+}
+
 async function handlePreprocessFormSubmit(e) {
     if (!e.target || e.target.id !== 'preprocessform') return;
     const stratErrorDiv = document.getElementById('stratErrorDiv');
@@ -3610,20 +3616,14 @@ async function handlePreprocessFormSubmit(e) {
         showError(stratErrorDiv, 'Enter a stratify variable. Quantiles and bins both need one.', false);
         // Set aria-invalid on the stratify field
         const stratifyInput = document.getElementById('specificVariableSelect');
-        if (stratifyInput) {
-            stratifyInput.setAttribute('aria-invalid', 'true');
-            manageFocus(stratifyInput);
-        }
+        pointToPreprocessField(stratifyInput);
     }
 
     else if (quantileBins =='quantiles' && quantiles==''){
         e.preventDefault();
         showError(stratErrorDiv, 'Enter the number of quantiles.', false);
         const quantilesInput = document.getElementById('quantiles');
-        if (quantilesInput) {
-            quantilesInput.setAttribute('aria-invalid', 'true');
-            manageFocus(quantilesInput);
-        }
+        pointToPreprocessField(quantilesInput);
     }
 
     else if (quantileBins =='Bins' && (bins=='' || binsLabel=='')){
@@ -3631,13 +3631,7 @@ async function handlePreprocessFormSubmit(e) {
         showError(stratErrorDiv, 'Enter the bin thresholds and the bin labels.', false);
         const binsInput = document.getElementById('bins');
         const binsLabelInput = document.getElementById('binsLabel');
-        if (binsInput && !binsInput.value) {
-            binsInput.setAttribute('aria-invalid', 'true');
-            manageFocus(binsInput);
-        } else if (binsLabelInput && !binsLabelInput.value) {
-            binsLabelInput.setAttribute('aria-invalid', 'true');
-            manageFocus(binsLabelInput);
-        }
+        pointToPreprocessField(binsInput && !binsInput.value ? binsInput : binsLabelInput);
     }
 
     // A stratify column with neither bins nor quantiles is the categorical case: the
@@ -3648,10 +3642,7 @@ async function handlePreprocessFormSubmit(e) {
         e.preventDefault();
         showError(stratErrorDiv, 'Enter a target column. Classification and regression both need one.', false);
         const predictorsInput = document.getElementById('predictors');
-        if (predictorsInput) {
-            predictorsInput.setAttribute('aria-invalid', 'true');
-            manageFocus(predictorsInput);
-        }
+        pointToPreprocessField(predictorsInput);
     }
     else if (stratifyColumn.trim() !== '' && (quantileBins === 'quantiles' || quantileBins === 'Bins') && predictors.trim() !== '' && outputType !== 'Cluster' && outputType !== 'Classifier') {
         const pCols = getColumnIndices(predictors.toUpperCase().replace(/\s/g, ''));
@@ -3660,10 +3651,7 @@ async function handlePreprocessFormSubmit(e) {
             e.preventDefault();
             showError(stratErrorDiv, 'Stratifying by the target column leaks target information into the train/test split, so a different stratify column is required.', false);
             const stratifyInput = document.getElementById('specificVariableSelect');
-            if (stratifyInput) {
-                stratifyInput.setAttribute('aria-invalid', 'true');
-                manageFocus(stratifyInput);
-            }
+            pointToPreprocessField(stratifyInput);
         }
     }
 
@@ -3706,8 +3694,7 @@ async function handlePreprocessFormSubmit(e) {
         if (window.uploadDetectionLimitCount > 0) {
             const rule = document.getElementById('preprocessDetectionLimitRule')?.value || '';
             if (!rule) {
-                // The message goes beside the select. The split panel, which has the
-                // other messages of this step, can be collapsed and out of view.
+                // The message goes beside the select, which the page scrolls to.
                 const ruleSelect = document.getElementById('preprocessDetectionLimitRule');
                 const ruleError = document.getElementById('preprocessDetectionLimitError');
                 const message = 'Select a rule for values below a detection limit.';
@@ -5538,9 +5525,21 @@ async function runPreprocessDetection() {
     const body = JSON.stringify({ indicators: indicators, predictors: target });
     const post = (path) => fetch(`${API_ROOT}${path}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body,
-    }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    }).then(async (r) => {
+        const answer = await r.json().catch(() => ({}));
+        if (r.ok) return answer;
+        refusals.add(answer.error || 'DiGiTerra cannot check the selected columns for blanks, zeros and text.');
+        return null;
+    }).catch(() => {
+        refusals.add('DiGiTerra gives no answer. The selected columns are not checked for blanks, zeros and text.');
+        return null;
+    });
 
-    const [clean, text] = await Promise.all([post('/auto-detect-nan-zeros'), post('/auto-detect-transformers')]);
+    const refusals = new Set();
+    const answers = await Promise.all([post('/auto-detect-nan-zeros'), post('/auto-detect-transformers')]);
+    // With one check refused the page states the refusal alone and sets no defaults, so the
+    // next check that has an answer sets them.
+    const [clean, text] = refusals.size ? [null, null] : answers;
     lastNumericColumns = clean && Array.isArray(clean.numeric_columns) ? clean.numeric_columns : [];
     // A panel opened while the detection ran (the rail's change button) stays open.
     const wasOpen = Object.keys(FINDING_PANELS).filter((key) => {
@@ -5567,8 +5566,14 @@ async function runPreprocessDetection() {
         window.uploadSerial || 0, window.uploadedColumnNames || [], window.uploadDetectionLimitCount || 0, indicators, target,
         (document.getElementById('outputType1') || {}).value || '',
     ]);
-    const setDefaults = defaultsKey !== lastPreprocessDefaultsKey;
-    lastPreprocessDefaultsKey = defaultsKey;
+    const setDefaults = !refusals.size && defaultsKey !== lastPreprocessDefaultsKey;
+    if (!refusals.size) lastPreprocessDefaultsKey = defaultsKey;
+    refusals.forEach((message) => {
+        const line = preprocessSentence(columnNamesHtml(message), null);
+        line.classList.add('error-text');
+        line.setAttribute('role', 'alert');
+        host.appendChild(line);
+    });
     if (clean && clean.blank_rows) {
         found = true;
         if (setDefaults) {
@@ -5619,7 +5624,7 @@ async function runPreprocessDetection() {
             setPreprocessDefault('transformerColumn', text.transformer_indices.map(indexToColumn).join(', '));
         }
     }
-    if (!found) {
+    if (!found && !refusals.size) {
         host.appendChild(preprocessSentence('No blanks or zeros in the selected columns.', 'cleaning'));
     }
     // Each panel sits under the last sentence that opens it and starts closed; a
@@ -5737,6 +5742,11 @@ function initPreprocessPage() {
     });
     const strategy = document.getElementById('imputeStrategy');
     if (strategy) strategy.addEventListener('change', syncBlankRowsSentence);
+    // The reason for a refused step describes the settings before a change by hand.
+    host.addEventListener('change', (event) => {
+        const refusal = document.getElementById('stratErrorDiv');
+        if (event.isTrusted && refusal) refusal.innerHTML = '';
+    });
 }
 
 document.addEventListener('DOMContentLoaded', initPreprocessPage);
@@ -10383,6 +10393,11 @@ function narrativeMoveNav() {
         if (source && !source.disabled) source.click();
     });
     nav.appendChild(next);
+
+    // The reason for a refused step goes under the button that was clicked. The settings
+    // panel that had this message is closed when the page opens.
+    const refusal = document.getElementById('stratErrorDiv');
+    if (refusal) nav.appendChild(refusal);
 }
 
 // The in-page button that carries each view forward. The rail's forward button is
@@ -10413,6 +10428,10 @@ function narrativeRefreshNext() {
     const next = document.getElementById('narrativeNext');
     if (!next) return;
     const source = narrativeNextSource();
+    const refusal = document.getElementById('stratErrorDiv');
+    if (refusal && refusal.firstChild && (!source || source.id !== NEXT_SOURCE['model-preprocessing'])) {
+        refusal.innerHTML = '';
+    }
     const show = Boolean(source);
     if (next.classList.contains('hidden') === show) next.classList.toggle('hidden', !show);
     if (!source) return;
@@ -13426,7 +13445,7 @@ function stopRunOnLeave() {
     // A beacon is sent even while the page unloads. A beacon has no headers, so the token goes in the form.
     const form = new FormData();
     form.append('csrf_token', csrfToken());
-    navigator.sendBeacon('/stop-run', form);
+    navigator.sendBeacon(withApiRoot('/stop-run'), form);
     progressEventSource.close();
     progressEventSource = null;
 }

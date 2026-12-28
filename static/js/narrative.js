@@ -243,6 +243,11 @@ function narrativeMoveNav() {
         if (source && !source.disabled) source.click();
     });
     nav.appendChild(next);
+
+    // The reason for a refused step goes under the button that was clicked. The settings
+    // panel that had this message is closed when the page opens.
+    const refusal = document.getElementById('stratErrorDiv');
+    if (refusal) nav.appendChild(refusal);
 }
 
 // The in-page button that carries each view forward. The rail's forward button is
@@ -273,6 +278,10 @@ function narrativeRefreshNext() {
     const next = document.getElementById('narrativeNext');
     if (!next) return;
     const source = narrativeNextSource();
+    const refusal = document.getElementById('stratErrorDiv');
+    if (refusal && refusal.firstChild && (!source || source.id !== NEXT_SOURCE['model-preprocessing'])) {
+        refusal.innerHTML = '';
+    }
     const show = Boolean(source);
     if (next.classList.contains('hidden') === show) next.classList.toggle('hidden', !show);
     if (!source) return;
