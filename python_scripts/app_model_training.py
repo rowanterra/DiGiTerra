@@ -826,9 +826,12 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # Zeros in a target column that the zero setting will replace with another value.
         # The count is taken before the replacement, for a warning and for the log check.
         target_zeros_replaced = 0
-        # The numbers of a class column are names, so the zero setting leaves the column alone.
+        # The numbers of a class column and of a column that the run encodes are names, so the
+        # zero setting leaves these columns alone. A prediction reads the encoded ones from the record.
         registry_task = (MODEL_REGISTRY.get(modelName) or (None, None))[1]
         class_columns = list(predictor_names) if registry_task == "classification" else []
+        class_columns += transformer_names
+        store["inference_config"]["encoded_columns"] = [str(c) for c in transformer_names]
         _zero_setting = str(zero_handle).strip().lower()
         if drop_zero in ("target", "indicatorAndTarget", "all") and _zero_setting not in (
             "none",

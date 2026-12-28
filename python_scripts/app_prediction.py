@@ -626,6 +626,7 @@ def prepare_new_rows(
         zero_handle=zero_handle,
         fill_values=store.get("impute_fill_values") or None,
         zero_fill_values=store.get("zero_fill_values") or None,
+        class_cols=infer_cfg.get("encoded_columns"),
     )
     for name, (position, values) in set_aside.items():
         df.insert(min(position, df.shape[1]), name, values.loc[df.index])

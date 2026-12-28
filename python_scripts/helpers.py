@@ -90,7 +90,7 @@ def preprocess_data(
     fill_values_out=None,  # mutable dict the function writes the fills it used into
     zero_fill_values=None,  # {column: value} replacing zeros, reused at inference
     fill_plan_out=None,  # a FillPlan; when given, mean/median fills are recorded here and deferred to the split
-    class_cols=None,  # columns of class numbers. A class 0 is a name, so the zero setting leaves these columns alone
+    class_cols=None,  # columns of class or category numbers. Such a 0 is a name, so the zero setting leaves it alone
 ):
     df_clean = df.copy()
     indicator_cols = list(indicator_cols or [])

@@ -396,7 +396,7 @@
                 <div class="doc-feature-card">
                     <div>
                         <h4>Data Preprocessing</h4>
-                        <p>Scaler choice, imputation (mean, median, drop), and zero handling. Zeros are handled first, and blanks get their mean, median, or mode after that. New rows on the Inference page get the same values in the same order. The zero setting leaves the target column of a classification run as it is, since a class number such as 0 is a name. A column with the measured target stays as it is in the prediction file.</p>
+                        <p>Scaler choice, imputation (mean, median, drop), and zero handling. Zeros are handled first, and blanks get their mean, median, or mode after that. New rows on the Inference page get the same values in the same order. The zero setting does not change the target of a classification run or an encoded feature. A class or category number such as 0 is a name. A column with the measured target stays as it is in the prediction file.</p>
                     </div>
                 </div>
                 <div class="doc-feature-card">
@@ -799,7 +799,7 @@
                             </select>
                         </div>
                         <div id="dataCleaningZerosWrapper" class="scaling-container" style="margin-top: 8px;">
-                            <div class="field-label-block" style="margin-bottom: 6px; font-weight: 600;"><span data-help="The columns in which zeros take the action below. A box that is not ticked leaves the zeros of its columns as they are. The class column of a classification run always stays as it is.">Zeros</span></div>
+                            <div class="field-label-block" style="margin-bottom: 6px; font-weight: 600;"><span data-help="The columns in which zeros take the action below. A box that is not ticked leaves the zeros of its columns as they are. The class column of a classification run and the encoded features always stay as they are.">Zeros</span></div>
                             <div class="cleaning-scope-checkboxes" style="display: flex; flex-wrap: nowrap; gap: 10px; align-items: center; margin-bottom: 8px; font-size: 0.82rem; white-space: nowrap;">
                                 <label style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="zeroScopeInd"> Features</label>
                                 <label id="zeroScopeTgtLabel" style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="zeroScopeTgt"> Targets</label>

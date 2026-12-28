@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from python_scripts.helpers import preprocess_data
-from tests.unit.test_cleaning_agrees import _run
+from tests.unit.test_cleaning_agrees import _predict, _run
 
 FOLDS = dict(crossValidationType="KFold", crossValidationFolds=3, modelingMode="advanced")
 
@@ -78,3 +78,29 @@ def test_the_middle_class_of_a_column_with_a_blank_keeps_its_name():
     plain = _run(frame, ["a", "b"], ["cls"], "RF_classifier", **settings)[2]
     settings.update(zeroHandle="mean", dropZero="all")
     assert _numbers(plain) == _numbers(_run(frame, ["a", "b"], ["cls"], "RF_classifier", **settings)[2])
+
+
+def _sites():
+    frame = _table()[["a", "b"]]
+    frame["site"] = np.arange(len(frame)) % 2
+    frame["y"] = frame.a + 8 * (frame.site == 0)
+    return frame
+
+
+@pytest.mark.parametrize("action", ["mean", "median", "0.01", "drop"])
+def test_the_zero_setting_leaves_an_encoded_feature_alone(action):
+    frame = _sites()
+    settings = dict(FOLDS, learningCurve=True, useTransformer="Yes", transformerCols=[2])
+    plain = _run(frame, ["a", "b", "site"], ["y"], **settings)
+    ruled = _run(frame, ["a", "b", "site"], ["y"], zeroHandle=action, dropZero="all", **settings)
+    assert _numbers(plain[2]) == _numbers(ruled[2])
+    assert plain[2]["valscore"] == ruled[2]["valscore"] and float(ruled[2]["valscore"]) > 0.99
+    before, after = _predict(plain[0], plain[3], frame)[1], _predict(ruled[0], ruled[3], frame)[1]
+    assert len(after) == len(frame)
+    pd.testing.assert_frame_equal(before, after)
+
+
+def test_a_feature_that_is_not_encoded_still_follows_the_zero_setting():
+    frame = _sites()
+    ruled = _run(frame, ["a", "b", "site"], ["y"], zeroHandle="mean", dropZero="all")[2]
+    assert float(ruled["valscore"]) < 0.9
