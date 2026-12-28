@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.15-slim
 
 # DIGITERRA_PROFILE=server turns on identity, CSRF, and rate limits. With no
 # DIGITERRA_TRUSTED_PROXIES or DIGITERRA_SHARED_SECRET set, every request except
