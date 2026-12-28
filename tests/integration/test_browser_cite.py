@@ -27,6 +27,21 @@ def test_the_dialog_shows_and_copies_the_citation(server, page, path):  # noqa: 
     assert not dialog.is_visible()
 
 
+@pytest.mark.parametrize("path", ["/", "/guided"])
+def test_only_the_first_page_shows_the_citation_and_the_others_have_the_button(server, page, path):  # noqa: F811
+    page.goto(server + path)
+    if path == "/":
+        assert page.is_visible(".welcome-cite .cite-text")
+        page.click("#startModelingButton")
+    views = page.locator(".tab-button, #documentationButton")
+    assert path == "/guided" or views.count() >= 6
+    for number in range(views.count() if path == "/" else 0):
+        views.nth(number).evaluate("e => e.click()")
+        assert page.is_visible("#citeButton")
+        assert page.locator(".cite-text >> visible=true").count() == 0, views.nth(number).inner_text()
+    assert page.is_visible("#citeButton") and page.locator(".cite-text >> visible=true").count() == 0
+
+
 def test_the_copy_button_works_without_the_clipboard_of_the_browser(server, page):  # noqa: F811
     page.goto(server + "/")
     page.evaluate("() => navigator.clipboard.writeText('before')")

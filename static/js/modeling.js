@@ -1904,14 +1904,12 @@ processForm.addEventListener('submit', async (e) => {
             const convergenceIter = document.getElementById('AffinityPropagationConvergenceIter');
             const copy = document.getElementById('AffinityPropagationCopy');
             const preference = document.getElementById('AffinityPropagationPreference');
-            const affinity = document.getElementById('AffinityPropagationAffinity');
             const verbose = document.getElementById('AffinityPropagationVerbose');
             if (damping) hyperparameters['damping'] = parseFloat(damping.value);
             if (maxIter) hyperparameters['max_iter'] = parseInt(maxIter.value);
             if (convergenceIter) hyperparameters['convergence_iter'] = parseInt(convergenceIter.value);
             if (copy) hyperparameters['copy'] = copy.value === 'true';
             if (preference && preference.value) hyperparameters['preference'] = parseFloat(preference.value);
-            if (affinity) hyperparameters['affinity'] = affinity.value;
             if (verbose) hyperparameters['verbose'] = verbose.value === 'true';
         }
     }
