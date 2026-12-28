@@ -292,7 +292,12 @@ def compare_candidates(
     }
     if out_dir is not None:
         try:
-            record["png"] = str(plot_comparison(scores, summary, task, seeds, folds, Path(out_dir) / COMPARISON_PNG))
+            from python_scripts.plotting.plot_style import graphic
+
+            figure = Path(out_dir) / COMPARISON_PNG
+            with graphic("Candidate model comparison", figure):
+                plot_comparison(scores, summary, task, seeds, folds, figure)
+            record["png"] = str(figure)
             rows = [{"model": n, "fold": i + 1, SCORING[task]: v} for n, vs in scores.items() for i, v in enumerate(vs)]
             from python_scripts.helpers import text_cells_as_text
 

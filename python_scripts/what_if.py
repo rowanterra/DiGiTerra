@@ -207,6 +207,7 @@ def _level_text(value) -> str:
 
 def _encoded_field(name: str, levels: list, column) -> dict:
     """The field of a column that the run encoded as categories: the categories of the training rows."""
+    booleans = any(isinstance(v, (bool, np.bool_)) for v in levels)
     numeric = all(isinstance(v, (int, float, np.integer, np.floating)) and not isinstance(v, bool) for v in levels)
     texts = [_level_text(v) for v in levels]
     start = texts[0] if texts else ""
@@ -222,6 +223,7 @@ def _encoded_field(name: str, levels: list, column) -> dict:
         "level_count": len(texts),
         "start": start,
         "numeric_levels": numeric,
+        "boolean_levels": booleans,
         "encoded": True,
     }
 
@@ -427,6 +429,9 @@ def _typed_row(fields: list[dict], values: dict) -> dict:
             # A column of number codes that the run encoded as categories gets its number.
             number = _finite(text) if field["kind"] == "unknown" or field.get("numeric_levels") else None
             row[name] = number if number is not None else text
+            # The encoder of a True/False column compares with True and False, not with their names.
+            if field.get("boolean_levels") and text in ("True", "False"):
+                row[name] = text == "True"
     return row
 
 

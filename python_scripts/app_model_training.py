@@ -30,6 +30,7 @@ from python_scripts.model_registry import CLUSTER_MODELS, MODEL_REGISTRY, check_
 from python_scripts.models.addon_boosting import set_stop_check
 from python_scripts.nn.trainers import small_table_message, tabicl_message
 from python_scripts.plotting.graphics_pdf import begin_run_pdf, end_run_pdf
+from python_scripts.plotting.plot_style import begin_graphics_of_run, graphic, graphics_not_drawn
 from python_scripts.preprocessing.applicability import get_applicability, set_applicability
 from python_scripts.preprocessing.detection_limits import describe as describe_detection_limits
 from python_scripts.preprocessing.feature_selection import set_selection_targets
@@ -1025,6 +1026,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             )
             if problem_type == "regression":
                 base["y_scaler_type"] = y_scaler_kind
+            begin_graphics_of_run()
             begin_run_pdf(
                 [
                     ("Data file", (trained_on or {}).get("filename")),
@@ -1698,7 +1700,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     if curve["points"]:
                         from python_scripts.preprocessing.model_comparison import label as _model_label
 
-                        plot_curve(curve, _config.VIS_DIR / CURVE_FILE, _model_label(modelName))
+                        with graphic("Learning curve", _config.VIS_DIR / CURVE_FILE):
+                            plot_curve(curve, _config.VIS_DIR / CURVE_FILE, _model_label(modelName))
                         curve["file"] = CURVE_FILE
                     result["learning_curve"] = curve
                 except Exception as curve_err:
@@ -1864,20 +1867,34 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         left_out_note = None
         if problem_type != "cluster":
             encoded = set(transformer_names or []) if useTransformer == "Yes" else set()
+            # The pipelines read number columns, and True/False is not a number type.
             text_features = [
                 str(c)
                 for c in indicator_names
-                if c in df.columns and not pd.api.types.is_numeric_dtype(df[c]) and c not in encoded
+                if c in df.columns
+                and c not in encoded
+                and (pd.api.types.is_bool_dtype(df[c]) or not pd.api.types.is_numeric_dtype(df[c]))
             ]
             if text_features:
                 left_out_note = Finding(
                     "text_feature_left_out",
                     "warn",
-                    "These selected feature columns contain text, so the model does not read them. A cell such "
-                    "as a detection limit in a spelling that DiGiTerra does not recognize makes a column text. "
+                    "These selected feature columns contain text or the values True and False, so the model does not "
+                    "read them. A cell such as a detection limit in a spelling that DiGiTerra does not recognize "
+                    "makes a column text. "
                     "Correct the cells, or encode the column as categories.",
                     columns=text_features[:20],
                 )
+        graphics_note = None
+        if graphics_not_drawn():
+            graphics_note = Finding(
+                "graphics_not_drawn",
+                "warn",
+                "These graphics could not be drawn from the values of this run: "
+                + "; ".join(graphics_not_drawn())
+                + ". The model and its scores are not affected. Predictions that are far too large, from a "
+                "model that did not converge, are a common cause.",
+            )
         network_note = None
         _network_rows = shapes.get("X_train", (0,))[0] if isinstance(shapes, dict) and "X_train" in shapes else None
         _network_text = small_table_message(modelName, _network_rows)
@@ -1905,6 +1922,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             category_note,
             scaler_note,
             left_out_note,
+            graphics_note,
             rows_removed_note,
             past_rows_note,
             past_split_note,

@@ -8,7 +8,7 @@ import pandas as pd
 import seaborn as sns
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
-from python_scripts.plotting.plot_style import drawing
+from python_scripts.plotting.plot_style import drawing, graphic
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +65,7 @@ def evaluate_by_quantile(model_name, y_true, y_pred, metadata, target_col, sigfi
     logger.info(f"\n{results_df.round(sigfig)}")
 
     # Bar plot of R² by quantile
-    with drawing():
+    with graphic("Scores by group"), drawing():
         plt.figure(figsize=(10, 6))
         sns.barplot(data=results_df, x="quantile", y="R²", hue="quantile", palette="viridis", legend=False)
         plt.title(f"{model_name} | R² Score by Quantile")

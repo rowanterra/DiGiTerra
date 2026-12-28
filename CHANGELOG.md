@@ -60,6 +60,9 @@ Tests
 
 ### Fixed
 
+- What If predicts a row of a model with an encoded True/False feature. Before, it refused each row with "The row has text where the model expects numbers". The prediction of a file was not affected.
+- A selected True/False feature that is not encoded gets the note of the text columns, which the model does not read. In versions 0.2.2 and 0.3.0 the model left the feature out and no note stated it.
+- A graphic that cannot be drawn no longer ends the run, for example a histogram of a model that did not converge. The run keeps the model, the scores and the other graphics, a note names the graphic, and a picture in its place states that it was not drawn. Before, such a run was lost.
 - A prediction file with measured classes is scored on the class names of the model. Classes such as 001 and 010 keep their zeros. Before, they were read as numbers, and a blank cell in the class column of one of the two files made class 1 differ from class 1.0, so the accuracy of the file read 0. The predictions do not change.
 - A run keeps its trained model and its test scores when cross-validation fails in every fold. The results state that cross-validation gave no scores, and why. In versions 0.2.2 and 0.3.0 the whole run ended with an error.
 - An Excel column of True, False and blank cells is read as True and False, as in a CSV file. Before, it became 1.0 and 0.0.

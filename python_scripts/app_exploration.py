@@ -19,7 +19,7 @@ from werkzeug.utils import secure_filename
 from core.table_change import refusal_of_columns
 from python_scripts.config import file_is_held
 from python_scripts.helpers import excel_table, preprocess_data, text_cells_as_text
-from python_scripts.plotting.plot_style import drawing
+from python_scripts.plotting.plot_style import drawing, graphic
 
 DESCRIPTIVE_DECIMALS = 6
 
@@ -293,7 +293,7 @@ def handle_corr(
             x_col, y_col = numeric_columns[0], numeric_columns[1]
             pairplot_name = _pairplot_file(x_col, y_col)
             pairplot_path = user_vis_dir / pairplot_name
-            with drawing():
+            with graphic("Pairplot", pairplot_path), drawing():
                 grid = sns.pairplot(df_corr[[x_col, y_col]], diag_kind="hist", height=2.0)
                 grid.savefig(pairplot_path, dpi=IMAGE_DPI)
                 pdf_pages.savefig(grid.figure)
@@ -394,7 +394,7 @@ def handle_pairplot(
     # The same column in X and Y is one variable: a histogram. Selecting it twice
     # built a frame with a duplicated column name, which seaborn rejects.
     columns = [x_col] if x_col == y_col else [x_col, y_col]
-    with drawing():
+    with graphic("Pairplot", pairplot_path), drawing():
         grid = sns.pairplot(df_numeric[columns], diag_kind="hist", height=2.0)
         grid.savefig(pairplot_path, dpi=150)
         plt.close(grid.figure)

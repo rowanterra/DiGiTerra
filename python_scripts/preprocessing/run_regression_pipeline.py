@@ -18,6 +18,7 @@ from python_scripts.plotting.graphics_pdf import open_run_pdf
 from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.plotting.plot_shap_summary_graphic import plot_shap_summary
+from python_scripts.plotting.plot_style import leave_graphic_out
 from python_scripts.plotting.visualize_predictions import visualize_predictions
 from python_scripts.preprocessing.applicability import record_applicability, set_applicability
 from python_scripts.preprocessing.baseline import regression_baseline
@@ -54,6 +55,8 @@ logger = logging.getLogger(__name__)
 # A run with feature selection or outlier handling also draws the target plots and the SHAP
 # summary of the model without them. This is their share of the visualization stage.
 BASELINE_GRAPHICS_SHARE = 0.4
+# Added to the name of a graphic of the comparison model in the list of graphics that were not drawn.
+COMPARISON_NAME = " (model without feature selection and outlier removal)"
 
 
 def refuse_one_feature_for_pursuit(model, n_features: int, n_targets: int) -> None:
@@ -378,6 +381,7 @@ def run_regression(
             file_suffix="",
             label_suffix=comparison_label,
             on_target=baseline_progress.within,
+            name_suffix=COMPARISON_NAME,
         )
 
         # Generate baseline SHAP if single target
@@ -420,7 +424,7 @@ def run_regression(
                     on_row=lambda done, rows: baseline_progress.within(done, rows, "row"),
                 )
             except Exception as error:
-                logger.warning(f"Baseline SHAP summary failed: {error}", exc_info=True)
+                leave_graphic_out(f"SHAP summary{COMPARISON_NAME}", error, VIS_DIR / "shap_summary.png")
 
         baseline_pdf_pages.close()
 
@@ -1011,9 +1015,7 @@ def run_regression(
                 on_row=lambda done, rows: progress.within(done, rows, "row"),
             )
         except Exception as error:
-            logger.error(f"SHAP summary failed: {error}", exc_info=True)
-            if shap_path.exists():
-                shap_path.unlink()
+            leave_graphic_out("SHAP summary", error, shap_path)
     else:
         if shap_path.exists():
             shap_path.unlink()
