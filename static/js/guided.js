@@ -541,6 +541,7 @@
       out.push('</tbody></table></details>');
     }
     out.push('<p><a href="' + API + '/export-bundle' + runQuery() + '">Download the run record and model (bundle)</a>' + (res.model_card_url ? ' &middot; <a href="' + API + esc(res.model_card_url) + runQuery() + '" target="_blank" rel="noopener">Model card</a>' : '') + '</p>');
+    out.push('<p><a href="' + API + '/download/results.zip' + runQuery() + '">Download results so far (ZIP)</a>. Includes the most recent settings and results, not everything explored.</p>');
     $('result').innerHTML = out.join('');
     $('result').querySelectorAll('th[data-metric]').forEach((th) => attachHelp(th, METRIC_HELP[th.dataset.metric], th.textContent.trim()));
     $('resultRaw').textContent = JSON.stringify(res, null, 1);
@@ -555,15 +556,15 @@
     const url = new URL(href, location.origin);
     let name = decodeURIComponent(url.pathname.replace(/^.*\//, ''));
     let as = url.searchParams.get('download_name') || name;
-    if (name === 'export-bundle') {
-      // The server writes the bundle into the session folder when the link is opened.
+    if (name === 'export-bundle' || name === 'results.zip') {
+      // The server writes the file into the session folder when the link is opened.
       const r = await fetch(href);
       if (!r.ok) {
         const body = await r.json().catch(() => ({}));
         return { saved: false, message: body.error || 'The file could not be written.' };
       }
       const sent = /filename="?([^";]+)/.exec(r.headers.get('Content-Disposition') || '');
-      name = 'model_bundle.zip';
+      if (name === 'export-bundle') name = 'model_bundle.zip';
       as = sent ? sent[1] : name;
     }
     return window.pywebview.api.save_file(name, as, { run: url.searchParams.get('run') || '' });

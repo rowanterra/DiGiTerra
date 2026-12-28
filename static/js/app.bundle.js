@@ -965,7 +965,11 @@ function showSaveNotice(text, isError) {
 
 /* Links whose file the server makes when the link is opened, and the name of the file in
    the session folder. */
-const MADE_FILES = { '/export-bundle': 'model_bundle.zip', '/model-template.csv': 'model_template.csv' };
+const MADE_FILES = {
+    '/export-bundle': 'model_bundle.zip',
+    '/model-template.csv': 'model_template.csv',
+    '/download/results.zip': 'results.zip',
+};
 
 /** Let the server make a file, then save it with the Save dialog of the desktop app.
     The desktop window does not tell the page when a download has ended, and Windows opens
@@ -10094,6 +10098,10 @@ function narrativeBuildShell() {
     rail.setAttribute('aria-label', 'Navigation and data');
     rail.innerHTML = `
         <nav class="narrative-nav" id="narrativeNav" aria-label="Main navigation"></nav>
+        <section class="rail-results hidden" id="railResults">
+            <button type="button" class="export-button" id="railResultsButton">Download Results So Far (ZIP)</button>
+            <p>Includes the most recent settings and results, not everything explored.</p>
+        </section>
         <section class="narrative-panel" id="narrativeDataPanel">
             <h2 class="narrative-rail-title">Selections</h2>
             <div class="narrative-panel-head">
@@ -10113,6 +10121,7 @@ function narrativeBuildShell() {
         if (typeof openResetPopup === 'function') openResetPopup();
     });
     prefillBugReport(rail.querySelector('#railReportBug'));
+    rail.querySelector('#railResultsButton').addEventListener('click', downloadResultsSoFar);
 
     const views = document.createElement('div');
     views.id = 'narrativeViews';
@@ -10141,6 +10150,18 @@ function narrativeBuildShell() {
     page.appendChild(views);
     main.appendChild(page);
     return true;
+}
+
+/** The zip with the report and the files of every step. The link names the run that the page
+    shows, so the server refuses the zip after another tab trained a model. */
+function downloadResultsSoFar() {
+    const run = runsOfPage.results || runsOfPage.model;
+    const link = document.createElement('a');
+    link.href = withApiRoot('/download/results.zip') + (run ? `?run=${encodeURIComponent(run)}` : '');
+    link.hidden = true;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
 }
 
 /**
@@ -10264,6 +10285,7 @@ function narrativeGateNav() {
     const nav = document.getElementById('narrativeNav');
     if (!nav) return;
     const ready = narrativeHasData();
+    document.getElementById('railResults')?.classList.toggle('hidden', !ready && !narrativeLoadedModel());
     nav.querySelectorAll('.tab-button[data-tab]').forEach((btn) => {
         const tab = btn.dataset.tab;
         // A model opened from a file needs no table, so Inference stays open for it.

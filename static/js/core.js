@@ -818,7 +818,11 @@ function showSaveNotice(text, isError) {
 
 /* Links whose file the server makes when the link is opened, and the name of the file in
    the session folder. */
-const MADE_FILES = { '/export-bundle': 'model_bundle.zip', '/model-template.csv': 'model_template.csv' };
+const MADE_FILES = {
+    '/export-bundle': 'model_bundle.zip',
+    '/model-template.csv': 'model_template.csv',
+    '/download/results.zip': 'results.zip',
+};
 
 /** Let the server make a file, then save it with the Save dialog of the desktop app.
     The desktop window does not tell the page when a download has ended, and Windows opens

@@ -6662,6 +6662,25 @@ body.dark-mode #computerCheckLine.check-pass { background: none; }
 .detection-limit-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .detection-limit-line select { width: auto; max-width: 240px; }
 
+/* The zip of the results so far, under the list of pages, where a low window shows it too.
+   A rail that is higher than the window scrolls. */
+.rail-results {
+    flex: none;
+    padding-top: 12px;
+    border-top: 1px solid var(--app-hairline);
+}
+@media (min-width: 901px) {
+    .narrative-page:not(.is-single) > .narrative-rail { overflow-y: auto; }
+}
+.rail-results.hidden { display: none; }
+.rail-results .export-button { width: 100%; }
+.rail-results p {
+    margin: 6px 0 0;
+    color: var(--app-rail-ink);
+    font-size: 0.8rem;
+    line-height: 1.35;
+}
+
 /* Rail foot: restart and bug report, quiet text buttons under the selections. */
 .narrative-rail-foot {
     display: flex;

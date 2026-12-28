@@ -6,6 +6,7 @@ from core.helpers import allowed_file, ensure_user_vis_dir, normalize_predict_pr
 from core.model_change import file_marks, run_of_session, shows_model_of_the_page
 from core.state import get_session_storage
 from python_scripts.app_prediction import run_predict
+from python_scripts.reporting.report import keep_prediction
 
 bp = Blueprint("prediction", __name__)
 
@@ -29,4 +30,5 @@ def predict():
         result["run_id"] = run
         graphics = ("inference_visualization", "spread_visualization", "map_visualization")
         result["file_marks"] = file_marks(ensure_user_vis_dir(), [result.get(key) for key in graphics])
+        keep_prediction(store, run, result)
     return jsonify(result), status

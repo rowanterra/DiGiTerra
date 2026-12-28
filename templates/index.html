@@ -377,6 +377,7 @@
                 </div>
                 <div class="doc-concept-item">
                     <strong>Code for this run</strong>
+                    <p><strong>Download Results So Far (ZIP)</strong> in the left sidebar saves the workbooks, tables, plots and code of the most recent settings and results, but not everything that was explored. The zip has a report in one PDF (<code>report.pdf</code>) with a section for each page of the app, and the LaTeX source of the report (<code>report.tex</code>). The uploaded file is not in the zip, but the predictions file has the rows of the file that was predicted. The button works when no run is in progress.</p>
                     <p>A region at the end of the results has Python code for the run, written with pandas and scikit-learn. <strong>Copy code</strong> copies the code, and <strong>Download Code (.py)</strong> saves the code as <code>run_code.py</code> with the date and time in the name. The code reads the model development file, removes rows with a blank, splits, scales, fits, and scores. The code leaves out the data warnings, plots, SHAP values, prediction intervals, score ranges, scores by group column, learning curve, and model file. For a run with a setting that the code does not cover, the region lists the setting.</p>
                 </div>
             </div>

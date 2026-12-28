@@ -24,6 +24,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 All pages
 
+- Download Results So Far (ZIP) in the left sidebar saves the workbooks, tables, plots and code of the most recent settings and results, with a report in one PDF. The report has one section for each page of the app, in plain tables and plots, and a page that was not used says "Not applicable for this evaluation in DiGiTerra" with the UTC time. The zip has the LaTeX source of the report too. The uploaded file is not in the zip, and the predictions file has the rows of the file that was predicted. The guided page has the same link. Route: `GET /download/results.zip`.
 - Cite, next to Documentation and on the guided page, shows how to cite DiGiTerra with the version in use and the Zenodo DOI for all versions, and has a button that copies the citation. The welcome screen shows the citation above the disclaimer.
 
 Data Exploration

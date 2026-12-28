@@ -39,6 +39,16 @@ def _run_record(store) -> dict | None:
     return manifest
 
 
+def code_of_the_run(store) -> str | None:
+    """The code of the run for the zip of the results, or None when the run has no code."""
+    record = _run_record(store)
+    try:
+        return build_run_code(store, {"data_checks": record.get("data_checks")})["code"] if record else None
+    except Exception as e:
+        logger.warning("Run code not written: %s", e, exc_info=True)
+        return None
+
+
 @bp.route("/run-code")
 @shows_model_of_the_page
 def run_code():

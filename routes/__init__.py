@@ -11,6 +11,7 @@ from .modeling import bp as modeling_bp
 from .past_values import bp as past_values_bp
 from .prediction import bp as prediction_bp
 from .preprocess import bp as preprocess_bp
+from .report import bp as report_bp
 from .run_code import bp as run_code_bp
 from .system import bp as system_bp
 from .upload import bp as upload_bp
@@ -35,6 +36,7 @@ def register_blueprints(app):
         assets_bp,
         guided_bp,
         system_bp,
+        report_bp,
         run_code_bp,
         join_bp,
         what_if_bp,

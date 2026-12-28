@@ -2038,6 +2038,15 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             store["run_table"] = None
             logger.warning("Table of the run not recorded (no code is shown): %s", marker_err)
 
+        # What the report of this run shows. The report of an earlier run ends here.
+        try:
+            from python_scripts.reporting.report import keep_run
+
+            keep_run(store, data, result, trained_on, scaler)
+        except Exception as report_err:
+            store["report_run"] = store["report_prediction"] = None
+            logger.warning("Settings and scores not kept for the report: %s", report_err)
+
         # The run record: what ran, on which bytes, with which versions, and what came out.
         try:
             store["seed"] = seed

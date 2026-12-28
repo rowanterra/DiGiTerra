@@ -19,6 +19,7 @@ from python_scripts.app_exploration import (
     handle_pairplot,
     handle_sample_map,
 )
+from python_scripts.reporting.report import keep_exploration
 
 bp = Blueprint("exploration", __name__)
 logger = logging.getLogger(__name__)
@@ -34,7 +35,7 @@ def _files_of(result: dict) -> list[str]:
     return [name for name in names if name]
 
 
-def _answer(handler, store, data, what):
+def _answer(handler, store, data, what, kind):
     """The answer of a handler, with a message in place of HTTP 500 when an output file is open.
 
     On Windows a spreadsheet program or a PDF reader keeps an open file locked, and the
@@ -45,6 +46,7 @@ def _answer(handler, store, data, what):
         result, status = handler(store, data, folder, with_prefix)
         if status == HTTP_OK:
             result["file_marks"] = file_marks(folder, _files_of(result))
+            keep_exploration(store, kind, data, result, result["file_marks"])
         return result, status
     except OSError as error:
         logger.exception("The files of the %s were not written", what)
@@ -87,7 +89,7 @@ def corr():
     """Generate correlation matrices for numeric columns."""
     store = get_session_storage()
     data = request.json or {}
-    result, status = _answer(handle_corr, store, data, "Evaluate button")
+    result, status = _answer(handle_corr, store, data, "Evaluate button", "evaluate")
     return jsonify(result), status
 
 
@@ -97,7 +99,7 @@ def pairplot():
     """Generate pairplot visualization for two numeric columns."""
     store = get_session_storage()
     data = request.json or {}
-    result, status = _answer(handle_pairplot, store, data, "pairplot")
+    result, status = _answer(handle_pairplot, store, data, "pairplot", "pairplot")
     return jsonify(result), status
 
 
@@ -107,5 +109,5 @@ def sample_map():
     """Draw the rows of the file as a PCA or t-SNE map."""
     store = get_session_storage()
     data = request.json or {}
-    result, status = _answer(handle_sample_map, store, data, "map")
+    result, status = _answer(handle_sample_map, store, data, "map", "map")
     return jsonify(result), status

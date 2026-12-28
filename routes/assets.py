@@ -18,6 +18,7 @@ from core.model_change import run_of_session, serves_a_file_of_the_page, shows_m
 from core.state import get_session_storage
 from core.table_change import replaces_table
 from python_scripts.helpers import _as_text_cell, excel_table
+from python_scripts.reporting.results_zip import predictions_workbook
 from python_scripts.reporting.workbook_style import style_workbook
 
 bp = Blueprint("assets", __name__)
@@ -88,16 +89,11 @@ def download_predictions_xlsx():
     if not csv_path.is_file() or _is_stale(vis_dir, csv_path.name):
         message = "File not found." if requested else "No predictions have been written for this session."
         return jsonify({"error": message}), HTTP_NOT_FOUND
-    buffer = io.BytesIO()
     try:
-        frame = pd.read_csv(csv_path)
-        with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-            excel_table(frame).to_excel(writer, sheet_name="Predictions", index=False)
-            style_workbook(writer.book)
+        buffer = io.BytesIO(predictions_workbook(csv_path))
     except Exception as e:
         logger.error("Error writing predictions workbook: %s", str(e))
         return jsonify({"error": "The predictions workbook could not be written."}), HTTP_INTERNAL_SERVER_ERROR
-    buffer.seek(0)
     return send_file(
         buffer,
         as_attachment=True,
