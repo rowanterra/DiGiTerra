@@ -69,6 +69,7 @@ Tests
 - `POST /sample-map`, `POST /correlationMatrices`, and `POST /join/apply` answer an unusual list of columns with a message in place of a server error.
 - Figures show column names and class names as they are written. Before, the text between two dollar signs was read as math, so a name such as `$\undefined$` ended the figure or the run with an error. A name such as `$K_d$`, which was drawn as math, now shows its dollar signs.
 - A column name with a control character no longer ends Evaluate with a server error. The Excel files show a mark in place of the character. A pair plot of a column with a name of several hundred characters is saved under a shorter file name.
+- The Performance XLSX and `run_history.csv` name the files that were joined to the table. Before, the two files named only the first file.
 - Model ZIP and the blank template of a model file use the Save dialog of the desktop application, as the other downloads do. On Windows, the two links opened a download panel in the window.
 - A save in the desktop application refuses a file that is set to read-only. On Windows, it also refuses a name that Windows reserves for a device, such as CON or AUX, and a name with a colon.
 - An open hover explanation that lies over a button or a field no longer takes the click. The click closes the explanation and reaches the control under it.

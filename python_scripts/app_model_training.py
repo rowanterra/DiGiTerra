@@ -914,6 +914,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             def _setting_rows():
                 """Rows for the Preprocessing sheet of the workbook: settings its writers do not receive."""
                 rows = []
+                join_note = describe_joins((trained_on or {}).get("joins"))
+                if join_note:
+                    rows.append(("Joined files", join_note))
                 if problem_type == "regression":
                     rows.append(("Target transform", "log10" if target_transform == "log" else "none"))
                 if problem_type != "cluster":
@@ -1875,6 +1878,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     request=data,
                     result=result,
                     filename=trained_on.get("filename"),
+                    joins=trained_on.get("joins"),
                     features=list(indicator_names),
                     targets=[] if problem_type == "cluster" else list(predictor_names),
                     seed=seed,

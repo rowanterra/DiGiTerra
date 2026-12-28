@@ -725,7 +725,7 @@ def fit_xlsx_column_widths(file_path, preprocessing_rows=None) -> None:
                 elif label == "Stratify Variable" and value is None:
                     sheet.cell(row, 2).value = "None"
             for label, value in preprocessing_rows or []:
-                sheet.append([label, value])
+                sheet.append([label, _NOT_IN_EXCEL.sub("\ufffd", value) if isinstance(value, str) else value])
         for sheet in workbook.worksheets:
             widths: dict[int, int] = {}
             for row in sheet.iter_rows():

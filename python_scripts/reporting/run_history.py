@@ -70,6 +70,7 @@ def build_entry(
     train_rows: int | None,
     test_rows: int | None,
     digits: int = 3,
+    joins: list | None = None,
 ) -> dict:
     """One entry of the list, with text values that the page and the CSV file show as written."""
     scores = [
@@ -91,6 +92,7 @@ def build_entry(
         "run": int(number),
         "time": _dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" "),
         "file": _text(filename),
+        "joined_files": [_text((join.get("second_file") or {}).get("filename")) for join in joins or []],
         "task": problem_type,
         "model": model_label(model_name),
         "model_name": str(model_name),
@@ -149,6 +151,7 @@ def history_frame(history) -> pd.DataFrame:
             "Run": entry.get("run"),
             "Time": entry.get("time"),
             "File": entry.get("file"),
+            "Joined files": ", ".join(entry.get("joined_files") or []),
             "Task": entry.get("task"),
             "Model": entry.get("model"),
             "Mode": entry.get("mode"),

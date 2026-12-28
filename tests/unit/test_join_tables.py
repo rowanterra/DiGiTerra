@@ -4,6 +4,7 @@ import io
 import json
 import time
 import uuid
+import zipfile
 
 import numpy as np
 import pandas as pd
@@ -725,3 +726,34 @@ def test_joins_sent_at_once_in_one_session_all_add_their_columns():
     assert store["data_fingerprint"]["columns"] == count + 2
     for n in range(count):
         assert store["data"][f"w{n}"].tolist() == (np.arange(200.0) + n).tolist()
+
+
+@pytest.mark.parametrize("model, target", [("Linear", [4]), ("Logistic_classifier", [3]), ("kmeans", [])])
+def test_every_saved_record_of_a_run_names_the_joined_file(client, model, target):
+    rng = np.random.default_rng(3)
+    first = pd.DataFrame({"site": np.arange(60), "x": rng.normal(size=60)})
+    second = pd.DataFrame({"site": np.arange(60), "w": rng.normal(size=60), "kind": ["a", "b"] * 30})
+    second["y"] = first["x"] + rng.normal(size=60) * 0.3
+    _upload(client, first, name="first.csv")
+    joined = _post(client, "/join/apply", second, firstColumns=["site"], secondColumns=["site"])
+    assert joined.get_json()["columns"] == ["site", "x", "w", "kind", "y"]
+    r = client.post("/preprocess", json={"indicators": [1, 2], "predictors": target, "stratify": 0})
+    assert r.status_code == 200, r.get_json()
+    r = client.post("/process", json=_request([1, 2], target, model))
+    assert r.status_code in (200, 202), r.get_json()
+    result = None
+    for _ in range(480):
+        result = get_result(r.get_json()["session_id"])
+        if result is not None:
+            break
+        time.sleep(0.25)
+    assert result and "error" not in result, result
+    workbook = client.get("/download/model_performance.xlsx").data
+    sheet = pd.read_excel(io.BytesIO(workbook), sheet_name="Preprocessing", header=None)
+    rows = dict(zip(sheet[0], sheet[1], strict=True))
+    assert rows["Joined files"] == result["join_note"] and "sites.csv" in rows["Joined files"]
+    history = pd.read_csv(io.BytesIO(client.get("/download/run_history.csv").data))
+    assert list(history["Joined files"]) == ["sites.csv"]
+    assert "sites.csv" in client.get(result["model_card_url"]).get_data(as_text=True)
+    with zipfile.ZipFile(io.BytesIO(client.get("/export-bundle").data)) as z:
+        assert "sites.csv" in z.read("manifest.json").decode() and "sites.csv" in z.read("model_card.html").decode()
