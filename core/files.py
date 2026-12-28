@@ -264,6 +264,61 @@ _LIBRARY_MESSAGES = (
         "specified nu is infeasible",
         "The value of Nu is too large for the smallest class. Enter a smaller Nu, then train again.",
     ),
+    (
+        "covariance is ill defined",
+        "Quadratic Discriminant Analysis needs two or more training rows of each class, and a class of the "
+        "target has only one. Leave that class out of the file, or select another model.",
+    ),
+    (
+        "loss='poisson' requires non-negative y",
+        "The Poisson loss takes a target of 0 or more, and the scaled target has negative values. Select None"
+        " or MinMax as the scaler, or select another loss.",
+    ),
+    (
+        "not allowed for Poisson regression",
+        "The Poisson criterion takes a target of 0 or more, and the scaled target has negative values. Select"
+        " None or MinMax as the scaler, or select another criterion.",
+    ),
+    (
+        "solver can be used only when positive=True",
+        "The solver lbfgs of a ridge model works only with Positive set to True. Set Positive to True, or "
+        "select another solver.",
+    ),
+    (
+        "solver does not support multiclass classification",
+        "The solver liblinear works with two classes, and the target has more. Select another solver.",
+    ),
+    (
+        "supports only 'l2' or None penalties",
+        "The selected solver works only with the penalty l2 or none. Select the solver saga for the penalty "
+        "l1 or elasticnet, or liblinear for l1 with two classes.",
+    ),
+    (
+        "supports only dual=False",
+        "The selected solver works only with Dual set to False. Set Dual to False, or select the solver "
+        "liblinear with the penalty l2.",
+    ),
+    (
+        "l1_ratio must be specified when penalty is elasticnet",
+        "The penalty elasticnet needs a value of L1 Ratio from 0 to 1. Enter a value, then train again.",
+    ),
+    (
+        "Unsupported set of arguments",
+        "The selected Penalty, Loss and Dual do not work together. Set Dual to Auto or True, or select the "
+        "penalty l2, then train again.",
+    ),
+    (
+        "Out of bag estimation only available if bootstrap=True",
+        "The out-of-bag score needs resampled rows. Set Bootstrap to True, or set the out-of-bag score to False.",
+    ),
+    (
+        "is only suitable for a binary classification problem",
+        "The exponential loss works with two classes, and the target has more. Select Log Loss.",
+    ),
+    (
+        "Ward can only work with euclidean distances",
+        "The linkage ward works only with the metric euclidean. Select another linkage, or the metric euclidean.",
+    ),
 )
 
 

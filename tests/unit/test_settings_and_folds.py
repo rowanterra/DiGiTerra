@@ -82,3 +82,34 @@ def test_a_search_with_more_folds_than_rows_of_a_class_states_the_number():
     settings = dict(hyperparameterSearch="randomized", searchCVFolds=5, searchNIter=3, testSize=0.5)
     result = _run(frame, ["a", "b"], ["kind"], "RF_classifier", **settings)[2]
     assert "The hyperparameter search uses 5 folds. The largest class has" in result["error"], result["error"]
+
+
+def test_a_blank_hidden_layer_before_a_filled_one_stops_the_run():
+    """The third size became the second layer, with no note, before 0.4.0."""
+    from python_scripts.model_registry import get_model_kwargs
+
+    sizes = {"hidden_layer_sizes1": "50", "hidden_layer_sizes2": "", "hidden_layer_sizes3": "10"}
+    for name in ("MLP", "MLP_classifier"):
+        with pytest.raises(ValueError, match="A hidden layer is blank"):
+            get_model_kwargs(name, sizes, False, 1)
+        assert get_model_kwargs(name, {"hidden_layer_sizes1": "50"}, False, 1)["hidden_layer_sizes"] == (50,)
+
+
+@pytest.mark.parametrize("text, value", [("2", 2), ("0.5", 0.5), ("sqrt", "sqrt"), ("", None)])
+def test_max_features_of_gradient_boosting_takes_a_number(text, value):
+    from python_scripts.model_registry import get_model_kwargs
+
+    settings = get_model_kwargs("gradient_boosting", {"GBMaxFeatrues": text}, True, 1)
+    assert settings.get("max_features") == value and type(settings.get("max_features")) is type(value)
+
+
+def test_a_class_of_one_row_in_quadratic_discriminant_analysis_has_a_plain_message():
+    import numpy as np
+    from sklearn.discriminant_analysis import QuadraticDiscriminantAnalysis
+
+    from core.files import error_text
+
+    rows = np.random.default_rng(0).normal(size=(11, 2))
+    with pytest.raises(Exception) as error:
+        QuadraticDiscriminantAnalysis().fit(rows, [0] * 5 + [1] * 5 + [2])
+    assert "only one" in error_text(error.value) and "another model" in error_text(error.value)

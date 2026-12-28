@@ -6445,7 +6445,6 @@ processForm.addEventListener('submit', async (e) => {
             nonreq=true
             let metric = getModeScopedElement('Aggmetric').value
             let memory = getModeScopedElement('Aggmemory').value
-            let connectivity = getModeScopedElement('Aggconnectivity').value
             let compute_full_tree = getModeScopedElement('aggcompute_full_tree').value
             let linkage = getModeScopedElement('Agglinkage').value
             let distance_threshold = getModeScopedElement('Aggdistance_threshold').value
@@ -6453,7 +6452,6 @@ processForm.addEventListener('submit', async (e) => {
 
             hyperparameters['metric']=metric
             hyperparameters['memory']=memory
-            hyperparameters['connectivity']=connectivity
             hyperparameters['compute_full_tree']=compute_full_tree
             hyperparameters['linkage']=linkage
             hyperparameters['distance_threshold']=parseFloat(distance_threshold)
@@ -7166,7 +7164,6 @@ processForm.addEventListener('submit', async (e) => {
             : null;
         if (nonreqSlider && nonreqSlider.checked) {
             nonreq = true;
-            const loss = document.getElementById('HistGradientBoostingClassifierLoss');
             const maxDepth = document.getElementById('HistGradientBoostingClassifierMaxDepth');
             const minSamplesLeaf = document.getElementById('HistGradientBoostingClassifierMinSamplesLeaf');
             const l2Regularization = document.getElementById('HistGradientBoostingClassifierL2Regularization');
@@ -7178,7 +7175,6 @@ processForm.addEventListener('submit', async (e) => {
             const nIterNoChange = document.getElementById('HistGradientBoostingClassifierNIterNoChange');
             const tol = document.getElementById('HistGradientBoostingClassifierTol');
             const verbose = document.getElementById('HistGradientBoostingClassifierVerbose');
-            if (loss) hyperparameters['loss'] = loss.value;
             if (maxDepth && maxDepth.value) hyperparameters['max_depth'] = parseInt(maxDepth.value);
             if (minSamplesLeaf) hyperparameters['min_samples_leaf'] = parseInt(minSamplesLeaf.value);
             if (l2Regularization) hyperparameters['l2_regularization'] = parseFloat(l2Regularization.value);
@@ -7546,7 +7542,6 @@ processForm.addEventListener('submit', async (e) => {
             const maxIter = document.getElementById('MinibatchKmeansMaxIter');
             const batchSize = document.getElementById('MinibatchKmeansBatchSize');
             const verbose = document.getElementById('MinibatchKmeansVerbose');
-            const computeLabels = document.getElementById('MinibatchKmeansComputeLabels');
             const tol = document.getElementById('MinibatchKmeansTol');
             const maxNoImprovement = document.getElementById('MinibatchKmeansMaxNoImprovement');
             const nInit = document.getElementById('MinibatchKmeansNInit');
@@ -7555,7 +7550,6 @@ processForm.addEventListener('submit', async (e) => {
             if (maxIter) hyperparameters['max_iter'] = parseInt(maxIter.value);
             if (batchSize) hyperparameters['batch_size'] = parseInt(batchSize.value);
             if (verbose) hyperparameters['verbose'] = parseInt(verbose.value);
-            if (computeLabels) hyperparameters['compute_labels'] = computeLabels.value === 'true';
             if (tol) hyperparameters['tol'] = parseFloat(tol.value);
             if (maxNoImprovement) hyperparameters['max_no_improvement'] = parseInt(maxNoImprovement.value);
             if (nInit) hyperparameters['n_init'] = nInit.value.trim() === 'auto' ? 'auto' : parseInt(nInit.value);

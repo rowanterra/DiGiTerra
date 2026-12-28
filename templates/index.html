@@ -1966,7 +1966,6 @@
                         <select name="KNearestWeights" id="KNearestWeights">
                             <option value="uniform">uniform</option>
                             <option value="distance">distance</option>
-                            <option value="callable">callable</option>
                         </select>
                         <label for="KNearestAlgorithm">Algorithm:</label>
                         <select name="KNearestAlgorithm" id="KNearestAlgorithm">
@@ -2459,9 +2458,6 @@
                         <div><br></div>
                         <label for="Aggmemory">Memory:</label>
                         <input type="text" id="Aggmemory" name="Aggmemory">
-                        <div><br></div>
-                        <label for="Aggconnectivity">Connectivity</label>
-                        <input type="text" id="Aggconnectivity" name="Aggconnectivity">
                     </div>
                 </div>
             </div>
@@ -2554,8 +2550,6 @@
                         <select name="Kmeansalgorithm" id="Kmeansalgorithm">
                             <option value="lloyd">lloyd</option>
                             <option value="elkan">elkan</option>
-                            <option value="auto">auto</option>
-                            <option value="full">full</option>
                         </select>
 
                         <label for="kmeansCopyX">Copy X:</label>
@@ -3279,7 +3273,6 @@
                                         <select name="advancedKNearestWeights" id="advancedKNearestWeights">
                                             <option value="uniform">uniform</option>
                                             <option value="distance">distance</option>
-                                            <option value="callable">callable</option>
                                         </select>
                                         <label for="advancedKNearestAlgorithm">Algorithm:</label>
                                         <select name="advancedKNearestAlgorithm" id="advancedKNearestAlgorithm">
@@ -3729,9 +3722,6 @@
                                         <div><br></div>
                                         <label for="advancedAggmemory">Memory:</label>
                                         <input type="text" id="advancedAggmemory" name="advancedAggmemory">
-                                        <div><br></div>
-                                        <label for="advancedAggconnectivity">Connectivity</label>
-                                        <input type="text" id="advancedAggconnectivity" name="advancedAggconnectivity">
                                     </div>
                                 </div>
                             </div>
@@ -3817,8 +3807,6 @@
                                         <select name="advancedKmeansalgorithm" id="advancedKmeansalgorithm">
                                             <option value="lloyd">lloyd</option>
                                             <option value="elkan">elkan</option>
-                                            <option value="auto">auto</option>
-                                            <option value="full">full</option>
                                         </select>
                                         <label for="advancedKmeansCopyX">Copy X:</label>
                                         <select name="advancedKmeansCopyX" id="advancedKmeansCopyX">
@@ -3937,7 +3925,6 @@
                                         <label for="DecisionTreeCriterion">Criterion:</label>
                                         <select name="DecisionTreeCriterion" id="DecisionTreeCriterion">
                                             <option value="squared_error">Squared Error</option>
-                                            <option value="friedman_mse">Friedman MSE</option>
                                             <option value="absolute_error">Absolute Error</option>
                                             <option value="poisson">Poisson</option>
                                         </select>
@@ -4098,7 +4085,6 @@
                                             <option value="squared_error">Squared Error</option>
                                             <option value="absolute_error">Absolute Error</option>
                                             <option value="poisson">Poisson</option>
-                                            <option value="quantile">Quantile</option>
                                         </select>
                                         <div><br></div>
                                         <label for="HistGBMaxDepth">Max Depth (int or None):</label>
@@ -4210,7 +4196,6 @@
                                             <option value="highs">Highs</option>
                                             <option value="highs-ipm">Highs IPM</option>
                                             <option value="highs-ds">Highs DS</option>
-                                            <option value="interior-point">Interior Point</option>
                                             <option value="revised simplex">Revised Simplex</option>
                                         </select>
                                     </div>
@@ -5052,12 +5037,6 @@
                                         </label>
                                     </div>
                                     <div id="advancedNonreqHistGradientBoostingClassifierParams" class="hidden">
-                                        <label for="HistGradientBoostingClassifierLoss">Loss Function:</label>
-                                        <select name="HistGradientBoostingClassifierLoss" id="HistGradientBoostingClassifierLoss">
-                                            <option value="log_loss">Log Loss</option>
-                                            <option value="auto">Auto</option>
-                                        </select>
-                                        <div><br></div>
                                         <label for="HistGradientBoostingClassifierMaxDepth">Max Depth (int or None):</label>
                                         <input type="number" step=1 id="HistGradientBoostingClassifierMaxDepth" name="HistGradientBoostingClassifierMaxDepth">
                                         <div><br></div>
@@ -5693,9 +5672,9 @@
                                         <label for="HDBSCANAlgorithm">Algorithm:</label>
                                         <select name="HDBSCANAlgorithm" id="HDBSCANAlgorithm">
                                             <option value="auto">Auto</option>
-                                            <option value="generic">Generic</option>
-                                            <option value="prims_mst">Prims MST</option>
-                                            <option value="boruvka_mst">Boruvka MST</option>
+                                            <option value="brute">Brute</option>
+                                            <option value="kd_tree">KD Tree</option>
+                                            <option value="ball_tree">Ball Tree</option>
                                         </select>
                                         <div><br></div>
                                         <label for="HDBSCANLeafSize">Leaf Size (int >=1):</label>
@@ -5794,12 +5773,6 @@
                                         <div><br></div>
                                         <label for="MinibatchKmeansVerbose">Verbose (int):</label>
                                         <input type="number" step=1 value=0 placeholder=0 id="MinibatchKmeansVerbose" name="MinibatchKmeansVerbose">
-                                        <div><br></div>
-                                        <label for="MinibatchKmeansComputeLabels">Compute Labels:</label>
-                                        <select name="MinibatchKmeansComputeLabels" id="MinibatchKmeansComputeLabels">
-                                            <option value="true">True</option>
-                                            <option value="false">False</option>
-                                        </select>
                                         <div><br></div>
                                         <label for="MinibatchKmeansTol">Tol (float >=0):</label>
                                         <input type="number" value=0.0 placeholder=0.0 min=0 step="any" id="MinibatchKmeansTol" name="MinibatchKmeansTol">

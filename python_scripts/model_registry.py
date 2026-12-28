@@ -8,6 +8,7 @@ import ast
 from collections.abc import Callable
 from typing import Any
 
+from python_scripts.estimator_params import coerce_value
 from python_scripts.models.addon_boosting import ADDON_MODELS, installed_addon_models
 from python_scripts.models.classify_models.train_adaboost_classifier import train_adaboost_classifier
 from python_scripts.models.classify_models.train_bagging_classifier import train_bagging_classifier
@@ -283,13 +284,21 @@ def _hidden_layer_sizes_tuple(h: dict[str, Any]) -> str:
     """Build the tuple literal for MLP hidden_layer_sizes from the three form fields.
 
     Empty fields are dropped; with no sizes at all the sklearn default (100,) is used,
-    so an empty form does not produce the unparsable literal "(,)".
+    so an empty form does not produce the unparsable literal "(,)". A blank field before a
+    filled one is refused, because the filled one would become an earlier layer.
     """
     sizes = []
+    blank = False
     for key in ("hidden_layer_sizes1", "hidden_layer_sizes2", "hidden_layer_sizes3"):
         v = h.get(key)
         if v is None or str(v).strip() == "":
+            blank = True
             continue
+        if blank:
+            raise ValueError(
+                "A hidden layer is blank and a later one has a value. Fill in the layers from the first one on, "
+                "then train again."
+            )
         sizes.append(str(int(float(v))))
     if not sizes:
         sizes = ["100"]
@@ -524,7 +533,7 @@ def _model_kwargs(
     if modelName == "gradient_boosting":
         if n:
             init = _o(h, "GBInit")
-            max_features = _o(h, "GBMaxFeatrues")
+            max_features = coerce_value(_o(h, "GBMaxFeatrues"))
             return {
                 "n_estimators": h.get("n_estimators"),
                 "learning_rate": h.get("learning_rate"),

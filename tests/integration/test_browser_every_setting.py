@@ -13,9 +13,13 @@ estimator for that request as the trainer does, without a fit.
 import inspect
 import warnings
 
+import numpy as np
 import pytest
 
+from core.files import error_text
+from python_scripts.app_model_training import MODEL_REGISTRY
 from python_scripts.estimator_params import planned_estimator
+from python_scripts.preprocessing.utilities import NON_NEGATIVE_MODELS
 
 from .test_browser_advanced import Session, base_url, browser  # noqa: F401
 
@@ -24,6 +28,8 @@ LISTS = {
     "Classifier": ("iris.csv", "A-D", "E", "ClassModels"),
     "Cluster": ("iris_clustering.csv", "A-D", "", "ClModels"),
 }
+
+CLUSTER_MODELS = {name for name, (_, kind) in MODEL_REGISTRY.items() if kind == "cluster"}
 
 # The Simple form has the settings of these models. The other models run with their defaults.
 SIMPLE_WITH_SETTINGS = {
@@ -211,6 +217,9 @@ def test_the_page_shows_the_settings_and_the_run_uses_them(form, mode):
             if not field["shown"]:
                 faults.append(f"{model}: {field['id']} is hidden")
             value = _another_value(field)
+            second_layer = field["id"][:-1] + "2" if field["id"].endswith("hidden_layer_sizes3") else None
+            if second_layer:
+                form.set(second_layer, "5")
             form.set(field["id"], value)
             try:
                 changed, _ = _params(form.run())
@@ -220,5 +229,52 @@ def test_the_page_shows_the_settings_and_the_run_uses_them(form, mode):
                 if all(_same(changed[name], base[name]) for name in base):
                     faults.append(f"{model}: {field['id']} = {value!r} does not reach the model")
             form.set(field["id"], field["value"])
+            if second_layer:
+                form.set(second_layer, "")
     assert not form.errors, form.errors
+    assert not faults, "\n".join(faults)
+
+
+def _small_data(task):
+    """Sixty scaled rows with four features, as a run gives them to the estimator."""
+    rng = np.random.default_rng(3)
+    X = rng.normal(size=(60, 4))
+    y = X[:, 0] - 2 * X[:, 1] + rng.normal(scale=0.3, size=60)
+    if task == "Classifier":
+        return X, np.digitize(y, np.quantile(y, [1 / 3, 2 / 3]))
+    return X, (y - y.mean()) / y.std()
+
+
+def _fit(payload, data):
+    X, y = data
+    if payload["models"] in NON_NEGATIVE_MODELS:
+        X = (X - X.min(axis=0)) / (X.max(axis=0) - X.min(axis=0))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model = planned_estimator(
+            payload["models"], payload["hyperparameters"], payload["nonreq"], payload["estimatorParams"]
+        )
+        model.fit(X) if payload["models"] in CLUSTER_MODELS else model.fit(X, y)
+
+
+@pytest.mark.parametrize("mode", ["simple", "advanced"])
+def test_each_choice_of_each_list_can_be_fitted(form, mode):
+    """A choice on the page can be fitted, or the page names the other setting that the choice needs."""
+    form.choose_mode(mode)
+    data = _small_data(form.task)
+    faults = []
+    for model in form.models(mode + LISTS[form.task][3]):
+        form.choose_model(mode + LISTS[form.task][3], model)
+        for switch in [f["id"] for f in form.page.evaluate(SHOWN) if f["kind"] == "checkbox"]:
+            form.set(switch, True)
+        for field in [f for f in form.page.evaluate(SHOWN) if f["kind"] == "select"]:
+            for option in field["options"]:
+                form.set(field["id"], option)
+                try:
+                    _fit(form.run(), data)
+                except Exception as error:
+                    # A choice that needs another setting too has a sentence that names that setting.
+                    if error_text(error) == str(error):
+                        faults.append(f"{model}: {field['id']} = {option!r}: {type(error).__name__} {str(error)[:160]}")
+            form.set(field["id"], field["value"])
     assert not faults, "\n".join(faults)
