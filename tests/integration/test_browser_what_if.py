@@ -11,7 +11,7 @@ from tests.integration.test_browser_shared_model import (
     TRAIN,
     _page,
     _start,
-    _wait_for_the_model,
+    _wait_for_the_run,
 )
 
 EDGE = "(e, value) => { e.value = String(value); e.dispatchEvent(new Event('input', { bubbles: true })); }"
@@ -26,7 +26,7 @@ def test_a_slider_changes_the_prediction_and_marks_a_value_outside_the_range(bro
         page.click("#tryRegressionExample")
         page.wait_for_function("() => typeof uploadedFileName === 'string' && uploadedFileName.length > 0")
         assert page.evaluate(TRAIN, REQUEST) == [200, 202]
-        _wait_for_the_model(page)
+        _wait_for_the_run(page)
         page.evaluate("() => document.querySelector('.tab-button[data-tab=\"historic\"]').click()")
         page.wait_for_selector("#whatIfPanel", state="visible")
         assert page.is_hidden("#whatIfBody")

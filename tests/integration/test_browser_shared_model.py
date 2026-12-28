@@ -48,18 +48,26 @@ REQUEST = dict(
     outputType="Numeric",
 )
 TRAIN = """async (d) => {
-    const post = async (url, body) => (await fetch(url, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).status;
-    return [await post('/preprocess', { ...d, stratify: 0 }), await post('/process', d)];
+    const post = (url, body) => fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const prepared = await post('/preprocess', { ...d, stratify: 0 });
+    const started = await post('/process', d);
+    window.startedRun = (await started.json()).session_id;
+    return [prepared.status, started.status];
 }"""
 
 
-def _wait_for_the_model(page):
-    for _ in range(120):
-        if page.evaluate("async () => (await fetch('/share-info')).status") == 200:
-            return
-        page.wait_for_timeout(1000)
-    raise AssertionError("the sender's run did not finish")
+def _wait_for_the_run(page):
+    """Read the progress of the run to its end.
+
+    The model of a run is in the session some seconds before the run ends, and until then the
+    app refuses another run. A wait for the model alone failed on a slow computer (2026-12-28).
+    """
+    last = page.evaluate("""async () => {
+        const stream = await (await fetch('/progress/' + window.startedRun)).text();
+        return JSON.parse(stream.trim().split('\\n\\n').pop().replace('data: ', ''));
+    }""")
+    assert last.get("type") == "result" and "error" not in last["data"], last
 
 
 def _start(support, other_bundles=True):
@@ -119,7 +127,7 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     page.click("#tryRegressionExample")
     page.wait_for_function("() => typeof uploadedFileName === 'string' && uploadedFileName.length > 0")
     assert page.evaluate(TRAIN, REQUEST) == [200, 202]
-    _wait_for_the_model(page)
+    _wait_for_the_run(page)
     # The results panel of this page was not drawn by the two requests above, so the
     # test adds the button that the results panel draws.
     page.evaluate(
@@ -262,7 +270,7 @@ def test_a_copy_without_the_switch_shows_the_summary_and_does_not_open_the_file(
     page.click("#tryRegressionExample")
     page.wait_for_function("() => typeof uploadedFileName === 'string' && uploadedFileName.length > 0")
     assert page.evaluate(TRAIN, REQUEST) == [200, 202]
-    _wait_for_the_model(page)
+    _wait_for_the_run(page)
     path = tmp_path / "shared.zip"
     path.write_bytes(page.request.get(sender_url + "/export-bundle?share=1").body())
 

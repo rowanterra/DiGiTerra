@@ -7,16 +7,19 @@ second model with no message (2026-12-28). A page now names the run that it show
 header or in the address of a file, and gets HTTP 409 when the session has another model.
 """
 
+import time
 from functools import wraps
 from html import escape
 from pathlib import Path
 
 from flask import jsonify, make_response, request
 
+from core import jobs
 from core.constants import HTTP_CONFLICT
 from core.helpers import ensure_user_vis_dir
-from core.state import get_session_storage
+from core.state import get_session_id, get_session_storage
 from python_scripts.config import read_run_id
+from python_scripts.preprocessing.progress_tracker import get_result, peek_tracker
 from python_scripts.what_if import model_token
 
 RUN_HEADER = "X-DiGiTerra-Run"
@@ -55,6 +58,21 @@ def page_has_an_earlier_model() -> bool:
     return any(name and name != sent for name in names)
 
 
+def let_a_run_finish_its_record(seconds: float = 10) -> None:
+    """Wait while a run of the session has written its model and not yet its run record.
+
+    What If read the new model with no record in this time, and showed columns without ranges
+    and a note that the table has changed (2026-12-28).
+    """
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        run = jobs.active_training(get_session_id())
+        tracker = peek_tracker(run) if run else None
+        if tracker is None or not tracker.committed or get_result(run) is not None:
+            return
+        time.sleep(0.02)
+
+
 def _changed(message: str):
     """The answer 409. A link that opens in a tab of its own shows the sentence, not JSON."""
     if "text/html" in request.accept_mimetypes.values():
@@ -71,6 +89,7 @@ def shows_model_of_the_page(view):
 
     @wraps(view)
     def guarded(*args, **kwargs):
+        let_a_run_finish_its_record()
         if page_has_an_earlier_model():
             return _changed(EARLIER_MODEL_MESSAGE)
         answer = make_response(view(*args, **kwargs))

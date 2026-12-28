@@ -1,11 +1,14 @@
 """A page that shows one model gets no prediction, file or graphic of a model trained in another tab."""
 
 import io
+import threading
+import time
 
 import pytest
 
 from core import model_change, state
 from core.flask_app import app  # noqa: F401
+from python_scripts import app_model_training as training
 from python_scripts import config
 from tests.unit.test_two_tabs import SELECTED, _file, _finish, _numbers, _process, two_tabs  # noqa: F401
 
@@ -223,3 +226,23 @@ def test_the_desktop_save_is_refused_for_an_earlier_model(tmp_path):
     marks = {"run": "new", "made": model_change.file_mark(folder / "graphics.pdf")}
     assert api.save_file("graphics.pdf", "x.pdf", marks)["saved"] is True
     assert target.read_bytes() == (folder / "graphics.pdf").read_bytes()
+
+
+def test_what_if_waits_for_the_record_of_a_run_that_has_written_its_model(two_tabs, monkeypatch):  # noqa: F811
+    """Without the record the columns had no ranges, and the page stated that the table has changed."""
+    build = training.build_manifest
+    model_is_written = threading.Event()
+
+    def slow(*args, **kwargs):
+        model_is_written.set()
+        time.sleep(1.5)
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(training, "build_manifest", slow)
+    client, _ = two_tabs
+    started = _process(client)
+    assert model_is_written.wait(120)
+    fields = client.get("/what-if").get_json()
+    assert [field["kind"] for field in fields["inputs"]] == ["number"] * 3
+    assert fields["start_from"] != "middle_table_changed"
+    assert "error" not in _finish(client, started)
