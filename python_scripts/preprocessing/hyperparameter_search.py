@@ -254,6 +254,13 @@ def apply_hyperparameter_search(
             else:
                 model_name = model.__class__.__name__
         param_grid = get_param_grid(model_name, problem_type)
+        if problem_type == "classification" and "liblinear" in param_grid.get("solver", []):
+            # liblinear fits two classes only. With more classes each of its settings failed,
+            # and the Bayesian search ended with an error.
+            targets = np.asarray(y_train_array)
+            targets = targets.reshape(len(targets), -1)
+            if any(len(np.unique(targets[:, i])) > 2 for i in range(targets.shape[1])):
+                param_grid["solver"] = [s for s in param_grid["solver"] if s != "liblinear"]
 
     # If model is wrapped in MultiOutputRegressor/MultiOutputClassifier,
     # prefix all parameter names with 'estimator__' (unless already prefixed)
