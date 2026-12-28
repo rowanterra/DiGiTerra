@@ -110,3 +110,7 @@ Amendment 2026-12-27 (the plan above is unchanged; this run is E15b)
   c021 now expects: the map columns equal the base case; the coordinates equal the base case
   with tolerance 0. The earlier expectation (6 columns, coordinates differ) holds for the
   records up to 693532d.
+
+Amendment of 2026-12-28, after the run on commit 15b55cd. A message puts the name of a column
+in quotation marks since 2026-12-27. The check of c062 looked for the bare name at the end of
+the sentence and now looks for the name in quotation marks. The coordinates are not affected.

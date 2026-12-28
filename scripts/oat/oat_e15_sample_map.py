@@ -392,7 +392,7 @@ def main():
             "c062: the column with one value leaves the coordinates equal, and a sentence names k",
             close("c000_base_a", "c062_constant")
             and table["c062_constant"]["constant_columns"] == ["k"]
-            and any("one value" in s and s.rstrip(".").endswith("k") for s in table["c062_constant"]["text"]),
+            and any("one value" in s and s.endswith("map: 'k'.") for s in table["c062_constant"]["text"]),
             str(table["c062_constant"]["text"][-1]),
         ),
         ("c070: a seed leaves the PCA map equal", same("c000_base_a", "c070_seed"), ""),
