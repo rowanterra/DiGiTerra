@@ -28,6 +28,7 @@ from python_scripts.config import VIS_DIR
 from python_scripts.preprocessing.split_fill import fold_fill_steps, unfilled_columns, with_target_zeros_replaced
 from python_scripts.preprocessing.uncertainty import interval_bounds
 from python_scripts.preprocessing.utilities import _get_scaler, class_target, make_preprocessor
+from python_scripts.reporting.workbook_style import MAX_WIDTH, MIN_WIDTH, SETTINGS_SHEETS, style_workbook
 
 logger = logging.getLogger(__name__)
 
@@ -272,13 +273,74 @@ def preprocess_data(
 _WORKBOOK_OPTIONS = {"nan_inf_to_errors": True, "strings_to_formulas": False}
 XLSX_ERROR_LITERALS = {"#NUM!", "=#NUM!", "#DIV/0!", "=#DIV/0!"}
 
+# The names that a workbook shows for the keys of the scores.
+_SCORE_NAMES = {
+    "accuracy": "Accuracy",
+    "precision": "Precision",
+    "recall": "Recall",
+    "f1": "F1",
+    "f1-score": "F1",
+    "support": "Support (rows)",
+    "roc_auc": "ROC AUC",
+    "average_precision": "Average precision",
+    "ap": "Average precision",
+    "r2": "R²",
+    "rmse": "RMSE",
+    "mae": "MAE",
+}
+_AVERAGES = ("macro", "micro", "weighted")
+
+
+def _score_name(key: str) -> str:
+    """The name of a score key: "roc_auc_macro" is "ROC AUC (macro)". Another text stays as it is."""
+    base, _, average = key.rpartition("_")
+    if average in _AVERAGES and base in _SCORE_NAMES:
+        return f"{_SCORE_NAMES[base]} ({average})"
+    return _SCORE_NAMES.get(key, key)
+
+
+def _class_score_name(key: str) -> str:
+    """The name of a score of one class: "roc_auc_class_wet-2a" is "ROC AUC, wet-2a", with the class as written."""
+    score, found, name = key.partition("_class_")
+    return f"{_SCORE_NAMES.get(score, score)}, {name}" if found else _score_name(key)
+
+
+def _report_row_name(key: str) -> str:
+    """The name of an entry of the classification report: a class as written, or an average."""
+    base, _, last = key.rpartition(" ")
+    return f"{base} average" if last == "avg" and key in _REPORT_SUMMARY_KEYS else key
+
+
+def _report_block_name(key: str) -> str:
+    """The same name at the start of a block of the report, where an average has a capital letter."""
+    name = _report_row_name(key)
+    return name if name == key else name.capitalize()
+
+
+def _score_table(summary) -> pd.DataFrame:
+    """The cross-validation summary with the names of its scores."""
+    table = pd.DataFrame(summary).copy()
+    if "Metric" in table.columns:
+        table["Metric"] = [_score_name(str(metric)) for metric in table["Metric"]]
+    return table
+
+
+def _fold_table(fold_df: pd.DataFrame) -> pd.DataFrame:
+    """The scores of each fold with names for the columns."""
+    names = {"fit_time": "Fit time (s)", "score_time": "Score time (s)"}
+    for column in fold_df.columns:
+        if str(column).startswith("test_"):
+            key = str(column)[len("test_") :]
+            names[column] = _score_name(key)
+    return fold_df.rename(columns=names)
+
 
 def _write_cv_and_selection(writer, cross_validation_summary, feature_selection_info) -> None:
     """The sheets for cross-validation and feature selection, for the workbook of either task."""
     # Add Cross Validation sheet if available
     if cross_validation_summary and len(cross_validation_summary) > 0:
         # The fold statistics get 6 decimal places, as the full float has no use in a table.
-        cv_df = pd.DataFrame(cross_validation_summary).round(6)
+        cv_df = _score_table(cross_validation_summary).round(6)
         excel_table(cv_df).to_excel(writer, sheet_name="Cross Validation", index=False)
 
     # Add Feature Selection sheet if available
@@ -286,19 +348,19 @@ def _write_cv_and_selection(writer, cross_validation_summary, feature_selection_
         fs_data = {
             "Property": [
                 "Method",
-                "K Requested",
-                "Original Features",
-                "Selected Features",
-                "Selected Feature Names",
+                "K requested",
+                "Original features",
+                "Selected features",
+                "Selected feature names",
             ],
             "Value": [
-                feature_selection_info.get("method", "N/A"),
-                feature_selection_info.get("k_requested", "N/A"),
-                feature_selection_info.get("original_count", "N/A"),
-                feature_selection_info.get("selected_count", "N/A"),
+                feature_selection_info.get("method", "not available"),
+                feature_selection_info.get("k_requested", "not available"),
+                feature_selection_info.get("original_count", "not available"),
+                feature_selection_info.get("selected_count", "not available"),
                 ", ".join(feature_selection_info.get("selected_features", []))
                 if feature_selection_info.get("selected_features")
-                else "N/A",
+                else "not available",
             ],
         }
         if feature_selection_info.get("targets"):
@@ -345,13 +407,13 @@ def write_to_excelRegression(
     worksheet.write("A6", "Seed")
     worksheet.write("B6", seed)
 
-    worksheet.write("A7", "X_train shape:")
+    worksheet.write("A7", "Training features (rows, columns)")
     worksheet.write("B7", str(shapes["X_train"]))
-    worksheet.write("A8", "X_test shape:")
+    worksheet.write("A8", "Test features (rows, columns)")
     worksheet.write("B8", str(shapes["X_test"]))
-    worksheet.write("A9", "y_train shape:")
+    worksheet.write("A9", "Training targets (rows, columns)")
     worksheet.write("B9", str(shapes["y_train"]))
-    worksheet.write("A10", "y_test shape:")
+    worksheet.write("A10", "Test targets (rows, columns)")
     worksheet.write("B10", str(shapes["y_test"]))
     worksheet.write("A11", "train_groups")
     # train_groups.to_frame()
@@ -376,23 +438,22 @@ def write_to_excelRegression(
 
     worksheet3 = workbook.add_worksheet("Overall Performance")
 
-    header_format = workbook.add_format({"bold": True, "bg_color": "#D7E4BC"})
-    worksheet3.write(0, 0, "Units:", header_format)
+    worksheet3.write(0, 0, "Units")
     worksheet3.write(0, 1, units)
 
-    worksheet3.write("A2", "Training Score")
+    worksheet3.write("A2", "Training R²")
     worksheet3.write("B2", trainOverall["R²"])
-    worksheet3.write("A3", "Validation Score")
+    worksheet3.write("A3", "Test R²")
     worksheet3.write("B3", testOverall["R²"])
 
     worksheet3.write("A4", "Training RMSE")
     worksheet3.write("B4", trainOverall["RMSE"])
-    worksheet3.write("A5", "Validation RMSE")
+    worksheet3.write("A5", "Test RMSE")
     worksheet3.write("B5", testOverall["RMSE"])
 
     worksheet3.write("A6", "Training MAE")
     worksheet3.write("B6", trainOverall["MAE"])
-    worksheet3.write("A7", "Validation MAE")
+    worksheet3.write("A7", "Test MAE")
     worksheet3.write("B7", testOverall["MAE"])
 
     # Add additional regression metrics if available
@@ -401,7 +462,7 @@ def write_to_excelRegression(
         worksheet3.write(f"A{row}", "Training Explained Variance")
         worksheet3.write(f"B{row}", trainOverall["Explained Variance"])
         row += 1
-        worksheet3.write(f"A{row}", "Validation Explained Variance")
+        worksheet3.write(f"A{row}", "Test Explained Variance")
         worksheet3.write(f"B{row}", testOverall["Explained Variance"])
         row += 1
 
@@ -409,7 +470,7 @@ def write_to_excelRegression(
         worksheet3.write(f"A{row}", "Training Median AE")
         worksheet3.write(f"B{row}", trainOverall["Median AE"])
         row += 1
-        worksheet3.write(f"A{row}", "Validation Median AE")
+        worksheet3.write(f"A{row}", "Test Median AE")
         worksheet3.write(f"B{row}", testOverall["Median AE"])
         row += 1
 
@@ -417,7 +478,7 @@ def write_to_excelRegression(
         worksheet3.write(f"A{row}", "Training Max Error")
         worksheet3.write(f"B{row}", trainOverall["Max Error"])
         row += 1
-        worksheet3.write(f"A{row}", "Validation Max Error")
+        worksheet3.write(f"A{row}", "Test Max Error")
         worksheet3.write(f"B{row}", testOverall["Max Error"])
         row += 1
 
@@ -425,7 +486,7 @@ def write_to_excelRegression(
         worksheet3.write(f"A{row}", "Training MAPE")
         worksheet3.write(f"B{row}", trainOverall["MAPE"])
         row += 1
-        worksheet3.write(f"A{row}", "Validation MAPE")
+        worksheet3.write(f"A{row}", "Test MAPE")
         worksheet3.write(f"B{row}", testOverall["MAPE"])
 
     workbook.close()
@@ -437,20 +498,21 @@ def write_to_excelRegression(
 
         if isinstance(quantileBin_results, pd.DataFrame):
             logger.debug(f"Quantile bin results:\n{quantileBin_results}")
-            excel_table(quantileBin_results).to_excel(writer, sheet_name="quantile Bin Results", index=False)
+            quantileBin_results = quantileBin_results.rename(columns={"quantile": "Quantile bin", "n": "Rows"})
+            excel_table(quantileBin_results).to_excel(writer, sheet_name="Quantile Bin Results", index=False)
 
         _write_cv_and_selection(writer, cross_validation_summary, feature_selection_info)
 
         # Add Outlier Handling sheet if available
         if outlier_info:
             oi_data = {
-                "Property": ["Method", "Action", "Outliers Detected", "Original Samples", "Remaining Samples"],
+                "Property": ["Method", "Action", "Outliers detected", "Original samples", "Remaining samples"],
                 "Value": [
-                    outlier_info.get("method", "N/A"),
-                    outlier_info.get("action", "N/A"),
+                    outlier_info.get("method", "not available"),
+                    outlier_info.get("action", "not available"),
                     outlier_info.get("n_outliers", 0),
-                    outlier_info.get("original_samples", "N/A"),
-                    outlier_info.get("remaining_samples", "N/A"),
+                    outlier_info.get("original_samples", "not available"),
+                    outlier_info.get("remaining_samples", "not available"),
                 ],
             }
             oi_df = pd.DataFrame(oi_data)
@@ -458,7 +520,7 @@ def write_to_excelRegression(
             # If any training rows were removed as outliers, list their indices on a separate sheet
             removed = outlier_info.get("removed_row_indices")
             if removed and isinstance(removed, list) and len(removed) > 0:
-                removed_df = pd.DataFrame({"Removed sample index": removed})
+                removed_df = pd.DataFrame({"Removed row (first row is 0)": removed})
                 excel_table(removed_df).to_excel(writer, sheet_name="Outlier Samples Removed", index=False)
 
 
@@ -542,20 +604,19 @@ def write_to_excelClassifier(
         row += 1
 
     worksheet3 = workbook.add_worksheet("Overall Performance")
-    header_format = workbook.add_format({"bold": True, "bg_color": "#D7E4BC"})
-    worksheet3.write(0, 0, "Units:", header_format)
+    worksheet3.write(0, 0, "Units")
     worksheet3.write(0, 1, units)
 
     row = 1
     col = 0
     logger.debug("Writing classification results to Excel")
     for key, value in report.items():
-        worksheet3.write(row, col, key)
+        worksheet3.write(row, col, _score_name(key) if key == "accuracy" else _report_block_name(key))
         if key == "accuracy":
             worksheet3.write(row, col + 1, value)
         else:
             for key2, value2 in value.items():
-                worksheet3.write(row, col + 1, key2)
+                worksheet3.write(row, col + 1, _score_name(key2))
                 worksheet3.write(row, col + 2, value2)
                 row += 1
         row += 1
@@ -565,7 +626,7 @@ def write_to_excelClassifier(
     # the rows and columns. Rows are true classes, columns are predicted classes.
     class_labels = _class_labels(report, cm)
     col = 1
-    worksheet3.write(row, 0, "Confusion Matrix (rows true, columns predicted)")
+    worksheet3.write(row, 0, "Confusion matrix (rows true, columns predicted)")
     for j, label in enumerate(class_labels):
         worksheet3.write(row, col + j + 1, label)
     for i in range(cm.shape[0]):
@@ -577,7 +638,7 @@ def write_to_excelClassifier(
 
     # Add additional metrics if provided
     if additional_metrics:
-        worksheet3.write(row, 0, "Additional Metrics")
+        worksheet3.write(row, 0, "Additional metrics")
         row += 1
 
         # Basic metrics
@@ -609,13 +670,13 @@ def write_to_excelClassifier(
 
         # Average Precision
         if "average_precision" in additional_metrics:
-            worksheet3.write(row, 0, "Average Precision")
+            worksheet3.write(row, 0, "Average precision")
             worksheet3.write(row, 1, additional_metrics["average_precision"])
             row += 1
         for avg_type in ["macro", "micro", "weighted"]:
             key = f"average_precision_{avg_type}"
             if key in additional_metrics:
-                worksheet3.write(row, 0, f"Average Precision ({avg_type})")
+                worksheet3.write(row, 0, f"Average precision ({avg_type})")
                 worksheet3.write(row, 1, additional_metrics[key])
                 row += 1
 
@@ -629,10 +690,10 @@ def write_to_excelClassifier(
             report_data = []
             for key, value in report.items():
                 if key == "accuracy":
-                    report_data.append({"Metric": "accuracy", "Value": value})
+                    report_data.append({"Metric": "Accuracy", "Value": value})
                 else:
                     for key2, value2 in value.items():
-                        report_data.append({"Metric": f"{key}_{key2}", "Value": value2})
+                        report_data.append({"Metric": f"{_score_name(key2)}, {_report_row_name(key)}", "Value": value2})
             if report_data:
                 report_df = pd.DataFrame(report_data)
                 excel_table(report_df).to_excel(writer, sheet_name="Classification Report", index=False)
@@ -662,12 +723,12 @@ def write_to_excelClassifier(
                 "f1_weighted",
             ]:
                 if key in additional_metrics:
-                    metrics_data.append({"Metric": key.replace("_", " ").title(), "Value": additional_metrics[key]})
+                    metrics_data.append({"Metric": _score_name(key), "Value": additional_metrics[key]})
 
             # ROC AUC metrics
             for key in ["roc_auc", "roc_auc_macro", "roc_auc_micro", "roc_auc_weighted"]:
                 if key in additional_metrics:
-                    metrics_data.append({"Metric": key.replace("_", " ").upper(), "Value": additional_metrics[key]})
+                    metrics_data.append({"Metric": _score_name(key), "Value": additional_metrics[key]})
 
             # Average Precision metrics
             for key in [
@@ -677,7 +738,7 @@ def write_to_excelClassifier(
                 "average_precision_weighted",
             ]:
                 if key in additional_metrics:
-                    metrics_data.append({"Metric": key.replace("_", " ").title(), "Value": additional_metrics[key]})
+                    metrics_data.append({"Metric": _score_name(key), "Value": additional_metrics[key]})
 
             if metrics_data:
                 metrics_df = pd.DataFrame(metrics_data)
@@ -687,7 +748,7 @@ def write_to_excelClassifier(
             if "per_class" in additional_metrics:
                 per_class_data = []
                 for key, value in additional_metrics["per_class"].items():
-                    per_class_data.append({"Metric": key.replace("_", " ").title(), "Value": value})
+                    per_class_data.append({"Metric": _class_score_name(key), "Value": value})
                 if per_class_data:
                     per_class_df = pd.DataFrame(per_class_data)
                     excel_table(per_class_df).to_excel(writer, sheet_name="Per-Class Metrics", index=False)
@@ -695,7 +756,7 @@ def write_to_excelClassifier(
             if "per_class_roc_auc" in additional_metrics:
                 roc_auc_data = []
                 for key, value in additional_metrics["per_class_roc_auc"].items():
-                    roc_auc_data.append({"Metric": key.replace("_", " ").upper(), "Value": value})
+                    roc_auc_data.append({"Metric": _class_score_name(key), "Value": value})
                 if roc_auc_data:
                     roc_auc_df = pd.DataFrame(roc_auc_data)
                     excel_table(roc_auc_df).to_excel(writer, sheet_name="Per-Class ROC AUC", index=False)
@@ -703,7 +764,7 @@ def write_to_excelClassifier(
             if "per_class_ap" in additional_metrics:
                 ap_data = []
                 for key, value in additional_metrics["per_class_ap"].items():
-                    ap_data.append({"Metric": key.replace("_", " ").title(), "Value": value})
+                    ap_data.append({"Metric": _class_score_name(key), "Value": value})
                 if ap_data:
                     ap_df = pd.DataFrame(ap_data)
                     excel_table(ap_df).to_excel(writer, sheet_name="Per-Class Average Precision", index=False)
@@ -713,29 +774,29 @@ def write_to_excelClassifier(
         # Outlier Handling sheet (same as regression)
         if outlier_info:
             oi_data = {
-                "Property": ["Method", "Action", "Outliers Detected", "Original Samples", "Remaining Samples"],
+                "Property": ["Method", "Action", "Outliers detected", "Original samples", "Remaining samples"],
                 "Value": [
-                    outlier_info.get("method", "N/A"),
-                    outlier_info.get("action", "N/A"),
+                    outlier_info.get("method", "not available"),
+                    outlier_info.get("action", "not available"),
                     outlier_info.get("n_outliers", 0),
-                    outlier_info.get("original_samples", "N/A"),
-                    outlier_info.get("remaining_samples", "N/A"),
+                    outlier_info.get("original_samples", "not available"),
+                    outlier_info.get("remaining_samples", "not available"),
                 ],
             }
             oi_df = pd.DataFrame(oi_data)
             excel_table(oi_df).to_excel(writer, sheet_name="Outlier Handling", index=False)
             removed = outlier_info.get("removed_row_indices")
             if removed and isinstance(removed, list) and len(removed) > 0:
-                removed_df = pd.DataFrame({"Removed sample index": removed})
+                removed_df = pd.DataFrame({"Removed row (first row is 0)": removed})
                 excel_table(removed_df).to_excel(writer, sheet_name="Outlier Samples Removed", index=False)
 
 
-XLSX_MIN_WIDTH = 8
-XLSX_MAX_WIDTH = 60
+XLSX_MIN_WIDTH = MIN_WIDTH
+XLSX_MAX_WIDTH = MAX_WIDTH
 
 
 def fit_xlsx_column_widths(file_path, preprocessing_rows=None) -> None:
-    """Set every column of every sheet wide enough for its longest cell.
+    """Give a workbook of a run the look of all workbooks, with columns as wide as their longest cell.
 
     preprocessing_rows is a list of (label, value) pairs added below the last row
     of the Preprocessing sheet, for settings the sheet writers do not know.
@@ -747,8 +808,6 @@ def fit_xlsx_column_widths(file_path, preprocessing_rows=None) -> None:
     """
     try:
         from openpyxl import load_workbook
-        from openpyxl.styles import Alignment
-        from openpyxl.utils import get_column_letter
 
         workbook = load_workbook(file_path)
         if "Preprocessing" in workbook.sheetnames:
@@ -764,7 +823,6 @@ def fit_xlsx_column_widths(file_path, preprocessing_rows=None) -> None:
             for label, value in preprocessing_rows or []:
                 sheet.append([label, _NOT_IN_EXCEL.sub("\ufffd", value) if isinstance(value, str) else value])
         for sheet in workbook.worksheets:
-            widths: dict[int, int] = {}
             for row in sheet.iter_rows():
                 for cell in row:
                     if cell.value is None:
@@ -777,28 +835,20 @@ def fit_xlsx_column_widths(file_path, preprocessing_rows=None) -> None:
                     if cell.column == 1 and isinstance(cell.value, str) and cell.value.endswith(":"):
                         # A label is a name, not the start of a sentence.
                         cell.value = cell.value.rstrip(": ")
-                    if isinstance(cell.value, str) and len(cell.value) > XLSX_MAX_WIDTH:
-                        # Text longer than the widest column wraps inside its cell.
-                        cell.alignment = Alignment(wrap_text=True, vertical="top")
-                    text = f"{cell.value:.6g}" if isinstance(cell.value, float) else str(cell.value)
-                    longest = max(len(line) for line in text.splitlines()) if text else 0
-                    widths[cell.column] = max(widths.get(cell.column, 0), longest)
-            for column, longest in widths.items():
-                width = min(XLSX_MAX_WIDTH, max(XLSX_MIN_WIDTH, longest + 2))
-                sheet.column_dimensions[get_column_letter(column)].width = width
+        style_workbook(workbook, SETTINGS_SHEETS)
         workbook.save(file_path)
     except Exception as e:
-        logger.warning("Column widths not set in %s: %s", file_path, e)
+        logger.warning("Workbook format not set in %s: %s", file_path, e)
 
 
 def _xlsx_safe_metric(value):
     """xlsxwriter with nan_inf_to_errors can raise on NaN/Inf; use a safe cell value."""
     try:
         if value is None:
-            return "N/A"
+            return "not available"
         fv = float(value)
         if fv != fv or fv in (float("inf"), float("-inf")):  # NaN or inf
-            return "N/A"
+            return "not available"
         return fv
     except (TypeError, ValueError):
         return value
@@ -857,41 +907,40 @@ def write_to_excelCluster(
         row += 1
 
     worksheet3 = workbook.add_worksheet("Overall Performance")
-    header_format = workbook.add_format({"bold": True, "bg_color": "#D7E4BC"})
-    worksheet3.write(0, 0, "Units:", header_format)
+    worksheet3.write(0, 0, "Units")
     worksheet3.write(0, 1, units)
 
-    worksheet3.write("A2", "Train Silhouette")
+    worksheet3.write("A2", "Training silhouette")
     worksheet3.write("B2", _xlsx_safe_metric(train_silhouette))
-    worksheet3.write("A3", "Train Calinski Harabasz")
+    worksheet3.write("A3", "Training Calinski-Harabasz")
     worksheet3.write("B3", _xlsx_safe_metric(train_calinski_harabasz))
-    worksheet3.write("A4", "Train Davies Bouldin")
+    worksheet3.write("A4", "Training Davies-Bouldin")
     worksheet3.write("B4", _xlsx_safe_metric(train_davies_bouldin))
 
-    worksheet3.write("A5", "Test Silhouette")
+    worksheet3.write("A5", "Test silhouette")
     worksheet3.write("B5", _xlsx_safe_metric(test_silhouette))
-    worksheet3.write("A6", "Test Calinski Harabasz")
+    worksheet3.write("A6", "Test Calinski-Harabasz")
     worksheet3.write("B6", _xlsx_safe_metric(test_calinski_harabasz))
-    worksheet3.write("A7", "Test Davies Bouldin")
+    worksheet3.write("A7", "Test Davies-Bouldin")
     worksheet3.write("B7", _xlsx_safe_metric(test_davies_bouldin))
 
     worksheet3.write("A8", "Best K")
-    worksheet3.write("B8", int(best_k) if best_k is not None else "N/A")
+    worksheet3.write("B8", int(best_k) if best_k is not None else "not available")
 
     centersrow = 8
     centerscol = 1
-    worksheet3.write("A9", "Centers")
+    worksheet3.write("A9", "Cluster centers")
     if centers is not None and hasattr(centers, "shape"):
         for i in range(centers.shape[0]):
             for j in range(centers.shape[1]):
                 worksheet3.write(centersrow + i, centerscol + j, _xlsx_safe_metric(centers[i, j]))
         gridrow = centersrow + i + 1
     else:
-        worksheet3.write(centersrow, centerscol, "N/A")
+        worksheet3.write(centersrow, centerscol, "not available")
         gridrow = centersrow + 1
 
     gridcol = 1
-    worksheet3.write(gridrow, 0, "Silhouette Grid")
+    worksheet3.write(gridrow, 0, "Silhouette for each K")
     gridrow += 1
     for key, value in silhouette_grid.items():
         worksheet3.write(gridrow, gridcol, key)
@@ -954,9 +1003,9 @@ def write_cross_validation_results(
 ) -> Path:
     file_path = VIS_DIR / "cross_validation.xlsx"
     with pd.ExcelWriter(file_path, engine="openpyxl") as writer:
-        excel_table(summary_df).to_excel(writer, sheet_name="Summary", index=False)
-        excel_table(fold_df).to_excel(writer, sheet_name="Fold Scores", index=False)
-        meta_df = pd.DataFrame([{"CV Type": cv_type, "Folds": cv_folds}])
+        excel_table(_score_table(summary_df)).to_excel(writer, sheet_name="Summary", index=False)
+        excel_table(_fold_table(fold_df)).to_excel(writer, sheet_name="Fold Scores", index=False)
+        meta_df = pd.DataFrame([{"Cross-validation type": cv_type, "Folds": cv_folds}])
         excel_table(meta_df).to_excel(writer, sheet_name="Settings", index=False)
     fit_xlsx_column_widths(file_path)
     return file_path

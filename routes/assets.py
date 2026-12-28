@@ -18,6 +18,7 @@ from core.model_change import run_of_session, serves_a_file_of_the_page, shows_m
 from core.state import get_session_storage
 from core.table_change import replaces_table
 from python_scripts.helpers import _as_text_cell, excel_table
+from python_scripts.reporting.workbook_style import style_workbook
 
 bp = Blueprint("assets", __name__)
 logger = __import__("logging").getLogger(__name__)
@@ -92,6 +93,7 @@ def download_predictions_xlsx():
         frame = pd.read_csv(csv_path)
         with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
             excel_table(frame).to_excel(writer, sheet_name="Predictions", index=False)
+            style_workbook(writer.book)
     except Exception as e:
         logger.error("Error writing predictions workbook: %s", str(e))
         return jsonify({"error": "The predictions workbook could not be written."}), HTTP_INTERNAL_SERVER_ERROR
@@ -128,6 +130,7 @@ def download_additional_info():
         file_path = ensure_user_vis_dir() / filename
         with pd.ExcelWriter(file_path, engine="openpyxl") as writer:
             excel_table(df).to_excel(writer, sheet_name=sheet_name, index=False)
+            style_workbook(writer.book)
         return jsonify({"filename": filename})
     except Exception as e:
         logger.error("Error generating additional info Excel: %s", str(e))

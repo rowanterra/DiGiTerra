@@ -7,6 +7,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Every Excel file has one look: Arial 10, bold header cells on light gray, a frozen header row or label column, and columns as wide as their longest cell. Numbers keep their full value. Before, the results workbook, the exploration statistics, the cross-validation workbook and the predictions had different fonts and headers, and two of them had narrow columns.
+- The labels of the workbooks name scores in words, such as "Precision (macro)" for `precision_macro`. The scores of the test rows are labeled Test in place of Validation, and Training R² and Test R² replace Training Score and Validation Score. The sheet "quantile Bin Results" is now "Quantile Bin Results". Cell positions are unchanged.
 - The title of a graphic from Simple mode ends in "(DiGiTerra)". Before, it ended in "(DiGiTerra Simple Modeling)", which was cut off in lists and small pictures.
 - The Visualization stage of a run shows a percentage for each finished figure, and for each row of the SHAP summary. Before, the stage stayed at 10 percent until every figure was finished.
 - Text in the desktop application can be selected and copied with Ctrl+C or Cmd+C. Code for this run has the button Copy All Code on its title line.
@@ -81,6 +83,7 @@ Tests
 - After a change of the target type or the model in Advanced mode, the page shows only the settings of the current model.
 - A Birch model with a category column predicts after it is opened from its model file. The answer was HTTP 500, also in version 0.3.0.
 - The welcome screen shows the whole disclaimer. Before, the last lines were outside a window of 1366 x 768. The logos stand directly under the buttons, and a line above the citation asks for one.
+- The per-class sheets of the results workbook show each class name as written in the file. Before, the class `wet-2a` was "Wet-2A" on one sheet and "WET-2A" on another, and an underscore became a space.
 - What If predicts a row of a model with an encoded True/False feature. Before, it refused each row with "The row has text where the model expects numbers". The prediction of a file was not affected.
 - A selected True/False feature that is not encoded gets the note of the text columns, which the model does not read. In versions 0.2.2 and 0.3.0 the model left the feature out and no note stated it.
 - A graphic that cannot be drawn no longer ends the run, for example a histogram of a model that did not converge. The run keeps the model, the scores and the other graphics, a note names the graphic, and a picture in its place states that it was not drawn. Before, such a run was lost.

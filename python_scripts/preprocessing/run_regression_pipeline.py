@@ -1024,7 +1024,7 @@ def run_regression(
     if progress_tracker:
         progress_tracker.finish_graphics()
     # evaluate_by_quantile above filled this in when the split was stratified;
-    # returning it is what puts the "quantile Bin Results" sheet in the workbook.
+    # returning it is what puts the "Quantile Bin Results" sheet in the workbook.
     quantileBinResults = quantileBin_results
 
     # Extract parameters - use best_estimator params from search if available
