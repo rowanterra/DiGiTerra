@@ -87,7 +87,7 @@ def test_the_default_for_blanks_covers_the_selected_columns_and_a_second_visit_k
         _set(page, "specificVariableSelect", "L")
         chosen = _values(page)
         assert chosen["sentence"].startswith(
-            "120 rows have a blank. DiGiTerra will fill each blank with the column median."
+            "120 rows have a blank, and DiGiTerra will fill each blank with the column median."
         )
 
         with page.expect_response(lambda r: r.url.endswith("/preprocess")) as pre:
@@ -212,7 +212,7 @@ def test_a_corrected_file_with_the_same_columns_sets_the_defaults_again(browser,
         _open_preprocess(page, path)
         _set(page, "imputeStrategy", "median")
         _set(page, "scalingYesNo", "Yes")
-        assert _values(page)["sentence"].startswith("120 rows have a blank. DiGiTerra will fill each blank")
+        assert _values(page)["sentence"].startswith("120 rows have a blank, and DiGiTerra will fill each blank")
 
         page.evaluate("() => { if (window.moveToUpload) moveToUpload(); }")
         _open_preprocess(page, second_path)

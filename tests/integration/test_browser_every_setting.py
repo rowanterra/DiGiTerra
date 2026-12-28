@@ -217,7 +217,7 @@ def test_the_page_shows_the_settings_and_the_run_uses_them(form, mode):
             if not field["shown"]:
                 faults.append(f"{model}: {field['id']} is hidden")
             value = _another_value(field)
-            second_layer = field["id"][:-1] + "2" if field["id"].endswith("hidden_layer_sizes3") else None
+            second_layer = field["id"][:-1] + "2" if field["id"].lower().endswith("hidden_layer_sizes3") else None
             if second_layer:
                 form.set(second_layer, "5")
             form.set(field["id"], value)

@@ -7082,3 +7082,5 @@ body.dark-mode .welcome-cite { padding: 10px 14px 0; }
     border-width: 1px;
     border-style: solid;
 }
+/* The rules of a join are longer than half a card, so each list stands under its label. */
+#joinDetails .scaling-container { grid-template-columns: minmax(0, 1fr); }

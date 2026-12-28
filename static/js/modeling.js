@@ -2877,7 +2877,7 @@ function learningCurveHtml(curve) {
     const skipped = curve.skipped > 0 ? ` The model did not fit at ${escapeHtml(String(curve.skipped))} of the smaller sizes.` : '';
     const src = withApiRoot(`/user-visualizations/${encodeURIComponent(curve.file)}?t=${Date.now()}${resultQuery()}`);
     return `<div class="run-rows learning-curve"><details class="app-details"><summary>Learning curve (figure and values)</summary>`
-        + `<p class="run-rows__note">Computed from the training rows only.${grouped}${skipped} Feature selection, outlier handling, and hyperparameter search are not repeated inside the folds.</p>`
+        + `<p class="run-rows__note">Computed from the training rows only, and feature selection, outlier handling, and hyperparameter search are not repeated inside the folds.${grouped}${skipped}</p>`
         + `<img class="learning-curve__figure" src="${src}" alt="Learning curve: ${label} at each number of training rows">`
         + `<div class="run-rows__scroll"><table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
         + `<p class="run-rows__file">${sessionFileLink(curve.file, 'Download the figure (PNG)')}</p></details></div>`;
@@ -3217,7 +3217,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                         .filter(v => !/combined/i.test(v.label || ''))
                         .map(v => ({
                             ...v,
-                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').replace(/\s*-\s*DiGiTerra\s+(AutoML|Advanced Modeling|Advanced)\s*$/i, '').trim()
+                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').replace(/\s*-\s*DiGiTerra(\s+(AutoML|Advanced Modeling|Advanced))?\s*$/i, '').trim()
                         }));
                     // Build hyperparameter table HTML using merged hyperparameters (without wrapper for Simple Modeling page)
                     const hyperparameterTableHtml = Object.keys(allHyperparameters).length > 0 ? `
@@ -3477,7 +3477,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                         .filter(v => !/combined/i.test(v.label || ''))
                         .map(v => ({
                             ...v,
-                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').replace(/\s*-\s*DiGiTerra\s+(AutoML|Advanced Modeling|Advanced)\s*$/i, '').trim()
+                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').replace(/\s*-\s*DiGiTerra(\s+(AutoML|Advanced Modeling|Advanced))?\s*$/i, '').trim()
                         }));
                     // Build hyperparameter table HTML for single target using merged hyperparameters (without wrapper for Simple Modeling page)
                     const hyperparameterTableHtmlSingle = Object.keys(allHyperparameters).length > 0 ? `

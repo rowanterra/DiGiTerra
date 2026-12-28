@@ -14,6 +14,7 @@ import pandas as pd
 
 from core import constants as _constants
 from core.constants import MAX_CV_FOLDS, MAX_SEARCH_CV_FOLDS, MAX_SEARCH_ITERATIONS, MAX_TEST_SIZE, MIN_TEST_SIZE
+from core.json_text import readable
 from core.state import MemoryBudgetExceeded, admit_model, discard_model
 from core.table_change import refusal_of_columns
 from python_scripts import config as _config
@@ -338,9 +339,10 @@ def _json_safe_params(obj):
         return obj
     if isinstance(obj, np.integer):
         return int(obj)
-    if isinstance(obj, np.floating):
-        return float(obj)
-    if isinstance(obj, (int, float)):
+    if isinstance(obj, (float, np.floating)):
+        # RANSAC and OPTICS have an infinite setting. JSON has no such number, so the text is "inf".
+        return readable(float(obj))
+    if isinstance(obj, int):
         return obj
     if isinstance(obj, dict):
         return {k: _json_safe_params(v) for k, v in obj.items()}

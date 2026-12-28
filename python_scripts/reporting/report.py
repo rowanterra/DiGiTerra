@@ -292,19 +292,24 @@ class _Plots:
 
     def __init__(self, folder: Path, stale=()):
         self.folder, self.stale, self.items = Path(folder), set(stale), []
+        # The captions of the plots that the run made, or lists, and that are not in the report.
+        self.left_out: list[str] = []
 
-    def add(self, name, caption: str, marks: dict | None = None) -> None:
+    def add(self, name, caption: str, marks: dict | None = None, expected: bool = False) -> None:
         name = _file_name(name)
         path = self.folder / name
-        if not name or name in self.stale or len(self.items) >= MAX_PLOTS or not path.is_file():
+        if not name or name in [p.name for p in self.items]:
             return
-        if name in [p.name for p in self.items]:
+        if name in self.stale or len(self.items) >= MAX_PLOTS or not path.is_file():
+            if expected or path.is_file():
+                self.left_out.append(caption)
             return
         try:
             data = path.read_bytes()
             made = file_mark(path)
         except OSError as error:
             logger.warning("A plot is not in the report: %s", error)
+            self.left_out.append(caption)
             return
         if marks is None or marks.get(name) == made:
             self.items.append(Plot(name, caption, data))
@@ -565,11 +570,11 @@ def _modeling_section(run: dict | None, folder: Path, stale, tried: list[dict]) 
             Table(rows, title="Models compared", head=["Model", "Mean score", "Std", "Folds"], align="lrrr")
         )
     groups = result.get("scores_by_group") or {}
-    if groups.get("groups"):
+    # A group with few test rows has no scores, so the names come from the first group that has them.
+    scored = next((g["scores"] for g in groups.get("groups") or [] if g.get("scores")), None)
+    if scored:
         labels = groups.get("labels") or {}
-        keys = [
-            k for k in (labels or groups["groups"][0].get("scores") or {}) if k in groups["groups"][0].get("scores", {})
-        ]
+        keys = [k for k in (labels or scored) if k in scored]
         rows = [
             [show(g.get("group")), show(g.get("rows"))]
             + [_places((g.get("scores") or {}).get(k), groups.get("digits", 3)) for k in keys]
@@ -577,12 +582,18 @@ def _modeling_section(run: dict | None, folder: Path, stale, tried: list[dict]) 
         ]
         head = [show(groups.get("column")), "Rows", *(show(labels.get(k, k)) for k in keys)]
         section.tables.append(Table(rows, title="Test scores by group", head=head, align="lr" + "r" * len(keys)))
+    elif groups.get("reason"):
+        section.tables += _pairs("Test scores by group", [("Result", groups["reason"])])
     section.tables += _pairs(
         "Hyperparameters",
         [(k, "None" if v is None else v) for k, v in sorted((result.get("model_params") or {}).items())],
     )
     section.tables += _models_tried(tried)
-    section.plots = _model_plots(run, folder, stale)
+    plots = _model_plots(run, folder, stale)
+    section.plots = plots.items
+    if plots.left_out:
+        names = "; ".join(plots.left_out[:MAX_NAMES])
+        section.tables += _pairs("Plots", [("Not in this report", names)])
     return section
 
 
@@ -602,29 +613,33 @@ _CLUSTER_PLOTS = (
 )
 
 
-def _model_plots(run: dict, folder: Path, stale) -> list[Plot]:
+def _model_plots(run: dict, folder: Path, stale) -> _Plots:
     plots, result, kind = _Plots(folder, stale), run["result"], run.get("problem_type")
-    plots.add((result.get("model_comparison") or {}).get("figure"), "Models compared")
+    plots.add((result.get("model_comparison") or {}).get("figure"), "Models compared", expected=True)
     if kind == "regression":
         targets = [show(t) for t in run["names"].get("targets") or []]
         for visual in result.get("regression_visuals") or []:
             label, name = show(visual.get("label")), show(visual.get("file"))
             if "combined" in label:
                 continue
-            advanced = "_advanced" if visual.get("type") == "advanced" else ""
+            # A run with feature selection or outlier handling names its files target_plot_residuals_1_advanced.png,
+            # and the list has target_plot_residuals_advanced.
+            ending = "_advanced" if name.endswith("_advanced") else ""
             label = label.split(" - ")[0].replace(" (per target)", "")
             if name.endswith(".png"):
-                plots.add(name, label)
+                plots.add(name, label, expected=True)
             elif name.startswith("target_plot"):
                 for number, target in enumerate(targets, start=1):
-                    plots.add(f"{name}_{number}{advanced}.png", f"{label}, {target}")
+                    file = f"{name.removesuffix(ending)}_{number}{ending}.png"
+                    plots.add(file, f"{label}, {target}", expected=True)
             else:
-                plots.add(f"{name}{advanced}.png", label)
+                plots.add(f"{name}.png", label, expected=True)
     else:
         for name, caption in _CLUSTER_PLOTS if kind == "cluster" else _CLASS_PLOTS:
-            plots.add(name, caption)
-    plots.add((result.get("learning_curve") or {}).get("file"), "Learning curve")
-    return plots.items
+            # The other plots need class probabilities, two classes, or test rows.
+            plots.add(name, caption, expected=name in ("confusion_matrix.png", "cluster_pca_train.png"))
+    plots.add((result.get("learning_curve") or {}).get("file"), "Learning curve", expected=True)
+    return plots
 
 
 def _prediction_rows(folder: Path, name: str, digits: int) -> tuple[Table | None, int]:

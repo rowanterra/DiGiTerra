@@ -27,8 +27,10 @@ MIN_TRAINING_ROWS = 30
 MIN_GROUPS = 3
 SCORE = {"regression": ("r2", "R²"), "classification": ("accuracy", "accuracy")}
 
-RISING = "The curve still rises at the largest size, so more samples of the same kind would probably raise the score."
-NO_GAIN = "The curve shows no clear gain from more rows of the same kind."
+RISING = (
+    "and the curve still rises at the largest size, so more samples of the same kind would probably raise the score."
+)
+NO_GAIN = "and the curve shows no clear gain from more rows of the same kind."
 
 TIME_REASON = (
     "No learning curve is plotted for a time-ordered split, "
@@ -232,10 +234,10 @@ def curve_text(curve: dict, digits: int = 3) -> str:
     text = (
         f"With {last['rows']} training rows the cross-validated {label} is {r(last['validation'])} "
         f"({folds} folds, {r(last['low'])} to {r(last['high'])}), and with {before['rows']} rows "
-        f"{r(before['validation'])}. The score rose in {rose} of {folds} folds. "
+        f"{r(before['validation'])}. The score rose in {rose} of {folds} folds, "
     )
     if folds < FOLDS:
-        text += f"With fewer than {FOLDS} folds the curve does not show whether more rows would raise the score."
+        text += f"but with fewer than {FOLDS} folds the curve does not show whether more rows would raise the score."
     elif rose == folds and last_step > 0:
         text += RISING
     else:

@@ -81,3 +81,32 @@ def test_a_failed_run_leaves_the_earlier_results_on_the_page(browser, base_url):
         assert page.request.get(base_url + "/download/run_code.py").text().strip() == code.strip()
     finally:
         session.close()
+
+
+@pytest.mark.parametrize(
+    "file, task, features, target, models, model, panel",
+    [
+        ("diabetes.csv", "Numeric", "A-J", "K", "advancedNModels", "RANSAC", "AdvancedNumericResultDiv"),
+        ("iris_clustering.csv", "Cluster", "A-D", "", "advancedClModels", "optics", "AdvancedClusterResultDiv"),
+    ],
+)
+def test_a_model_with_an_infinite_setting_shows_its_results(  # noqa: PLR0913
+    browser,  # noqa: F811
+    base_url,  # noqa: F811
+    file,
+    task,
+    features,
+    target,
+    models,
+    model,
+    panel,
+):
+    """max_skips of RANSAC and max_eps of OPTICS are infinite, and the page could not read that number."""
+    session = Session(browser, base_url, intercept=False)
+    try:
+        session.upload_and_preprocess(file, task, features, target)
+        session.select_advanced(models, model)
+        _run(session.page, "#advancedOptimizationSubmitButton", panel)
+        assert session.errors == []
+    finally:
+        session.close()

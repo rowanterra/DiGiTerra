@@ -165,7 +165,6 @@ predictionForm.addEventListener('submit', async (e) => {
                     </div>
                 </div>
             `
-            showApplicabilityLine(data.applicability_summary)
             showPredictedRowsSentence(data.applicability_summary, data.uncertainty_summary)
             showDetectionLimitLine(data.detection_limits_note)
             showPastValuesLine(data.past_values_note)
@@ -839,36 +838,6 @@ function inferenceNoteHost() {
     return document.getElementById('inferenceNoteLine')
 }
 
-/* One line saying how many of these predictions rest on data the model has seen.
-   A model answers for any row whose columns parse, and nothing else on the page
-   separates a prediction on familiar data from one on a row nothing like it. */
-function showApplicabilityLine(summary) {
-    // Rows inside the range are part of the first sentence, see showPredictedRowsSentence.
-    if (!summary || !summary.rows || (summary.novel === 0 && summary.out_of_range === 0)) return
-    const host = inferenceNoteHost()
-    if (!host) return
-    const line = document.createElement('span')
-    line.id = 'applicabilitySummary'
-    const outOfRange = summary.out_of_range === 1
-        ? '1 row of the inference file has a value outside the range of the model development data.'
-        : `${summary.out_of_range} rows of the inference file have a value outside the range of the model development data.`
-    const unlike = summary.novel === 1
-        ? '1 row of the inference file is unlike the model development data.'
-        : `${summary.novel} of ${summary.rows} rows of the inference file are unlike the model development data.`
-    if (summary.novel === 0) {
-        line.textContent = outOfRange
-    } else if (summary.out_of_range === 0) {
-        line.textContent = unlike
-    } else {
-        line.textContent = `${unlike} ${outOfRange}`
-    }
-    // Rows the model has not seen the like of are a true warning: the note says so first.
-    line.textContent = `Warning: ${line.textContent}`
-    host.classList.add('run-note-warn')
-    host.insertBefore(line, host.firstChild)
-}
-
-
 /** One line when values below a detection limit were replaced in the new rows. */
 function showDetectionLimitLine(note) {
     if (!note) return
@@ -929,15 +898,28 @@ function uncertaintyWords(summary) {
     return ''
 }
 
-/* The first sentence: the rows, the range of their values, and the uncertainty. */
+/* The first sentence: the rows, how many of them rest on data the model has seen, and the uncertainty.
+   A model answers for any row whose columns parse, and nothing else on the page separates a
+   prediction on familiar data from one on a row nothing like it. */
 function showPredictedRowsSentence(applicability, uncertainty) {
     const line = document.getElementById('predictedRows')
     if (!line) return
-    const inRange = applicability && applicability.rows && applicability.novel === 0 && applicability.out_of_range === 0
-    const parts = [
-        inRange ? 'all values are within the range of the model development data' : '',
-        uncertaintyWords(uncertainty),
-    ].filter(Boolean)
+    const known = applicability && applicability.rows ? applicability : null
+    const words = uncertaintyWords(uncertainty)
+    if (known && (known.novel > 0 || known.out_of_range > 0)) {
+        // Rows the model has not seen the like of are a true warning.
+        const parts = []
+        if (known.novel > 0) parts.push(`${known.novel} ${known.novel === 1 ? 'is' : 'are'} unlike the model development data`)
+        if (known.out_of_range > 0) {
+            parts.push(`${known.out_of_range} ${known.out_of_range === 1 ? 'has' : 'have'} a value outside the range of the model development data`)
+        }
+        const file = line.querySelector('strong')
+        line.replaceChildren(`Warning: Of the ${known.rows} predicted ${known.rows === 1 ? 'row' : 'rows'} of `, file,
+            `, ${parts.join(', and ')}.${words ? ` ${words[0].toUpperCase()}${words.slice(1)}.` : ''}`)
+        inferenceNoteHost().classList.add('run-note-warn')
+        return
+    }
+    const parts = [known ? 'all values are within the range of the model development data' : '', words].filter(Boolean)
     if (parts.length === 0) return
     const last = line.lastChild
     last.textContent = last.textContent.replace(/\.$/, '')

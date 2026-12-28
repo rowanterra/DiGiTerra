@@ -1,6 +1,5 @@
 """Main page and progress SSE."""
 
-import json
 import logging
 import os
 import time
@@ -8,7 +7,7 @@ import uuid
 
 from flask import Blueprint, Response, jsonify, render_template, send_file, stream_with_context
 
-from core import jobs
+from core import jobs, json_text
 from core.citation import citation
 from core.constants import (
     ALLOW_UNSAFE_OVERRIDE,
@@ -129,7 +128,7 @@ def _progress_events(tracker, session_id, start_time):
             break
         try:
             progress = tracker.get_progress()
-            yield f"data: {json.dumps(progress)}\n\n"
+            yield f"data: {json_text.dumps(progress)}\n\n"
             if progress["overall_progress"] >= PROGRESS_COMPLETE_THRESHOLD:
                 time.sleep(PROGRESS_FINAL_UPDATE_DELAY_SECONDS)
                 # The run writes its record after the progress reaches 100; wait
@@ -142,15 +141,15 @@ def _progress_events(tracker, session_id, start_time):
                     time.sleep(PROGRESS_RESULT_POLL_SECONDS)
                     result = get_result(session_id)
                     if result is None and time.time() - last_sent >= 1:
-                        yield f"data: {json.dumps(tracker.get_progress())}\n\n"
+                        yield f"data: {json_text.dumps(tracker.get_progress())}\n\n"
                         last_sent = time.time()
                 if result is not None:
-                    yield f"data: {json.dumps({'type': 'result', 'data': result})}\n\n"
+                    yield f"data: {json_text.dumps({'type': 'result', 'data': result})}\n\n"
                 else:
-                    yield f"data: {json.dumps({'error': 'Result not available after training completed'})}\n\n"
+                    yield f"data: {json_text.dumps({'error': 'Result not available after training completed'})}\n\n"
                 remove_tracker_later(session_id)
                 break
         except Exception as e:
-            yield f"data: {json.dumps({'error': str(e)})}\n\n"
+            yield f"data: {json_text.dumps({'error': str(e)})}\n\n"
             break
         time.sleep(PROGRESS_UPDATE_INTERVAL_SECONDS)

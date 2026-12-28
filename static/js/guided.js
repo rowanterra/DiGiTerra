@@ -18,7 +18,7 @@
 
   // ---- explanations, one per control (plain language, one or two sentences)
   const HELP = {
-    modeGroup: 'Guided uses default settings. Full shows additional model and preprocessing options in the same four steps. The choice is stored in this browser.',
+    modeGroup: 'Guided uses default settings, and Full shows additional model and preprocessing options in the same four steps. The choice is stored in this browser.',
     file: 'A table with one header row. CSV, tab-separated text (.tsv), delimited text (.txt), Excel (.xlsx, .xlsm) and Parquet are read. Nothing is sent anywhere except this server.',
     detectionLimitRule: 'A laboratory reports a value below its detection limit as text, such as <0.5. The rule replaces these values with a number, so the column stays numeric. With Do not replace, the column is read as text. New rows at prediction follow the same rule.',
     target: 'The column to predict. The page proposes classification for a text column or a number with few distinct values, and regression for other numbers.',

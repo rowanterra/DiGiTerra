@@ -112,7 +112,7 @@ def test_a_grouped_run_uses_one_fold_for_each_group_at_most():
     curve = _values(frame, split_plan=SplitPlan(method="group", column="site"))
     assert curve["folds"] == 4 and curve["unit"] == "groups" and curve["group_column"] == "site"
     assert lc.curve_text(curve).endswith(
-        "With fewer than 5 folds the curve does not show whether more rows would raise the score."
+        "but with fewer than 5 folds the curve does not show whether more rows would raise the score."
     )
     assert len(curve["points"]) == 5
 

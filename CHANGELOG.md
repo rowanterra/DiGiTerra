@@ -72,6 +72,7 @@ Tests
 
 ### Fixed
 
+- A run of RANSAC or OPTICS shows its results on the page. Before, also in version 0.3.0, the run ended and the page kept waiting, because an infinite setting is not valid JSON. The settings table and the saved record show the setting as `inf`, and the model keeps the number.
 - Categorical Naive Bayes with the Quantile scaler uses that scaler. In versions 0.2.2 and 0.3.0 the run used MinMax and the records stated Quantile, so the predictions can change.
 - The settings lists offer only choices that a run can fit. Removed are `callable` of K-Nearest, `auto` and `full` of KMeans, `friedman_mse` of the Decision Tree Regressor, `quantile` of the Histogram Gradient Boosting Regressor and `interior-point` of the Quantile Regressor. Connectivity of Agglomerative, Compute Labels of MiniBatch KMeans and Loss Function of the Histogram Gradient Boosting Classifier are gone too. HDBSCAN offers the algorithms of scikit-learn 1.9.
 - Max Features of the Gradient Boosting Regressor takes a number. Before, the run refused each number.

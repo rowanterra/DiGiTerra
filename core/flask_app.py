@@ -53,6 +53,7 @@ logger = _configure_logging()
 from core import jobs  # noqa: E402  logging must be configured before the routes import
 from core.constants import DEFAULT_MAX_UPLOAD_MB, HTTP_BAD_REQUEST  # noqa: E402  logging must be configured first
 from core.errors import register_error_handlers  # noqa: E402  logging must be configured before the routes import
+from core.json_text import JsonOfThePage  # noqa: E402  logging must be configured before the routes import
 from core.security import (  # noqa: E402
     auth_required,
     is_server_profile,
@@ -73,6 +74,7 @@ app = Flask(
     template_folder=str(BASE_DIR / "templates"),
     static_folder=str(BASE_DIR / "static"),
 )
+app.json = JsonOfThePage(app)
 app.config["UPLOAD_FOLDER"] = str(UPLOAD_DIR)
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 # Reject an oversized body before it is read into memory or written to disk.

@@ -298,7 +298,7 @@ def main():
     )
     check(
         "c070: the clustering split keeps each site in one half",
-        "no group is in both halves" in split_note("c070_cluster_group"),
+        "no group is in both sets" in split_note("c070_cluster_group"),
         split_note("c070_cluster_group"),
     )
 

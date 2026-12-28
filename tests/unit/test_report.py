@@ -18,6 +18,7 @@ from python_scripts.reporting import report as reports
 from python_scripts.reporting.report import NOT_APPLICABLE, NOTE, Report, Section, Table
 from python_scripts.reporting.report_pdf import text_width, wrap, write_pdf
 from python_scripts.reporting.report_tex import write_tex
+from tests.unit.test_features_2026_12_19 import _request
 from tests.unit.test_page_of_an_earlier_model import RUN, _rows, _train
 from tests.unit.test_two_tabs import SELECTED, _file, _finish, _numbers, _process, two_tabs  # noqa: F401
 
@@ -96,6 +97,66 @@ def test_the_report_fills_as_far_as_the_person_has_gone(client):
     # Each plot that the LaTeX source names is in the zip.
     named = re.findall(r"\\includegraphics\[[^]]*\]\{([^}]*)\}", archive.read("report.tex").decode())
     assert named and sorted(named) == sorted(n for n in archive.namelist() if n.startswith("graphics/"))
+
+
+def _modeling(client, **settings):
+    """The Modeling section and the files of the zip after a run with these settings."""
+    client.post("/upload", **_file(settings.pop("table", _numbers())))
+    assert client.post("/preprocess", json=SELECTED).status_code == 200
+    result = _finish(client, client.post("/process", json=_request([0, 1, 2], [3], "Ridge", **settings)))
+    assert "error" not in result, result
+    archive, _ = _zip(client)
+    return result, _sections(archive.read("report.tex").decode())["Modeling"], archive.namelist()
+
+
+@pytest.mark.parametrize("mode", ["simple", "advanced", "automl"])
+@pytest.mark.parametrize("setting", ["none", "outliers", "features"])
+def test_the_report_has_each_plot_that_the_results_page_lists(client, mode, setting):
+    """Three plots of a run with outlier handling or feature selection were left out with no word (2026-12-28)."""
+    settings = {
+        "none": {},
+        "outliers": {"outlierMethod": "IQR", "outlierAction": "cap"},
+        "features": {"featureSelectionMethod": "SelectKBest", "featureSelectionK": 2},
+    }[setting]
+    result, section, names = _modeling(client, modelingMode=mode, **settings)
+    files = [v["file"] for v in result["regression_visuals"]]
+    compared = any(f.endswith("_advanced") for f in files)
+    assert compared == (setting != "none")
+    for name in ("predicted_vs_actual_y.png", "test_residuals_y.png", "shap_summary.png"):
+        assert any(n.endswith(name) for n in names), (name, names)
+    assert "Not in this report" not in section
+
+
+def test_a_plot_that_is_missing_is_named_in_the_report(client):
+    client.post("/upload", **_file(_numbers()))
+    client.post("/preprocess", json=SELECTED)
+    _finish(client, _process(client))
+    for path in config.VIS_DIR.base.rglob("shap_summary.png"):
+        path.unlink()
+    section = _sections(_zip(client)[0].read("report.tex").decode())["Modeling"]
+    assert "Not in this report" in section and "SHAP Summary" in section
+
+
+@pytest.mark.parametrize("scored", [True, False], ids=["one group has scores", "no group has scores"])
+def test_a_group_with_few_test_rows_does_not_stop_the_zip(client, scored):
+    from python_scripts.reporting.report import _modeling_section
+
+    few = {"group": "small", "rows": 2, "scores": None}
+    full = {"group": "large", "rows": 9, "scores": {"r2": 0.5}}
+    groups = {
+        "column": "site",
+        "labels": {"r2": "R²"},
+        "reason": None if scored else "No value of 'site' has 5 test rows or more.",
+        "groups": [few, full] if scored else [few],
+    }
+    run = {"request": {}, "names": {}, "problem_type": "cluster", "result": {"scores_by_group": groups}}
+    tables = {t.title: t for t in _modeling_section(run, config.VIS_DIR.current(), (), []).tables}
+    table = tables["Test scores by group"]
+    if scored:
+        assert table.head == ["site", "Rows", "R²"]
+        assert [row[:2] for row in table.rows] == [["small", "2"], ["large", "9"]] and "0.5" in table.rows[1][2]
+    else:
+        assert "No value of 'site'" in str(table.rows)
 
 
 def test_no_file_of_the_zip_is_the_uploaded_table(client):
