@@ -210,6 +210,8 @@ def apply_hyperparameter_search(
     model_name: str | None = None,
     progress_tracker=None,
     seed: int = 42,
+    x_scaler: str | None = None,
+    y_scaler: str | None = None,
 ):
     """
     Apply hyperparameter search to a model.
@@ -224,6 +226,9 @@ def apply_hyperparameter_search(
         n_iter: Number of iterations for randomized search
         scoring: Scoring metric (None for default)
         problem_type: 'regression', 'classification', or 'clustering'
+        x_scaler: Kind of the scaler that the caller applied to X_train. Each fold fits
+            a scaler of this kind on its own training rows (fold_scaling.py).
+        y_scaler: The same for y_train. A log kind names the scaler after the logarithm.
 
     Returns:
         Fitted model (either GridSearchCV/RandomizedSearchCV wrapper or original model)
@@ -358,19 +363,44 @@ def apply_hyperparameter_search(
         if plan is not None and bayes_note not in plan.note:
             plan.note += bayes_note
 
+    # Each fold fits the scalers of the run on its own training rows. Without a scaler the
+    # search is the one of scikit-learn.
+    from python_scripts.preprocessing.fold_scaling import (
+        FoldScaledGridSearchCV,
+        FoldScaledRandomizedSearchCV,
+        ScaledInFold,
+        fold_scalers,
+    )
+
+    scalers = fold_scalers(x_scaler, y_scaler)
+    candidate, grid_search, randomized_search = model, GridSearchCV, RandomizedSearchCV
+    if scalers != (None, None):
+        candidate = ScaledInFold(model, *scalers)
+        grid_search, randomized_search = FoldScaledGridSearchCV, FoldScaledRandomizedSearchCV
+
     if search_type == "grid":
-        search_model = GridSearchCV(model, param_grid, cv=cv, scoring=scoring, n_jobs=job_n_jobs(), verbose=1)
+        search_model = grid_search(candidate, param_grid, cv=cv, scoring=scoring, n_jobs=job_n_jobs(), verbose=1)
     elif search_type == "randomized":
-        search_model = RandomizedSearchCV(
-            model, param_grid, n_iter=n_iter, cv=cv, scoring=scoring, n_jobs=job_n_jobs(), verbose=1, random_state=seed
+        search_model = randomized_search(
+            candidate,
+            param_grid,
+            n_iter=n_iter,
+            cv=cv,
+            scoring=scoring,
+            n_jobs=job_n_jobs(),
+            verbose=1,
+            random_state=seed,
         )
     elif search_type == "bayesian":
         # Bayesian optimization requires scikit-optimize
         try:
-            from skopt import BayesSearchCV
+            if scalers == (None, None):
+                from skopt import BayesSearchCV as bayes_search
+            else:
+                from python_scripts.preprocessing.fold_scaling import FoldScaledBayesSearchCV as bayes_search
 
-            search_model = BayesSearchCV(
-                model,
+            search_model = bayes_search(
+                candidate,
                 param_grid,
                 n_iter=n_iter,
                 cv=cv,
@@ -381,8 +411,8 @@ def apply_hyperparameter_search(
             )
         except ImportError:
             logger.warning("scikit-optimize not installed. Falling back to randomized search.")
-            search_model = RandomizedSearchCV(
-                model,
+            search_model = randomized_search(
+                candidate,
                 param_grid,
                 n_iter=n_iter,
                 cv=cv,

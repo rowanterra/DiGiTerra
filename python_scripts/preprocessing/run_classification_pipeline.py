@@ -350,6 +350,7 @@ def run_classification(
             model_name=model_name,
             progress_tracker=progress_tracker,
             seed=seed,
+            x_scaler=X_scaler_type,
         )
         _stage("hyperparameter_search", "completed", 100, "Hyperparameter search complete")
     else:

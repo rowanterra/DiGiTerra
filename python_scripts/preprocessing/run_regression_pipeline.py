@@ -288,6 +288,8 @@ def run_regression(
                 model_name=model_name,
                 progress_tracker=None,  # Don't track baseline training
                 seed=seed,
+                x_scaler=X_scaler_type,
+                y_scaler=y_scaler_type,
             )
         else:
             baseline_model.fit(baseline_X_train_array, baseline_y_train_fit)
@@ -679,6 +681,8 @@ def run_regression(
             model_name=model_name,
             progress_tracker=progress_tracker,
             seed=seed,
+            x_scaler=X_scaler_type,
+            y_scaler=y_scaler_type,
         )
         if progress_tracker:
             progress_tracker.update_stage("hyperparameter_search", "completed", 100, "Hyperparameter search complete")

@@ -502,7 +502,7 @@
                 <h4 class="doc-subsection-header">
                     Hyperparameter Search
                 </h4>
-                <p class="doc-subsection-intro">A hyperparameter search replaces the values set by hand.</p>
+                <p class="doc-subsection-intro">A hyperparameter search replaces the values set by hand. It scores each combination in folds of the training rows, and each fold fits the scaler on its own part of these rows. Feature selection and outlier handling run once before the search, on all training rows.</p>
                 <div class="doc-method-grid">
                     <div class="doc-method-card">
                         <strong>Grid Search</strong>

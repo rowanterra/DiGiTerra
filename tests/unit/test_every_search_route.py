@@ -52,7 +52,7 @@ def test_the_logistic_search_grid_has_no_pair_that_the_estimator_refuses():
         LogisticRegression(max_iter=50, **settings).fit(frame[list("abc")], frame["cls"])
 
 
-def _search(frame, name, output_type, search, draws=3):
+def _search(frame, name, output_type, search, draws=3, **settings):
     app.config["TESTING"] = True
     with app.test_client() as client:
         client.set_cookie("digiterra_session", uuid.uuid4().hex)
@@ -77,6 +77,7 @@ def _search(frame, name, output_type, search, draws=3):
             searchCVFolds=2,
             searchNIter=draws,
             hyperparameters=_hyperparameters(name),
+            **settings,
         )
         started = client.post("/process", json=request)
         assert started.status_code in (200, 202), started.get_json()
