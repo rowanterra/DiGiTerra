@@ -12,6 +12,7 @@ import csv
 import hashlib
 import io
 import json
+import math
 import platform
 import subprocess
 import sys
@@ -303,8 +304,14 @@ def main():
     t = table
     a, b, c = (t[n] for n in ("c000_base_a", "c001_base_b", "c999_base_c"))
 
+    def equal(x, y):
+        # Rows in another order are summed in another order, which can change the last digit.
+        if isinstance(x, float) and isinstance(y, float):
+            return math.isclose(x, y, rel_tol=1e-12)
+        return x == y
+
     def same(name, *fields):
-        return all(t[name].get(f) == a.get(f) for f in fields)
+        return all(equal(t[name].get(f), a.get(f)) for f in fields)
 
     scores = ("train_n", "test_n", "train_r2", "test_r2", "model_rmse", "last_value_rmse")
     forecast_day = (pd.Timestamp("2024-01-01") + pd.Timedelta(days=DAYS)).strftime("%Y-%m-%d")

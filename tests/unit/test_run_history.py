@@ -1,6 +1,7 @@
 """The list of the runs of a session: one entry for each finished run, in the result and in a CSV file."""
 
 import io
+import time
 import uuid
 
 import numpy as np
@@ -144,3 +145,38 @@ def test_restart_starts_a_session_without_runs(client):
     _run(client, _frame(), [0, 1, 2], [3], "Linear", seedValue=4)
     assert client.post("/restart-session", json={}).get_json()["restarted"] is True
     assert client.get("/run-history").get_json()["runs"] == []
+
+
+def test_a_new_run_starts_while_the_thread_of_the_ended_run_still_closes(client, monkeypatch):
+    """The result is on the page before the slot is free. A new file or a new run got a refusal in between."""
+    from core import jobs
+
+    release = jobs.release
+
+    def slow_release(*args, **kwargs):
+        time.sleep(1.5)
+        release(*args, **kwargs)
+
+    monkeypatch.setattr(jobs, "release", slow_release)
+    _run(client, _frame(), [0, 1, 2], [3], "Linear", seedValue=4)
+    second = _run(client, _frame(), [0, 1], [3], "Ridge", seedValue=4)
+    assert [r["run"] for r in second["run_history"]] == [1, 2]
+    # A run that has no result yet is still refused at once.
+    monkeypatch.setattr(jobs, "_active", {"browser": "run"})
+    began = time.monotonic()
+    jobs.let_an_ended_run_free_its_slot("browser", lambda run: False)
+    assert time.monotonic() - began < 0.5
+
+
+def test_the_result_stays_for_a_page_that_connects_again(client, monkeypatch):
+    from python_scripts.preprocessing import progress_tracker
+
+    frame = _frame()
+    result = _run(client, frame, [0, 1, 2], [3], "Linear", seedValue=4)
+    first = client.get(f"/progress/{result['session_id']}").get_data(as_text=True)
+    again = client.get(f"/progress/{result['session_id']}").get_data(as_text=True)
+    assert '"type": "result"' in first and '"type": "result"' in again
+    monkeypatch.setattr(progress_tracker, "KEEP_DELIVERED_RESULT_SECONDS", 0.1)
+    progress_tracker.remove_tracker_later(result["session_id"])
+    time.sleep(1)
+    assert progress_tracker.get_result(result["session_id"]) is None

@@ -68,13 +68,14 @@ def _estimated_seconds(explainer, rows) -> float:
     The trial row restores the state of the random generator, so the values of a run
     that computes the plot are the values without the trial.
     """
-    state = _own_random.generator.get_state()
+    generator = getattr(_own_random, "generator", None) or np.random
+    state = generator.get_state()
     try:
         started = time.perf_counter()
         explainer.shap_values(rows[:1], silent=True)
         return (time.perf_counter() - started) * len(rows)
     finally:
-        _own_random.generator.set_state(state)
+        generator.set_state(state)
 
 
 def _seconds_of_the_trial_row(model, rows, n_background: int, n_features: int) -> float:

@@ -266,7 +266,13 @@ def main():
     for case, item, base, new, _change, expect in CASES:
         r = recs[case]
         n_changed = len(changed_lines(base_code, codes[case])) if case in codes else ""
-        same_as_base = r.get("app") == recs[bases[0]]["app"] if r.get("app") else ""
+        base_app, app = recs[bases[0]]["app"], r.get("app")
+        # c050 shows one more decimal, so its scores equal the base scores within the pass rule.
+        same_as_base = (
+            app.keys() == base_app.keys() and all(abs(float(app[k]) - float(base_app[k])) <= TOLERANCE for k in app)
+            if app
+            else ""
+        )
         if expect in ("base", "code_equal"):
             ok = r["code_shown"] and n_changed == 0 and r["max_abs_diff"] <= TOLERANCE and same_as_base is True
         elif expect == "code_differs":

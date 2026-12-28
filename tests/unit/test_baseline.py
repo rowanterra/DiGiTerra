@@ -144,3 +144,27 @@ def test_the_record_has_the_scores_before_rounding_for_the_page():
     labels = ["a"] * 12 + ["b"] * 9
     cls = classification_baseline(labels, labels, 0.93345)
     assert cls["model_exact"] == 0.93345 and cls["baseline_exact"] == 12 / 21
+
+
+def test_related_targets_on_noise_are_not_reported_as_higher_than_the_baseline():
+    """Fisher's method takes the targets as independent. Measurements of one sample are not,
+    and with 4 related targets 15 percent of the cases on noise were reported as a gain."""
+    rng = np.random.default_rng(5)
+    claims = 0
+    for _ in range(600):
+        level = rng.normal(size=(40, 1))
+        y = level + 0.1 * rng.normal(size=(40, 4))
+        pred = 0.3 * rng.normal(size=(40, 1)) + 0.01 * rng.normal(size=(40, 4))
+        claims += bool(regression_baseline(y, y, 0.05, y_pred=pred)["model_beats_baseline"])
+    assert claims <= 36  # 0.05 of 600, with room for chance
+
+
+def test_a_target_with_one_value_does_not_hide_the_others():
+    rng = np.random.default_rng(6)
+    y = rng.normal(size=(40, 2))
+    y[:, 1] = 3.0
+    pred = y + 0.1 * rng.normal(size=(40, 2))
+    assert regression_baseline(y, y, 0.9, y_pred=pred)["model_beats_baseline"] is True
+    # A model that predicts one value for the only target that changes states nothing.
+    pred[:, 0] = 0.0
+    assert regression_baseline(y, y, 0.1, y_pred=pred)["model_beats_baseline"] is False

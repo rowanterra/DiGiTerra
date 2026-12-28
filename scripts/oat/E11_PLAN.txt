@@ -70,3 +70,8 @@ Saved outputs
   (the answer of /run-code), run_code.py when code is shown, code_stdout.txt, compare.json,
   done.txt. Run level: design.csv, values.csv, env.json, NOTEBOOK.txt, RESULT_<date>.txt.
   Size limit 50 MB per file.
+
+Amended 2026-12-28 (UTC). "Scores equal the base scores" in c050 and c051 means a largest
+  absolute difference of 1e-8 or less, the pass rule of the other cases. c050 shows the
+  scores with 11 decimals and the base with 10, so the shown numbers differ in the 11th
+  decimal by rounding.

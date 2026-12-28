@@ -4,7 +4,7 @@
 
 Routes return the payload at the top level of the JSON body. For example, `/upload` returns `{ "filename": "...", "numcols": 10, ... }`. There is no common wrapper, and each route defines its own fields.
 
-Long-running work (training) reports progress through an `EventSource` stream at `/progress/<id>`. An unknown id returns 404.
+Long-running work (training) reports progress through an `EventSource` stream at `/progress/<id>`. An unknown id returns 404. The server ends a stream after a time limit while the run goes on, and the client connects again. The result stays for two minutes after it was sent.
 
 ## Errors
 
@@ -24,7 +24,8 @@ The handlers in `core/errors.py` produce this shape for `ApiError`, `RequestEnti
 | `POST /join/check` | `{ "second_file", "first_columns", "second_columns", "suggested", "check" }`. Form fields: `file`, `firstColumns` and `secondColumns` (JSON lists of column names), `ignoreCase`. No table changes. | `{ "error": "..." }` |
 | `POST /join/apply` | The fields of `/upload` for the joined table, and `join`, `join_note`, `second_filename`. `table_file` is the name of the CSV file of the joined table, or null with `table_file_note` when no file was written. `past_values_removed` and `past_values_removed_note` are present when the join removed past-value columns. Form fields of `/join/check`, and `keep` (`all` or `matching`) and `repeated` (`stop`, `first` or `all`). | `{ "error": "..." }` |
 | `POST /preprocess` | Preprocess result | `{ "error": "..." }` |
-| `POST /process` | Model results (SSE progress, then JSON) | `{ "error": "..." }` |
+| `POST /process` | Model results (SSE progress, then JSON) | `{ "error": "..." }`. 429 when no training slot is free, with `"stopped_run": true` when a stopped run still holds the slot. |
+| `GET /run-slot` | `{ "free": bool }`, whether a new run finds a free training slot | none |
 | `POST /predict` | Prediction payload | `{ "error": "..." }` |
 | `POST /inspect-bundle` | `{ "summary": {...}, "other_allowed": bool }` from the run record of the uploaded model file; `summary.members` is `{listed, problem}` from the comparison of the zip with the hashes in the record, and `summary.origin` is `this`, `this_altered`, or `other` | `{ "error": "..." }` |
 | `POST /import-bundle` | `{ "model", "data", "created_at", "package_drift", "origin", "summary", "note" }` | `{ "error": "..." }` |

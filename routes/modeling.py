@@ -13,7 +13,13 @@ from core.files import error_text
 from core.state import forget_session, get_session_id, get_session_storage
 from python_scripts import config
 from python_scripts.app_model_training import run_model_training, validate_training_request
-from python_scripts.preprocessing.progress_tracker import STOPPED_MESSAGE, get_tracker, peek_tracker, set_result
+from python_scripts.preprocessing.progress_tracker import (
+    STOPPED_MESSAGE,
+    get_result,
+    get_tracker,
+    peek_tracker,
+    set_result,
+)
 
 bp = Blueprint("modeling", __name__)
 logger = logging.getLogger(__name__)
@@ -134,6 +140,7 @@ def process_columns():
 
     session_id = str(uuid.uuid4())
     storage_session_id = get_session_id()
+    jobs.let_an_ended_run_free_its_slot(storage_session_id, lambda run: get_result(run) is not None)
     # One run per session, and a fixed number across the process.
     try:
         jobs.acquire(storage_session_id, session_id)
@@ -145,7 +152,7 @@ def process_columns():
         # Where runs wait for each other, a full slot means the run is queued
         # rather than lost. Where they do not, the answer is still no.
         if not queue.queue_enabled():
-            return jsonify({"error": e.reason}), HTTP_TOO_MANY_REQUESTS
+            return jsonify({"error": e.reason, "stopped_run": e.stopped_run}), HTTP_TOO_MANY_REQUESTS
         try:
             queued = queue.enqueue(session_id, storage_session_id, data)
         except queue.QueueFull as full:
@@ -207,6 +214,12 @@ def _stop_run_in_flight(storage_session_id: str) -> dict:
     jobs.release_stopped(storage_session_id, run_id)
     logger.info("Run %s stopped at the user's request.", run_id)
     return {"stopped": True, "running": False, "session_id": run_id}
+
+
+@bp.route("/run-slot")
+def run_slot():
+    """Whether a new run would find a free training slot. The page asks after a refusal."""
+    return jsonify({"free": jobs.a_slot_is_free()})
 
 
 @bp.route("/stop-run", methods=["POST"])

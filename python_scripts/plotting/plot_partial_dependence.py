@@ -11,15 +11,15 @@ matplotlib.use("Agg")  # Use non-interactive backend
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
-from matplotlib.ticker import FuncFormatter, MaxNLocator
+from matplotlib.ticker import FixedFormatter, FixedLocator, MaxNLocator
 from sklearn.inspection import PartialDependenceDisplay
 
 from python_scripts.config import VIS_DIR
-from python_scripts.plotting.plot_style import drawing
+from python_scripts.plotting.plot_style import drawing, legend_name
 
 
-def _original_units_formatter(x_scaler, name):
-    """A tick formatter that shows a scaled feature value in the units of the data.
+def _feature_in_data_units(x_scaler, name):
+    """A function from scaled values of one feature to the units of the data, or None.
 
     Every scaler DiGiTerra offers transforms one column at a time, so the inverse of
     one column does not depend on the others. Returns None when the scaler does not
@@ -33,19 +33,16 @@ def _original_units_formatter(x_scaler, name):
         return None
     j = columns.index(str(name))
 
-    def _format(value, _pos):
-        row = np.zeros((1, len(columns)))
-        row[0, j] = value
-        try:
-            return f"{float(x_scaler.inverse_transform(row)[0, j]):.3g}"
-        except Exception:
-            return f"{value:.3g}"
+    def convert(values):
+        rows = np.zeros((len(values), len(columns)))
+        rows[:, j] = values
+        return np.asarray(x_scaler.inverse_transform(rows), dtype=float)[:, j]
 
-    return FuncFormatter(_format)
+    return convert
 
 
-def _target_units_formatter(y_scaler):
-    """A tick formatter that shows a scaled prediction in the units of the target.
+def _target_in_data_units(y_scaler):
+    """A function from scaled predictions to the units of the target, or None.
 
     Returns None when no target scaler was fitted or the scaler holds more than one
     target, and the axis then keeps the values the model returns.
@@ -53,13 +50,42 @@ def _target_units_formatter(y_scaler):
     if y_scaler is None or getattr(y_scaler, "n_features_in_", None) != 1:
         return None
 
-    def _format(value, _pos):
-        try:
-            return f"{float(y_scaler.inverse_transform(np.array([[value]]))[0, 0]):.3g}"
-        except Exception:
-            return f"{value:.3g}"
+    def convert(values):
+        column = np.asarray(values, dtype=float).reshape(-1, 1)
+        return np.asarray(y_scaler.inverse_transform(column), dtype=float)[:, 0]
 
-    return FuncFormatter(_format)
+    return convert
+
+
+# Points along an axis at which the scaler is asked. Between two of them a line is used.
+_POINTS_ALONG_AN_AXIS = 513
+
+
+def _round_ticks(axis, convert, n_ticks: int) -> bool:
+    """Put the ticks of a scaled axis at round values of the data. False when that is not possible.
+
+    With ticks at round scaled values, the labels in data units were uneven numbers such
+    as 110, 129 and 148.
+    """
+    low, high = axis.get_view_interval()
+    scaled = np.linspace(low, high, _POINTS_ALONG_AN_AXIS)
+    try:
+        data = np.asarray(convert(scaled), dtype=float)
+    except Exception:
+        return False
+    if not np.isfinite(data).all() or data[0] == data[-1]:
+        return False
+    if data[0] > data[-1]:
+        scaled, data = scaled[::-1], data[::-1]
+    if (np.diff(data) < 0).any():
+        return False
+    values = MaxNLocator(nbins=n_ticks, steps=[1, 2, 2.5, 5, 10]).tick_values(data[0], data[-1])
+    values = values[(values >= data[0]) & (values <= data[-1])]
+    if not len(values):
+        return False
+    axis.set_major_locator(FixedLocator(np.interp(values, data, scaled)))
+    axis.set_major_formatter(FixedFormatter([f"{value:.6g}" for value in values]))
+    return True
 
 
 def label_panels(disp, x_scaler=None, y_scaler=None) -> bool:
@@ -70,24 +96,56 @@ def label_panels(disp, x_scaler=None, y_scaler=None) -> bool:
     converted = False
     axes = np.ravel(disp.axes_)
     names = [disp.feature_names[f[0]] for f in disp.features]
+    target_units = _target_in_data_units(y_scaler)
     for ax, name in zip([a for a in axes if a is not None], names, strict=False):
         ax.set_xlabel(str(name))
         ax.xaxis.label.set_visible(True)
         ax.tick_params(axis="x", labelbottom=True)
         ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
-        formatter = _original_units_formatter(x_scaler, name)
-        if formatter is not None:
-            ax.xaxis.set_major_formatter(formatter)
+        feature_units = _feature_in_data_units(x_scaler, name)
+        if feature_units is not None and _round_ticks(ax.xaxis, feature_units, 4):
             converted = True
-        target_formatter = _target_units_formatter(y_scaler)
-        if target_formatter is not None:
-            ax.yaxis.set_major_formatter(target_formatter)
+        if target_units is not None and _round_ticks(ax.yaxis, target_units, 6):
             ax.tick_params(axis="y", labelleft=True)
-    if type(y_scaler).__name__ == "LogTarget" and _target_units_formatter(y_scaler) is not None:
+    if type(y_scaler).__name__ == "LogTarget" and target_units is not None:
         # The curve is the mean of the log predictions, shown in data units. That value
         # is the geometric mean of the predictions, which is below their arithmetic mean.
         disp.figure_.supylabel("Geometric mean of the predictions (units of the data)", fontsize=10)
     return converted
+
+
+# With more classes than this, the lines and the legend cover the panels.
+MAX_CLASS_LINES = 20
+
+
+def _add_class_lines(disp, class_names):
+    """Draw the line of every class in each panel, with one legend for the figure.
+
+    The values of all classes are in the display. Its own plot shows the first class.
+    """
+    shown = min(len(class_names), MAX_CLASS_LINES)
+    colors = plt.get_cmap("tab10" if shown <= 10 else "tab20")
+    lines = []
+    for ax, own, values in zip(np.ravel(disp.axes_), np.ravel(disp.lines_), disp.pd_results, strict=False):
+        own.remove()
+        lines = [
+            ax.plot(values["grid_values"][0], values["average"][k], color=colors(k), linewidth=1.6)[0]
+            for k in range(shown)
+        ]
+        legend = ax.get_legend()
+        if legend is not None:
+            legend.remove()
+    title = "Class" if shown == len(class_names) else f"Class (first {shown} of {len(class_names)})"
+    disp.figure_.legend(
+        lines,
+        [legend_name(name) for name in class_names[:shown]],
+        title=title,
+        loc="outside lower center",
+        ncols=min(shown, 5),
+        fontsize=9,
+        title_fontsize=9,
+        frameon=False,
+    )
 
 
 def plot_partial_dependence(
@@ -115,6 +173,7 @@ def plot_partial_dependence(
     label_suffix="",
     x_scaler=None,
     y_scaler=None,
+    class_names=None,
     **kwargs,
 ):
     """
@@ -145,6 +204,7 @@ def plot_partial_dependence(
         label_suffix: Suffix for plot title
         x_scaler: The fitted feature scaler; when given, each x axis shows the units of the data
         y_scaler: The fitted target scaler of a regression; when given, each y axis shows target units
+        class_names: The classes in the order of the model; with three or more, each panel has a line for each class
         **kwargs: Additional keyword arguments
 
     Returns:
@@ -156,6 +216,11 @@ def plot_partial_dependence(
     grid_cols = max(1, min(int(n_cols), n_panels))
     grid_rows = int(np.ceil(n_panels / grid_cols))
     size = (3.6 * grid_cols, 3.1 * grid_rows)
+
+    lines_for = list(class_names) if class_names is not None and len(class_names) > 2 and kind == "average" else None
+    if lines_for and target is None:
+        # The library asks for one class. It returns the values of all of them.
+        target = list(estimator.classes_)[0]
 
     # The model predicts many times here, so the values are computed before the drawing step.
     # The display always draws, and this first figure belongs to no pyplot list and is dropped.
@@ -197,21 +262,43 @@ def plot_partial_dependence(
             label_suffix,
             x_scaler,
             y_scaler,
+            lines_for,
             **kwargs,
         )
     return disp
 
 
 def _draw_partial_dependence(
-    disp, shape, size, n_cols, centered, model_name, pdf_pages, file_suffix, label_suffix, x_scaler, y_scaler, **kwargs
+    disp,
+    shape,
+    size,
+    n_cols,
+    centered,
+    model_name,
+    pdf_pages,
+    file_suffix,
+    label_suffix,
+    x_scaler,
+    y_scaler,
+    class_names,
+    **kwargs,
 ):
     """Draw the computed curves into a figure with one panel for each feature, and save it."""
     n_panels = len(disp.features)
+    limits = None
+    if class_names:
+        size = (size[0], size[1] + 0.35 + 0.22 * np.ceil(min(len(class_names), MAX_CLASS_LINES) / 5))
+        values = [np.asarray(panel["average"])[: len(class_names)] for panel in disp.pd_results]
+        low, high = min(v.min() for v in values), max(v.max() for v in values)
+        margin = 0.05 * (high - low) or 0.05
+        limits = {1: (low - margin, high + margin)}
     fig, grid = plt.subplots(*shape, figsize=size, squeeze=False, constrained_layout=True)
     panel_axes = list(grid.ravel())
     for extra in panel_axes[n_panels:]:
         extra.remove()
-    disp.plot(ax=panel_axes[:n_panels], n_cols=n_cols, centered=centered, **kwargs)
+    disp.plot(ax=panel_axes[:n_panels], n_cols=n_cols, centered=centered, pdp_lim=limits, **kwargs)
+    if class_names:
+        _add_class_lines(disp, class_names)
 
     label_panels(disp, x_scaler, y_scaler)
 

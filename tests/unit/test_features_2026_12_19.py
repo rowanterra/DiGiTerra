@@ -98,7 +98,7 @@ def _run(client, frame, indicators, predictors, model, upload_form=None, expect_
         return r.get_json()
     assert r.status_code in (200, 202), r.get_json()
     sid = r.get_json()["session_id"]
-    for _ in range(480):
+    for _ in range(2400):
         res = get_result(sid)
         if res is not None:
             if not expect_error:

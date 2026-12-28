@@ -23,7 +23,7 @@ from core.constants import (
 from core.helpers import with_prefix
 from core.state import get_session_id
 from python_scripts import config
-from python_scripts.preprocessing.progress_tracker import get_result, peek_tracker, remove_tracker
+from python_scripts.preprocessing.progress_tracker import get_result, peek_tracker, remove_tracker_later
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +146,7 @@ def _progress_events(tracker, session_id, start_time):
                     yield f"data: {json.dumps({'type': 'result', 'data': result})}\n\n"
                 else:
                     yield f"data: {json.dumps({'error': 'Result not available after training completed'})}\n\n"
-                remove_tracker(session_id)
+                remove_tracker_later(session_id)
                 break
         except Exception as e:
             yield f"data: {json.dumps({'error': str(e)})}\n\n"

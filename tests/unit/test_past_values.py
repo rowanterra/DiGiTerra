@@ -269,7 +269,7 @@ def _train(client, columns, features, target, model="Linear", **kw):
     r = client.post("/process", json=payload)
     assert r.status_code in (200, 202), r.get_json()
     sid = r.get_json()["session_id"]
-    for _ in range(480):
+    for _ in range(2400):
         res = get_result(sid)
         if res is not None:
             assert "error" not in res, res

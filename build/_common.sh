@@ -53,7 +53,7 @@ run_build() {
     local spec_file=$1
     echo
     echo "Running PyInstaller..."
-    "$PY" -m PyInstaller "$spec_file"
+    "$PY" -m PyInstaller --noconfirm "$spec_file"
 
     if [ $? -ne 0 ]; then
         echo

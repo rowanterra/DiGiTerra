@@ -10,12 +10,15 @@ import numpy as np
 import pandas as pd
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
+from matplotlib.ticker import MaxNLocator
 from sklearn.calibration import CalibrationDisplay
 from sklearn.decomposition import PCA
 from sklearn.inspection import permutation_importance
 from sklearn.metrics import (
     ConfusionMatrixDisplay,
+    average_precision_score,
     confusion_matrix,
+    precision_recall_curve,
     roc_auc_score,
     roc_curve,
     silhouette_samples,
@@ -24,10 +27,10 @@ from sklearn.preprocessing import label_binarize
 
 from python_scripts.config import VIS_DIR
 from python_scripts.plotting.plot_partial_dependence import plot_partial_dependence
-from python_scripts.plotting.plot_precision_recall_curve import plot_precision_recall_curve_from_estimator
-from python_scripts.plotting.plot_roc_curve import plot_roc_curve_from_estimator
+from python_scripts.plotting.plot_precision_recall_curve import plot_precision_recall_curve
+from python_scripts.plotting.plot_roc_curve import plot_roc_curve
 from python_scripts.plotting.plot_shap_summary_graphic import plot_shap_summary
-from python_scripts.plotting.plot_style import drawing
+from python_scripts.plotting.plot_style import drawing, legend_name
 
 logger = logging.getLogger(__name__)
 
@@ -308,7 +311,7 @@ def plot_regression_bundle(art: dict, units: str = "", progress=None, pdf_pages=
                     y_scaler=art.get("y_scaler"),
                 )
     except Exception as e:
-        logger.debug(f"Could not generate partial dependence plots: {e}")
+        logger.warning(f"Could not generate partial dependence plots: {e}")
 
 
 def _plot_single_confusion_matrix(y_true, y_pred, classes, plot_path: Path, title_suffix: str = "", pdf_pages=None):
@@ -341,6 +344,33 @@ def _plot_single_confusion_matrix(y_true, y_pred, classes, plot_path: Path, titl
         plt.close(fig)
 
 
+def _names_of_two_classes(y_bin, classes):
+    """The measured class of each row as text, from the indicator columns of two classes."""
+    return np.where(np.asarray(y_bin)[:, 1] == 1, str(classes[1]), str(classes[0]))
+
+
+def _plot_precision_recall_per_class(y_bin, y_score, classes, model_name, pdf_pages):
+    """One precision-recall curve for each class, against all other classes."""
+    curves = []
+    for i, cls in enumerate(classes):
+        precision, recall, _ = precision_recall_curve(y_bin[:, i], y_score[:, i])
+        curves.append((cls, recall, precision, average_precision_score(y_bin[:, i], y_score[:, i])))
+    with drawing():
+        fig, ax = plt.subplots(figsize=(6, 5))
+        for cls, recall, precision, score in curves:
+            ax.plot(recall, precision, linewidth=2, label=legend_name(f"{cls} (AP={score:.3f})"))
+        ax.set_xlabel("Recall")
+        ax.set_ylabel("Precision")
+        ax.set_title(f"{model_name} | Precision-Recall Curve")
+        ax.legend(loc="best", fontsize=9)
+        ax.set_xlim([0, 1])
+        ax.set_ylim([0, 1.05])
+        ax.grid(True, alpha=0.7)
+        plt.tight_layout()
+        _save_graphic(fig, VIS_DIR / "precision_recall_curve.png", pdf_pages)
+        plt.close(fig)
+
+
 def plot_classification_bundle(art: dict, svctrue: bool, progress=None, pdf_pages=None):
     begin = progress.begin if progress is not None else _no_progress
     # Confusion matrix (train + test), ROC, PR, Calibration
@@ -355,21 +385,18 @@ def plot_classification_bundle(art: dict, svctrue: bool, progress=None, pdf_page
     y_pred = art["predictions"]["y_test_pred"]
     model = art["model"]
 
-    # Ordinal: model may predict integers; map back to labels for display
-    int_to_label = getattr(model, "_digiterra_int_to_label", None)
-
-    def _to_labels(arr):
-        if int_to_label is None:
-            return np.asarray(arr).ravel()
-        flat = np.asarray(arr).ravel()
-        return np.array([int_to_label[int(x)] for x in flat])
+    # The model is fitted on class numbers, and the predictions of the run are class names.
+    # The run passes the names of the numbers, because the model gets them after the graphics.
+    int_to_label = art.get("int_to_label")
+    if int_to_label is not None:
+        y_test = pd.Series([str(v) for v in np.asarray(y_test).ravel()])
 
     y_for_sklearn = _y_test_aligned_with_classifier(y_test, int_to_label)
 
     # 1) Confusion matrix – test set only (train matrix removed; no separate train confusion matrix)
     begin("Confusion matrix")
     y_test_1d = np.asarray(y_test).ravel()
-    y_pred_labels = _to_labels(y_pred)
+    y_pred_labels = np.asarray(y_pred).ravel()
     _plot_single_confusion_matrix(
         y_test_1d, y_pred_labels, classes, VIS_DIR / "confusion_matrix.png", "Test", pdf_pages
     )
@@ -404,11 +431,13 @@ def plot_classification_bundle(art: dict, svctrue: bool, progress=None, pdf_page
         begin("ROC curves")
         if len(classes) == 2:
             try:
-                plot_roc_curve_from_estimator(
-                    model,
-                    X_test,
-                    y_for_sklearn,
+                plot_roc_curve(
+                    _names_of_two_classes(y_bin, classes),
+                    y_score[:, 1],
+                    pos_label=str(classes[1]),
                     model_name=art.get("model_name", "Model"),
+                    # The title names the model, and the long name in the legend covered the curve.
+                    name="Model",
                     pdf_pages=pdf_pages,
                     plot_chance_level=True,
                     despine=True,
@@ -447,7 +476,7 @@ def plot_classification_bundle(art: dict, svctrue: bool, progress=None, pdf_page
                 for i, cls in enumerate(classes):
                     fpr, tpr, _ = roc_curve(y_bin[:, i], y_score[:, i])
                     auc_i = roc_auc_score(y_bin[:, i], y_score[:, i])
-                    ax_roc.plot(fpr, tpr, linewidth=2, label=f"{cls} (AUC={auc_i:.3f})")
+                    ax_roc.plot(fpr, tpr, linewidth=2, label=legend_name(f"{cls} (AUC={auc_i:.3f})"))
                 ax_roc.plot([0, 1], [0, 1], "k--", linewidth=1, label="Chance")
                 ax_roc.set_xlabel("False Positive Rate")
                 ax_roc.set_ylabel("True Positive Rate")
@@ -462,54 +491,26 @@ def plot_classification_bundle(art: dict, svctrue: bool, progress=None, pdf_page
         except Exception as e2:
             logger.warning(f"Could not generate per-class ROC: {e2}")
 
-        # 3) PR curves using scikit-learn's PrecisionRecallDisplay
+        # 3) Precision-recall curves: the curve of the second class for two classes, as for
+        # the ROC curve, and one curve for each class for three or more.
         begin("Precision-recall curve")
         try:
-            # The positive class is the estimator's second class, whatever the labels
-            # are called; without it string labels raised "pos_label=1 is not a valid
-            # label" and the curve was never drawn (review of 2026-09-24).
-            plot_precision_recall_curve_from_estimator(
-                model,
-                X_test,
-                y_for_sklearn,
-                model_name=art.get("model_name", "Model"),
-                pdf_pages=pdf_pages,
-                plot_chance_level=True,
-                despine=True,
-                pos_label=(list(getattr(model, "classes_", [None, None]))[1] if len(classes) == 2 else None),
-            )
+            if len(classes) == 2:
+                plot_precision_recall_curve(
+                    _names_of_two_classes(y_bin, classes),
+                    y_score[:, 1],
+                    pos_label=str(classes[1]),
+                    model_name=art.get("model_name", "Model"),
+                    # The title names the model, and the long name in the legend covered the curve.
+                    name="Model",
+                    pdf_pages=pdf_pages,
+                    plot_chance_level=True,
+                    despine=True,
+                )
+            else:
+                _plot_precision_recall_per_class(y_bin, y_score, classes, art.get("model_name", "Model"), pdf_pages)
         except Exception as e:
-            logger.warning(f"Could not generate PR curve using Display class: {e}")
-            # Fallback: save micro-averaged PR curve to the expected filename
-            from sklearn.metrics import average_precision_score, precision_recall_curve
-
-            try:
-                y_bin.ravel()
-                y_score_flat = y_score.reshape(y_bin.shape[0], -1)
-                n_classes = y_score_flat.shape[1]
-                prec_list, rec_list = [], []
-                for i in range(n_classes):
-                    # sklearn returns precision first, then recall.
-                    prec, rec, _ = precision_recall_curve(y_bin[:, i], y_score[:, i])
-                    prec_list.append(prec)
-                    rec_list.append(rec)
-                with drawing():
-                    fig, ax = plt.subplots(figsize=(6, 5))
-                    for i, cls in enumerate(classes):
-                        ap = average_precision_score(y_bin[:, i], y_score[:, i])
-                        ax.plot(rec_list[i], prec_list[i], linewidth=2, label=f"{cls} (AP={ap:.3f})")
-                    ax.set_xlabel("Recall")
-                    ax.set_ylabel("Precision")
-                    ax.set_title(f"{art.get('model_name', 'Model')} | Precision-Recall Curve")
-                    ax.legend(loc="best", fontsize=9)
-                    ax.set_xlim([0, 1])
-                    ax.set_ylim([0, 1.05])
-                    ax.grid(True, alpha=0.7)
-                    plt.tight_layout()
-                    _save_graphic(fig, VIS_DIR / "precision_recall_curve.png", pdf_pages)
-                    plt.close(fig)
-            except Exception as e2:
-                logger.warning(f"Could not generate fallback PR curve: {e2}")
+            logger.warning(f"Could not generate the precision-recall curve: {e}")
 
         # 4) Calibration curves (require predict_proba; decision_function scores not in [0,1])
         if not svctrue and hasattr(model, "predict_proba"):
@@ -607,9 +608,10 @@ def plot_classification_bundle(art: dict, svctrue: bool, progress=None, pdf_page
                     n_cols=3,
                     grid_resolution=50,
                     x_scaler=art.get("X_scaler"),
+                    class_names=[str(c) for c in classes],
                 )
     except Exception as e:
-        logger.debug(f"Could not generate partial dependence plots: {e}")
+        logger.warning(f"Could not generate partial dependence plots: {e}")
 
 
 def plot_clustering_bundle(art: dict, progress=None, pdf_pages=None):
@@ -709,6 +711,9 @@ def plot_clustering_bundle(art: dict, progress=None, pdf_pages=None):
                 bar_colors = [".65"] * n_bars
             w = min(0.72, 2.2 / max(n_bars, 1))
             ax.bar(x_vals, heights, width=w, color=bar_colors, edgecolor="none", align="center")
+            # Cluster numbers are whole numbers, and with many clusters some are left out.
+            ax.xaxis.set_major_locator(MaxNLocator(nbins=20, integer=True, min_n_ticks=1))
+            ax.yaxis.set_major_locator(MaxNLocator(integer=True))
         ax.set_xlabel("Cluster")
         ax.set_ylabel("Count")
         ax.set_title("Cluster sizes (train)")

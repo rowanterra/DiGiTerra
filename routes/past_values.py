@@ -29,7 +29,7 @@ def _column_name(value, columns) -> str | None:
         raise ValueError(f"{value!r} does not name a column.")
     if isinstance(value, int):
         if not 0 <= value < len(columns):
-            raise ValueError(f"Column number {value} is outside the table, which has {len(columns)} columns.")
+            raise ValueError(f"Column number {value + 1} is outside the table, which has {len(columns)} columns.")
         return str(columns[value])
     if str(value) in {str(c) for c in columns}:
         return str(value)

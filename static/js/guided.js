@@ -86,7 +86,7 @@
   async function postJSON(path, body) {
     const r = await fetch(API + path, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, csrfHeaders()), body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({ error: 'The server answered with something that is not JSON.' }));
-    if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
+    if (!r.ok || j.error) throw Object.assign(new Error(j.error || ('HTTP ' + r.status)), { stoppedRun: Boolean(j.stopped_run) });
     return j;
   }
   async function getJSON(path) {
@@ -394,8 +394,24 @@
       }
       if (j.status === 'queued') $('progressText').textContent = j.message || 'Queued.';
       listen(j.session_id);
-    } catch (e) { showError('The run did not start. ' + e.message); $('runBtn').disabled = false; }
+    } catch (e) {
+      showError('The run did not start. ' + e.message);
+      $('runBtn').disabled = false;
+      if (e.stoppedRun) replaceErrorWhenASlotIsFree();
+    }
   });
+  // A run was refused because a stopped run had not ended. When it has ended, say so.
+  function replaceErrorWhenASlotIsFree() {
+    const shown = $('errors').textContent;
+    const ask = async () => {
+      if ($('errors').textContent !== shown) return;
+      const answer = await getJSON('/run-slot').catch(() => ({}));
+      if ($('errors').textContent !== shown) return;
+      if (answer.free) $('errors').textContent = 'The stopped run has ended. A new run can start now.';
+      else setTimeout(ask, 3000);
+    };
+    setTimeout(ask, 3000);
+  }
   let runStream = null;
   function stopRunOnLeave() {
     if (!runStream) return;
@@ -420,12 +436,13 @@
   window.addEventListener('beforeunload', () => {
       if (Date.now() - lastDownloadClickGuided > 3000) stopRunOnLeave();
   });
-  function listen(sid) {
+  function listen(sid, failures = 0) {
     const es = new EventSource(API + '/progress/' + sid);
     runStream = es;
-    es.addEventListener('error', () => { if (es.readyState === 2) runStream = null; });
     let finished = false;
+    let dropped = failures;
     es.onmessage = (ev) => {
+      dropped = 0;
       let d;
       try { d = JSON.parse(ev.data); } catch (e) { es.close(); showError('The progress stream sent something that is not JSON: ' + e.message); $('runBtn').disabled = false; return; }
       if (d.error) { finished = true; runStream = null; es.close(); showError(d.error); $('runBtn').disabled = false; return; }
@@ -444,13 +461,16 @@
         : '';
       $('progressText').textContent = pct + '%' + (stage ? ', ' + stage.replace(/_/g, ' ') : '') + (msg ? ': ' + msg : '') + stepTime;
     };
-    let dropped = 0;
     es.onerror = () => {
-      if (finished) { es.close(); return; }
-      // EventSource reconnects on its own and the run continues on the server; after
-      // several failures in a row the page says so rather than showing "Starting." forever.
+      es.close();
+      if (finished || runStream !== es) return;
+      // The server ends a stream after a time limit and the run goes on, so the page
+      // connects again. After several failures in a row the page says so.
       dropped += 1;
-      if (dropped >= 5) { es.close(); showError('The progress stream stopped. The run may still be going on the server. Reload the page and run again if no result appears.'); $('runBtn').disabled = false; }
+      if (dropped < 8) { setTimeout(() => { if (runStream === es) listen(sid, dropped); }, 2000); return; }
+      runStream = null;
+      showError('The progress stream stopped. The run may still be going on the server. Reload the page and run again if no result appears.');
+      $('runBtn').disabled = false;
     };
   }
 
@@ -492,7 +512,7 @@
       out.push('<p>Baseline (' + esc(b.description || 'baseline') + '): ' + esc(b.metric || '') + ' ' + esc(b.baseline_value) + ' compared with the model’s ' + esc(b.model_value) + '. ' + (b.model_beats_baseline ? 'The model scores higher than the baseline.' : esc(b.verdict || 'The model does not score higher than the baseline.')) + '</p>');
     }
     if (res.score_ranges && res.score_ranges.text) out.push('<p>' + esc(res.score_ranges.text) + '</p>');
-    if (res.test_rows_file) out.push('<p><a href="/download/' + encodeURIComponent(res.test_rows_file) + '" download>Download all test rows with measured and predicted values (CSV)</a></p>');
+    if (res.test_rows_file) out.push('<p><a href="' + API + '/download/' + encodeURIComponent(res.test_rows_file) + '" download>Download all test rows with measured and predicted values (CSV)</a></p>');
     const dc = res.data_checks;
     if (dc && ((dc.blocking && dc.blocking.length) || (dc.warnings && dc.warnings.length))) {
       out.push('<h3>Data checks</h3><ul class="checks">');
@@ -514,6 +534,45 @@
     $('predictFile').disabled = false; $('predictBtn').disabled = false;
     openStep(4); showStep(4, true);
   }
+
+  // ---- downloads in the desktop app
+  // The desktop window does not tell the page how a download ended, so a file is saved with
+  // the Save dialog of the app, which answers whether the file was saved.
+  async function saveInTheApp(href) {
+    const url = new URL(href, location.origin);
+    let name = decodeURIComponent(url.pathname.replace(/^.*\//, ''));
+    let as = url.searchParams.get('download_name') || name;
+    if (name === 'export-bundle') {
+      // The server writes the bundle into the session folder when the link is opened.
+      const r = await fetch(href);
+      if (!r.ok) {
+        const body = await r.json().catch(() => ({}));
+        return { saved: false, message: body.error || 'The file could not be written.' };
+      }
+      const sent = /filename="?([^";]+)/.exec(r.headers.get('Content-Disposition') || '');
+      name = 'model_bundle.zip';
+      as = sent ? sent[1] : name;
+    }
+    return window.pywebview.api.save_file(name, as);
+  }
+  document.addEventListener('click', (event) => {
+    const api = window.pywebview && window.pywebview.api;
+    const link = event.target.closest ? event.target.closest('a[href]') : null;
+    if (!api || !api.save_file || !link) return;
+    const href = link.getAttribute('href');
+    if (!/\/(download\/[^/]+|export-bundle)$/.test(href.split('?')[0])) return;
+    event.preventDefault();
+    clearError();
+    saveInTheApp(href)
+      .then((answer) => {
+        if (answer.message) showError(answer.message);
+        else if (!answer.saved && !answer.cancelled) throw new Error('no answer');
+      })
+      .catch((error) => {
+        console.error('Error saving the file:', error);
+        showError('DiGiTerra could not save the file. Select another folder and save again.');
+      });
+  });
 
   // ---- predict
   $('predictForm').addEventListener('submit', async (ev) => {

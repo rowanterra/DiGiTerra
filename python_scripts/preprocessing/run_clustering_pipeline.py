@@ -5,7 +5,6 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from matplotlib.backends.backend_pdf import PdfPages
 from sklearn.cluster import AgglomerativeClustering, KMeans
 from sklearn.metrics import (
     calinski_harabasz_score,
@@ -17,6 +16,7 @@ from sklearn.mixture import GaussianMixture
 from python_scripts.config import VIS_DIR
 from python_scripts.estimator_params import apply_estimator_params
 from python_scripts.plotting.bundles import CLUSTER_PARTS, export_plots
+from python_scripts.plotting.graphics_pdf import open_run_pdf
 from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.preprocessing.applicability import record_applicability, set_applicability
@@ -476,7 +476,7 @@ def run_clustering(
 
     if progress_tracker:
         progress_tracker.update_stage("model_training", "completed", 100, "Model training complete")
-    pdf_pages = PdfPages(VIS_DIR / "visualizations.pdf")
+    pdf_pages = open_run_pdf()
     export_plots(art, pdf_pages, progress=GraphicsProgress(progress_tracker, CLUSTER_PARTS, pdf_pages))
 
     pdf_pages.close()

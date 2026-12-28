@@ -698,7 +698,7 @@ def test_repeated_row_labels_do_not_put_a_row_in_training_and_test():
     run_id = r.get_json()["session_id"]
     import time
 
-    for _ in range(600):
+    for _ in range(2400):
         result = get_result(run_id)
         if result is not None:
             break

@@ -31,6 +31,7 @@ Results
 - A table of the test rows with the largest errors or a wrong class, and `test_row_predictions.csv` with all test rows.
 - Scores by Group Column on Model Preprocessing, for the test scores of each value of one column, such as each site.
 - Learning Curve on Model Preprocessing, which plots the cross-validated score for 5 sizes of the training set.
+- Every setting has a hover explanation. About 60 settings had none, such as Shrinking, Dual, Covariance Type and Connectivity.
 - A table of the finished runs of the session, and `run_history.csv` with the settings of each run.
 - Code for this run, a closed region at the end of the results with Python code for the run (pandas and scikit-learn), to copy or download. A test compares the scores of the code with the scores of DiGiTerra to 8 decimals for 55 regression and classification models. For a run with a setting that the code does not cover, such as hyperparameter search, feature selection, or a joined table, the region lists the setting. Route: `GET /run-code`.
 
@@ -58,9 +59,24 @@ Tests
 
 ### Fixed
 
+- Requests that change the table of one session at the same moment, such as Forecast from past values in two tabs, run one after the other. Before, Remove could leave added columns in the table.
+- The Save dialog of the desktop application saves the file as it was when the dialog opened. Before, a run that finished while the dialog was open replaced the content of the saved file.
+- Two pair plots whose column names differ only in characters that a file name cannot have are two files. Before, the second graphic replaced the first.
+- The ROC graphic of a classification with two classes has its curve. In versions 0.2.2 and 0.3.0 the graphic had only the line of chance when the classes were not 0 and 1, because the model is fitted on class numbers and the graphic compared them with the class names. The AUC in the results was right. The calibration curve and the permutation importance of such a run could have the same fault. The precision-recall graphic of three or more classes now has one curve for each class.
+- Partial dependence of three or more classes has a line for each class. Before, the graphic had only the first class. A feature or a target that was scaled has ticks at round numbers of the data.
+- The cluster size graphic has whole numbers on both axes. A legend shows a name that starts with an underscore. The correlation matrix of the PDF has no numbers in its cells above 30 columns.
+- A page whose connection to the server ends during a long run connects again and shows the result. Before, a run of more than one hour could end with a message about the connection and no result.
+- The message about a stopped run changes when that run has ended. A new run or a new file that is sent as soon as a result is on the page is no longer refused because the ended run is still closing. Route: `GET /run-slot`.
+- The Save dialog of the desktop application starts in the Downloads folder that the system states, also when the folder was moved. A file name that is too long gets a sentence. Files of a save that did not finish, and folders of an add-on fit that Windows kept, are removed at the next start. The question of the close dialog on macOS has the button Close.
+- Bin thresholds take decimals, such as 0,0.5,10,inf. Before, a decimal ended the run with an error. A split that could not keep the mix of the column that Stratify names says so in the data checks. Before, the rows were split without the column and no message.
+- Files in UTF-16, such as the Unicode Text of Excel, are read. A file in an unknown encoding, a binary file, and a file whose header has another separator than its rows are refused with a sentence that names the cause.
+- A column whose values are all smaller than 1e-38 gets a data check, because tree models read such values as 0.
+- The minimum samples fields of the tree models take a share of the rows, such as 0.1, on every form.
+- The column number in a message of Forecast from past values counts from 1. With several targets, the sentence that compares the model with the baseline accounts for the number of targets, so a model of noise is called better less often. A long file name takes three lines at most in Selections, and a model of an earlier run is listed under the data file.
+- `build_windows.bat` replaces the application of an earlier build.
 - Share This Model in the desktop application saves with the same Save dialog as the other files, states that the file was saved, and closes. Before, the dialog stayed open with no message, and Windows opened a download panel in the window.
 - The welcome screen of a server that opens no model files has no Open a Shared Model button. Before, the button was there and did nothing.
-- The Graphics PDF has the graphics of the trained model. The results page also has the learning curve and the graphics of the comparison model without feature selection or outlier handling, which are not in this PDF. Before, the PDF of a regression run had only the plots of the target and the SHAP summary, a classification run had one page, and a clustering run had no PDF.
+- The Graphics PDF has the graphics of the trained model. The first page names the data file, the joined files and the target, and the learning curve and the graphics of the model comparison are in the PDF too. Before, the PDF of a regression run had only the plots of the target and the SHAP summary, a classification run had one page, and a clustering run had no PDF.
 - Graphics that are drawn at the same time no longer mix. Before, Evaluate or a map during a run, or two runs of different sessions, could draw into the figure of the other one. A picture or a PDF page then had the data of the other session, or was blank. Each figure is now drawn, saved, and closed before the next one starts. The slow computations, such as the SHAP values, run at the same time as before.
 - The SHAP values of a run no longer depend on another run at the same time.
 - A save in the desktop application that fails, such as on a full disk, leaves the earlier file of that name as it was.

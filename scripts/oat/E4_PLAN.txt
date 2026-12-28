@@ -68,3 +68,7 @@ Not in this test
   comparison, the session files on disk, and the profile check have no output on these
   routes that states the change. Unit tests in tests/unit/test_audit_fixes_2026_12_21_b.py
   cover them.
+
+Amended 2026-12-28 (UTC). The base case has no prediction note about the radius. The app now
+  also notes predictions outside the range of the training target, and the base case can
+  have that note.

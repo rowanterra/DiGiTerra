@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 
 from python_scripts.plotting.plot_feature_map import principal_axes
-from python_scripts.plotting.plot_style import drawing
+from python_scripts.plotting.plot_style import drawing, legend_name
 
 # t-SNE time grows faster than the row count, so a larger table is sampled.
 MAX_TSNE_ROWS = 5000
@@ -163,7 +163,14 @@ def draw_sample_map(
         for i, lab in enumerate(labels):
             m = arr == lab
             ax.scatter(
-                xy[m, 0], xy[m, 1], s=size, alpha=0.8, color=cmap(i % cmap.N), edgecolors="none", label=lab, zorder=2
+                xy[m, 0],
+                xy[m, 1],
+                s=size,
+                alpha=0.8,
+                color=cmap(i % cmap.N),
+                edgecolors="none",
+                label=legend_name(lab),
+                zorder=2,
             )
         ax.legend(fontsize=7, frameon=False, loc="best", title=color_name, title_fontsize=7)
     else:

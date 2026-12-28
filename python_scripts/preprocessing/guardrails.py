@@ -39,6 +39,8 @@ MAX_CLASSES_NUMERIC = 20
 CONTINUOUS_CLASS_FRAC = 0.2
 # A value above this magnitude overflows in the sums a scaler and an estimator compute.
 TOO_LARGE = 1e100
+# Tree models of scikit-learn hold the features as 32-bit numbers, whose smallest normal value is 1.2e-38.
+TOO_SMALL = 1e-38
 # Near-duplicate rows: the distance to the nearest row, as a share of the distance to
 # the tenth nearest. In data with no repeats this ratio is below 0.01 for fewer than 1
 # row in 1,000 when the rows spread over two or more dimensions.
@@ -471,6 +473,23 @@ def run_guardrails(
             "warn",
             f"These columns have one value and add no information. {names}.",
             constant,
+        )
+    tiny = []
+    for c in features:
+        if c in constant or not pd.api.types.is_numeric_dtype(df[c]) or pd.api.types.is_bool_dtype(df[c]):
+            continue
+        largest = df[c].abs().max()
+        if 0 < largest < TOO_SMALL:
+            tiny.append(c)
+    if tiny:
+        names = ", ".join(f"'{c}'" for c in tiny)
+        report.add(
+            "tiny_values",
+            "warn",
+            f"Every value of these columns is smaller than 1e-38. {names}. "
+            "Tree models read such a value as 0, so the column adds nothing to them. "
+            "Multiply the column by a constant, then train again.",
+            tiny,
         )
     id_like = []
     for c in features:

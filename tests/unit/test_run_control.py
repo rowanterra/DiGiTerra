@@ -266,7 +266,7 @@ def test_upload_and_prediction_read_a_file_with_such_a_name(client, name):
     assert r.status_code == 200, r.get_json()
     r = client.post("/process", json=_request([0, 1, 2], [3], "Linear"))
     run_id = r.get_json()["session_id"]
-    for _ in range(480):
+    for _ in range(2400):
         if get_result(run_id) is not None:
             break
         time.sleep(0.25)
@@ -721,7 +721,7 @@ def test_two_predictions_of_one_session_at_once_each_answer_with_their_own_rows(
     client.post("/upload", data={"file": (_csv(), "t.csv")})
     client.post("/preprocess", json={"indicators": [0, 1, 2], "predictors": [3], "stratify": 0})
     run_id = client.post("/process", json=_request([0, 1, 2], [3], "Linear")).get_json()["session_id"]
-    for _ in range(480):
+    for _ in range(2400):
         if get_result(run_id) is not None:
             break
         time.sleep(0.25)

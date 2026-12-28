@@ -33,9 +33,35 @@ STOPPED_RUN_WAIT_SECONDS = 300
 class SlotUnavailable(Exception):
     """No slot was free. `reason` is the message for the client."""
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str, stopped_run: bool = False):
         super().__init__(reason)
         self.reason = reason
+        # A stopped run that has not ended holds the slot. The page asks again until it ends.
+        self.stopped_run = stopped_run
+
+
+def a_slot_is_free() -> bool:
+    """Whether a run would find a free slot. The page asks this after a refusal for a stopped run."""
+    with _lock:
+        return not MAX_CONCURRENT_TRAINING or len(_active) + len(_stopping) < MAX_CONCURRENT_TRAINING
+
+
+# A run shows its result a moment before its thread frees the slot.
+ENDED_RUN_WAIT_SECONDS = 10
+
+
+def let_an_ended_run_free_its_slot(storage_session_id: str, has_a_result) -> None:
+    """Wait while the run of the session has its result and still holds the slot.
+
+    A person who starts the next run, or the next file, as soon as the result is on the
+    page was told that a run is in progress. has_a_result: training id to True or False.
+    """
+    deadline = time.monotonic() + ENDED_RUN_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        running = active_training(storage_session_id)
+        if running is None or not has_a_result(running):
+            return
+        time.sleep(0.02)
 
 
 def acquire(storage_session_id: str, training_id: str) -> None:
@@ -57,10 +83,12 @@ def acquire(storage_session_id: str, training_id: str) -> None:
                     # limit stays, so such fits cannot pile up, and the message names the remedy.
                     raise SlotUnavailable(
                         f"A stopped run has not ended after {int(longest // 60)} minutes and holds a training "
-                        "slot. Save what is needed, then close and start DiGiTerra again to free the slot."
+                        "slot. Save what is needed, then close and start DiGiTerra again to free the slot.",
+                        stopped_run=True,
                     )
                 raise SlotUnavailable(
-                    "A stopped run is still finishing its current step. Wait for it to end, then run again."
+                    "A stopped run is still finishing its current step. Wait for it to end, then run again.",
+                    stopped_run=True,
                 )
             raise SlotUnavailable("The server is training the maximum number of models. Try again shortly.")
         _active[storage_session_id] = training_id

@@ -104,7 +104,7 @@ def cases():
     add("C013_l2_leaf_reg", "l2_leaf_reg blank to 3", {"l2_leaf_reg": 3.0})
     add("C014_l2_leaf_reg_up", "l2_leaf_reg 3 to 3.3", {"l2_leaf_reg": 3.3}, compare="C013_l2_leaf_reg")
     add("C015_random_strength", "random_strength 1 to 1.1", {"random_strength": 1.1})
-    add("C016_border_count", "border_count 254 to 280", {"border_count": 280})
+    add("C016_border_count", "border_count 254 to 280", {"border_count": 280}, expect="equal")
     add("C017_loss", "loss_function RMSE to MAE", {"loss_function": "MAE"})
     # Not in the plan. Added after run 1, where C016 left every prediction unchanged: the base
     # table has 240 training rows, so each feature has fewer than 254 values to split between.

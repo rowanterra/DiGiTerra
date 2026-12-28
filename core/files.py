@@ -1,11 +1,16 @@
 """One way to put a finished file in its place, for every writer of a run's files."""
 
 import errno
+import logging
 import os
 import re
 import shutil
+import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 def move_file_over(source, target) -> None:
@@ -50,7 +55,8 @@ def copy_beside_then_replace(source, target) -> None:
     that another program has open, raises PermissionError.
     """
     target = Path(os.path.realpath(target))
-    partial = target.with_name(f".digiterra-{uuid.uuid4().hex[:8]}.part")
+    token = uuid.uuid4().hex[:8]
+    partial = target.with_name(f".digiterra-{token}.part")
     earlier = target.exists()
     if earlier:
         # A rename replaces a read-only file on Linux and macOS, so the file is asked here.
@@ -58,6 +64,7 @@ def copy_beside_then_replace(source, target) -> None:
             raise PermissionError(errno.EACCES, "The file is read-only", str(target))
         with open(target, "r+b"):
             pass
+    record = _record_partial(partial, token)
     try:
         shutil.copyfile(source, partial)
         if earlier:
@@ -74,6 +81,93 @@ def copy_beside_then_replace(source, target) -> None:
             _copy_over(partial, target)
     finally:
         _remove(partial)
+        if record is not None and not os.path.lexists(partial):
+            _remove(record)
+
+
+_PARTIAL_NAME = re.compile(r"\.digiterra-[0-9a-f]{8}\.part")
+# A copy that another open window is writing has a recent change time.
+_PARTIAL_IN_USE_SECONDS = 60
+
+
+def _unfinished_saves() -> Path:
+    from python_scripts import config
+
+    return config.APP_SUPPORT_DIR / "unfinished_saves"
+
+
+def _record_partial(partial: Path, token: str) -> Path | None:
+    """Write down where a partial copy is, so the next start can remove it.
+
+    An application that is ended during a save, or a folder that does not allow a file
+    to be deleted, leaves the partial copy beside the target.
+    """
+    record = _unfinished_saves() / f"{token}.txt"
+    try:
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text(str(partial), encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+    return record
+
+
+@contextmanager
+def as_it_is_now(source: Path):
+    """A copy of source for the time that the Save dialog is open, or source itself when no copy can be made.
+
+    A run or a prediction can write the file again while the dialog is open, and the new
+    content was then saved under the name that the person chose for the earlier one.
+    """
+    token = uuid.uuid4().hex[:8]
+    held = _unfinished_saves() / f".digiterra-{token}.part"
+    record = _record_partial(held, token)
+    try:
+        shutil.copyfile(source, held)
+    except OSError as error:
+        logger.warning("No copy of %s for the Save dialog: %s", source.name, error)
+        _remove(held)
+        held = None
+    try:
+        yield lambda: held if held is not None and held.is_file() else source
+    finally:
+        if held is not None:
+            _remove(held)
+        if record is not None:
+            _remove(record)
+
+
+def remove_unfinished_saves(now: float | None = None) -> int:
+    """Remove the partial copies that earlier saves left. Returns the number removed.
+
+    Only a file with the name of a partial copy is removed, whatever a record states.
+    """
+    removed = 0
+    try:
+        records = sorted(_unfinished_saves().glob("*.txt"))
+    except OSError:
+        return 0
+    for record in records:
+        try:
+            partial = Path(record.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError):
+            continue
+        if not _PARTIAL_NAME.fullmatch(partial.name):
+            _remove(record)
+            continue
+        try:
+            age = (time.time() if now is None else now) - partial.stat().st_mtime
+            if age < _PARTIAL_IN_USE_SECONDS:
+                continue
+            partial.unlink()
+            removed += 1
+        except FileNotFoundError:
+            # The folder can be on a drive that is not connected, so the record stays then.
+            if not partial.parent.is_dir():
+                continue
+        except OSError:
+            continue
+        _remove(record)
+    return removed
 
 
 def _copy_over(source: Path, target: Path) -> None:

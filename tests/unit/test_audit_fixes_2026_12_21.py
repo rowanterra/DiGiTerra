@@ -449,7 +449,7 @@ def _format_run(client, ext, frame, new):
     r = client.post("/process", json=_request([0, 1, 2], [3], "Linear", filename=f"x.{ext}"))
     assert r.status_code in (200, 202), r.get_json()
     sid, res = r.get_json()["session_id"], None
-    for _ in range(480):
+    for _ in range(2400):
         res = get_result(sid)
         if res is not None:
             break

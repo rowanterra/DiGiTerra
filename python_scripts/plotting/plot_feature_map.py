@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from python_scripts.plotting.plot_style import drawing
+from python_scripts.plotting.plot_style import drawing, legend_name
 
 logger = logging.getLogger(__name__)
 
@@ -164,7 +164,7 @@ def plot_feature_map(
                 alpha=0.7,
                 color=cmap(i % cmap.N),
                 edgecolors="none",
-                label=f"{lab}",
+                label=legend_name(lab),
                 zorder=1,
             )
     else:

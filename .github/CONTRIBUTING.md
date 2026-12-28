@@ -28,6 +28,8 @@ MPLBACKEND=Agg pytest tests/ -q
 
 `tests/conftest.py` sets `DIGITERRA_APP_SUPPORT_DIR` and `DIGITERRA_OUTPUT_DIR` to a directory under the system temp directory before the app is imported, so uploads and generated files stay out of the real app-support directory. The log directory is not redirected. A test run writes to `LOG_DIR` from `python_scripts/config.py` (on Linux `~/.cache/DiGiTerra/logs`, on macOS `~/Library/Logs/DiGiTerra`, on Windows `%APPDATA%\DiGiTerra\Logs`).
 
+A new feature needs a test of what the feature does. A fix needs a test that fails without the fix. The tests are in the pull request with the code.
+
 ## Repository layout
 
 | Path | Contents |

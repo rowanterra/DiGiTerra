@@ -224,6 +224,7 @@ def plot_curve(curve: dict, out_path: Path, model_label: str = "") -> Path:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    from python_scripts.plotting.graphics_pdf import add_run_page
     from python_scripts.plotting.plot_style import drawing
 
     points = curve["points"]
@@ -253,6 +254,7 @@ def plot_curve(curve: dict, out_path: Path, model_label: str = "") -> Path:
         ax.legend(fontsize=7.5, frameon=False, loc="best")
         fig.tight_layout()
         fig.savefig(out_path, dpi=150, facecolor="white")
+        add_run_page(fig)
         plt.close(fig)
     return out_path
 

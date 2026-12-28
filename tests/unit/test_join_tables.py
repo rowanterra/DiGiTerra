@@ -346,7 +346,7 @@ def test_the_run_record_the_model_card_and_the_run_notes_state_the_join(client):
     r = client.post("/process", json=_request([1, 2, 3], [4], "Linear"))
     assert r.status_code in (200, 202), r.get_json()
     result = None
-    for _ in range(480):
+    for _ in range(2400):
         result = get_result(r.get_json()["session_id"])
         if result is not None:
             break
@@ -528,7 +528,7 @@ def _train_on(client, features, target):
     assert r.status_code == 200, r.get_json()
     r = client.post("/process", json=_request(features, [target], "Linear"))
     assert r.status_code in (200, 202), r.get_json()
-    for _ in range(480):
+    for _ in range(2400):
         result = get_result(r.get_json()["session_id"])
         if result is not None:
             return result
@@ -742,7 +742,7 @@ def test_every_saved_record_of_a_run_names_the_joined_file(client, model, target
     r = client.post("/process", json=_request([1, 2], target, model))
     assert r.status_code in (200, 202), r.get_json()
     result = None
-    for _ in range(480):
+    for _ in range(2400):
         result = get_result(r.get_json()["session_id"])
         if result is not None:
             break

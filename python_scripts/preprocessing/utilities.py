@@ -204,6 +204,18 @@ def get_feature_names(preprocessor: Pipeline, input_df: pd.DataFrame) -> list[st
 
 
 # Rowan 10/13
+def read_bin_thresholds(text) -> list[float]:
+    """The bin thresholds typed on the page, such as "0,0.5,10,inf", as rising numbers."""
+    parts = [part.strip() for part in str(text).split(",") if part.strip()]
+    try:
+        bins = [float(part) for part in parts]
+    except ValueError:
+        raise ValueError("The bin thresholds must be numbers with commas between them, such as 0,0.5,10,inf.") from None
+    if len(bins) < 2 or any(not low < high for low, high in zip(bins, bins[1:], strict=False)):
+        raise ValueError("The bin thresholds need at least two different numbers, from low to high, such as 0,50,inf.")
+    return bins
+
+
 def make_strat_labels_robust(
     ddf: pd.DataFrame,
     target_col: str,

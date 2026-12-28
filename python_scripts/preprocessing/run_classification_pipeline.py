@@ -6,7 +6,6 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from matplotlib.backends.backend_pdf import PdfPages
 from sklearn.metrics import (
     classification_report,
     confusion_matrix,
@@ -15,6 +14,7 @@ from sklearn.metrics import (
 from python_scripts.config import VIS_DIR
 from python_scripts.estimator_params import apply_estimator_params
 from python_scripts.plotting.bundles import CLASSIFICATION_PARTS, export_plots
+from python_scripts.plotting.graphics_pdf import open_run_pdf
 from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.preprocessing.applicability import record_applicability, set_applicability
@@ -24,6 +24,7 @@ from python_scripts.preprocessing.holdout_rows import record_holdout_rows, set_h
 from python_scripts.preprocessing.hyperparameter_search import apply_hyperparameter_search
 from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, get_cap_bounds
 from python_scripts.preprocessing.progress_tracker import GraphicsProgress
+from python_scripts.preprocessing.repairs import note_split_without_strata
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
 from python_scripts.preprocessing.splitting import get_split_plan, keep_train_groups, split_indices
 from python_scripts.preprocessing.uncertainty import set_conformal
@@ -32,6 +33,7 @@ from python_scripts.preprocessing.utilities import (
     get_feature_names,
     make_preprocessor,
     make_strat_labels_robust,
+    read_bin_thresholds,
     sort_class_labels_numeric_bins,
 )
 
@@ -156,13 +158,7 @@ def run_classification(
     elif not quantileBinDict["bin"] == 0:
         logger.debug("Using bins for stratification")
 
-        def parseIntString(s):
-            if s.strip() == "inf":
-                return np.inf
-            else:
-                return int(s)
-
-        bins = list(map(parseIntString, quantileBinDict["bin"].split(",")))
+        bins = read_bin_thresholds(quantileBinDict["bin"])
         train_data, use_strat, counts = make_strat_labels_robust(ddf, stratifyColumn, "classification", testSize, bins)
 
     elif stratifyColumn:
@@ -191,6 +187,8 @@ def run_classification(
             if len(vc) >= 2 and (vc.min() >= 2):
                 strat = s
                 break
+    if stratifyColumn and strat is None:
+        note_split_without_strata(stratifyColumn)
 
     X = ddf[nump + catp + textp].copy()
     # Ensure y is properly formatted - convert DataFrame to Series if single column
@@ -429,11 +427,12 @@ def run_classification(
         "splits": {"X_train": X_train_s, "X_test": X_test_s, "y_train": y_train, "y_test": y_test},
         "predictions": {"y_test_pred": y_pred_1d},
         "metrics": {"classification_report": report, "confusion_matrix": cm, "classes": classes},
+        "int_to_label": int_to_label,
         "additional_metrics": additional_metrics,
     }
 
     _stage("model_training", "completed", 100, "Model training complete")
-    pdf_pages = PdfPages(VIS_DIR / "visualizations.pdf")
+    pdf_pages = open_run_pdf()
     svctrue = False
     if model_name == "SVC":
         svctrue = True

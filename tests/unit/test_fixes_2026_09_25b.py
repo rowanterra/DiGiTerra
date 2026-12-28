@@ -23,7 +23,7 @@ def test_the_same_column_twice_draws_its_histogram(tmp_path):
     body = {"x": "bill_depth_mm", "y": "bill_depth_mm", "colsIgnore": "all"}
     result, status = handle_pairplot(store, body, tmp_path, lambda u: u)
     assert status == 200, result
-    assert (tmp_path / "pairplot_bill_depth_mm_bill_depth_mm.png").stat().st_size > 0
+    assert [p.stat().st_size > 0 for p in tmp_path.glob("pairplot_bill_depth_mm_bill_depth_mm-*.png")] == [True]
 
 
 class _Tracker:
@@ -34,7 +34,7 @@ class _Tracker:
 def test_the_stream_waits_for_a_result_written_after_the_progress_reads_100(monkeypatch):
     ready_at = time.time() + 3.0  # longer than the old 2-second wait
     monkeypatch.setattr(main_routes, "get_result", lambda _sid: {"ok": True} if time.time() >= ready_at else None)
-    monkeypatch.setattr(main_routes, "remove_tracker", lambda _sid: None)
+    monkeypatch.setattr(main_routes, "remove_tracker_later", lambda _sid: None)
     events = [json.loads(e[len("data: ") :]) for e in main_routes._progress_events(_Tracker(), "s", time.time())]
     assert events[-1] == {"type": "result", "data": {"ok": True}}
     assert not any("error" in e for e in events)
@@ -43,6 +43,6 @@ def test_the_stream_waits_for_a_result_written_after_the_progress_reads_100(monk
 def test_the_stream_still_reports_a_result_that_never_arrives(monkeypatch):
     monkeypatch.setattr(main_routes, "PROGRESS_RESULT_WAIT_SECONDS", 0.6)
     monkeypatch.setattr(main_routes, "get_result", lambda _sid: None)
-    monkeypatch.setattr(main_routes, "remove_tracker", lambda _sid: None)
+    monkeypatch.setattr(main_routes, "remove_tracker_later", lambda _sid: None)
     events = [json.loads(e[len("data: ") :]) for e in main_routes._progress_events(_Tracker(), "s", time.time())]
     assert events[-1] == {"error": "Result not available after training completed"}

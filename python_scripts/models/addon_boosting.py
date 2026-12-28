@@ -25,11 +25,13 @@ import importlib.util
 import json
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 from contextvars import ContextVar
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -132,6 +134,38 @@ def _start_worker(folder: str):
         return SimpleNamespace(returncode=process.returncode, stderr=log.read())
 
 
+FIT_FOLDER_PREFIX = "digiterra_addon_fit_"
+_OWNER_FILE = "owner.txt"
+# A folder with no readable owner is removed by its age.
+_ABANDONED_FIT_SECONDS = 7 * 24 * 3600
+
+
+def remove_abandoned_fit_folders(temporary: str | None = None, now: float | None = None) -> int:
+    """Remove the fit folders of copies of DiGiTerra that have ended. Returns the number removed.
+
+    The worker removes its folder when DiGiTerra ends. Windows does not delete a file that
+    a process has open, so a folder with the error file of the worker stayed there.
+    """
+    from python_scripts.config import _process_is_running
+
+    removed = 0
+    for folder in Path(temporary or tempfile.gettempdir()).glob(FIT_FOLDER_PREFIX + "*"):
+        try:
+            if folder.is_symlink() or not folder.is_dir():
+                continue
+            try:
+                abandoned = not _process_is_running(int((folder / _OWNER_FILE).read_text(encoding="utf-8")))
+            except (OSError, ValueError, OverflowError):
+                age = (time.time() if now is None else now) - folder.stat().st_mtime
+                abandoned = age > _ABANDONED_FIT_SECONDS
+            if abandoned:
+                shutil.rmtree(folder, ignore_errors=True)
+                removed += not folder.exists()
+        except OSError:
+            continue
+    return removed
+
+
 def _fit_in_worker(kind: str, label: str, job: dict, X, y, sample_weight=None, check=None) -> tuple[dict, dict]:
     """Fit with LightGBM or CatBoost in a process of its own and return the export and the arrays.
 
@@ -143,7 +177,9 @@ def _fit_in_worker(kind: str, label: str, job: dict, X, y, sample_weight=None, c
         raise AddonNotInstalled(
             f"{label} is not installed. Install the boosting add-on from the project folder: {INSTALL_COMMAND}"
         )
-    with tempfile.TemporaryDirectory(prefix="digiterra_addon_fit_") as folder:
+    with tempfile.TemporaryDirectory(prefix=FIT_FOLDER_PREFIX) as folder:
+        with open(os.path.join(folder, _OWNER_FILE), "w", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
         arrays = {"X": np.asarray(X, dtype=np.float64), "y": np.asarray(y)}
         if sample_weight is not None:
             arrays["weight"] = np.asarray(sample_weight, dtype=np.float64)

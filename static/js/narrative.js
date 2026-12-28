@@ -427,7 +427,7 @@ function narrativeModelItemHtml(summary, withTable) {
             <div>
                 <strong>${escapeHtml(name)}</strong>
                 <p>Model from a file. ${escapeHtml(predicts)}${count ? ` from ${count} feature columns` : ''}.</p>
-                ${withTable ? '<p class="narrative-selection">Predictions use this model. The table below was not used to fit this model.</p>' : ''}
+                ${withTable ? '<p class="narrative-selection">Make Predictions uses this model until a new run ends.</p>' : ''}
             </div>
         </div>`;
 }
@@ -453,18 +453,18 @@ function narrativeRefreshData() {
     const joined = typeof uploadedJoinedFiles === 'object' && uploadedJoinedFiles.length
         ? `Joined with ${uploadedJoinedFiles.join(', ')}` : '';
     body.innerHTML = `
-        ${model ? narrativeModelItemHtml(model, true) : ''}
         <div class="narrative-item narrative-item-data">
             <span class="narrative-tile">${escapeHtml(narrativeFileType(name))}</span>
             <div>
-                <strong>${escapeHtml(name)}</strong>
+                <strong class="narrative-file-name" title="${escapeHtml(name)}">${escapeHtml(name)}</strong>
                 <button type="button" class="narrative-replace" id="narrativeReplaceFile">Replace</button>
                 ${shape ? `<p>${escapeHtml(shape)}</p>` : ''}
-                ${joined ? `<p class="narrative-selection">${escapeHtml(joined)}</p>` : ''}
+                ${joined ? `<p class="narrative-selection narrative-file-name" title="${escapeHtml(joined)}">${escapeHtml(joined)}</p>` : ''}
                 ${columns ? `<p class="narrative-selection">${escapeHtml(columns)}</p>` : ''}
             </div>
         </div>
         ${narrativeChoicesHtml()}
+        ${model ? narrativeModelItemHtml(model, true) : ''}
     `;
     if (count) count.textContent = model ? '2' : '1';
 }

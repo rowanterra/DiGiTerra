@@ -93,6 +93,9 @@ def plot_precision_recall_curve(
     if disp.ax_ is not None:
         disp.ax_.set_title(title_with_label, fontsize=14, pad=20)
 
+    if ax is None and disp.figure_ is not None:
+        # The size of the ROC graphic, so the title does not make the curve small.
+        disp.figure_.set_size_inches(7.0, 5.75)
     plt.tight_layout()
 
     # Save to file

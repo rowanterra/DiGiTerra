@@ -31,7 +31,8 @@ else:
     _default_app_support = Path.home() / "Library" / "Application Support" / "DiGiTerra"
     LOG_DIR = Path.home() / "Library" / "Logs" / "DiGiTerra"
 
-APP_SUPPORT_DIR = Path(os.environ.get("DIGITERRA_APP_SUPPORT_DIR", str(_default_app_support)))
+# The desktop launcher changes the working folder, so a relative path is completed here.
+APP_SUPPORT_DIR = Path(os.path.abspath(os.environ.get("DIGITERRA_APP_SUPPORT_DIR", str(_default_app_support))))
 UPLOAD_DIR = APP_SUPPORT_DIR / "uploads"
 
 # URL prefix for deployment (e.g. /digiterra). Set env URL_PREFIX=digiterra.
@@ -48,7 +49,7 @@ URL_PREFIX = ("/" + _url_prefix_raw) if _url_prefix_raw else ""
 # routes hand back whichever file is current. Each session therefore gets its own
 # subdirectory, selected through a context variable that the request handler and
 # the training thread both set.
-_VIS_BASE = Path(os.environ.get("DIGITERRA_OUTPUT_DIR", str(APP_SUPPORT_DIR / "user_visualizations")))
+_VIS_BASE = Path(os.path.abspath(os.environ.get("DIGITERRA_OUTPUT_DIR", str(APP_SUPPORT_DIR / "user_visualizations"))))
 
 _session_scope: ContextVar = ContextVar("digiterra_vis_scope", default=None)
 

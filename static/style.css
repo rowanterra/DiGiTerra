@@ -3414,6 +3414,16 @@ body.dark-mode .documentation .doc-warning-content p {
     font-size: 0.92em;
     word-break: break-word;
 }
+/* A long file name takes three lines at most, so the settings under it stay in view.
+   The whole name is in the title of the element. */
+.narrative-item-data .narrative-file-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
 .narrative-item-data p {
     margin: 3px 0 0;
     font-size: 0.82em;

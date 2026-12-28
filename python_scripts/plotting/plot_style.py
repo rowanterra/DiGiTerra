@@ -56,6 +56,16 @@ def _apply_seaborn_look():
             plt.style.use("ggplot")
 
 
+def legend_name(name) -> str:
+    """The text of a legend entry for a name from the table.
+
+    matplotlib leaves out an entry whose text starts with an underscore. A hair space
+    before such a name keeps the entry.
+    """
+    text = str(name)
+    return f"\u200a{text}" if text.startswith("_") else text
+
+
 @contextmanager
 def drawing():
     """One drawing step: create figures, save them, and leave.

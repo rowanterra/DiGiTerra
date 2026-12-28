@@ -310,6 +310,7 @@ def plot_comparison(scores: dict, summary: list[dict], task: str, seeds: int, fo
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    from python_scripts.plotting.graphics_pdf import add_run_page
     from python_scripts.plotting.plot_style import drawing
 
     order = [r["model"] for r in summary][::-1]  # best at the top of a horizontal plot
@@ -351,5 +352,6 @@ def plot_comparison(scores: dict, summary: list[dict], task: str, seeds: int, fo
         ax.set_title("Candidate models on the same folds; the filled box is the model chosen", fontsize=9, loc="left")
         fig.tight_layout()
         fig.savefig(out_path, dpi=150, facecolor="white")
+        add_run_page(fig)
         plt.close(fig)
     return out_path

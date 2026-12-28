@@ -92,3 +92,7 @@ Corrections after run 1 (2026-12-23, UTC). The text above is as written before r
   check reads 8 from run 2.
 
 Renumbered 2026-12-23: runs 1 and 2 used the number E7, which belongs to other work on the branch. The experiment is E9 from run 3.
+
+Amended 2026-12-28 (UTC). "Equal" for a score with decimals means equal within a relative
+  difference of 1e-12. In c050 the rows are summed in another order, and the RMSE differed
+  from base in the 16th digit (0.20436052302199148 and 0.2043605230219915).

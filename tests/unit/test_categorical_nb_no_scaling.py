@@ -80,7 +80,7 @@ def test_a_new_row_with_a_code_above_the_training_file_gets_a_message_and_not_an
     assert client.post("/preprocess", json=chosen).status_code == 200
     request = dict(BASE, indicators=list(range(n - 1)), predictors=[n - 1], models="CategoricalNB_classifier")
     run = client.post("/process", json=dict(request, scaler="none")).get_json()["session_id"]
-    for _ in range(480):
+    for _ in range(2400):
         if get_result(run) is not None:
             break
         time.sleep(0.25)

@@ -69,6 +69,9 @@ def text_encoding_note(filepath) -> str | None:
 
     if str(filepath).rsplit(".", 1)[-1].lower() not in TEXT_EXTENSIONS:
         return None
+    with open(filepath, "rb") as fh:
+        if fh.read(2) in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE):
+            return None
     decoder = codecs.getincrementaldecoder("utf-8")()
     try:
         with open(filepath, "rb") as fh:
@@ -248,8 +251,9 @@ def _csv_options(filepath) -> dict:
 
     Excel on Windows saves "CSV" in Windows-1252, and in many European locales it
     separates fields with semicolons and writes a decimal comma. UTF-8 (with or
-    without a byte-order mark) is tried first; Windows-1252 is the fallback. Bytes
-    that neither decodes, or a NUL byte, still raise, so a binary file is refused.
+    without a byte-order mark) is tried first; Windows-1252 is the fallback. The
+    "Unicode Text" of Excel is UTF-16, which its byte-order mark names. Bytes
+    that none decodes, or a NUL character, still raise, so a binary file is refused.
     """
     import codecs
     import csv
@@ -261,9 +265,10 @@ def _csv_options(filepath) -> dict:
         with open(filepath, "rb") as fh:
             try:
                 while block := fh.read(1024 * 1024):
-                    if b"\x00" in block:
+                    if name != "utf-16" and b"\x00" in block:
                         raise _BinaryContent
-                    decoder.decode(block)
+                    if "\x00" in decoder.decode(block):
+                        raise _BinaryContent
                 decoder.decode(b"", final=True)
             except UnicodeDecodeError:
                 return False
@@ -272,21 +277,26 @@ def _csv_options(filepath) -> dict:
     binary_message = "The file contains binary data, not text. Save it as CSV (comma delimited) and upload it again."
     with open(filepath, "rb") as fh:
         head = fh.read(CSV_SAMPLE_BYTES)
-    if b"\x00" in head:
-        raise ValueError(binary_message)
+    unicode_text = head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
+    if not unicode_text and b"\x00" in head:
+        raise TableRefused(binary_message)
     # The scan for the encoding reads the whole file, so a NUL byte after the
     # first sample is found there. The parser would cut the cell at that byte.
     try:
-        if _decodes("utf-8"):
+        if unicode_text:
+            if not _decodes("utf-16"):
+                raise _BinaryContent
+            encoding = "utf-16"
+        elif _decodes("utf-8"):
             encoding = "utf-8-sig"
         elif _decodes("cp1252"):
             encoding = "cp1252"
         else:
-            raise ValueError(
+            raise TableRefused(
                 "DiGiTerra cannot tell how the file's text is encoded. Save it as CSV UTF-8 and upload it again."
             )
     except _BinaryContent:
-        raise ValueError(binary_message) from None
+        raise TableRefused(binary_message) from None
     sample = head.decode(encoding, errors="replace")
     first_line = sample.lstrip("\ufeff").splitlines()[0] if sample.strip() else ""
     options = {"encoding": encoding}
@@ -298,7 +308,33 @@ def _csv_options(filepath) -> dict:
         options["sep"] = sep
         if sep == ";" and re.search(r"(^|;)\s*-?\d+,\d+\s*(;|$)", sample, flags=re.MULTILINE):
             options["decimal"] = ","
+    # A .tsv file is read with tabs, and its column names can contain a comma.
+    _refuse_two_separators(sample, "\t" if _table_extension(filepath) == "tsv" else options.get("sep", ","))
     return options
+
+
+_SEPARATOR_NAMES = {",": "commas", ";": "semicolons", "\t": "tabs", "|": "vertical bars"}
+
+
+def _refuse_two_separators(sample: str, sep: str) -> None:
+    """Refuse a file whose header row has one separator and whose data rows have another.
+
+    Such a file was read as one column of text and empty columns, with no message.
+    """
+    lines = [line for line in sample.lstrip("\ufeff").splitlines()[:50] if line.strip()]
+    if len(lines) < 2 or sep not in lines[0] or '"' in "".join(lines):
+        return
+    # The sample can end inside a line, so the last of several lines is not read.
+    rows = lines[1:-1] or lines[1:]
+    if any(sep in row for row in rows):
+        return
+    separators = lines[0].count(sep)
+    for other in _SEPARATOR_NAMES:
+        if other != sep and all(row.count(other) == separators for row in rows):
+            raise TableRefused(
+                f"The header row separates the columns with {_SEPARATOR_NAMES[sep]}, and the data rows use "
+                f"{_SEPARATOR_NAMES[other]}. Use one separator in the whole file, then upload the file again."
+            )
 
 
 def _read_csv(filepath, max_cells: int, tab_separated: bool = False):

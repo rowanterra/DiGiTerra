@@ -1,0 +1,205 @@
+"""The Save dialog of the desktop app, and the files an ended copy of the application leaves."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from core import files, jobs
+from core.files import copy_beside_then_replace, remove_unfinished_saves
+from python_scripts import config
+from python_scripts.models import addon_boosting
+
+
+@pytest.fixture
+def support(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "APP_SUPPORT_DIR", tmp_path / "support")
+    return tmp_path / "support" / "unfinished_saves"
+
+
+def _ended_process_id() -> int:
+    process = subprocess.Popen([sys.executable, "-c", "pass"])
+    process.wait()
+    return process.pid
+
+
+# --- partial copies -------------------------------------------------------------------
+
+
+def test_a_finished_save_leaves_no_partial_copy_and_no_record(tmp_path, support):
+    source, target = tmp_path / "a.pdf", tmp_path / "saved.pdf"
+    source.write_bytes(b"new")
+    copy_beside_then_replace(source, target)
+    assert target.read_bytes() == b"new"
+    assert list(support.iterdir()) == []
+
+
+def test_a_partial_copy_that_could_not_be_deleted_goes_at_the_next_start(tmp_path, support, monkeypatch):
+    source, folder = tmp_path / "a.pdf", tmp_path / "to"
+    folder.mkdir()
+    source.write_bytes(b"new")
+
+    def refuse(*_args):
+        raise PermissionError(13, "no")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("core.files.os.replace", refuse)
+        patch.setattr("core.files._remove", lambda path: None)
+        with pytest.raises(PermissionError):
+            copy_beside_then_replace(source, folder / "saved.pdf")
+    left = list(folder.iterdir())
+    assert [p.suffix for p in left] == [".part"]
+    # A copy that changed a moment ago can belong to another open window.
+    assert remove_unfinished_saves() == 0 and left[0].exists()
+    assert remove_unfinished_saves(now=left[0].stat().st_mtime + 120) == 1
+    assert list(folder.iterdir()) == [] and list(support.iterdir()) == []
+
+
+def test_a_record_never_removes_a_file_with_another_name(tmp_path, support):
+    support.mkdir(parents=True)
+    mine = tmp_path / "thesis.docx"
+    mine.write_bytes(b"x")
+    (support / "a.txt").write_text(str(mine), encoding="utf-8")
+    (support / "b.txt").write_bytes(b"\xff\xfe\x00")
+    gone = tmp_path / ".digiterra-0123abcd.part"
+    (support / "c.txt").write_text(str(gone), encoding="utf-8")
+    away = tmp_path / "drive" / ".digiterra-0123abcd.part"
+    (support / "d.txt").write_text(str(away), encoding="utf-8")
+    assert remove_unfinished_saves(now=9e12) == 0
+    assert mine.exists()
+    # The record of a drive that is not connected stays for a later start.
+    assert sorted(p.name for p in support.iterdir()) == ["b.txt", "d.txt"]
+
+
+def test_a_save_works_when_the_record_cannot_be_written(tmp_path, monkeypatch):
+    blocked = tmp_path / "file"
+    blocked.write_text("")
+    monkeypatch.setattr(files, "_unfinished_saves", lambda: blocked / "unfinished_saves")
+    (tmp_path / "a.pdf").write_bytes(b"new")
+    copy_beside_then_replace(tmp_path / "a.pdf", tmp_path / "b.pdf")
+    assert (tmp_path / "b.pdf").read_bytes() == b"new"
+
+
+# --- folders of an add-on fit ----------------------------------------------------------
+
+
+def test_the_fit_folder_of_an_ended_copy_is_removed_and_no_other(tmp_path):
+    ended, running, unknown, other = (
+        tmp_path / name
+        for name in ("digiterra_addon_fit_a", "digiterra_addon_fit_b", "digiterra_addon_fit_c", "another_folder")
+    )
+    for folder in (ended, running, unknown, other):
+        folder.mkdir()
+        (folder / "stderr.txt").write_text("")
+    (ended / "owner.txt").write_text(str(_ended_process_id()))
+    (running / "owner.txt").write_text(str(os.getpid()))
+    assert addon_boosting.remove_abandoned_fit_folders(str(tmp_path)) == 1
+    assert sorted(p.name for p in tmp_path.iterdir()) == [other.name, running.name, unknown.name]
+    # A folder that names no owner goes when it is older than a week.
+    later = unknown.stat().st_mtime + 8 * 24 * 3600
+    assert addon_boosting.remove_abandoned_fit_folders(str(tmp_path), now=later) == 1
+    assert sorted(p.name for p in tmp_path.iterdir()) == [other.name, running.name]
+
+
+# --- the training slot of a stopped run -------------------------------------------------
+
+
+def test_a_refusal_for_a_stopped_run_says_so_and_the_slot_can_be_asked_for(monkeypatch):
+    from app import app
+
+    monkeypatch.setattr(jobs, "MAX_CONCURRENT_TRAINING", 1)
+    client = app.test_client()
+    jobs.acquire("slot-a", "run-a")
+    try:
+        with pytest.raises(jobs.SlotUnavailable) as busy:
+            jobs.acquire("slot-b", "run-b")
+        assert busy.value.stopped_run is False
+        jobs.release_stopped("slot-a", "run-a")
+        with pytest.raises(jobs.SlotUnavailable) as stopping:
+            jobs.acquire("slot-b", "run-b")
+        assert stopping.value.stopped_run is True
+        assert client.get("/run-slot").get_json() == {"free": False}
+    finally:
+        jobs.release("slot-a", "run-a")
+    assert client.get("/run-slot").get_json() == {"free": True}
+
+
+# --- the desktop window ----------------------------------------------------------------
+
+
+@pytest.fixture
+def desktop():
+    pytest.importorskip("webview")
+    from core import desktop
+
+    return desktop
+
+
+def test_the_save_dialog_opens_in_the_downloads_folder_the_system_names(tmp_path, monkeypatch, desktop):
+    (tmp_path / "Downloads").mkdir()
+    moved = tmp_path / "Moved"
+    moved.mkdir()
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.setattr(desktop, "_downloads_folder_of_the_system", lambda: moved)
+    assert desktop.default_save_directory() == str(moved)
+    monkeypatch.setattr(desktop, "_downloads_folder_of_the_system", lambda: tmp_path / "gone")
+    assert desktop.default_save_directory() == str(tmp_path / "Downloads")
+
+
+def test_the_linux_user_dirs_file_names_the_downloads_folder(tmp_path, monkeypatch, desktop):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert desktop._linux_downloads_folder() is None
+    (tmp_path / "user-dirs.dirs").write_text(
+        '# XDG_DOWNLOAD_DIR="$HOME/no"\nXDG_DESKTOP_DIR="$HOME/Desk"\nXDG_DOWNLOAD_DIR="$HOME/Mine é"\n',
+        encoding="utf-8",
+    )
+    assert desktop._linux_downloads_folder() == tmp_path / "Mine é"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows names the folder")
+def test_windows_names_the_downloads_folder(desktop):
+    folder = desktop._windows_downloads_folder()
+    assert folder is not None and folder.is_absolute()
+
+
+def test_a_linux_dialog_without_a_folder_opens_in_the_downloads_folder(monkeypatch, desktop):
+    monkeypatch.setattr(desktop, "default_save_directory", lambda: "/downloads")
+    seen = []
+    dialog = desktop.with_a_start_folder(lambda _self, *rest: seen.append(rest))
+    dialog(None, 30, None, False, "a.pdf", ())
+    dialog(None, 30, "/chosen", False, "a.pdf", ())
+    assert seen == [(30, "/downloads", False, "a.pdf", ()), (30, "/chosen", False, "a.pdf", ())]
+
+
+def test_the_message_for_a_name_that_is_too_long_names_the_cause_and_is_short(tmp_path, desktop):
+    import errno
+
+    sentence = desktop._save_failure_sentence(tmp_path / ("a" * 300 + ".pdf"), OSError(errno.ENAMETOOLONG, "long"))
+    assert "The name is too long." in sentence and "aaa.pdf" in sentence and len(sentence) < 200
+    short = desktop._save_failure_sentence(tmp_path / "a.pdf", OSError(28, "full"))
+    assert short.startswith("DiGiTerra could not save a.pdf. The disk is full.")
+
+
+def test_the_close_button_uses_the_word_of_the_question(desktop):
+    words = desktop.CLOSE_QUESTION_WORDS
+    assert words["global.quitConfirmation"].endswith("Close the window?") and words["global.quit"] == "Close"
+
+
+def test_the_launcher_works_outside_the_folder_of_the_program(tmp_path, monkeypatch, desktop):
+    monkeypatch.setattr(desktop, "default_save_directory", lambda: str(tmp_path))
+    monkeypatch.setattr(desktop, "_configure_logging", lambda debug: None)
+    monkeypatch.setattr(desktop, "_wait_for_server", lambda *a, **k: False)
+    monkeypatch.setattr(desktop, "_start_server", lambda *a: None)
+    monkeypatch.setattr(desktop, "_show_error_window", lambda message: None)
+    monkeypatch.setattr(desktop, "remove_leftovers", lambda: None)
+    monkeypatch.setenv("DIGITERRA_BASE_DIR", os.environ.get("DIGITERRA_BASE_DIR", str(config.BASE_DIR)))
+    monkeypatch.setenv("DIGITERRA_OUTPUT_DIR", str(tmp_path / "out"))
+    before = os.getcwd()
+    try:
+        desktop.main()
+        assert Path.cwd() == tmp_path.resolve()
+    finally:
+        os.chdir(before)

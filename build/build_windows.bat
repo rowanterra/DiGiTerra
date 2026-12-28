@@ -51,7 +51,7 @@ if errorlevel 1 (
 REM Build the executable
 echo.
 echo Running PyInstaller...
-"%PY%" -m PyInstaller build\DiGiTerra_Windows.spec
+"%PY%" -m PyInstaller --noconfirm build\DiGiTerra_Windows.spec
 
 if errorlevel 1 (
     echo.

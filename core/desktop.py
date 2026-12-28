@@ -3,8 +3,10 @@ Desktop launcher: Flask in a thread + pywebview window.
 Save-file dialogs via js_api (DesktopApi). See docs/CONFIGURATION.md.
 """
 
+import errno
 import logging
 import os
+import re
 import socket
 import sys
 import threading
@@ -14,7 +16,7 @@ from pathlib import Path
 
 import webview
 
-from core.files import copy_beside_then_replace, windows_name_problem
+from core.files import as_it_is_now, copy_beside_then_replace, remove_unfinished_saves, windows_name_problem
 from core.flask_app import create_app
 from python_scripts import config
 
@@ -26,12 +28,58 @@ LOG_FILE = LOG_DIR / "digiterra.log"
 def default_save_directory() -> str:
     """Folder the Save dialog opens in: Downloads when it exists, else home.
 
-    Without a directory the GTK dialog on Linux opens in the working folder,
-    which in the built app is the bundle's _internal folder.
+    Without a directory the GTK dialog on Linux opens in the working folder.
     """
     home = Path.home()
-    downloads = home / "Downloads"
-    return str(downloads if downloads.is_dir() else home)
+    for downloads in (_downloads_folder_of_the_system(), home / "Downloads"):
+        if downloads is not None and downloads.is_dir():
+            return str(downloads)
+    return str(home)
+
+
+def _downloads_folder_of_the_system() -> Path | None:
+    """The Downloads folder that the system names, or None. The folder can be moved to another place."""
+    try:
+        if sys.platform == "win32":
+            return _windows_downloads_folder()
+        if sys.platform.startswith("linux"):
+            return _linux_downloads_folder()
+    except Exception as error:
+        logging.warning("The system did not name a Downloads folder: %s", error)
+    return None
+
+
+def _windows_downloads_folder() -> Path | None:
+    """Ask Windows for the known folder Downloads (SHGetKnownFolderPath)."""
+    import ctypes
+    import uuid
+
+    # FOLDERID_Downloads
+    folder_id = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID("374DE290-123F-4565-9164-39C4925E467B").bytes_le)
+    ask = ctypes.windll.shell32.SHGetKnownFolderPath
+    ask.argtypes = (ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))
+    ask.restype = ctypes.c_long
+    release = ctypes.windll.ole32.CoTaskMemFree
+    release.argtypes = (ctypes.c_void_p,)
+    text = ctypes.c_void_p()
+    try:
+        if ask(ctypes.byref(folder_id), 0, None, ctypes.byref(text)) != 0 or not text.value:
+            return None
+        return Path(ctypes.wstring_at(text.value))
+    finally:
+        release(text)
+
+
+def _linux_downloads_folder() -> Path | None:
+    """Read XDG_DOWNLOAD_DIR from the user-dirs file. An account can have no such file."""
+    settings = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "user-dirs.dirs"
+    if not settings.is_file():
+        return None
+    named = re.search(r'^\s*XDG_DOWNLOAD_DIR="(.+)"\s*$', settings.read_text(encoding="utf-8"), re.MULTILINE)
+    if named is None:
+        return None
+    folder = Path(named.group(1).replace("$HOME", str(Path.home()), 1))
+    return folder if folder.is_absolute() else None
 
 
 class _IgnoreUnsupportedResult(logging.Filter):
@@ -145,43 +193,48 @@ class DesktopApi:
             if window is None:
                 logging.error("No window is available for the Save dialog")
                 return _save_answer(False, message="DiGiTerra could not open the Save dialog.")
-            try:
-                result = window.create_file_dialog(
-                    webview.SAVE_DIALOG,
-                    directory=default_save_directory(),
-                    save_filename=download_name or filename,
-                )
-            except Exception as e:
-                logging.error("The Save dialog failed: %s", e)
-                return _save_answer(False, message="DiGiTerra could not open the Save dialog.")
-
-            # A dialog that the user cancels returns nothing. That is not an error.
-            if not result:
-                logging.info("User cancelled file save dialog")
-                return _save_answer(False, cancelled=True)
-
-            chosen = Path(result[0] if isinstance(result, (list, tuple)) else result)
-            problem = windows_name_problem(chosen.name) if os.name == "nt" else None
-            if problem:
-                return _save_answer(
-                    False, message=f"DiGiTerra did not save the file. {problem} Use another name and save again."
-                )
-            destination = destination_with_extension(chosen, source_path.suffix)
-            try:
-                copy_beside_then_replace(source_path, destination)
-            except OSError as error:
-                _log_exception("Failed to save file", error)
-                return _save_answer(False, message=_save_failure_sentence(destination, error))
-            logging.info("File saved successfully: %s -> %s", source_path, destination)
-            message = None
-            if destination != chosen:
-                message = f"The file was saved as {destination.name}, with its extension."
-            return _save_answer(True, path=str(destination), message=message)
+            with as_it_is_now(source_path) as content:
+                return self._ask_and_save(window, source_path, content, download_name or filename)
         except Exception as error:
             _log_exception("Failed to save file", error)
             return _save_answer(False, message="DiGiTerra could not save the file. The log has the details.")
         finally:
             self._saving = False
+
+    def _ask_and_save(self, window, source_path: Path, content, name: str) -> dict:
+        """Open the Save dialog, then copy the file as it was when the dialog opened."""
+        try:
+            result = window.create_file_dialog(
+                webview.SAVE_DIALOG,
+                directory=default_save_directory(),
+                save_filename=name,
+            )
+        except Exception as e:
+            logging.error("The Save dialog failed: %s", e)
+            return _save_answer(False, message="DiGiTerra could not open the Save dialog.")
+
+        # A dialog that the user cancels returns nothing. That is not an error.
+        if not result:
+            logging.info("User cancelled file save dialog")
+            return _save_answer(False, cancelled=True)
+
+        chosen = Path(result[0] if isinstance(result, (list, tuple)) else result)
+        problem = windows_name_problem(chosen.name) if os.name == "nt" else None
+        if problem:
+            return _save_answer(
+                False, message=f"DiGiTerra did not save the file. {problem} Use another name and save again."
+            )
+        destination = destination_with_extension(chosen, source_path.suffix)
+        try:
+            copy_beside_then_replace(content(), destination)
+        except OSError as error:
+            _log_exception("Failed to save file", error)
+            return _save_answer(False, message=_save_failure_sentence(destination, error))
+        logging.info("File saved successfully: %s -> %s", source_path, destination)
+        message = None
+        if destination != chosen:
+            message = f"The file was saved as {destination.name}, with its extension."
+        return _save_answer(True, path=str(destination), message=message)
 
 
 def _save_answer(saved: bool, cancelled: bool = False, path: str | None = None, message: str | None = None) -> dict:
@@ -207,6 +260,11 @@ def destination_with_extension(chosen: Path, extension: str) -> Path:
 
 def _save_failure_sentence(destination: Path, error: OSError) -> str:
     """Why the copy failed, in words about the folder and the file."""
+    if error.errno == errno.ENAMETOOLONG or len(os.fsencode(destination.name)) > 255:
+        return (
+            f"DiGiTerra could not save {_short_name(destination)}. The name is too long. "
+            "Use a shorter name and save again."
+        )
     if isinstance(error, PermissionError):
         reason = "The folder does not allow writing, or a file of this name is read-only or open in another program."
     elif isinstance(error, FileNotFoundError):
@@ -215,7 +273,15 @@ def _save_failure_sentence(destination: Path, error: OSError) -> str:
         reason = "The disk is full."
     else:
         reason = "The system refused to write the file."
-    return f"DiGiTerra could not save {destination.name}. {reason} Select another folder and save again."
+    return f"DiGiTerra could not save {_short_name(destination)}. {reason} Select another folder and save again."
+
+
+def _short_name(path: Path, limit: int = 60) -> str:
+    """The name of a file for a message. The middle of a long name is left out."""
+    name = path.name
+    if len(name) <= limit:
+        return name
+    return f"{name[: limit - 15]}\u2026{name[-14:]}"
 
 
 def _configure_logging(debug: bool) -> None:
@@ -295,6 +361,8 @@ def _show_error_window(message: str) -> None:
 
 # The question the window asks when it is closed while a model run is in progress.
 CLOSE_DURING_RUN_QUESTION = "A model run is in progress. Closing the window ends the run. Close the window?"
+# macOS shows the two buttons under these names. The other systems name them OK and Cancel.
+CLOSE_QUESTION_WORDS = {"global.quitConfirmation": CLOSE_DURING_RUN_QUESTION, "global.quit": "Close"}
 
 
 def ask_before_close_during_run(window) -> None:
@@ -315,7 +383,7 @@ def ask_before_close_during_run(window) -> None:
 def cancel_is_the_default_button(alert) -> None:
     """On a macOS alert with two buttons, give the Return key to the second button.
 
-    The window library adds Quit first, and macOS gives Return to the first button, so
+    The window library adds the closing button first, and macOS gives Return to the first button, so
     Return closed the window and ended the run. Escape and Return now both cancel.
     """
     buttons = alert.buttons()
@@ -362,19 +430,56 @@ def install_macos_close_question() -> bool:
         return False
 
 
+def give_the_linux_dialog_a_folder() -> bool:
+    """Let a file dialog of the window library on Linux open without a named folder.
+
+    For a download, the library asks the system for the Downloads folder. An account with
+    no user-dirs file has none, and the dialog then ended with an error in the library,
+    so the download stopped with no message. True when replaced.
+    """
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        from webview.platforms import gtk
+
+        gtk.BrowserView.create_file_dialog = with_a_start_folder(gtk.BrowserView.create_file_dialog)
+        return True
+    except Exception as error:
+        logging.info("The file dialog of the window library was not changed: %s", error)
+        return False
+
+
+def with_a_start_folder(create_file_dialog):
+    """Wrap a dialog function of the window library. An empty folder becomes the Downloads folder."""
+
+    def create(self, dialog_type, directory, *rest):
+        return create_file_dialog(self, dialog_type, directory or default_save_directory(), *rest)
+
+    return create
+
+
+def remove_leftovers() -> None:
+    """Remove what an earlier copy of the application left when it was ended during its work."""
+    try:
+        from python_scripts.models.addon_boosting import remove_abandoned_fit_folders
+
+        remove_unfinished_saves()
+        remove_abandoned_fit_folders()
+    except Exception as error:
+        logging.warning("The files of an earlier copy could not be removed: %s", error)
+
+
 def main():
     debug = os.environ.get("DIGITERRA_DEBUG") == "1"
     _configure_logging(debug)
 
     base_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
     os.environ["DIGITERRA_BASE_DIR"] = str(base_dir)
-    os.chdir(base_dir)
-    output_dir = Path(
-        os.environ.get(
-            "DIGITERRA_OUTPUT_DIR",
-            APP_SUPPORT_DIR / "user_visualizations",
-        )
-    )
+    output_dir = Path(os.path.abspath(os.environ.get("DIGITERRA_OUTPUT_DIR", APP_SUPPORT_DIR / "user_visualizations")))
+    # A dialog that has no folder of its own opens in the working folder. The folder of
+    # the program holds nothing for the user, and in a built app its name is _internal.
+    os.chdir(default_save_directory())
+    remove_leftovers()
     output_dir.mkdir(parents=True, exist_ok=True)
     os.environ["DIGITERRA_OUTPUT_DIR"] = str(output_dir)
 
@@ -407,11 +512,12 @@ def main():
             # The window library turns text selection off unless this is set, and then no
             # message, table or code of the page can be copied.
             text_select=True,
-            localization={"global.quitConfirmation": CLOSE_DURING_RUN_QUESTION},
+            localization=CLOSE_QUESTION_WORDS,
         )
         api._window = window
         window.events.closing += lambda: ask_before_close_during_run(window)
         install_macos_close_question()
+        give_the_linux_dialog_a_folder()
         # Fallback for Save: let the web view hand a download to the system when
         # the js_api bridge is not available.
         webview.settings["ALLOW_DOWNLOADS"] = True

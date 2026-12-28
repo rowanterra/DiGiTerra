@@ -10,7 +10,6 @@ import datetime as _dt
 import json
 import logging
 import os
-import threading
 import uuid
 
 import numpy as np
@@ -36,7 +35,7 @@ from core.helpers import (
     upload_disk_name,
 )
 from core.state import MemoryBudgetExceeded, admit_frame, get_session_id, get_session_storage, reserve_transient
-from core.table_change import replaces_table
+from core.table_change import replaces_table, table_and_record_together
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
 from python_scripts.preprocessing.detection_limits import (
     PENDING_KEY,
@@ -232,7 +231,8 @@ def join_check():
     """Read the second file and count the matches of a join. No table changes."""
     store = get_session_storage()
     try:
-        first = _first_table(store)
+        with table_and_record_together(get_session_id()):
+            first = _first_table(store)
         second, facts, _codes = _read_second_file()
         first_names, second_names = _name_list("firstColumns"), _name_list("secondColumns")
         out = {
@@ -318,32 +318,11 @@ def _short(name: str, limit: int) -> str:
     return name[:limit] + ("..." if len(name) > limit - 1 else "")
 
 
-# One join of a session at a time. A join reads the table, joins and stores the table, so two
-# joins at once would both start from the same table, and the later one would remove the
-# columns of the earlier one while the record listed both.
-_JOIN_LOCKS: dict[str, threading.Lock] = {}
-_JOIN_LOCKS_GUARD = threading.Lock()
-JOIN_LOCKS_KEPT = 512
-
-
-def _session_join_lock(session_id) -> threading.Lock:
-    with _JOIN_LOCKS_GUARD:
-        if len(_JOIN_LOCKS) > JOIN_LOCKS_KEPT:
-            for key in [k for k, lock in _JOIN_LOCKS.items() if not lock.locked()]:
-                del _JOIN_LOCKS[key]
-        return _JOIN_LOCKS.setdefault(str(session_id), threading.Lock())
-
-
 @bp.route("/join/apply", methods=["POST"])
 @replaces_table
 def join_apply():
     """Join the table of the session with the second file. The joined table replaces the table."""
     session_id = get_session_id()
-    with _session_join_lock(session_id):
-        return _join_apply(session_id)
-
-
-def _join_apply(session_id):
     store = get_session_storage()
     try:
         first = _first_table(store)

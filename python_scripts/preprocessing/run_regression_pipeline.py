@@ -14,6 +14,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 from python_scripts.config import VIS_DIR
 from python_scripts.estimator_params import apply_estimator_params
 from python_scripts.plotting.bundles import REGRESSION_PARTS, SHAP_PART, export_plots
+from python_scripts.plotting.graphics_pdf import open_run_pdf
 from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.plotting.plot_shap_summary_graphic import plot_shap_summary
@@ -30,7 +31,7 @@ from python_scripts.preprocessing.hyperparameter_search import (
 )
 from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, get_cap_bounds
 from python_scripts.preprocessing.progress_tracker import GraphicsProgress
-from python_scripts.preprocessing.repairs import note_repair
+from python_scripts.preprocessing.repairs import note_repair, note_split_without_strata
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
 from python_scripts.preprocessing.splitting import get_split_plan, keep_train_groups, split_indices
 from python_scripts.preprocessing.target_transform import LogTarget, shap_output_scale
@@ -40,6 +41,7 @@ from python_scripts.preprocessing.utilities import (
     get_feature_names,
     make_preprocessor,
     make_strat_labels_robust,
+    read_bin_thresholds,
     regression_report,
 )
 
@@ -152,13 +154,7 @@ def run_regression(
     elif not quantileBinDict["bin"] == 0:
         logger.debug("Using bins for stratification")
 
-        def parseIntString(s):
-            if s.strip() == "inf":
-                return np.inf
-            else:
-                return int(s)
-
-        bins = list(map(parseIntString, quantileBinDict["bin"].split(",")))
+        bins = read_bin_thresholds(quantileBinDict["bin"])
         bin_labels = [b.strip() for b in str(quantileBinDict.get("binsLabel", "")).split(",") if b.strip()]
         train_data, use_strat, counts = make_strat_labels_robust(ddf, stratifyColumn, "regression", testSize, bins)
         # The bin labels the user typed name the rows of the per-bin evaluation table.
@@ -188,6 +184,8 @@ def run_regression(
                 strat = s
                 strat_col_used = cand
                 break
+    if stratifyColumn and strat is None:
+        note_split_without_strata(stratifyColumn)
 
     X = ddf[nump + catp + textp].copy()
     # Rowan 10/13
@@ -770,7 +768,7 @@ def run_regression(
 
     if progress_tracker:
         progress_tracker.update_stage("model_training", "completed", 100, "Model training complete")
-    pdf_pages = PdfPages(VIS_DIR / "visualizations.pdf")
+    pdf_pages = open_run_pdf()
     quantileBin_results = ""
     scores_by_group = bool(use_strat and strat_col_used and strat_col_used in train_data.columns)
     progress = GraphicsProgress(

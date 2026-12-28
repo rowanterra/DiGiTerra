@@ -2247,11 +2247,42 @@ processForm.addEventListener('submit', async (e) => {
         }
         if (stopButton) stopButton.style.display = 'inline-block';
         
+        openProgressStream(sessionId, 0);
+    }
+
+const SLOT_ASK_MS = 3000;
+
+/** A run was refused because a stopped run had not ended. When it has ended, say so.
+    The page stops asking when another message replaces this one. */
+function replaceErrorWhenASlotIsFree(errorDiv) {
+    const shown = errorDiv.textContent;
+    const ask = async () => {
+        if (errorDiv.textContent !== shown || !shown) return;
+        const answer = await fetch('/run-slot').then((r) => r.json()).catch(() => ({}));
+        if (errorDiv.textContent !== shown) return;
+        if (!answer.free) {
+            setTimeout(ask, SLOT_ASK_MS);
+            return;
+        }
+        errorDiv.innerHTML = '<p class="slot-free">The stopped run has ended. A new run can start now.</p>';
+    };
+    setTimeout(ask, SLOT_ASK_MS);
+}
+
+    // The server ends a progress stream after a time limit, and the run goes on. A
+    // connection can also drop for a moment. The page connects again and gives up only
+    // after this many failures in a row with no message between them.
+    const PROGRESS_RECONNECT_TRIES = 8;
+    const PROGRESS_RECONNECT_WAIT_MS = 2000;
+
+    function openProgressStream(sessionId, failures) {
+        let failed = failures;
         const eventSource = new EventSource(`/progress/${sessionId}`);
         progressEventSource = eventSource;
         syncRunLock();
         
         eventSource.onmessage = function(event) {
+            failed = 0;
             try {
                 const progress = JSON.parse(event.data);
 
@@ -2407,6 +2438,19 @@ processForm.addEventListener('submit', async (e) => {
         };
         
         eventSource.onerror = function(error) {
+            // A stream that Stop, Restart or a finished run closed is not opened again.
+            if (progressEventSource !== eventSource) {
+                eventSource.close();
+                return;
+            }
+            failed += 1;
+            if (failed < PROGRESS_RECONNECT_TRIES) {
+                eventSource.close();
+                setTimeout(() => {
+                    if (progressEventSource === eventSource) openProgressStream(sessionId, failed);
+                }, PROGRESS_RECONNECT_WAIT_MS);
+                return;
+            }
             console.error('SSE error:', error);
             
             // Re-enable appropriate button on SSE error
@@ -2449,7 +2493,7 @@ processForm.addEventListener('submit', async (e) => {
             if (currentLoadingDiv) {
                 currentLoadingDiv.innerHTML = `
                     <p style="color: #d32f2f; font-weight: 600;">Connection Error</p>
-                    <p style="color: #666;">The connection to the server failed.</p>
+                    <p style="color: #666;">The page lost the connection to the server. The run may still be going on.</p>
                 `;
             }
             
@@ -2632,6 +2676,7 @@ processForm.addEventListener('submit', async (e) => {
             processModelResult(data, unitStr, predictorCols, hyperparameters);
         } else {
             showError(errorDiv, data.error ? `Error: ${data.error}` : 'The request failed. Open the browser console for the details.');
+            if (data.stopped_run) replaceErrorWhenASlotIsFree(errorDiv);
         }
     } catch (error) {
         console.error('Error:', error);

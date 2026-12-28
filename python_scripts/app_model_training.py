@@ -29,6 +29,7 @@ from python_scripts.helpers import (
 from python_scripts.model_registry import CLUSTER_MODELS, MODEL_REGISTRY, check_target_count, get_model_kwargs
 from python_scripts.models.addon_boosting import set_stop_check
 from python_scripts.nn.trainers import small_table_message, tabicl_message
+from python_scripts.plotting.graphics_pdf import begin_run_pdf, end_run_pdf
 from python_scripts.preprocessing.applicability import get_applicability, set_applicability
 from python_scripts.preprocessing.detection_limits import describe as describe_detection_limits
 from python_scripts.preprocessing.guardrails import (
@@ -63,7 +64,7 @@ from python_scripts.preprocessing.past_values import STORE_KEY as PAST_VALUES_KE
 from python_scripts.preprocessing.past_values import describe as describe_past_values
 from python_scripts.preprocessing.past_values import forecast_distance, reset_last_value, set_last_value
 from python_scripts.preprocessing.progress_tracker import STOPPED_MESSAGE, RunCancelled, get_tracker, set_result
-from python_scripts.preprocessing.repairs import start_repairs
+from python_scripts.preprocessing.repairs import split_without_strata, start_repairs
 from python_scripts.preprocessing.split_fill import FillPlan, reset_fill_plan, set_fill_plan
 from python_scripts.preprocessing.splitting import SplitPlan, reset_split_plan, set_split_plan
 from python_scripts.preprocessing.target_transform import (
@@ -336,6 +337,21 @@ def _json_safe_params(obj):
 
 # A modeling column with a value in at most this share of the rows is named when no rows are left.
 MOSTLY_BLANK_SHARE = 0.1
+
+
+def _strata_note(column: str | None) -> Finding | None:
+    """The data check of a run whose split could not keep the mix of the stratify column."""
+    if column is None:
+        return None
+    return Finding(
+        code="split_without_strata",
+        severity="warn",
+        message=(
+            f"The split did not keep the mix of the column `{column}`. Every group needs at least two rows and enough "
+            "rows for the test set, and no value may lie outside the groups. The rows were split without the column."
+        ),
+        columns=[column],
+    )
 
 
 def _no_rows_message(rows_before: int, blank_columns: dict, targets: list, filename: str) -> str:
@@ -967,6 +983,19 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             )
             if problem_type == "regression":
                 base["y_scaler_type"] = y_scaler_kind
+            begin_run_pdf(
+                [
+                    ("Data file", (trained_on or {}).get("filename")),
+                    (
+                        "Joined with",
+                        ", ".join(
+                            str((join.get("second_file") or {}).get("filename") or "")
+                            for join in (trained_on or {}).get("joins") or []
+                        ),
+                    ),
+                    ("Target" if len(predictor_names) == 1 else "Targets", ", ".join(map(str, predictor_names))),
+                ]
+            )
             model_comparison = None
             if compare_models and problem_type in ("regression", "classification"):
                 from python_scripts.config import VIS_DIR
@@ -1841,6 +1870,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             past_rows_note,
             past_split_note,
             past_same_time_note,
+            _strata_note(split_without_strata()),
         ):
             if finding is not None:
                 guardrail_report.findings.append(finding)
@@ -1902,6 +1932,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         import uuid as _uuid
 
         run_id = _uuid.uuid4().hex
+        end_run_pdf()
         _config.commit_output_staging(run_id)
         store = store.commit()
         # The session, the folder and the run record name one run. A record that is not
@@ -1996,7 +2027,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         if locals().get("fill_plan_token") is not None:
             reset_fill_plan(locals()["fill_plan_token"])
         set_result(session_id, {"error": STOPPED_MESSAGE, "cancelled": True, "session_id": session_id})
-        _log_without_raising(logging.INFO, f"Run {session_id} was stopped. The session keeps its earlier model.")
+        _log_without_raising(logging.INFO, f"Run {session_id} was stopped. Nothing of the run was kept.")
     except Exception as e:
         if locals().get("last_value_token") is not None:
             reset_last_value(locals()["last_value_token"])
@@ -2016,5 +2047,6 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         tracker.fail(text)
         _log_without_raising(logging.ERROR, f"Error in model training: {e}", exc_info=True)
     finally:
+        end_run_pdf()
         # A run that did not commit leaves the files of the earlier run as they were.
         _config.discard_output_staging()

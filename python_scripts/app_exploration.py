@@ -5,6 +5,7 @@ Invoked by app.py route handlers. Receives store and request data to avoid circu
 """
 
 import hashlib
+import json
 import logging
 from pathlib import Path
 
@@ -25,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 IMAGE_DPI = 150
 CORRELATION_HEATMAP_LINEWIDTH = 0.5
+# The most columns for which the correlation matrix of the PDF states the numbers in its cells.
+MAX_ANNOTATED_COLUMNS = 30
 CORRELATION_CBAR_SHRINK = 0.8
 
 
@@ -32,14 +35,19 @@ FILE_NAME_PART = 60
 
 
 def _pairplot_file(x_col, y_col) -> str:
-    """The file name of a pair plot. A long column name is cut, with a mark of the whole name."""
+    """The file name of a pair plot. A long column name is cut, and the name ends with a mark of both columns.
+
+    Without the mark, columns such as "pH (1)" and "pH 1", "Fe" and "FE" on Windows, or two
+    names in another alphabet had one file, and the plot of one pair replaced the other.
+    """
     parts = []
     for name in (str(x_col), str(y_col)):
         part = secure_filename(name)
         if len(part) > FILE_NAME_PART:
-            part = f"{part[:FILE_NAME_PART]}-{hashlib.sha256(name.encode('utf-8', 'replace')).hexdigest()[:8]}"
+            part = part[:FILE_NAME_PART]
         parts.append(part)
-    return f"pairplot_{parts[0]}_{parts[1]}.png"
+    pair = json.dumps([str(x_col), str(y_col)]).encode()
+    return f"pairplot_{parts[0]}_{parts[1]}-{hashlib.sha256(pair).hexdigest()[:8]}.png"
 
 
 def _selected_columns(df, positions):
@@ -260,7 +268,9 @@ def handle_corr(
                     ax=ax,
                     cmap="vlag",
                     center=0,
-                    annot=True,
+                    # More numbers than this cover each other, and drawing thousands of
+                    # numbers held the graphics of other people for 11 s with 90 columns.
+                    annot=len(corr_matrix.columns) <= MAX_ANNOTATED_COLUMNS,
                     fmt=".2f",
                     linewidths=CORRELATION_HEATMAP_LINEWIDTH,
                     linecolor="white",

@@ -244,7 +244,7 @@ class GraphicsProgress:
             self._tracker.update_stage("visualization", "running", round(value, 1), f"{name}{detail}")
         except RunCancelled:
             if self._pdf_pages is not None:
-                self._pdf_pages.close()
+                getattr(self._pdf_pages, "close_file", self._pdf_pages.close)()
             raise
 
 
@@ -295,6 +295,18 @@ def remove_tracker(session_id: str):
     with _results_lock:
         if session_id in _results:
             del _results[session_id]
+
+
+# How long a delivered result stays. A page whose connection dropped with the last message
+# connects again within this time and gets the result.
+KEEP_DELIVERED_RESULT_SECONDS = 120
+
+
+def remove_tracker_later(session_id: str) -> None:
+    """Remove a tracker and its result some time after the result was sent to the page."""
+    timer = threading.Timer(KEEP_DELIVERED_RESULT_SECONDS, remove_tracker, args=(session_id,))
+    timer.daemon = True
+    timer.start()
 
 
 def active_owner_sessions() -> set:

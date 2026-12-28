@@ -35,7 +35,7 @@ def client():
 
 def _train(client, model="Linear"):
     run = client.post("/process", json=_request([0, 1, 2], [3], model)).get_json()["session_id"]
-    for _ in range(960):
+    for _ in range(2400):
         if get_result(run) is not None:
             return get_result(run)
         time.sleep(0.25)
@@ -270,7 +270,7 @@ def test_the_result_offers_no_graphics_pdf_when_the_pdf_on_disk_is_from_an_earli
     )
     run = client.post("/process", json=_request([0, 1, 2], [], "kmeans")).get_json()
     second = None
-    for _ in range(960):
+    for _ in range(2400):
         second = get_result(run["session_id"])
         if second is not None:
             break

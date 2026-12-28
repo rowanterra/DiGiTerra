@@ -290,9 +290,11 @@ def main():
         any("no training row inside the radius" in n for n in radius_notes),
         json.dumps(radius_notes),
     )
+    base_notes = predict_body("c000_base_a").get("prediction_notes") or []
     check(
-        "base: no radius check and no prediction note",
-        "radius_fallback" not in codes("c000_base_a") and not predict_body("c000_base_a").get("prediction_notes"),
+        "base: no radius check and no prediction note about the radius",
+        "radius_fallback" not in codes("c000_base_a") and not any("radius" in n for n in base_notes),
+        json.dumps(base_notes),
     )
     check(
         "c070: the clustering split keeps each site in one half",

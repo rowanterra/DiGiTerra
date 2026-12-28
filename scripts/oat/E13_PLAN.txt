@@ -105,3 +105,8 @@ Saved outputs
   model_performance.xlsx when the run wrote them. Model file cases also keep model.zip and
   predictions.json. The base file is kept once, and L050 and C050 keep input.csv. Size limit
   50 MB per file.
+
+Amended 2026-12-28 (UTC). C016 is expected to equal the base case in the md5. The base table
+  has 240 training rows, so a feature has at most 239 places to split, fewer than the 254
+  that the base case allows. C018_border_count_down (254 to 32) shows that the setting
+  reaches the model, and is expected to differ from the base case.

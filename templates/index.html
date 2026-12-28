@@ -774,7 +774,7 @@
                         </div>
                         <div id="dataCleaningAutodetectMessage" class="field-note" style="margin-bottom: 12px; min-height: 1.2em;" aria-live="polite"></div>
                         <div id="dataCleaningMissingWrapper" class="scaling-container">
-                            <div class="field-label-block" style="margin-bottom: 6px; font-weight: 600;">Missing values (blanks)</div>
+                            <div class="field-label-block" style="margin-bottom: 6px; font-weight: 600;"><span data-help="The columns in which blanks take the action below. A box that is not ticked leaves the blanks of its columns as they are.">Missing values (blanks)</span></div>
                             <div class="cleaning-scope-checkboxes" style="display: flex; flex-wrap: nowrap; gap: 10px; align-items: center; margin-bottom: 8px; font-size: 0.82rem; white-space: nowrap;">
                                 <label style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="missScopeInd"> Features</label>
                                 <label id="missScopeTgtLabel" style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="missScopeTgt"> Targets</label>
@@ -799,7 +799,7 @@
                             </select>
                         </div>
                         <div id="dataCleaningZerosWrapper" class="scaling-container" style="margin-top: 8px;">
-                            <div class="field-label-block" style="margin-bottom: 6px; font-weight: 600;">Zeros</div>
+                            <div class="field-label-block" style="margin-bottom: 6px; font-weight: 600;"><span data-help="The columns in which zeros take the action below. A box that is not ticked leaves the zeros of its columns as they are.">Zeros</span></div>
                             <div class="cleaning-scope-checkboxes" style="display: flex; flex-wrap: nowrap; gap: 10px; align-items: center; margin-bottom: 8px; font-size: 0.82rem; white-space: nowrap;">
                                 <label style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="zeroScopeInd"> Features</label>
                                 <label id="zeroScopeTgtLabel" style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="zeroScopeTgt"> Targets</label>
@@ -1741,10 +1741,10 @@
                         <input type="number" step=1 id="RFMax_depth" name="max_depth">
                         <div><br></div>
                         <label for="min_samples_split">Min Samples Split - Min samples per split (integer or float):</label>
-                        <input type="number" value=2 placeholder="2" id="min_samples_split" name="min_samples_split">
+                        <input type="number" value=2 placeholder="2" id="min_samples_split" name="min_samples_split" step="any">
                         <div><br></div>
                         <label for="min_samples_leaf">Min Samples Leaf - Min samples per leaf (integer or float):</label>
-                        <input type="number" value=1 placeholder=1 id="min_samples_leaf" name="min_samples_leaf">
+                        <input type="number" value=1 placeholder=1 id="min_samples_leaf" name="min_samples_leaf" step="any">
 
                     </div>
                 </div>
@@ -1828,8 +1828,8 @@
                 <label for="hidden_layer_sizes1">Hidden Layer Sizes - neurons in each hidden layer (ints):</label>
                 <br>
                 <input type="number" id="hidden_layer_sizes1" step=1 value="100" name="hidden_layer_sizes1">
-                <input type="number" id="hidden_layer_sizes2" step=1 value="" name="hidden_layer_sizes2">
-                <input type="number" id="hidden_layer_sizes3" step=1 value="" name="hidden_layer_sizes3">
+                <input type="number" id="hidden_layer_sizes2" aria-label="Neurons in the second hidden layer" step=1 value="" name="hidden_layer_sizes2">
+                <input type="number" id="hidden_layer_sizes3" aria-label="Neurons in the third hidden layer" step=1 value="" name="hidden_layer_sizes3">
                 <div><br></div>
                 <label for="activation">Activation:</label>
                 <select name="activation" id="activation">
@@ -2141,8 +2141,8 @@
                 <label for="Class_hidden_layer_sizes1">Hidden Layer Sizes - neurons in each hidden layer (ints):</label>
                 <br>
                 <input type="number" id="Class_hidden_layer_sizes1" step=1 value="100" name="Class_hidden_layer_sizes1">
-                <input type="number" id="Class_hidden_layer_sizes2" step=1 value="" name="Class_hidden_layer_sizes2">
-                <input type="number" id="Class_hidden_layer_sizes3" step=1 value="" name="Class_hidden_layer_sizes3">
+                <input type="number" id="Class_hidden_layer_sizes2" aria-label="Neurons in the second hidden layer" step=1 value="" name="Class_hidden_layer_sizes2">
+                <input type="number" id="Class_hidden_layer_sizes3" aria-label="Neurons in the third hidden layer" step=1 value="" name="Class_hidden_layer_sizes3">
                 <div><br></div>
 
                 <label for="Class_activation">Activation:</label>
@@ -2307,10 +2307,10 @@
                         <input type="number" step=1 id="Class_RFMax_depth" name="Class_RFMax_depth">
                         <div><br></div>
                         <label for="Class_min_samples_split">Min Samples Split - Min samples per split (integer or float):</label>
-                        <input type="number" value=2 placeholder="2" id="Class_min_samples_split" name="Class_min_samples_split">
+                        <input type="number" value=2 placeholder="2" id="Class_min_samples_split" name="Class_min_samples_split" step="any">
                         <div><br></div>
                         <label for="Class_min_samples_leaf">Min Samples Leaf - Min samples per leaf (integer or float):</label>
-                        <input type="number" value=1 placeholder=1 id="Class_min_samples_leaf" name="Class_min_samples_leaf">
+                        <input type="number" value=1 placeholder=1 id="Class_min_samples_leaf" name="Class_min_samples_leaf" step="any">
                     </div>
                 </div>
             </div>
@@ -3064,10 +3064,10 @@
                                         <input type="number" step=1 id="advancedRFMax_depth" name="max_depth">
                                         <div><br></div>
                                         <label for="advancedMin_samples_split">Min Samples Split - Min samples per split (integer or float):</label>
-                                        <input type="number" value=2 placeholder="2" id="advancedMin_samples_split" name="advancedMin_samples_split">
+                                        <input type="number" value=2 placeholder="2" id="advancedMin_samples_split" name="advancedMin_samples_split" step="any">
                                         <div><br></div>
                                         <label for="advancedMin_samples_leaf">Min Samples Leaf - Min samples per leaf (integer or float):</label>
-                                        <input type="number" value=1 placeholder=1 id="advancedMin_samples_leaf" name="advancedMin_samples_leaf">
+                                        <input type="number" value=1 placeholder=1 id="advancedMin_samples_leaf" name="advancedMin_samples_leaf" step="any">
                                     </div>
                                 </div>
                             </div>
@@ -3539,10 +3539,10 @@
                                         <input type="number" step=1 id="advancedClass_RFMax_depth" name="advancedClass_RFMax_depth">
                                         <div><br></div>
                                         <label for="advancedClass_min_samples_split">Min Samples Split - Min samples per split (integer or float):</label>
-                                        <input type="number" value=2 placeholder="2" id="advancedClass_min_samples_split" name="advancedClass_min_samples_split">
+                                        <input type="number" value=2 placeholder="2" id="advancedClass_min_samples_split" name="advancedClass_min_samples_split" step="any">
                                         <div><br></div>
                                         <label for="advancedClass_min_samples_leaf">Min Samples Leaf - Min samples per leaf (integer or float):</label>
-                                        <input type="number" value=1 placeholder=1 id="advancedClass_min_samples_leaf" name="advancedClass_min_samples_leaf">
+                                        <input type="number" value=1 placeholder=1 id="advancedClass_min_samples_leaf" name="advancedClass_min_samples_leaf" step="any">
                                     </div>
                                 </div>
                             </div>
@@ -3863,10 +3863,10 @@
                                         <input type="number" step=1 id="DecisionTreeMaxDepth" name="DecisionTreeMaxDepth">
                                         <div><br></div>
                                         <label for="DecisionTreeMinSamplesSplit">Min Samples Split (int or float):</label>
-                                        <input type="number" value=2 placeholder=2 step="any" min=1 id="DecisionTreeMinSamplesSplit" name="DecisionTreeMinSamplesSplit">
+                                        <input type="number" value=2 placeholder=2 step="any" min=0 id="DecisionTreeMinSamplesSplit" name="DecisionTreeMinSamplesSplit">
                                         <div><br></div>
                                         <label for="DecisionTreeMinSamplesLeaf">Min Samples Leaf (int or float):</label>
-                                        <input type="number" value=1 placeholder=1 step="any" min=1 id="DecisionTreeMinSamplesLeaf" name="DecisionTreeMinSamplesLeaf">
+                                        <input type="number" value=1 placeholder=1 step="any" min=0 id="DecisionTreeMinSamplesLeaf" name="DecisionTreeMinSamplesLeaf">
                                         <div><br></div>
                                         <label for="DecisionTreeMinWeightFractionLeaf">Min Weight Fraction Leaf (float [0.0, 0.5]):</label>
                                         <input type="number" value=0 placeholder=0 step="any" min=0 max=.5 id="DecisionTreeMinWeightFractionLeaf" name="DecisionTreeMinWeightFractionLeaf">
@@ -4844,10 +4844,10 @@
                                         <input type="number" step=1 id="DecisionTreeClassifierMaxDepth" name="DecisionTreeClassifierMaxDepth">
                                         <div><br></div>
                                         <label for="DecisionTreeClassifierMinSamplesSplit">Min Samples Split (int or float):</label>
-                                        <input type="number" value=2 placeholder=2 step="any" min=1 id="DecisionTreeClassifierMinSamplesSplit" name="DecisionTreeClassifierMinSamplesSplit">
+                                        <input type="number" value=2 placeholder=2 step="any" min=0 id="DecisionTreeClassifierMinSamplesSplit" name="DecisionTreeClassifierMinSamplesSplit">
                                         <div><br></div>
                                         <label for="DecisionTreeClassifierMinSamplesLeaf">Min Samples Leaf (int or float):</label>
-                                        <input type="number" value=1 placeholder=1 step="any" min=1 id="DecisionTreeClassifierMinSamplesLeaf" name="DecisionTreeClassifierMinSamplesLeaf">
+                                        <input type="number" value=1 placeholder=1 step="any" min=0 id="DecisionTreeClassifierMinSamplesLeaf" name="DecisionTreeClassifierMinSamplesLeaf">
                                         <div><br></div>
                                         <label for="DecisionTreeClassifierMinWeightFractionLeaf">Min Weight Fraction Leaf (float [0.0, 0.5]):</label>
                                         <input type="number" value=0 placeholder=0 step="any" min=0 max=.5 id="DecisionTreeClassifierMinWeightFractionLeaf" name="DecisionTreeClassifierMinWeightFractionLeaf">
@@ -4903,10 +4903,10 @@
                                         </select>
                                         <div><br></div>
                                         <label for="GradientBoostingClassifierMinSamplesSplit">Min Samples Split (int or float):</label>
-                                        <input type="number" value=2 placeholder=2 step="any" min=1 id="GradientBoostingClassifierMinSamplesSplit" name="GradientBoostingClassifierMinSamplesSplit">
+                                        <input type="number" value=2 placeholder=2 step="any" min=0 id="GradientBoostingClassifierMinSamplesSplit" name="GradientBoostingClassifierMinSamplesSplit">
                                         <div><br></div>
                                         <label for="GradientBoostingClassifierMinSamplesLeaf">Min Samples Leaf (int or float):</label>
-                                        <input type="number" value=1 placeholder=1 step="any" min=1 id="GradientBoostingClassifierMinSamplesLeaf" name="GradientBoostingClassifierMinSamplesLeaf">
+                                        <input type="number" value=1 placeholder=1 step="any" min=0 id="GradientBoostingClassifierMinSamplesLeaf" name="GradientBoostingClassifierMinSamplesLeaf">
                                         <div><br></div>
                                         <label for="GradientBoostingClassifierMinWeightFractionLeaf">Min Weight Fraction Leaf (float [0.0, 0.5]):</label>
                                         <input type="number" value=0 placeholder=0 step="any" min=0 max=.5 id="GradientBoostingClassifierMinWeightFractionLeaf" name="GradientBoostingClassifierMinWeightFractionLeaf">

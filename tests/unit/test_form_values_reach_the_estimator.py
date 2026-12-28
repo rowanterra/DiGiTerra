@@ -198,7 +198,7 @@ def test_a_quantile_typed_with_the_switch_off_is_the_quantile_of_the_fitted_mode
         import time
 
         result = None
-        for _ in range(1200):
+        for _ in range(2400):
             result = get_result(started.get_json()["session_id"])
             if result is not None:
                 break

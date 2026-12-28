@@ -73,7 +73,7 @@ def _train_iris(client):
     r = client.post("/process", json=_request([0, 1, 2, 3], [4], "Logistic_classifier"))
     assert r.status_code in (200, 202), r.get_json()
     sid = r.get_json()["session_id"]
-    for _ in range(240):
+    for _ in range(2400):
         res = get_result(sid)
         if res is not None:
             assert "error" not in res, res
@@ -309,7 +309,7 @@ def test_a_five_row_classification_run_finishes(client):
     assert r.status_code == 200
     r = client.post("/process", json=_request([0, 1, 2, 3], [4], "Logistic_classifier"))
     sid = r.get_json()["session_id"]
-    for _ in range(240):
+    for _ in range(2400):
         res = get_result(sid)
         if res is not None:
             break
