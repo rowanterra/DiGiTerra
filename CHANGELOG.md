@@ -60,6 +60,11 @@ Tests
 
 ### Fixed
 
+- A prediction file with measured classes is scored on the class names of the model. Classes such as 001 and 010 keep their zeros. Before, they were read as numbers, and a blank cell in the class column of one of the two files made class 1 differ from class 1.0, so the accuracy of the file read 0. The predictions do not change.
+- A run keeps its trained model and its test scores when cross-validation fails in every fold. The results state that cross-validation gave no scores, and why. In versions 0.2.2 and 0.3.0 the whole run ended with an error.
+- An Excel column of True, False and blank cells is read as True and False, as in a CSV file. Before, it became 1.0 and 0.0.
+- A regression run with a stratified type of cross-validation states plain K-Fold, the type that it uses. The scores do not change.
+- The help of cross-validation on the guided page states that each fold repeats the replacement of zeros. A fit without a limit, a value of Nu that is too large and a score that is not defined have a plain message.
 - Cross-validation and the learning curve use the rows of the run. In versions 0.2.2 and 0.3.0 a blank in a selected text column that the run does not encode, and so does not use, removed the row from both, and no text said so. The cross-validation scores and the curve of such a run change. The model, the test scores and the predictions stay the same.
 - The zero setting leaves the target column of a classification run as it is, because a class number such as 0 is a name. In versions 0.2.2 and 0.3.0, Replace zeros with 0.01 gave class 0 the name 0.01, and Remove rows with zeros removed every row of class 0 when the setting covered the target. The scores of such a run can change.
 - The zero setting leaves a feature that the run encodes as categories as it is. In versions 0.2.2 and 0.3.0, Replace zeros with the column mean or median turned category 0 of a column of 0 and 1 into category 1, so the feature was lost. The scores of such a run can change.
@@ -84,7 +89,7 @@ Tests
 - Closing the application on Windows during a LightGBM or CatBoost fit leaves no temporary folder. A folder with a file that is still open is removed at the next start. Before, such a folder stayed for a week.
 - The names of saved Data Exploration files no longer repeat a word. An example is `dataexploration_graphics_…`.
 - The legend of the ROC and precision-recall graphics states that a class is not in the test rows. Before, the legend showed "AUC=nan".
-- The scores of a clustering run with fewer than two clusters read "not defined (fewer than two clusters)". Before, they read "nan".
+- The scores of a clustering run with one cluster, or with one row in each cluster, read "not defined (one cluster, or one row in each cluster)". Before, they read "nan", and a group split with few test rows could stop the run.
 - Orthogonal Matching Pursuit with one feature and several targets is refused with the reason. Before, the run stopped with a message about the shapes of arrays.
 - The desktop application has one window. Starting DiGiTerra while it is open brings the open window to the front, also when the window is minimized, and starts no second window or server. Before, each start opened another window, and two quick clicks during a slow start opened two. A crash leaves nothing that stops the next start. The browser version still opens in several tabs.
 - A page shows only its own model. All tabs of a browser share one session with one model. After another tab trained or opened a model, Predict, the result files, the model file and a newly selected graphic of the first tab came from the new model, with no message. DiGiTerra now refuses these requests and states that the model of the session has changed. The guided page and the Save window of the desktop application have the same check.

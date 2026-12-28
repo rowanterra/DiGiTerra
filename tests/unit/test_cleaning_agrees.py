@@ -387,9 +387,9 @@ def test_the_scores_of_one_cluster_are_named_as_not_defined():
         frame, ["a", "b", "c"], [], "dbscan", outputType="Cluster", scaler="none", estimatorParams={"eps": 5.0}
     )
     assert "error" not in result, result
-    assert result["train_silhouette"] == "not defined (fewer than two clusters)"
+    assert result["train_silhouette"] == "not defined (one cluster, or one row in each cluster)"
     card = (folder / "model_card.html").read_text()
-    assert "not defined (fewer than two clusters)" in card and ">nan<" not in card
+    assert "not defined (one cluster, or one row in each cluster)" in card and ">nan<" not in card
 
 
 def test_orthogonal_matching_pursuit_with_one_feature_and_two_targets_says_why():

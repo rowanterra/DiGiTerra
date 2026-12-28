@@ -252,10 +252,41 @@ def windows_name_problem(name: str) -> str | None:
     return None
 
 
+# The messages of a library that name no setting of the page, with the sentence that the page shows.
+_LIBRARY_MESSAGES = (
+    (
+        "array must not contain infs or NaNs",
+        "The model gave a value without a limit, so the fit has no result. Features or a target in large units are "
+        "the usual cause, for example in Stochastic Gradient Descent. Select a scaler or a smaller learning rate, "
+        "then train again.",
+    ),
+    (
+        "specified nu is infeasible",
+        "The value of Nu is too large for the smallest class. Enter a smaller Nu, then train again.",
+    ),
+)
+
+
+def plain_library_message(text: str) -> str:
+    """The sentence of the page for a known message of a library, or the text as it is.
+
+    When every fold fails, scikit-learn gives a page of text with the trace of each fit.
+    The last error line of that text is the reason.
+    """
+    for known, sentence in _LIBRARY_MESSAGES:
+        if known in text:
+            return sentence
+    if "fits failed" in text:
+        reasons = re.findall(r"^[\w.]+(?:Error|Exception): (.+)$", text, flags=re.MULTILINE)
+        if reasons:
+            return f"The model could not be fitted in any fold. The reason given is: {reasons[-1].strip()}"
+    return text
+
+
 def error_text(error: BaseException) -> str:
     """The text of an error for the page. The path of an operating system error stays in the log."""
     if not isinstance(error, OSError) or error.filename is None:
-        return str(error) or type(error).__name__
+        return plain_library_message(str(error)) or type(error).__name__
     from python_scripts import config
 
     path = Path(os.path.abspath(os.fsdecode(error.filename)))

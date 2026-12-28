@@ -7,6 +7,7 @@ Invoked by app.py predict route. Receives store, request, and helpers to avoid c
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import threading
@@ -16,6 +17,7 @@ import pandas as pd
 
 from core.constants import MAX_CELLS, MAX_FRAME_MB
 from core.helpers import (
+    ZEROS_IN_FRONT,
     FrameTooLarge,
     clean_upload_name,
     estimate_decoded_bytes,
@@ -24,9 +26,15 @@ from core.helpers import (
 )
 from core.state import MemoryBudgetExceeded, get_session_id, reserve_transient
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
-from python_scripts.helpers import prediction, preprocess_data, text_category_columns
+from python_scripts.helpers import (
+    _model_for_inference_attrs,
+    prediction,
+    preprocess_data,
+    text_category_columns,
+)
 from python_scripts.plotting.plot_feature_map import MAP_FILE, plot_feature_map
 from python_scripts.plotting.plot_predictor_spread import SPREAD_FILE, plot_predictor_spread
+from python_scripts.preprocessing.utilities import sort_class_labels_numeric_bins
 
 logger = logging.getLogger(__name__)
 
@@ -324,7 +332,7 @@ def _run_predict(
         pred_cols = []
         if pred_path.exists():
             try:
-                pred_df = pd.read_csv(pred_path)
+                pred_df = _read_predictions(pred_path, store)
                 if "unseen_category_columns" in pred_df.columns:
                     unseen = pred_df["unseen_category_columns"].fillna("").astype(str)
                     count = int(unseen.str.len().gt(0).sum())
@@ -418,7 +426,9 @@ def _run_predict(
         # decides: a file with the target column, or the target name followed by
         # _measured, _true or _actual, is scored; a file without one is scored
         # blind, and the reply names the column that would have made the check.
-        check = _score_against_measured(pred_df, target_names, store.get("model_type", "regression"))
+        check = _score_against_measured(
+            pred_df, target_names, store.get("model_type", "regression"), class_names_of(store.get("model"))
+        )
         training_visualization = store.get("training_visualization")
         if training_visualization and not (user_vis_dir / training_visualization).exists():
             training_visualization = None
@@ -789,7 +799,52 @@ def _measured_names(targets: list) -> list[str]:
     return [name for t in targets or ["Target"] for name in (t, f"{t}_measured", f"{t}_true", f"{t}_actual")]
 
 
-def _score_against_measured(pred_df, target_names, model_type):
+def _read_predictions(path, store: dict) -> pd.DataFrame:
+    """The prediction file as a table. The classes of a classification run stay text.
+
+    Read as numbers, the classes 001 and 010 become 1 and 10, and a column with a blank gives 1.0.
+    """
+    table = pd.read_csv(path)
+    if store.get("model_type") != "classification":
+        return table
+    targets = store.get("predictor_names")
+    measured = set(_measured_names([] if targets is None else [str(t) for t in targets]))
+    classes = [i for i, c in enumerate(table.columns) if c.startswith("Predicted_") or c in measured]
+    if classes:
+        text = pd.read_csv(path, usecols=classes, dtype=str)
+        for place, position in enumerate(classes):
+            table.isetitem(position, text.iloc[:, place].astype(object))
+    return table
+
+
+def class_names_of(model) -> list[str]:
+    """The names that the run gave to the classes, or an empty list for a model without such a record."""
+    names = getattr(_model_for_inference_attrs(model), "_digiterra_int_to_label", None) if model is not None else None
+    return [str(name) for name in names.values()] if isinstance(names, dict) else []
+
+
+def _as_the_model_names_it(text: str, names: list[str]) -> str:
+    """The class name of the model for a measured cell, or the cell as it is.
+
+    A column with a blank reads the class 1 as 1.0, in the training file or in the new file.
+    A name with a zero in front, such as 001, is a text and is equal to the text 001 only.
+    """
+    if text in names or re.match(ZEROS_IN_FRONT, text):
+        return text
+    try:
+        number = float(text)
+    except ValueError:
+        return text
+    for name in names:
+        try:
+            if not re.match(ZEROS_IN_FRONT, name) and float(name) == number:
+                return name
+        except ValueError:
+            continue
+    return text
+
+
+def _score_against_measured(pred_df, target_names, model_type, class_names=()):
     """Score Predicted_* columns against a measured column in the scored file, if any.
 
     Returns a dict for the page: found=False with the column names that would be
@@ -845,7 +900,9 @@ def _score_against_measured(pred_df, target_names, model_type):
         return out
     yt = y_true.astype(str).str.strip()
     yp = y_pred.astype(str).str.strip()
-    labels = sorted(set(yt) | set(yp))
+    names = list(dict.fromkeys([*class_names, *yp]))
+    yt = yt.map({cell: _as_the_model_names_it(cell, names) for cell in yt.unique()})
+    labels = sort_class_labels_numeric_bins(sorted(set(yt) | set(yp)))
     matrix = [[int(((yt == a) & (yp == b)).sum()) for b in labels] for a in labels]
     per_class_f1 = []
     for i, _ in enumerate(labels):

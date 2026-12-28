@@ -640,7 +640,9 @@ def render_model_card(manifest: dict) -> str:
     ranges_text = score_range_text(m.get("score_ranges"))
     ranges_html = f"<p>{html.escape(ranges_text)}</p>" if ranges_text else ""
 
-    metric_rows = _rows((_METRIC_LABELS.get(k, k), v) for k, v in metrics.items())
+    metric_rows = _rows(
+        (_METRIC_LABELS.get(k, k), "not defined" if str(v).strip().lower() == "nan" else v) for k, v in metrics.items()
+    )
     cv = m.get("cross_validation")
     cv_html = ""
     if isinstance(cv, list) and cv:

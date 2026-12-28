@@ -483,6 +483,39 @@ def _keep_zeros_in_front_excel(data, filepath):
     return _with_ids_as_text(data, positions, text.iloc[:, positions])
 
 
+def _as_the_cells_are(data, filepath):
+    """The table of a workbook with the IDs and the True and False cells as the file has them."""
+    return _keep_zeros_in_front_excel(_keep_true_and_false_excel(data, filepath), filepath)
+
+
+def _keep_true_and_false_excel(data, filepath):
+    """Keep True and False in a column that also has a blank cell.
+
+    The reader makes 1.0 and 0.0 of such a column. The same table as a CSV file has True and
+    False. The workbook is read a second time, and only for a column of 0, 1 and blanks.
+    """
+    import pandas as pd
+
+    places = [
+        i
+        for i, kind in enumerate(data.dtypes)
+        if pd.api.types.is_float_dtype(kind)
+        and data.iloc[:, i].isna().any()
+        and data.iloc[:, i].notna().any()
+        and data.iloc[:, i].dropna().isin([0.0, 1.0]).all()
+    ]
+    if not places:
+        return data
+    cells = pd.read_excel(filepath, sheet_name=0, engine="openpyxl", dtype=object, nrows=len(data))
+    if cells.shape != data.shape:
+        return data
+    for i in places:
+        column = cells.iloc[:, i]
+        if all(isinstance(v, bool) for v in column.dropna()):
+            data.isetitem(i, column.where(column.notna(), float("nan")).astype(object).to_numpy())
+    return data
+
+
 def _read_excel(filepath, max_cells: int, max_decoded_bytes: int = 0):
     """Read the first sheet of a workbook.
 
@@ -516,13 +549,13 @@ def _read_excel(filepath, max_cells: int, max_decoded_bytes: int = 0):
         )
     _check_width(n_cols, max_cells)
     if not max_cells:
-        return _keep_zeros_in_front_excel(pd.read_excel(filepath, sheet_name=0, engine="openpyxl"), filepath)
+        return _as_the_cells_are(pd.read_excel(filepath, sheet_name=0, engine="openpyxl"), filepath)
     max_rows = max(1, max_cells // n_cols)
     data = pd.read_excel(filepath, sheet_name=0, engine="openpyxl", nrows=max_rows + 1)
     if len(data) > max_rows:
         del data
         raise _too_many_rows(max_rows, n_cols, max_cells)
-    return _keep_zeros_in_front_excel(data, filepath)
+    return _as_the_cells_are(data, filepath)
 
 
 def _read_parquet(filepath, max_cells: int, max_decoded_bytes: int = 0):

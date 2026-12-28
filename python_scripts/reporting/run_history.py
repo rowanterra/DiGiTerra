@@ -99,6 +99,8 @@ def build_entry(
     cross_validation = _setting(request.get("crossValidationType"))
     if cross_validation:
         cross_validation = f"{cross_validation}, {request.get('crossValidationFolds') or 5} folds"
+        if result.get("cross_validation_error"):
+            cross_validation += ", no scores"
     return {
         "run": int(number),
         "time": _dt.datetime.now().astimezone().replace(microsecond=0).isoformat(sep=" "),

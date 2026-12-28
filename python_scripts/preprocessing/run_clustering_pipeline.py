@@ -424,7 +424,9 @@ def run_clustering(
 
     # Scores
     def _cluster_scores(Xa, labels):
-        if Xa is None or len(labels) == 0 or len(np.unique(labels)) < 2:
+        # The scores compare rows inside a cluster with rows of other clusters, so they need two
+        # clusters or more, and a cluster with two rows or more.
+        if Xa is None or not 2 <= len(np.unique(labels)) < len(labels):
             return {}
         return {
             "silhouette": silhouette_score(Xa, labels),

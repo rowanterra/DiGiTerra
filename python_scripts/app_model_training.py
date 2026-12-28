@@ -154,9 +154,9 @@ def _truthy(value) -> bool:
 
 
 def _cluster_score(value, digits: int) -> str:
-    """A cluster score as the page shows it. A score of one cluster has no value."""
+    """A cluster score as the page shows it. One cluster, or one row in each cluster, has no score."""
     if value is None or not np.isfinite(value):
-        return "not defined (fewer than two clusters)"
+        return "not defined (one cluster, or one row in each cluster)"
     return f"{round(float(value), digits):.{digits}f}"
 
 
@@ -561,6 +561,18 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # Normalize cross_validation_type for comparison (handle both 'None' and 'none')
         cv_type_normalized = str(cross_validation_type).strip() if cross_validation_type else "None"
         cv_enabled = cv_type_normalized.lower() not in ["none", ""]
+
+        # Stratified folds keep the mix of the classes. A numeric target has no classes, so the
+        # run uses plain K-Fold, and the records state the type that was used.
+        stratified_type = None
+        if (
+            cv_enabled
+            and "Stratified" in cv_type_normalized
+            and (MODEL_REGISTRY.get(modelName) or (None, None))[1] == "regression"
+        ):
+            stratified_type = cv_type_normalized
+            cross_validation_type = "KFold"
+            data = {**data, "crossValidationType": "KFold"}
 
         # Clustering has no target, so the stages that score against one cannot run.
         # Outlier handling works on X alone and is passed through.
@@ -1215,6 +1227,22 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 return f"time-ordered folds on '{split_plan.column}'"
             return cross_validation_type
 
+        # The model is trained at this point. Folds that all fail leave the run without
+        # cross-validation scores, and the reason is stated with the results.
+        cv_failure = []
+
+        def _cross_validate(**settings):
+            try:
+                return run_cross_validation(**settings)
+            except RunCancelled:
+                raise
+            except Exception as e:
+                from core.files import error_text
+
+                cv_failure.append(error_text(e))
+                logger.warning("Cross-validation gave no scores: %s", e)
+                return None
+
         # Use normalized check for cross validation
         cv_summary_data = None
         if cv_enabled:
@@ -1226,7 +1254,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 f"Running {cross_validation_type} with {cross_validation_folds} folds...",
             )
             if problem_type == "classification":
-                cv_result = run_cross_validation(
+                cv_result = _cross_validate(
                     df=df,
                     indicator_names=indicator_names,
                     predictor_names=predictor_names,
@@ -1262,7 +1290,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                         f"Cross-validation complete ({_cv_label()}, {cross_validation_folds} folds)",
                     )
             elif modelName not in CLUSTER_MODELS:
-                cv_result = run_cross_validation(
+                cv_result = _cross_validate(
                     df=df,
                     indicator_names=indicator_names,
                     predictor_names=predictor_names,
@@ -1298,6 +1326,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                         100,
                         f"Cross-validation complete ({_cv_label()}, {cross_validation_folds} folds)",
                     )
+
+            if cv_failure:
+                tracker.update_stage("cross_validation", "completed", 100, "Cross-validation gave no scores")
 
         ## Classification results
         if problem_type == "classification":
@@ -1720,6 +1751,23 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "are for the model on every feature column and on unchanged rows. The test scores are for the "
                 "complete procedure, so the two sets of scores can differ.",
             )
+        cv_failed_note = None
+        if cv_failure:
+            result["cross_validation_error"] = cv_failure[0]
+            cv_failed_note = Finding(
+                "cross_validation_failed",
+                "warn",
+                f"Cross-validation gave no scores. {cv_failure[0].rstrip('.')}. The model is trained, and the test "
+                "scores are complete.",
+            )
+        cv_type_note = None
+        if stratified_type:
+            cv_type_note = Finding(
+                "cross_validation_type_changed",
+                "warn",
+                f"The run used plain K-Fold in place of {stratified_type}, because stratified folds need classes "
+                "and the target is a number. The records of the run state KFold.",
+            )
         zeros_note = None
         if target_zeros_replaced and problem_type != "cluster":
             zeros_note = Finding(
@@ -1850,6 +1898,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             no_interval,
             limited,
             cv_scope,
+            cv_failed_note,
+            cv_type_note,
             zeros_note,
             fallback_note,
             category_note,
