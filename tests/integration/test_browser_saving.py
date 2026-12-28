@@ -5,7 +5,7 @@ import pytest
 pytest.importorskip("playwright.sync_api")
 
 from core import jobs  # noqa: E402
-from tests.integration.test_browser_advanced import Session, base_url, browser  # noqa: E402, F401
+from tests.integration.test_browser_advanced import Session  # noqa: E402
 from tests.integration.test_browser_guided import page, server, upload_iris  # noqa: E402, F401
 from tests.integration.test_browser_results_follow_the_run import _mode  # noqa: E402
 
@@ -42,8 +42,10 @@ def test_the_guided_page_saves_with_the_save_dialog_and_shows_a_failure(server, 
     assert page.is_hidden("#errors")
 
 
-def test_the_message_about_a_stopped_run_goes_when_that_run_has_ended(browser, base_url, monkeypatch):  # noqa: F811
-    session = Session(browser, base_url, intercept=False)
+def test_the_message_about_a_stopped_run_goes_when_that_run_has_ended(server, page, monkeypatch):  # noqa: F811
+    # The server of this file runs in this process, so the test can hold its training slot. The
+    # browser is the one that is open already, because Playwright starts once for each thread.
+    session = Session(page.context.browser, server, intercept=False)
     monkeypatch.setattr(jobs, "MAX_CONCURRENT_TRAINING", 1)
     jobs.acquire("another", "stopped-run")
     jobs.release_stopped("another", "stopped-run")
