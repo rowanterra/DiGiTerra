@@ -24,6 +24,7 @@ from core.files import (
     windows_name_problem,
 )
 from core.flask_app import create_app
+from core.model_change import refusal_of_a_saved_file
 from python_scripts import config
 
 APP_SUPPORT_DIR = config.APP_SUPPORT_DIR
@@ -166,11 +167,12 @@ class DesktopApi:
             logging.error("Error in test_api: %s", error)
             return "API error"
 
-    def save_file(self, filename: str, download_name: str | None = None) -> dict:
+    def save_file(self, filename: str, download_name: str | None = None, marks: dict | None = None) -> dict:
         """Ask where to save a file of this session and copy the file there.
 
         Returns {"saved": bool, "cancelled": bool, "path": str or None, "message": str or None}.
         The page shows the message, so a save that fails does not end without a word.
+        marks has the run that the page shows and the time of the file (core/model_change.py).
         """
         if self._saving:
             logging.info("save_file called while another save is in progress; ignoring")
@@ -200,6 +202,9 @@ class DesktopApi:
                 logging.error("No window is available for the Save dialog")
                 return _save_answer(False, message="DiGiTerra could not open the Save dialog.")
             with as_it_is_now(source_path) as content:
+                refusal = refusal_of_a_saved_file(source_path, marks)
+                if refusal:
+                    return _save_answer(False, message=refusal)
                 return self._ask_and_save(window, source_path, content, download_name or filename)
         except Exception as error:
             _log_exception("Failed to save file", error)

@@ -234,11 +234,49 @@ function withApiRoot(path) {
     if (!path) return API_ROOT || '';
     if (/^https?:\/\//i.test(path) || path.startsWith('//')) return path;
     if (!path.startsWith('/')) return `${API_ROOT}/${path}`;
+    // The fetch of this page adds the prefix too, so a path that has it stays as it is.
+    if (API_ROOT && path.startsWith(`${API_ROOT}/`)) return path;
     return `${API_ROOT}${path}`;
 }
 
+/* The run whose results are on the page, and the run whose model Predict and What If use. All
+   tabs of a browser share one session with one model. The server refuses a request that names
+   an earlier run, so a page never shows a file or a prediction of the model of another tab. */
+const runsOfPage = { results: '', model: '', own: false };
+
+/** The page trained this model or opened it from a file. */
+/* eslint-disable-next-line no-unused-vars */
+function pageHasModel(run) {
+    runsOfPage.model = run || '';
+    runsOfPage.own = true;
+}
+
+/** A page with no model of its own uses the model that the session has. */
+/* eslint-disable-next-line no-unused-vars */
+function pageUsesSessionModel(state) {
+    if (!runsOfPage.own) runsOfPage.model = (state && state.run) || '';
+}
+
+/* eslint-disable-next-line no-unused-vars */
+const runHeader = (run) => (run ? { 'X-DiGiTerra-Run': run } : {});
+
+/* The time at which the server wrote each file that an answer named. A file that a later
+   request wrote again under the same name is refused. */
+const fileMarks = {};
+/* eslint-disable-next-line no-unused-vars */
+const keepFileMarks = (answer) => Object.assign(fileMarks, (answer && answer.file_marks) || {});
+
+/** The end of the address of a file: the run of its page and the mark of the file. */
+function fileQuery(name, run = '') {
+    const made = fileMarks[name];
+    return (run ? `&run=${encodeURIComponent(run)}` : '') + (made ? `&made=${encodeURIComponent(made)}` : '');
+}
+/* eslint-disable-next-line no-unused-vars */
+const resultQuery = () => fileQuery('', runsOfPage.results);
+
 function rewritePrefixedAssetUrls(root = document) {
-    const anchors = root.querySelectorAll('a[href^="/download/"]');
+    const anchors = root.querySelectorAll(
+        ['/download/', '/user-visualizations/', '/export-bundle', '/model-template.csv'].map((path) => `a[href^="${path}"]`).join(', '));
     anchors.forEach((anchor) => {
         const href = anchor.getAttribute('href');
         if (href) {
@@ -940,14 +978,69 @@ const MADE_FILES = { '/export-bundle': 'model_bundle.zip', '/model-template.csv'
     The desktop window does not tell the page when a download has ended, and Windows opens
     a download panel of its own. The Save dialog answers whether the file was saved. */
 async function saveMadeFile(href, sourceName) {
+    const run = new URL(href, window.location.origin).searchParams.get('run') || '';
     const response = await fetch(withApiRoot(href), { credentials: 'same-origin' });
     if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         return { saved: false, cancelled: false, message: body.error || 'The file could not be written.' };
     }
     const named = /filename="?([^";]+)/.exec(response.headers.get('Content-Disposition') || '');
-    return window.pywebview.api.save_file(sourceName, named ? named[1] : sourceName);
+    return window.pywebview.api.save_file(sourceName, named ? named[1] : sourceName, { run });
 }
+
+/* The marks of the link that is opened now, for the Save dialog of the desktop application. */
+let marksOfClick = null;
+
+/** The sentence of the server for a file that it does not give, or '' when it gives the file. */
+async function fileRefusal(href) {
+    const asked = await fetch(href, { method: 'HEAD', credentials: 'same-origin' });
+    if (asked.ok) return '';
+    const answer = await fetch(href, { credentials: 'same-origin' });
+    if (answer.ok) return '';
+    const body = await answer.json().catch(() => ({}));
+    return body.error || 'DiGiTerra could not give the file.';
+}
+
+/* A link to a file asks the server first. A refused file would replace the page with the answer
+   of the server, and the results on the page would be gone. A link that opens a tab of its own
+   shows the sentence there. */
+document.addEventListener('click', (event) => {
+    if (marksOfClick || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest ? event.target.closest('a[href]') : null;
+    if (!link || link.target === '_blank') return;
+    const url = new URL(link.href, window.location.origin);
+    if (url.origin !== window.location.origin
+        || !/\/(download\/[^/]+|export-bundle|model-template\.csv)$/.test(url.pathname)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    fileRefusal(url.href).catch(() => '').then((refusal) => {
+        if (refusal) {
+            showSaveNotice(refusal, true);
+            return;
+        }
+        marksOfClick = { run: url.searchParams.get('run') || '', made: url.searchParams.get('made') || '' };
+        // The page can remove the link while the server answers. A click counts only in the page.
+        const removed = !link.isConnected;
+        if (removed) document.body.appendChild(link);
+        try {
+            link.click();
+        } finally {
+            marksOfClick = null;
+            if (removed) link.remove();
+        }
+    });
+}, true);
+
+/* A graphic that the server refuses leaves an empty place, so the reason is shown. */
+document.addEventListener('error', (event) => {
+    const image = event.target;
+    if (!(image instanceof HTMLImageElement) || !image.src.includes('/user-visualizations/')) return;
+    const address = image.src;
+    // A graphic that the run did not draw has no file (404), which is no news of another model.
+    fetch(address, { method: 'HEAD', credentials: 'same-origin' }).then((asked) => (asked.status === 409 ? fileRefusal(address) : '')).then((refusal) => {
+        if (refusal && image.isConnected && image.src === address) showSaveNotice(refusal, true);
+    }).catch(() => {});
+}, true);
 
 document.addEventListener('click', (event) => {
     if (event.defaultPrevented || !window.pywebview?.api?.save_file) return;
@@ -990,7 +1083,7 @@ document.addEventListener('click', (event) => {
             const sourceFilename = decodeURIComponent(downloadUrl.pathname.replace(/^.*\/download\//, ''));
             const downloadName = requestedName ? decodeURIComponent(requestedName) : sourceFilename;
             console.log('Intercepting download link, calling pywebview API:', sourceFilename, downloadName);
-            window.pywebview.api.save_file(sourceFilename, downloadName)
+            window.pywebview.api.save_file(sourceFilename, downloadName, marksOfClick)
             .then(showSaveAnswer)
             .catch((error) => {
                 console.error('Error saving file via pywebview API:', error);
@@ -1773,7 +1866,7 @@ function downloadFile(filename, downloadName = filename) {
     try {
         if (window.pywebview?.api?.save_file) {
             pywebviewReady = true;
-            window.pywebview.api.save_file(filename, downloadName)
+            window.pywebview.api.save_file(filename, downloadName, marksOfClick)
                 .then(showSaveAnswer)
                 .catch((error) => { console.error('Error saving file via pywebview API:', error); });
             return false;
@@ -2670,13 +2763,15 @@ corrForm.addEventListener('submit', async(e) => {
             throw new Error(data.error || 'The upload failed.');
         }
 
+        keepFileMarks(data);
+
         // show div to tell user they can download resutls
         let dataExploration = document.getElementById('dataExploration')
         const timestamp = formatDateTimeForFilename()
         const pdfDownloadName = `dataexploration_exploration_graphics_${timestamp}.pdf`
         const xlsxDownloadName = `dataexploration_exploration_stats_${timestamp}.xlsx`
-        const pdfHref = `/download/correlation_matrices.pdf?download_name=${encodeURIComponent(pdfDownloadName)}`
-        const xlsxHref = `/download/correlation_matrices.xlsx?download_name=${encodeURIComponent(xlsxDownloadName)}`
+        const pdfHref = `/download/correlation_matrices.pdf?download_name=${encodeURIComponent(pdfDownloadName)}${fileQuery('correlation_matrices.pdf')}`
+        const xlsxHref = `/download/correlation_matrices.xlsx?download_name=${encodeURIComponent(xlsxDownloadName)}${fileQuery('correlation_matrices.xlsx')}`
         dataExploration.innerHTML = `
             <a href="${pdfHref}" onclick="return downloadFile('correlation_matrices.pdf', '${pdfDownloadName}')">
                 <button type="button" class="export-button">Graphics PDF</button>
@@ -2723,7 +2818,7 @@ corrForm.addEventListener('submit', async(e) => {
         const correlationImages = data.correlation_images || {}
         const numericColumns = data.numeric_columns || []
         const pairplotImage = data.pairplot_image || ''
-        const withCacheBust = (url) => url ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}` : ''
+        const withCacheBust = (url) => url ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}${fileQuery(url.split('/').pop())}` : ''
         const correlationOptions = [
             { key: "pearson", label: "Pearson" },
             { key: "spearman", label: "Spearman" },
@@ -3061,7 +3156,7 @@ function sampleMapWeightsTable(pca) {
 
 function sampleMapDownloadLink(file, downloadName, label) {
     const link = document.createElement('a');
-    link.href = `/download/${file}?download_name=${encodeURIComponent(downloadName)}`;
+    link.href = `/download/${file}?download_name=${encodeURIComponent(downloadName)}${fileQuery(file)}`;
     link.addEventListener('click', (event) => {
         if (!downloadFile(file, downloadName)) event.preventDefault();
     });
@@ -3127,7 +3222,8 @@ function initSampleMap(baseRequest) {
                 showError(errorBox, data.error || `The map request failed (${response.status}).`);
                 return;
             }
-            image.src = `${data.image}${data.image.includes('?') ? '&' : '?'}t=${Date.now()}`;
+            keepFileMarks(data);
+            image.src = `${data.image}${data.image.includes('?') ? '&' : '?'}t=${Date.now()}${fileQuery(data.image_file)}`;
             image.alt = (data.text && data.text[0]) || 'Sample map';
             image.classList.remove('hidden');
             document.getElementById('sampleMapSummary').innerHTML = columnNamesHtml(data.summary || '');
@@ -3416,6 +3512,7 @@ async function joinApply() {
         // The notes on the cells of the second file follow the sentence of the join.
         done.textContent = [data.join_note || 'The files are joined.', ...(data.warnings || [])].join(' ');
         done.classList.remove('hidden');
+        keepFileMarks(data);
         joinShowDownload(data.table_file);
     } catch (error) {
         joinShowError(error.message || 'The join failed.');
@@ -3431,7 +3528,7 @@ function joinShowDownload(fileName) {
     if (!fileName) return;
     const downloadName = `joined_table_${formatDateTimeForFilename()}.csv`;
     const link = document.createElement('a');
-    link.href = `${withApiRoot('/download/' + fileName)}?download_name=${encodeURIComponent(downloadName)}`;
+    link.href = `${withApiRoot('/download/' + fileName)}?download_name=${encodeURIComponent(downloadName)}${fileQuery(fileName)}`;
     link.addEventListener('click', (event) => {
         if (!downloadFile(fileName, downloadName)) event.preventDefault();
     });
@@ -8698,7 +8795,7 @@ function learningCurveHtml(curve) {
         .map(h => `<th scope="col">${h}</th>`).join('');
     const grouped = curve.unit === 'groups' ? ` Each group of column ${escapeHtml(String(curve.group_column))} stays in one fold.` : '';
     const skipped = curve.skipped > 0 ? ` The model did not fit at ${escapeHtml(String(curve.skipped))} of the smaller sizes.` : '';
-    const src = withApiRoot(`/user-visualizations/${encodeURIComponent(curve.file)}?t=${Date.now()}`);
+    const src = withApiRoot(`/user-visualizations/${encodeURIComponent(curve.file)}?t=${Date.now()}${resultQuery()}`);
     return `<div class="run-rows learning-curve"><details class="app-details"><summary>Learning curve (figure and values)</summary>`
         + `<p class="run-rows__note">Computed from the training rows only.${grouped}${skipped} Feature selection, outlier handling, and hyperparameter search are not repeated inside the folds.</p>`
         + `<img class="learning-curve__figure" src="${src}" alt="Learning curve: ${label} at each number of training rows">`
@@ -8788,7 +8885,7 @@ function clearRunHistory(button) {
 // dialog, and a browser downloads it. The name is a fixed file name of the application.
 function sessionFileLink(file, text) {
     const name = String(file).replace(/[^A-Za-z0-9._-]/g, '');
-    return `<a href="/download/${name}?download_name=${name}" onclick="return downloadFile('${name}', '${name}')">${escapeHtml(text)}</a>`;
+    return `<a href="/download/${name}?download_name=${name}${resultQuery()}" onclick="return downloadFile('${name}', '${name}')">${escapeHtml(text)}</a>`;
 }
 
 // A number of a result with the decimal places of the run.
@@ -8849,8 +8946,8 @@ function runFileButtons(data) {
     // A run of some models writes no graphics PDF. The button is hidden for such a run.
     document.body.classList.toggle('no-graphics-pdf', !!data && data.graphics_pdf === false);
     if (!data || !data.model_card_url) return '';
-    return `<a href="${escapeHtml(data.model_card_url)}" target="_blank" rel="noopener"><button type="button" class="export-button">Model Card</button></a>`
-        + (data.bundle_url ? `<a href="${escapeHtml(data.bundle_url)}"><button type="button" class="export-button">Model ZIP</button></a><button type="button" class="export-button share-model-button">Share This Model</button>` : '');
+    return `<a href="${escapeHtml(data.model_card_url)}?${resultQuery()}" target="_blank" rel="noopener"><button type="button" class="export-button">Model Card</button></a>`
+        + (data.bundle_url ? `<a href="${escapeHtml(data.bundle_url)}?${resultQuery()}"><button type="button" class="export-button">Model ZIP</button></a><button type="button" class="export-button share-model-button">Share This Model</button>` : '');
 }
 
 const RESULT_PANELS = {
@@ -8943,6 +9040,8 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
             return;
         }
         clearModelResults();
+        runsOfPage.results = data.run_id || '';
+        pageHasModel(data.run_id);
         
         // Use predictorCols from data if available, otherwise use passed parameter
         const actualPredictorCols = data.predictors && data.predictors.length > 0 ? data.predictors : predictorCols;
@@ -9018,7 +9117,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                 const isLegacyAdvancedPageVisible = document.getElementById('advancedOptimization') && !document.getElementById('advancedOptimization').classList.contains('hidden');
                 const isSimpleModelingPage = !isLegacyAdvancedPageVisible;
                 const crossValidationButton = isSimpleModelingPage ? '' : (data.cross_validation_file ? `
-                            <a href="/download/${data.cross_validation_file}?download_name=${encodeURIComponent(crossValidationDownloadName)}" onclick="return downloadFile('${data.cross_validation_file}', '${crossValidationDownloadName}')">
+                            <a href="/download/${data.cross_validation_file}?download_name=${encodeURIComponent(crossValidationDownloadName)}${resultQuery()}" onclick="return downloadFile('${data.cross_validation_file}', '${crossValidationDownloadName}')">
                                 <button type="button" class='downloadperformanceButton export-button'>CV XLSX</button>
                             </a>
                         ` : `
@@ -9097,10 +9196,10 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <div style="flex: 1; min-width: 300px;">
                                 <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
                                 <div class="download-buttons download-row">
-                                    <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
+                                    <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}${resultQuery()}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
                                         <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
                                     </a>
-                                    <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
+                                    <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}${resultQuery()}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
                                         <button class="export-button">Graphics PDF</button>
                                     </a>
                                     ${runFileButtons(data)}
@@ -9159,7 +9258,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <label for="${currentMode === 'simple' ? 'imageSelector' : currentMode === 'advanced' ? 'advancedImageSelector' : 'automlImageSelector'}">Select target</label>
                             <select id="${currentMode === 'simple' ? 'imageSelector' : currentMode === 'advanced' ? 'advancedImageSelector' : 'automlImageSelector'}"></select>
                             <br><br>
-                            <img id="${currentMode === 'simple' ? 'targetGraphic' : currentMode === 'advanced' ? 'advancedTargetGraphic' : 'automlTargetGraphic'}" class="result-graphic" src='/user-visualizations/target_plot_1${currentMode === 'advanced' ? '_advanced' : ''}.png?t=${new Date().getTime()}' alt="Model visualization 1">
+                            <img id="${currentMode === 'simple' ? 'targetGraphic' : currentMode === 'advanced' ? 'advancedTargetGraphic' : 'automlTargetGraphic'}" class="result-graphic" src='/user-visualizations/target_plot_1${currentMode === 'advanced' ? '_advanced' : ''}.png?t=${new Date().getTime()}${resultQuery()}' alt="Model visualization 1">
                         </div>
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
@@ -9172,7 +9271,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <label for="${currentMode === 'simple' ? 'imageSelector2' : currentMode === 'advanced' ? 'advancedImageSelector2' : 'automlImageSelector2'}">Select target</label>
                             <select id="${currentMode === 'simple' ? 'imageSelector2' : currentMode === 'advanced' ? 'advancedImageSelector2' : 'automlImageSelector2'}"></select>
                             <br><br>
-                            <img id="${currentMode === 'simple' ? 'targetGraphic2' : currentMode === 'advanced' ? 'advancedTargetGraphic2' : 'automlTargetGraphic2'}" class="result-graphic" src='/user-visualizations/target_plot_1${currentMode === 'advanced' ? '_advanced' : ''}.png?t=${new Date().getTime()}' alt="Model visualization 2">
+                            <img id="${currentMode === 'simple' ? 'targetGraphic2' : currentMode === 'advanced' ? 'advancedTargetGraphic2' : 'automlTargetGraphic2'}" class="result-graphic" src='/user-visualizations/target_plot_1${currentMode === 'advanced' ? '_advanced' : ''}.png?t=${new Date().getTime()}${resultQuery()}' alt="Model visualization 2">
                         </div>
                     </div>
                     <div><br></div>
@@ -9247,13 +9346,13 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                         const base = selectedVisual.replace(/_advanced$/, '');
                         const suffix = selectedVisual.endsWith('_advanced') ? '_advanced' : '';
                         if (perTargetBases.includes(base)) {
-                            return withApiRoot(`/user-visualizations/${base}_${selectedImage}${suffix}.png?t=${Date.now()}`);
+                            return withApiRoot(`/user-visualizations/${base}_${selectedImage}${suffix}.png?t=${Date.now()}${resultQuery()}`);
                         }
                         let filename = selectedVisual;
                         if (!filename.includes('.png')) {
                             filename = filename.endsWith('_advanced') ? `${filename}.png` : `${filename}.png`;
                         }
-                        return withApiRoot(`/user-visualizations/${filename}?t=${Date.now()}`);
+                        return withApiRoot(`/user-visualizations/${filename}?t=${Date.now()}${resultQuery()}`);
                     };
 
                     const updateRegressionGraphic = (panel) => {
@@ -9356,10 +9455,10 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                         <div style="flex: 1; min-width: 300px;">
                             <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
                             <div class="download-buttons download-row">
-                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
+                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}${resultQuery()}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
                                     <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
                                 </a>
-                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
+                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}${resultQuery()}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
                                     <button class="export-button">Graphics PDF</button>
                                 </a>
                                 ${runFileButtons(data)}
@@ -9416,7 +9515,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                                     .join('')}
                             </select>
                             <br><br>
-                            <img id="targetGraphic" class="result-graphic" src='/user-visualizations/target_plot_1.png?t=${new Date().getTime()}'>
+                            <img id="targetGraphic" class="result-graphic" src='/user-visualizations/target_plot_1.png?t=${new Date().getTime()}${resultQuery()}'>
                         </div>
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
@@ -9427,7 +9526,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                                     .join('')}
                             </select>
                             <br><br>
-                            <img id="targetGraphic2" class="result-graphic" src='/user-visualizations/target_plot_1.png?t=${new Date().getTime()}'>
+                            <img id="targetGraphic2" class="result-graphic" src='/user-visualizations/target_plot_1.png?t=${new Date().getTime()}${resultQuery()}'>
                         </div>
                     </div>
                     <div><br></div>
@@ -9472,13 +9571,13 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                     const base = selectedVisual.replace(/_advanced$/, '');
                     const suffix = selectedVisual.endsWith('_advanced') ? '_advanced' : '';
                     if (perTargetBases.includes(base)) {
-                        return withApiRoot(`/user-visualizations/${base}_1${suffix}.png?t=${Date.now()}`);
+                        return withApiRoot(`/user-visualizations/${base}_1${suffix}.png?t=${Date.now()}${resultQuery()}`);
                     }
                     let filename = selectedVisual;
                     if (!filename.includes('.png')) {
                         filename = filename.endsWith('_advanced') ? `${filename}.png` : `${filename}.png`;
                     }
-                    return withApiRoot(`/user-visualizations/${filename}?t=${Date.now()}`);
+                    return withApiRoot(`/user-visualizations/${filename}?t=${Date.now()}${resultQuery()}`);
                 };
                 const updateSingleTargetGraphic = (panel) => {
                     const sel = panel === 1 ? regressionVisualSelector : regressionVisualSelector2;
@@ -9566,10 +9665,10 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                         <div style="flex: 1; min-width: 300px;">
                             <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
                             <div class="download-buttons download-row">
-                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
+                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}${resultQuery()}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
                                     <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
                                 </a>
-                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
+                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}${resultQuery()}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
                                     <button class="export-button">Graphics PDF</button>
                                 </a>
                                 ${runFileButtons(data)}
@@ -9635,7 +9734,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <option value="shap_summary">SHAP Feature Importance</option>
                         </select>
                         <br><br>
-                        <img id="classifierGraphic" class="result-graphic" src="${withApiRoot('/user-visualizations/confusion_matrix.png')}?t=${new Date().getTime()}" alt="Classifier visualization 1">
+                        <img id="classifierGraphic" class="result-graphic" src="${withApiRoot('/user-visualizations/confusion_matrix.png')}?t=${new Date().getTime()}${resultQuery()}" alt="Classifier visualization 1">
                     </div>
                     <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                         <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
@@ -9649,7 +9748,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <option value="shap_summary">SHAP Feature Importance</option>
                         </select>
                         <br><br>
-                        <img id="classifierGraphic2" class="result-graphic" src="${withApiRoot('/user-visualizations/roc_curve.png')}?t=${new Date().getTime()}" alt="Classifier visualization 2">
+                        <img id="classifierGraphic2" class="result-graphic" src="${withApiRoot('/user-visualizations/roc_curve.png')}?t=${new Date().getTime()}${resultQuery()}" alt="Classifier visualization 2">
                     </div>
                 </div>
                 <div><br></div>
@@ -9694,7 +9793,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                 }
                 const classifierGraphic = document.getElementById('classifierGraphic');
                 const classifierGraphic2 = document.getElementById('classifierGraphic2');
-                const classifierGraphicUrl = (value) => withApiRoot(`/user-visualizations/${value}.png?t=${Date.now()}`);
+                const classifierGraphicUrl = (value) => withApiRoot(`/user-visualizations/${value}.png?t=${Date.now()}${resultQuery()}`);
                 const updateClassifierGraphic = (panel) => {
                     const sel = panel === 1 ? classifierImageSelector : classifierImageSelector2;
                     const img = panel === 1 ? classifierGraphic : classifierGraphic2;
@@ -9732,10 +9831,10 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <div style="flex: 1; min-width: 300px;">
                                 <h3 style="margin: 0; margin-bottom: 10px;">Cluster Performance</h3> 
                                 <div class="download-buttons download-row">
-                                    <a href="${withApiRoot('/download/model_performance.xlsx')}?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
+                                    <a href="${withApiRoot('/download/model_performance.xlsx')}?download_name=${encodeURIComponent(performanceDownloadName)}${resultQuery()}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
                                         <button class='downloadperformanceButton export-button'>Performance XLSX</button>
                                     </a>
-                                    <a href="${withApiRoot('/download/visualizations.pdf')}?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
+                                    <a href="${withApiRoot('/download/visualizations.pdf')}?download_name=${encodeURIComponent(visualizationsDownloadName)}${resultQuery()}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
                                         <button class="export-button">Graphics PDF</button>
                                     </a>
                                     ${runFileButtons(data)}
@@ -9773,7 +9872,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                                 <option value="cluster_sizes">Cluster sizes (Train)</option>
                             </select>
                             <br><br>
-                            <img id="clusterGraphic" class="result-graphic" src="${withApiRoot('/user-visualizations/cluster_pca_train.png')}?t=${new Date().getTime()}">
+                            <img id="clusterGraphic" class="result-graphic" src="${withApiRoot('/user-visualizations/cluster_pca_train.png')}?t=${new Date().getTime()}${resultQuery()}">
                         </div>
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
@@ -9785,7 +9884,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                                 <option value="cluster_sizes">Cluster sizes (Train)</option>
                             </select>
                             <br><br>
-                            <img id="clusterGraphic2" class="result-graphic" src="${withApiRoot('/user-visualizations/cluster_pca_test.png')}?t=${new Date().getTime()}">
+                            <img id="clusterGraphic2" class="result-graphic" src="${withApiRoot('/user-visualizations/cluster_pca_test.png')}?t=${new Date().getTime()}${resultQuery()}">
                         </div>
                     </div>
                     <div><br></div>
@@ -9794,7 +9893,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                 const clusterImageSelector2 = getCachedElement('clusterImageSelector2');
                 const clusterGraphic = getCachedElement('clusterGraphic');
                 const clusterGraphic2 = getCachedElement('clusterGraphic2');
-                const clusterGraphicUrl = (value) => withApiRoot(`/user-visualizations/${value}.png?t=${Date.now()}`);
+                const clusterGraphicUrl = (value) => withApiRoot(`/user-visualizations/${value}.png?t=${Date.now()}${resultQuery()}`);
                 const updateClusterGraphic = (panel) => {
                     const sel = panel === 1 ? clusterImageSelector : clusterImageSelector2;
                     const img = panel === 1 ? clusterGraphic : clusterGraphic2;
@@ -10780,10 +10879,13 @@ predictionForm.addEventListener('submit', async (e) => {
     try{
         const response = await fetch('/predict', {
             method: 'POST',
+            headers: runHeader(runsOfPage.model),
             body: formData,
         });
         let data = await response.json();
         if (response.ok === true) {
+            keepFileMarks(data);
+            const query = (name) => fileQuery(name, data.run_id);
             predictionErrorDiv.classList.add('hidden')
             predictionResults.classList.remove('hidden')
             // The prediction column is named Predicted_<target column> in the CSV. On the
@@ -10802,7 +10904,7 @@ predictionForm.addEventListener('submit', async (e) => {
             let inferenceVizUrl = ''; // server-regenerated plot with train + test + inference points (no overlay)
             if (trainingViz) {
                 const base = withApiRoot('/user-visualizations/' + trainingViz);
-                const cacheQuery = '?v=' + encodeURIComponent(trainingVizVersion) + '&t=' + Date.now();
+                const cacheQuery = '?v=' + encodeURIComponent(trainingVizVersion) + '&t=' + Date.now() + query('');
                 trainingVizUrl = base + cacheQuery;
                 let predActualName = trainingViz;
                 const modelTypeForPerf = data.model_type || 'regression';
@@ -10814,7 +10916,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 trainingPerfUrl = withApiRoot('/user-visualizations/' + predActualName) + cacheQuery;
             }
             if (inferenceViz) {
-                inferenceVizUrl = withApiRoot('/user-visualizations/' + inferenceViz) + '?v=' + encodeURIComponent(inferenceVizVersion) + '&t=' + Date.now();
+                inferenceVizUrl = withApiRoot('/user-visualizations/' + inferenceViz) + '?v=' + encodeURIComponent(inferenceVizVersion) + '&t=' + Date.now() + query(inferenceViz);
             }
             const modelType = data.model_type || 'regression';
             const modelTypeLabel = modelType === 'classification' ? 'Classification' : modelType === 'cluster' ? 'Clustering' : 'Regression';
@@ -10877,7 +10979,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 <h3>Training target</h3>
                 <div class="model-stats-table-wrapper">${renderSummaryTable(trainingSummaryForPanel, numericKeysForPanels)}</div>
             ` : '';
-            const versioned = (name, version) => withApiRoot('/user-visualizations/' + name) + '?v=' + encodeURIComponent(version || Date.now());
+            const versioned = (name, version) => withApiRoot('/user-visualizations/' + name) + '?v=' + encodeURIComponent(version || Date.now()) + query(name);
             const mapUrl = data.map_visualization ? versioned(data.map_visualization, data.map_visualization_version) : '';
             const spreadUrl = data.spread_visualization ? versioned(data.spread_visualization, data.spread_visualization_version) : '';
             const perfUrl = trainingViz ? (trainingPerfUrl || trainingVizUrl) : '';
@@ -11297,7 +11399,8 @@ function sharedModelSummaryHtml(summary, loaded) {
         if (card) {
             card.classList.toggle('hidden', !loaded);
             card.innerHTML = loaded ? sharedModelSummaryHtml(state.summary, true)
-                + '<p class="shared-model-template"><a href="/model-template.csv" download>Download a blank template (CSV)</a> with the column names of this model.</p>' : '';
+                + `<p class="shared-model-template"><a href="/model-template.csv?${fileQuery('', runsOfPage.model)}" download>`
+                + 'Download a blank template (CSV)</a> with the column names of this model.</p>' : '';
         }
         // A model trained in this session needs no model file, so the part is not on the
         // page. The welcome button shows the part also with a trained model.
@@ -11312,7 +11415,7 @@ function sharedModelSummaryHtml(summary, loaded) {
 
     const refresh = () => fetch('/loaded-model')
         .then((r) => r.json())
-        .then(showState)
+        .then((state) => { pageUsesSessionModel(state); showState(state); })
         .catch(() => {});
     window.refreshSharedModelState = refresh;
 
@@ -11445,6 +11548,8 @@ function sharedModelSummaryHtml(summary, loaded) {
             }
             // The files of the earlier run are removed on the server, so its results go too.
             if (typeof clearModelResults === 'function') clearModelResults();
+            runsOfPage.results = '';
+            pageHasModel(data.run);
             if (typeof resetInferenceUI === 'function') resetInferenceUI();
             preview.innerHTML = '';
             input.value = '';
@@ -11477,10 +11582,11 @@ function sharedModelSummaryHtml(summary, loaded) {
     let opener = null;
     const setLink = () => {
         const query = new URLSearchParams({ share: '1' });
+        if (runsOfPage.results) query.set('run', runsOfPage.results);
         if (note.value.trim()) query.set('note', note.value.trim());
         if (plots.checked) query.set('plots', '1');
         if (senderName && senderName.value.trim()) query.set('sender', senderName.value.trim());
-        link.setAttribute('href', `/export-bundle?${query.toString()}`);
+        link.setAttribute('href', withApiRoot(`/export-bundle?${query.toString()}`));
     };
     const close = () => {
         popup.style.display = 'none';
@@ -11532,8 +11638,12 @@ function sharedModelSummaryHtml(summary, loaded) {
         plots.checked = false;
         setLink();
         try {
-            const response = await fetch('/share-info');
+            const response = await fetch('/share-info', { headers: runHeader(runsOfPage.results) });
             const info = await response.json();
+            if (info.model_changed) {
+                showSaveNotice(info.error, true);
+                return;
+            }
             if (response.ok) {
                 if (senderCode) {
                     senderCode.textContent = info.sender_code
@@ -11842,7 +11952,7 @@ function runCodeRegion(data) {
     actions.className = 'run-code-actions';
     const downloadName = `run_code_${formatDateTimeForFilename()}.py`;
     const link = document.createElement('a');
-    link.href = `${withApiRoot('/download/' + RUN_CODE_FILE)}?download_name=${encodeURIComponent(downloadName)}`;
+    link.href = `${withApiRoot('/download/' + RUN_CODE_FILE)}?download_name=${encodeURIComponent(downloadName)}${resultQuery()}`;
     link.addEventListener('click', (event) => {
         if (!downloadFile(RUN_CODE_FILE, downloadName)) event.preventDefault();
     });
@@ -11915,7 +12025,7 @@ function showRunCode() {
     const forward = panel.querySelector('.results-forward');
     if (forward) panel.insertBefore(holder, forward);
     else panel.appendChild(holder);
-    fetch(withApiRoot('/run-code'), { credentials: 'same-origin' })
+    fetch(withApiRoot('/run-code'), { credentials: 'same-origin', headers: runHeader(runsOfPage.results) })
         .then((response) => (response.ok ? response.json() : null))
         .then((data) => {
             if (!document.body.contains(shell)) return;
@@ -12292,7 +12402,7 @@ function whatIfChart(options) {
         try {
             const response = await fetch('/what-if', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', ...runHeader(runsOfPage.model) },
                 body: JSON.stringify({ values: row, curve: curveColumn, token: fields.token }),
             });
             const data = await response.json();
@@ -12313,7 +12423,7 @@ function whatIfChart(options) {
             showError('DiGiTerra did not answer. Check that the application is open.');
         } finally {
             busy = false;
-            if (changed) { again = false; signature = ''; load(); } else if (again) { again = false; schedule(); }
+            if (changed) { again = false; signature = ''; sync(); } else if (again) { again = false; schedule(); }
         }
     };
 
@@ -12408,7 +12518,7 @@ function whatIfChart(options) {
         const number = Number(input.value);
         if (!Number.isInteger(number)) { showError('The row is a whole number, as in 12.'); return; }
         try {
-            const response = await fetch(`/what-if?row=${encodeURIComponent(number)}`);
+            const response = await fetch(`/what-if?row=${encodeURIComponent(number)}`, { headers: runHeader(runsOfPage.model) });
             const data = await response.json();
             if (!response.ok) { showError(data.error || 'The row was not read.'); return; }
             measured = data.row;
@@ -12514,8 +12624,16 @@ function whatIfChart(options) {
 
     const load = async () => {
         try {
-            const response = await fetch('/what-if');
+            const response = await fetch('/what-if', { headers: runHeader(runsOfPage.model) });
             const data = await response.json();
+            if (data.model_changed) {
+                // Another tab trained or opened a model. This page shows an earlier one.
+                signature = '';
+                fields = null;
+                body.textContent = '';
+                body.appendChild(whatIfElement('p', 'what-if-error', data.error));
+                return;
+            }
             const next = JSON.stringify([data.available, data.token, data.model, data.problem_type, data.targets, data.inputs, data.reason]);
             if (next === signature) return;
             signature = next;
@@ -12532,6 +12650,7 @@ function whatIfChart(options) {
     const sync = () => fetch('/loaded-model')
         .then((r) => r.json())
         .then((state) => {
+            pageUsesSessionModel(state);
             panel.classList.toggle('hidden', !(state && state.has_model));
             if (state && state.has_model && details.open) load();
         })

@@ -152,7 +152,7 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     page.evaluate(
         """() => { window.calls = []; window.answers = [{ saved: false, cancelled: true }, { saved: true }];
         window.pywebview = { api: { save_file: (...names) => {
-            window.calls.push(names); return Promise.resolve(window.answers.shift()); } } }; }"""
+            window.calls.push(names.slice(0, 2)); return Promise.resolve(window.answers.shift()); } } }; }"""
     )
     page.click("#shareDownloadLink button")
     page.wait_for_function("() => window.calls.length === 1")

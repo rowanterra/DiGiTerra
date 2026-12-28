@@ -80,6 +80,10 @@
   // The name of the table that this page read. The server refuses a column selection that
   // was made from an earlier table, for example after another tab opened another file.
   let tableOfPage = '';
+  // The run that this page shows. The server refuses its files and predictions after another
+  // tab gave the session another model.
+  let runOfPage = '';
+  const runQuery = () => (runOfPage ? '?run=' + encodeURIComponent(runOfPage) : '');
   function keepTable(r) { tableOfPage = r.headers.get('X-DiGiTerra-Table') || tableOfPage; }
   function csrfHeaders() {
     const own = location.port ? `digiterra_csrf_${location.port}` : 'digiterra_csrf';
@@ -503,6 +507,7 @@
     test_calinski_harabasz: 'Ratio of between-cluster to within-cluster dispersion. Higher is better.',
   };
   function showResult(res) {
+    runOfPage = res.run_id || '';
     $('runBtn').disabled = false;
     const out = [];
     const rows = Object.keys(METRIC_LABELS).filter((k) => res[k] !== undefined && res[k] !== null && res[k] !== 'N/A');
@@ -519,7 +524,7 @@
       out.push('<p>Baseline (' + esc(b.description || 'baseline') + '): ' + esc(b.metric || '') + ' ' + esc(b.baseline_value) + ' compared with the model’s ' + esc(b.model_value) + '. ' + (b.model_beats_baseline ? 'The model scores higher than the baseline.' : esc(b.verdict || 'The model does not score higher than the baseline.')) + '</p>');
     }
     if (res.score_ranges && res.score_ranges.text) out.push('<p>' + esc(res.score_ranges.text) + '</p>');
-    if (res.test_rows_file) out.push('<p><a href="' + API + '/download/' + encodeURIComponent(res.test_rows_file) + '" download>Download all test rows with measured and predicted values (CSV)</a></p>');
+    if (res.test_rows_file) out.push('<p><a href="' + API + '/download/' + encodeURIComponent(res.test_rows_file) + runQuery() + '" download>Download all test rows with measured and predicted values (CSV)</a></p>');
     const dc = res.data_checks;
     if (dc && ((dc.blocking && dc.blocking.length) || (dc.warnings && dc.warnings.length))) {
       out.push('<h3>Data checks</h3><ul class="checks">');
@@ -534,7 +539,7 @@
       Object.keys(res.model_params).forEach((k) => out.push('<tr><th scope="row">' + esc(k) + '</th><td>' + esc(res.model_params[k] === null ? 'None' : res.model_params[k]) + '</td></tr>'));
       out.push('</tbody></table></details>');
     }
-    out.push('<p><a href="' + API + '/export-bundle">Download the run record and model (bundle)</a>' + (res.model_card_url ? ' &middot; <a href="' + esc(res.model_card_url) + '">Model card</a>' : '') + '</p>');
+    out.push('<p><a href="' + API + '/export-bundle' + runQuery() + '">Download the run record and model (bundle)</a>' + (res.model_card_url ? ' &middot; <a href="' + API + esc(res.model_card_url) + runQuery() + '">Model card</a>' : '') + '</p>');
     $('result').innerHTML = out.join('');
     $('result').querySelectorAll('th[data-metric]').forEach((th) => attachHelp(th, METRIC_HELP[th.dataset.metric], th.textContent.trim()));
     $('resultRaw').textContent = JSON.stringify(res, null, 1);
@@ -560,8 +565,32 @@
       name = 'model_bundle.zip';
       as = sent ? sent[1] : name;
     }
-    return window.pywebview.api.save_file(name, as);
+    return window.pywebview.api.save_file(name, as, { run: url.searchParams.get('run') || '' });
   }
+  // The sentence of the server for a file that it does not give, or '' when it gives the file.
+  async function refusalOfFile(href) {
+    const asked = await fetch(href, { method: 'HEAD' }).catch(() => ({ ok: true }));
+    if (asked.ok) return '';
+    const r = await fetch(href);
+    if (r.ok) return '';
+    const body = await r.json().catch(() => ({}));
+    return body.error || 'DiGiTerra could not give the file.';
+  }
+  // In a browser a link to a refused file would replace the page with the answer of the server.
+  let linkIsChecked = false;
+  document.addEventListener('click', (event) => {
+    const api = window.pywebview && window.pywebview.api;
+    if (linkIsChecked || (api && api.save_file) || event.button || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const link = event.target.closest ? event.target.closest('a[href]') : null;
+    if (!link || !/\/(download\/[^/]+|export-bundle)$/.test(link.getAttribute('href').split('?')[0])) return;
+    event.preventDefault();
+    clearError();
+    refusalOfFile(link.getAttribute('href')).then((refusal) => {
+      if (refusal) { showError(refusal); return; }
+      linkIsChecked = true;
+      try { link.click(); } finally { linkIsChecked = false; }
+    });
+  });
   document.addEventListener('click', (event) => {
     const api = window.pywebview && window.pywebview.api;
     const link = event.target.closest ? event.target.closest('a[href]') : null;
@@ -570,7 +599,7 @@
     if (!/\/(download\/[^/]+|export-bundle)$/.test(href.split('?')[0])) return;
     event.preventDefault();
     clearError();
-    saveInTheApp(href)
+    refusalOfFile(href).then((refusal) => (refusal ? { message: refusal } : saveInTheApp(href)))
       .then((answer) => {
         if (answer.message) showError(answer.message);
         else if (!answer.saved && !answer.cancelled) throw new Error('no answer');
@@ -589,7 +618,7 @@
     const fd = new FormData(); fd.append('predictFile', f); fd.append('preprocessMode', 'none');
     $('predictStatus').textContent = 'Predicting.';
     try {
-      const r = await fetch(API + '/predict', { method: 'POST', headers: csrfHeaders(), body: fd });
+      const r = await fetch(API + '/predict', { method: 'POST', headers: Object.assign(csrfHeaders(), runOfPage ? { 'X-DiGiTerra-Run': runOfPage } : {}), body: fd });
       const j = await r.json();
       if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
       const a = j.applicability_summary || {};

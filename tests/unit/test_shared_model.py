@@ -281,7 +281,8 @@ def test_a_run_after_a_loaded_model_clears_the_record_of_the_file(client, monkey
     again = read_manifest(io.BytesIO(client.get("/export-bundle?share=1").data))
     assert again["received"]["origin"] == "other"
     _train_in_session_keeping_store(sid)
-    assert client.get("/loaded-model").get_json() == {"has_model": True, "loaded": False}
+    run = read_manifest(io.BytesIO(client.get("/export-bundle").data))["run_id"]
+    assert client.get("/loaded-model").get_json() == {"has_model": True, "loaded": False, "run": run}
     assert "received" not in read_manifest(io.BytesIO(client.get("/export-bundle").data))
 
 

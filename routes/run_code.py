@@ -5,6 +5,7 @@ import json
 from flask import Blueprint, jsonify
 
 from core.helpers import ensure_user_vis_dir
+from core.model_change import shows_model_of_the_page
 from core.state import get_session_storage
 from python_scripts.reporting.bundle import MANIFEST_NAME
 from python_scripts.reporting.run_code import build_run_code
@@ -39,6 +40,7 @@ def _run_record(store) -> dict | None:
 
 
 @bp.route("/run-code")
+@shows_model_of_the_page
 def run_code():
     """Return the code of the run, or the settings of the run that have no code."""
     store = get_session_storage()

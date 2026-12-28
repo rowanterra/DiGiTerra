@@ -251,6 +251,7 @@ async function joinApply() {
         // The notes on the cells of the second file follow the sentence of the join.
         done.textContent = [data.join_note || 'The files are joined.', ...(data.warnings || [])].join(' ');
         done.classList.remove('hidden');
+        keepFileMarks(data);
         joinShowDownload(data.table_file);
     } catch (error) {
         joinShowError(error.message || 'The join failed.');
@@ -266,7 +267,7 @@ function joinShowDownload(fileName) {
     if (!fileName) return;
     const downloadName = `joined_table_${formatDateTimeForFilename()}.csv`;
     const link = document.createElement('a');
-    link.href = `${withApiRoot('/download/' + fileName)}?download_name=${encodeURIComponent(downloadName)}`;
+    link.href = `${withApiRoot('/download/' + fileName)}?download_name=${encodeURIComponent(downloadName)}${fileQuery(fileName)}`;
     link.addEventListener('click', (event) => {
         if (!downloadFile(fileName, downloadName)) event.preventDefault();
     });

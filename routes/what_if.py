@@ -6,6 +6,7 @@ from flask import Blueprint, jsonify, request
 
 from core.constants import HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_INTERNAL_SERVER_ERROR
 from core.helpers import ensure_user_vis_dir
+from core.model_change import shows_model_of_the_page
 from core.state import get_session_storage
 from python_scripts.what_if import ModelChanged, WhatIfError, describe, predict_row
 
@@ -14,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 @bp.route("/what-if", methods=["GET"])
+@shows_model_of_the_page
 def what_if_fields():
     """The feature columns of the model with their ranges and start values.
 
@@ -32,6 +34,7 @@ def what_if_fields():
 
 
 @bp.route("/what-if", methods=["POST"])
+@shows_model_of_the_page
 def what_if_predict():
     """Predict one typed row. Nothing is written to the session folder."""
     store = get_session_storage()

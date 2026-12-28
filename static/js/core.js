@@ -87,11 +87,49 @@ function withApiRoot(path) {
     if (!path) return API_ROOT || '';
     if (/^https?:\/\//i.test(path) || path.startsWith('//')) return path;
     if (!path.startsWith('/')) return `${API_ROOT}/${path}`;
+    // The fetch of this page adds the prefix too, so a path that has it stays as it is.
+    if (API_ROOT && path.startsWith(`${API_ROOT}/`)) return path;
     return `${API_ROOT}${path}`;
 }
 
+/* The run whose results are on the page, and the run whose model Predict and What If use. All
+   tabs of a browser share one session with one model. The server refuses a request that names
+   an earlier run, so a page never shows a file or a prediction of the model of another tab. */
+const runsOfPage = { results: '', model: '', own: false };
+
+/** The page trained this model or opened it from a file. */
+/* eslint-disable-next-line no-unused-vars */
+function pageHasModel(run) {
+    runsOfPage.model = run || '';
+    runsOfPage.own = true;
+}
+
+/** A page with no model of its own uses the model that the session has. */
+/* eslint-disable-next-line no-unused-vars */
+function pageUsesSessionModel(state) {
+    if (!runsOfPage.own) runsOfPage.model = (state && state.run) || '';
+}
+
+/* eslint-disable-next-line no-unused-vars */
+const runHeader = (run) => (run ? { 'X-DiGiTerra-Run': run } : {});
+
+/* The time at which the server wrote each file that an answer named. A file that a later
+   request wrote again under the same name is refused. */
+const fileMarks = {};
+/* eslint-disable-next-line no-unused-vars */
+const keepFileMarks = (answer) => Object.assign(fileMarks, (answer && answer.file_marks) || {});
+
+/** The end of the address of a file: the run of its page and the mark of the file. */
+function fileQuery(name, run = '') {
+    const made = fileMarks[name];
+    return (run ? `&run=${encodeURIComponent(run)}` : '') + (made ? `&made=${encodeURIComponent(made)}` : '');
+}
+/* eslint-disable-next-line no-unused-vars */
+const resultQuery = () => fileQuery('', runsOfPage.results);
+
 function rewritePrefixedAssetUrls(root = document) {
-    const anchors = root.querySelectorAll('a[href^="/download/"]');
+    const anchors = root.querySelectorAll(
+        ['/download/', '/user-visualizations/', '/export-bundle', '/model-template.csv'].map((path) => `a[href^="${path}"]`).join(', '));
     anchors.forEach((anchor) => {
         const href = anchor.getAttribute('href');
         if (href) {
@@ -793,14 +831,69 @@ const MADE_FILES = { '/export-bundle': 'model_bundle.zip', '/model-template.csv'
     The desktop window does not tell the page when a download has ended, and Windows opens
     a download panel of its own. The Save dialog answers whether the file was saved. */
 async function saveMadeFile(href, sourceName) {
+    const run = new URL(href, window.location.origin).searchParams.get('run') || '';
     const response = await fetch(withApiRoot(href), { credentials: 'same-origin' });
     if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         return { saved: false, cancelled: false, message: body.error || 'The file could not be written.' };
     }
     const named = /filename="?([^";]+)/.exec(response.headers.get('Content-Disposition') || '');
-    return window.pywebview.api.save_file(sourceName, named ? named[1] : sourceName);
+    return window.pywebview.api.save_file(sourceName, named ? named[1] : sourceName, { run });
 }
+
+/* The marks of the link that is opened now, for the Save dialog of the desktop application. */
+let marksOfClick = null;
+
+/** The sentence of the server for a file that it does not give, or '' when it gives the file. */
+async function fileRefusal(href) {
+    const asked = await fetch(href, { method: 'HEAD', credentials: 'same-origin' });
+    if (asked.ok) return '';
+    const answer = await fetch(href, { credentials: 'same-origin' });
+    if (answer.ok) return '';
+    const body = await answer.json().catch(() => ({}));
+    return body.error || 'DiGiTerra could not give the file.';
+}
+
+/* A link to a file asks the server first. A refused file would replace the page with the answer
+   of the server, and the results on the page would be gone. A link that opens a tab of its own
+   shows the sentence there. */
+document.addEventListener('click', (event) => {
+    if (marksOfClick || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest ? event.target.closest('a[href]') : null;
+    if (!link || link.target === '_blank') return;
+    const url = new URL(link.href, window.location.origin);
+    if (url.origin !== window.location.origin
+        || !/\/(download\/[^/]+|export-bundle|model-template\.csv)$/.test(url.pathname)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    fileRefusal(url.href).catch(() => '').then((refusal) => {
+        if (refusal) {
+            showSaveNotice(refusal, true);
+            return;
+        }
+        marksOfClick = { run: url.searchParams.get('run') || '', made: url.searchParams.get('made') || '' };
+        // The page can remove the link while the server answers. A click counts only in the page.
+        const removed = !link.isConnected;
+        if (removed) document.body.appendChild(link);
+        try {
+            link.click();
+        } finally {
+            marksOfClick = null;
+            if (removed) link.remove();
+        }
+    });
+}, true);
+
+/* A graphic that the server refuses leaves an empty place, so the reason is shown. */
+document.addEventListener('error', (event) => {
+    const image = event.target;
+    if (!(image instanceof HTMLImageElement) || !image.src.includes('/user-visualizations/')) return;
+    const address = image.src;
+    // A graphic that the run did not draw has no file (404), which is no news of another model.
+    fetch(address, { method: 'HEAD', credentials: 'same-origin' }).then((asked) => (asked.status === 409 ? fileRefusal(address) : '')).then((refusal) => {
+        if (refusal && image.isConnected && image.src === address) showSaveNotice(refusal, true);
+    }).catch(() => {});
+}, true);
 
 document.addEventListener('click', (event) => {
     if (event.defaultPrevented || !window.pywebview?.api?.save_file) return;
@@ -843,7 +936,7 @@ document.addEventListener('click', (event) => {
             const sourceFilename = decodeURIComponent(downloadUrl.pathname.replace(/^.*\/download\//, ''));
             const downloadName = requestedName ? decodeURIComponent(requestedName) : sourceFilename;
             console.log('Intercepting download link, calling pywebview API:', sourceFilename, downloadName);
-            window.pywebview.api.save_file(sourceFilename, downloadName)
+            window.pywebview.api.save_file(sourceFilename, downloadName, marksOfClick)
             .then(showSaveAnswer)
             .catch((error) => {
                 console.error('Error saving file via pywebview API:', error);
@@ -1626,7 +1719,7 @@ function downloadFile(filename, downloadName = filename) {
     try {
         if (window.pywebview?.api?.save_file) {
             pywebviewReady = true;
-            window.pywebview.api.save_file(filename, downloadName)
+            window.pywebview.api.save_file(filename, downloadName, marksOfClick)
                 .then(showSaveAnswer)
                 .catch((error) => { console.error('Error saving file via pywebview API:', error); });
             return false;

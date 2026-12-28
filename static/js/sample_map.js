@@ -94,7 +94,7 @@ function sampleMapWeightsTable(pca) {
 
 function sampleMapDownloadLink(file, downloadName, label) {
     const link = document.createElement('a');
-    link.href = `/download/${file}?download_name=${encodeURIComponent(downloadName)}`;
+    link.href = `/download/${file}?download_name=${encodeURIComponent(downloadName)}${fileQuery(file)}`;
     link.addEventListener('click', (event) => {
         if (!downloadFile(file, downloadName)) event.preventDefault();
     });
@@ -160,7 +160,8 @@ function initSampleMap(baseRequest) {
                 showError(errorBox, data.error || `The map request failed (${response.status}).`);
                 return;
             }
-            image.src = `${data.image}${data.image.includes('?') ? '&' : '?'}t=${Date.now()}`;
+            keepFileMarks(data);
+            image.src = `${data.image}${data.image.includes('?') ? '&' : '?'}t=${Date.now()}${fileQuery(data.image_file)}`;
             image.alt = (data.text && data.text[0]) || 'Sample map';
             image.classList.remove('hidden');
             document.getElementById('sampleMapSummary').innerHTML = columnNamesHtml(data.summary || '');

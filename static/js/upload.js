@@ -314,13 +314,15 @@ corrForm.addEventListener('submit', async(e) => {
             throw new Error(data.error || 'The upload failed.');
         }
 
+        keepFileMarks(data);
+
         // show div to tell user they can download resutls
         let dataExploration = document.getElementById('dataExploration')
         const timestamp = formatDateTimeForFilename()
         const pdfDownloadName = `dataexploration_exploration_graphics_${timestamp}.pdf`
         const xlsxDownloadName = `dataexploration_exploration_stats_${timestamp}.xlsx`
-        const pdfHref = `/download/correlation_matrices.pdf?download_name=${encodeURIComponent(pdfDownloadName)}`
-        const xlsxHref = `/download/correlation_matrices.xlsx?download_name=${encodeURIComponent(xlsxDownloadName)}`
+        const pdfHref = `/download/correlation_matrices.pdf?download_name=${encodeURIComponent(pdfDownloadName)}${fileQuery('correlation_matrices.pdf')}`
+        const xlsxHref = `/download/correlation_matrices.xlsx?download_name=${encodeURIComponent(xlsxDownloadName)}${fileQuery('correlation_matrices.xlsx')}`
         dataExploration.innerHTML = `
             <a href="${pdfHref}" onclick="return downloadFile('correlation_matrices.pdf', '${pdfDownloadName}')">
                 <button type="button" class="export-button">Graphics PDF</button>
@@ -367,7 +369,7 @@ corrForm.addEventListener('submit', async(e) => {
         const correlationImages = data.correlation_images || {}
         const numericColumns = data.numeric_columns || []
         const pairplotImage = data.pairplot_image || ''
-        const withCacheBust = (url) => url ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}` : ''
+        const withCacheBust = (url) => url ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}${fileQuery(url.split('/').pop())}` : ''
         const correlationOptions = [
             { key: "pearson", label: "Pearson" },
             { key: "spearman", label: "Spearman" },

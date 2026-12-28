@@ -16,10 +16,13 @@ predictionForm.addEventListener('submit', async (e) => {
     try{
         const response = await fetch('/predict', {
             method: 'POST',
+            headers: runHeader(runsOfPage.model),
             body: formData,
         });
         let data = await response.json();
         if (response.ok === true) {
+            keepFileMarks(data);
+            const query = (name) => fileQuery(name, data.run_id);
             predictionErrorDiv.classList.add('hidden')
             predictionResults.classList.remove('hidden')
             // The prediction column is named Predicted_<target column> in the CSV. On the
@@ -38,7 +41,7 @@ predictionForm.addEventListener('submit', async (e) => {
             let inferenceVizUrl = ''; // server-regenerated plot with train + test + inference points (no overlay)
             if (trainingViz) {
                 const base = withApiRoot('/user-visualizations/' + trainingViz);
-                const cacheQuery = '?v=' + encodeURIComponent(trainingVizVersion) + '&t=' + Date.now();
+                const cacheQuery = '?v=' + encodeURIComponent(trainingVizVersion) + '&t=' + Date.now() + query('');
                 trainingVizUrl = base + cacheQuery;
                 let predActualName = trainingViz;
                 const modelTypeForPerf = data.model_type || 'regression';
@@ -50,7 +53,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 trainingPerfUrl = withApiRoot('/user-visualizations/' + predActualName) + cacheQuery;
             }
             if (inferenceViz) {
-                inferenceVizUrl = withApiRoot('/user-visualizations/' + inferenceViz) + '?v=' + encodeURIComponent(inferenceVizVersion) + '&t=' + Date.now();
+                inferenceVizUrl = withApiRoot('/user-visualizations/' + inferenceViz) + '?v=' + encodeURIComponent(inferenceVizVersion) + '&t=' + Date.now() + query(inferenceViz);
             }
             const modelType = data.model_type || 'regression';
             const modelTypeLabel = modelType === 'classification' ? 'Classification' : modelType === 'cluster' ? 'Clustering' : 'Regression';
@@ -113,7 +116,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 <h3>Training target</h3>
                 <div class="model-stats-table-wrapper">${renderSummaryTable(trainingSummaryForPanel, numericKeysForPanels)}</div>
             ` : '';
-            const versioned = (name, version) => withApiRoot('/user-visualizations/' + name) + '?v=' + encodeURIComponent(version || Date.now());
+            const versioned = (name, version) => withApiRoot('/user-visualizations/' + name) + '?v=' + encodeURIComponent(version || Date.now()) + query(name);
             const mapUrl = data.map_visualization ? versioned(data.map_visualization, data.map_visualization_version) : '';
             const spreadUrl = data.spread_visualization ? versioned(data.spread_visualization, data.spread_visualization_version) : '';
             const perfUrl = trainingViz ? (trainingPerfUrl || trainingVizUrl) : '';
@@ -533,7 +536,8 @@ function sharedModelSummaryHtml(summary, loaded) {
         if (card) {
             card.classList.toggle('hidden', !loaded);
             card.innerHTML = loaded ? sharedModelSummaryHtml(state.summary, true)
-                + '<p class="shared-model-template"><a href="/model-template.csv" download>Download a blank template (CSV)</a> with the column names of this model.</p>' : '';
+                + `<p class="shared-model-template"><a href="/model-template.csv?${fileQuery('', runsOfPage.model)}" download>`
+                + 'Download a blank template (CSV)</a> with the column names of this model.</p>' : '';
         }
         // A model trained in this session needs no model file, so the part is not on the
         // page. The welcome button shows the part also with a trained model.
@@ -548,7 +552,7 @@ function sharedModelSummaryHtml(summary, loaded) {
 
     const refresh = () => fetch('/loaded-model')
         .then((r) => r.json())
-        .then(showState)
+        .then((state) => { pageUsesSessionModel(state); showState(state); })
         .catch(() => {});
     window.refreshSharedModelState = refresh;
 
@@ -681,6 +685,8 @@ function sharedModelSummaryHtml(summary, loaded) {
             }
             // The files of the earlier run are removed on the server, so its results go too.
             if (typeof clearModelResults === 'function') clearModelResults();
+            runsOfPage.results = '';
+            pageHasModel(data.run);
             if (typeof resetInferenceUI === 'function') resetInferenceUI();
             preview.innerHTML = '';
             input.value = '';
@@ -713,10 +719,11 @@ function sharedModelSummaryHtml(summary, loaded) {
     let opener = null;
     const setLink = () => {
         const query = new URLSearchParams({ share: '1' });
+        if (runsOfPage.results) query.set('run', runsOfPage.results);
         if (note.value.trim()) query.set('note', note.value.trim());
         if (plots.checked) query.set('plots', '1');
         if (senderName && senderName.value.trim()) query.set('sender', senderName.value.trim());
-        link.setAttribute('href', `/export-bundle?${query.toString()}`);
+        link.setAttribute('href', withApiRoot(`/export-bundle?${query.toString()}`));
     };
     const close = () => {
         popup.style.display = 'none';
@@ -768,8 +775,12 @@ function sharedModelSummaryHtml(summary, loaded) {
         plots.checked = false;
         setLink();
         try {
-            const response = await fetch('/share-info');
+            const response = await fetch('/share-info', { headers: runHeader(runsOfPage.results) });
             const info = await response.json();
+            if (info.model_changed) {
+                showSaveNotice(info.error, true);
+                return;
+            }
             if (response.ok) {
                 if (senderCode) {
                     senderCode.textContent = info.sender_code

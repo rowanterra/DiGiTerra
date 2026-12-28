@@ -1,0 +1,144 @@
+"""A page that shows one model gets no result of a model that the session got later.
+
+All tabs of a browser share one session, and a session has one model and the files of one
+run. A page showed the results of one model while another tab trained a second one, and
+Predict, the downloads and a newly selected graphic of the first page then came from the
+second model with no message (2026-12-28). A page now names the run that it shows, in a
+header or in the address of a file, and gets HTTP 409 when the session has another model.
+"""
+
+from functools import wraps
+from html import escape
+from pathlib import Path
+
+from flask import jsonify, make_response, request
+
+from core.constants import HTTP_CONFLICT
+from core.helpers import ensure_user_vis_dir
+from core.state import get_session_storage
+from python_scripts.config import read_run_id
+from python_scripts.what_if import model_token
+
+RUN_HEADER = "X-DiGiTerra-Run"
+EARLIER_MODEL_MESSAGE = (
+    "The model of this session has changed, for example in another tab or window, so this page shows an "
+    "earlier model. Train the model again on this page, or reload the page to use the new model."
+)
+FILE_MADE_AGAIN_MESSAGE = (
+    "DiGiTerra made this file again for a later request, for example in another tab or window, so the file "
+    "no longer belongs to this page. Repeat the step on this page to get its file."
+)
+
+
+def run_of_session(store) -> str | None:
+    """The name by which a page knows the model of the session, or None without a model.
+
+    A model file of an early version has no run name in its record. Such a model gets a
+    name from its columns and targets.
+    """
+    if store.get("run_id"):
+        return str(store.get("run_id"))
+    return model_token(store) if store.get("model") is not None else None
+
+
+def page_has_an_earlier_model() -> bool:
+    """Whether the request comes from a page that shows another model than the session has.
+
+    A request that names no run, as from a script, passes. A run names itself in the folder
+    before its first file moves and in the session after its model, so both names count. A
+    session without a model has its own messages.
+    """
+    sent = request.headers.get(RUN_HEADER) or request.args.get("run")
+    if not sent:
+        return False
+    names = (read_run_id(ensure_user_vis_dir()), run_of_session(get_session_storage()))
+    return any(name and name != sent for name in names)
+
+
+def _changed(message: str):
+    """The answer 409. A link that opens in a tab of its own shows the sentence, not JSON."""
+    if "text/html" in request.accept_mimetypes.values():
+        answer = make_response(
+            f'<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>DiGiTerra</title><p>{escape(message)}</p>'
+        )
+    else:
+        answer = jsonify({"error": message, "model_changed": True})
+    return answer, HTTP_CONFLICT
+
+
+def shows_model_of_the_page(view):
+    """Answer 409 when the page shows an earlier model, also when the model changes during the request."""
+
+    @wraps(view)
+    def guarded(*args, **kwargs):
+        if page_has_an_earlier_model():
+            return _changed(EARLIER_MODEL_MESSAGE)
+        answer = make_response(view(*args, **kwargs))
+        if page_has_an_earlier_model():
+            answer.close()
+            return _changed(EARLIER_MODEL_MESSAGE)
+        return answer
+
+    return guarded
+
+
+def file_mark(path) -> str:
+    """The time at which a file was written, as text, because JavaScript rounds a number this long."""
+    return str(Path(path).stat().st_mtime_ns)
+
+
+def file_marks(folder, names) -> dict[str, str]:
+    """The marks of the files that one answer names, for the links of the page.
+
+    Correlation figures, the sample map and the graphics of a prediction keep one file name.
+    The same step in another tab writes the file again.
+    """
+    marks = {}
+    for name in names:
+        try:
+            marks[name] = file_mark(Path(folder) / name)
+        except (OSError, TypeError):
+            continue
+    return marks
+
+
+def _made_again(path) -> bool:
+    made = request.args.get("made")
+    try:
+        return bool(made) and file_mark(path) != made
+    except OSError:
+        return False
+
+
+def serves_a_file_of_the_page(view):
+    """`shows_model_of_the_page`, and 409 when the file was written again after the page got its mark."""
+
+    @wraps(view)
+    def guarded(filename):
+        try:
+            path = ensure_user_vis_dir() / filename
+            if _made_again(path):
+                return _changed(FILE_MADE_AGAIN_MESSAGE)
+            answer = make_response(view(filename))
+            if _made_again(path):
+                answer.close()
+                return _changed(FILE_MADE_AGAIN_MESSAGE)
+            return answer
+        except ValueError:
+            # A name with a null byte has no file. The view answers 404.
+            return view(filename)
+
+    return shows_model_of_the_page(guarded)
+
+
+def refusal_of_a_saved_file(path: Path, marks) -> str | None:
+    """The message when the desktop window saves a file that no longer belongs to its page, or None."""
+    if not isinstance(marks, dict):
+        return None
+    run, made = marks.get("run"), marks.get("made")
+    now = read_run_id(path.parent)
+    if run and now and str(run) != now:
+        return EARLIER_MODEL_MESSAGE
+    if made and file_mark(path) != str(made):
+        return FILE_MADE_AGAIN_MESSAGE
+    return None

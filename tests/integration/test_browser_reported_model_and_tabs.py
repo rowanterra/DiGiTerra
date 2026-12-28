@@ -1,4 +1,4 @@
-"""The results page shows the reported model, and a run does not use the file of another tab."""
+"""The results page shows the reported model, and a page gets no table or model of another tab."""
 
 import os
 
@@ -80,5 +80,111 @@ def test_a_run_is_refused_after_another_tab_opened_a_file(browser, base_url):  #
         first.upload_and_preprocess("diabetes.csv", "Numeric", "A-C", "D")
         page.select_option("#simpleNModels", "Ridge")
         _run(page, "#processButton", "NumericResultDiv")
+    finally:
+        window.close()
+
+
+NOTICE = "() => { const e = document.getElementById('saveNotice'); return e && !e.hidden ? e.innerText : ''; }"
+CHANGED = "The model of this session has changed"
+
+
+def _train(session, model, targets="D"):
+    page = session.page
+    session.upload_and_preprocess("diabetes.csv", "Numeric", "A-C", targets)
+    _mode(page, "simple")
+    page.select_option("#simpleNModels", model)
+    _run(page, "#processButton", "NumericResultDiv")
+
+
+def _wait_for_notice(page):
+    page.wait_for_function(f"() => {{ const f = {NOTICE}; return f().includes('{CHANGED}'); }}")
+    page.click(".save-notice-close")
+
+
+def _download(page, selector):
+    with page.expect_download() as saved:
+        page.click(selector)
+    return open(saved.value.path(), "rb").read()
+
+
+def test_a_page_gets_nothing_of_the_model_of_another_tab(browser, base_url):  # noqa: F811
+    window = browser.new_context()
+    try:
+        first = Session(window, base_url, intercept=False)
+        _train(first, "Ridge")
+        page = first.page
+        own = _download(page, "text=Performance XLSX")
+        assert own[:2] == b"PK"
+
+        second = Session(window, base_url, intercept=False)
+        _train(second, "Lasso")
+
+        # A graphic that is selected now, a result file, the model file and its dialog.
+        page.select_option("#regressionVisualSelector", index=2)
+        _wait_for_notice(page)
+        for button in ("Performance XLSX", "Graphics PDF", "Model ZIP", "Share This Model"):
+            page.click(f'#NumericResultDiv button:has-text("{button}")')
+            _wait_for_notice(page)
+        assert page.evaluate("() => document.getElementById('sharePopup').style.display") != "flex"
+        assert page.evaluate("() => location.pathname") == "/"
+        assert "Ridge" in page.inner_text("#NumericResultDiv") or page.locator("#NumericResultDiv table").count()
+
+        # Predict and What If on Inference.
+        page.evaluate("() => showTab('historic')")
+        page.set_input_files("#predictFile", os.path.join(EXAMPLES, "diabetes_new.csv"))
+        with page.expect_response(lambda r: r.url.endswith("/predict")) as asked:
+            page.evaluate("() => document.getElementById('predictFile').form.requestSubmit()")
+        assert asked.value.status == 409
+        page.wait_for_function(f"() => document.getElementById('predictionErrorDiv').innerText.includes('{CHANGED}')")
+        page.evaluate("() => { document.getElementById('whatIfDetails').open = true; }")
+        page.wait_for_function(f"() => document.getElementById('whatIfBody').innerText.includes('{CHANGED}')")
+        assert page.locator(".what-if-slider").count() == 0
+
+        # The other tab has its model, and so does this page after a reload.
+        assert _download(second.page, "text=Performance XLSX")[:2] == b"PK"
+        second.page.select_option("#regressionVisualSelector", index=2)
+        second.page.wait_for_function(
+            "() => { const e = document.getElementById('targetGraphic'); return e.complete && e.naturalWidth > 0; }"
+        )
+        assert second.page.evaluate(NOTICE) in ("", None)
+        page.goto(base_url + "/")
+        page.wait_for_load_state("networkidle")
+        page.evaluate("() => showTab('historic')")
+        page.set_input_files("#predictFile", os.path.join(EXAMPLES, "diabetes_new.csv"))
+        with page.expect_response(lambda r: r.url.endswith("/predict")) as asked:
+            page.evaluate("() => document.getElementById('predictFile').form.requestSubmit()")
+        assert asked.value.status == 200, asked.value.text()
+        assert first.errors == [] or all("graphic" in e for e in first.errors), first.errors
+        assert second.errors == []
+    finally:
+        window.close()
+
+
+def test_the_guided_page_gets_nothing_of_the_model_of_another_tab(browser, base_url):  # noqa: F811
+    window = browser.new_context()
+    try:
+        page = window.new_page()
+        page.goto(base_url + "/guided")
+        page.set_input_files("#file", os.path.join(EXAMPLES, "iris.csv"))
+        page.click("#uploadForm button[type=submit]")
+        page.wait_for_function("() => document.getElementById('uploadStatus').textContent.includes('rows')")
+        page.click("nav.steps button[data-step='3']")
+        page.click("#runBtn")
+        page.wait_for_selector("#result a[href*='export-bundle']", timeout=120000)
+        link = "#result a[href*='export-bundle']"
+        assert _download(page, link)[:2] == b"PK"
+
+        _train(Session(window, base_url, intercept=False), "Ridge")
+        page.bring_to_front()
+        page.click(link)
+        page.wait_for_function(f"() => document.getElementById('errors').textContent.includes('{CHANGED}')")
+        assert page.evaluate("() => location.pathname") == "/guided"
+        page.set_input_files("#predictFile", os.path.join(EXAMPLES, "iris.csv"))
+        with page.expect_response(lambda r: r.url.endswith("/predict")) as asked:
+            page.click("#predictBtn")
+        assert asked.value.status == 409
+        page.wait_for_function(
+            f"() => document.getElementById('errors').textContent.includes('Prediction failed. {CHANGED}')"
+        )
     finally:
         window.close()

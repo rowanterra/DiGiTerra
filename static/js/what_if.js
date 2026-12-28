@@ -357,7 +357,7 @@ function whatIfChart(options) {
         try {
             const response = await fetch('/what-if', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', ...runHeader(runsOfPage.model) },
                 body: JSON.stringify({ values: row, curve: curveColumn, token: fields.token }),
             });
             const data = await response.json();
@@ -378,7 +378,7 @@ function whatIfChart(options) {
             showError('DiGiTerra did not answer. Check that the application is open.');
         } finally {
             busy = false;
-            if (changed) { again = false; signature = ''; load(); } else if (again) { again = false; schedule(); }
+            if (changed) { again = false; signature = ''; sync(); } else if (again) { again = false; schedule(); }
         }
     };
 
@@ -473,7 +473,7 @@ function whatIfChart(options) {
         const number = Number(input.value);
         if (!Number.isInteger(number)) { showError('The row is a whole number, as in 12.'); return; }
         try {
-            const response = await fetch(`/what-if?row=${encodeURIComponent(number)}`);
+            const response = await fetch(`/what-if?row=${encodeURIComponent(number)}`, { headers: runHeader(runsOfPage.model) });
             const data = await response.json();
             if (!response.ok) { showError(data.error || 'The row was not read.'); return; }
             measured = data.row;
@@ -579,8 +579,16 @@ function whatIfChart(options) {
 
     const load = async () => {
         try {
-            const response = await fetch('/what-if');
+            const response = await fetch('/what-if', { headers: runHeader(runsOfPage.model) });
             const data = await response.json();
+            if (data.model_changed) {
+                // Another tab trained or opened a model. This page shows an earlier one.
+                signature = '';
+                fields = null;
+                body.textContent = '';
+                body.appendChild(whatIfElement('p', 'what-if-error', data.error));
+                return;
+            }
             const next = JSON.stringify([data.available, data.token, data.model, data.problem_type, data.targets, data.inputs, data.reason]);
             if (next === signature) return;
             signature = next;
@@ -597,6 +605,7 @@ function whatIfChart(options) {
     const sync = () => fetch('/loaded-model')
         .then((r) => r.json())
         .then((state) => {
+            pageUsesSessionModel(state);
             panel.classList.toggle('hidden', !(state && state.has_model));
             if (state && state.has_model && details.open) load();
         })

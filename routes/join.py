@@ -34,6 +34,7 @@ from core.helpers import (
     parser_error_sentence,
     upload_disk_name,
 )
+from core.model_change import file_marks
 from core.state import MemoryBudgetExceeded, admit_frame, get_session_id, get_session_storage, reserve_transient
 from core.table_change import names_columns_of_the_page, replaces_table, table_and_record_together
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
@@ -427,6 +428,7 @@ def join_apply():
         "join_note": join_note,
         "second_filename": facts["filename"],
         "table_file": table_file,
+        "file_marks": file_marks(ensure_user_vis_dir(), [table_file] if table_file else []),
     }
     warnings = []
     if table_file is None:

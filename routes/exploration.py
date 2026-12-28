@@ -6,8 +6,10 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request
 
+from core.constants import HTTP_OK
 from core.files import error_text
 from core.helpers import ensure_user_vis_dir, with_prefix
+from core.model_change import file_marks
 from core.state import get_session_storage
 from core.table_change import names_columns_of_the_page
 from python_scripts.app_exploration import (
@@ -22,6 +24,16 @@ bp = Blueprint("exploration", __name__)
 logger = logging.getLogger(__name__)
 
 
+def _files_of(result: dict) -> list[str]:
+    """The names of the files that the page links to or draws from this answer."""
+    addresses = [result.get("pairplot_image"), result.get("image"), *(result.get("correlation_images") or {}).values()]
+    names = [str(address).rsplit("/", 1)[-1] for address in addresses if address]
+    names += [result.get("coordinates_file"), (result.get("pca") or {}).get("weights_file")]
+    if result.get("correlation_images"):
+        names += ["correlation_matrices.pdf", "correlation_matrices.xlsx"]
+    return [name for name in names if name]
+
+
 def _answer(handler, store, data, what):
     """The answer of a handler, with a message in place of HTTP 500 when an output file is open.
 
@@ -29,7 +41,11 @@ def _answer(handler, store, data, what):
     write that replaces the file fails with "[Errno 13] Permission denied".
     """
     try:
-        return handler(store, data, ensure_user_vis_dir(), with_prefix)
+        folder = ensure_user_vis_dir()
+        result, status = handler(store, data, folder, with_prefix)
+        if status == HTTP_OK:
+            result["file_marks"] = file_marks(folder, _files_of(result))
+        return result, status
     except OSError as error:
         logger.exception("The files of the %s were not written", what)
         folder = Path(str(error.filename)).parent if error.filename else None

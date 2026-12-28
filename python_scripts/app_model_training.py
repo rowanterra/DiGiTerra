@@ -1897,6 +1897,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # written, or a session that is not saved, leaves names that differ, and the
         # export refuses that set.
         store["run_id"] = run_id
+        result["run_id"] = run_id
         # The table that this run read, for the code of the run (Code for this run).
         try:
             from python_scripts.reporting.run_code import table_marker

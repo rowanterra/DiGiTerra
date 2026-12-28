@@ -10,6 +10,8 @@ Long-running work (training) reports progress through an `EventSource` stream at
 
 An answer to a request that gives the session a new table (`/upload`, `/join/apply`, `/past-values`, and `/preprocess` with a rule for values below a detection limit) has the header `X-DiGiTerra-Table`. A page sends the header back with each later request. `/process` and the routes that name columns by position answer `409` with `"table_changed": true` when the session has another table by then. A request without the header has no such check.
 
+The training result, `/predict`, `/import-bundle` and `/loaded-model` name the model of the session (`run_id` in the first two, `run` in the last two). A page sends the name back in the header `X-DiGiTerra-Run`, or as `run=` in the address of a file. `/predict`, `/what-if`, `/run-code`, `/share-info`, `/model-template.csv`, `/export-bundle`, `/download/<file>` and `/user-visualizations/<file>` answer `409` with `"model_changed": true` when the session has another model by then. An answer that names files which a later request can write again has `file_marks`, the time of each file. With that value as `made=` in the address, a file that was written again gets the same `409`. A request without these values has no such check. `HEAD` on the address of a file asks whether the file is available.
+
 HTTP status codes: `400` for a bad request, `404` for a missing resource, `413` for a request body over the upload limit, and `500` for a server error. Every JSON error body has an `error` string:
 
 ```json

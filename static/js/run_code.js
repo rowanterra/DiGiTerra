@@ -93,7 +93,7 @@ function runCodeRegion(data) {
     actions.className = 'run-code-actions';
     const downloadName = `run_code_${formatDateTimeForFilename()}.py`;
     const link = document.createElement('a');
-    link.href = `${withApiRoot('/download/' + RUN_CODE_FILE)}?download_name=${encodeURIComponent(downloadName)}`;
+    link.href = `${withApiRoot('/download/' + RUN_CODE_FILE)}?download_name=${encodeURIComponent(downloadName)}${resultQuery()}`;
     link.addEventListener('click', (event) => {
         if (!downloadFile(RUN_CODE_FILE, downloadName)) event.preventDefault();
     });
@@ -166,7 +166,7 @@ function showRunCode() {
     const forward = panel.querySelector('.results-forward');
     if (forward) panel.insertBefore(holder, forward);
     else panel.appendChild(holder);
-    fetch(withApiRoot('/run-code'), { credentials: 'same-origin' })
+    fetch(withApiRoot('/run-code'), { credentials: 'same-origin', headers: runHeader(runsOfPage.results) })
         .then((response) => (response.ok ? response.json() : null))
         .then((data) => {
             if (!document.body.contains(shell)) return;

@@ -14,6 +14,7 @@ from werkzeug.utils import secure_filename
 
 from core.constants import HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND
 from core.helpers import ensure_user_vis_dir
+from core.model_change import run_of_session, serves_a_file_of_the_page, shows_model_of_the_page
 from core.state import get_session_storage
 from core.table_change import replaces_table
 from python_scripts.helpers import _as_text_cell, excel_table
@@ -31,6 +32,7 @@ def _is_stale(vis_dir, filename: str) -> bool:
 
 
 @bp.route("/user-visualizations/<path:filename>")
+@serves_a_file_of_the_page
 def user_visualizations(filename):
     """Serve user-generated visualization files."""
     vis_dir = ensure_user_vis_dir()
@@ -44,6 +46,7 @@ def user_visualizations(filename):
 
 
 @bp.route("/download/<path:filename>")
+@serves_a_file_of_the_page
 def download_visualization(filename):
     """Serve a file from user visualizations for download. Path traversal is blocked."""
     vis_dir = ensure_user_vis_dir()
@@ -67,6 +70,7 @@ _PREDICTION_COPY = re.compile(r"^predictions_[0-9a-f]{16}\.csv$")
 
 
 @bp.route("/download/predictions.xlsx")
+@shows_model_of_the_page
 def download_predictions_xlsx():
     """Serve the predictions of this session as a workbook.
 
@@ -139,6 +143,7 @@ def _flag_arg(name: str) -> bool:
 
 
 @bp.route("/export-bundle")
+@shows_model_of_the_page
 def export_bundle():
     """Zip the run manifest, model card, and fitted objects for this session.
 
@@ -148,6 +153,9 @@ def export_bundle():
     """
     from python_scripts.reporting.bundle import RESULTS_WORKBOOK_NAME, write_bundle
 
+    if request.method == "HEAD":
+        # The page asks first whether the session still has its model. No file is written for that.
+        return ""
     store = get_session_storage()
     vis_dir = ensure_user_vis_dir()
     share = None
@@ -168,6 +176,7 @@ def export_bundle():
 
 
 @bp.route("/share-info")
+@shows_model_of_the_page
 def share_info():
     """The contents of a shared file of this session's model."""
     from python_scripts.reporting.artifact import training_rows_held
@@ -336,13 +345,14 @@ def loaded_model():
     manifest = store.get("imported_manifest")
     has_model = store.get("model") is not None
     if not has_model or not isinstance(manifest, dict):
-        return jsonify({"has_model": has_model, "loaded": False})
+        return jsonify({"has_model": has_model, "loaded": False, "run": run_of_session(store) if has_model else None})
     summary = model_summary(manifest)
     summary["origin"] = (store.get("received") or {}).get("origin") or summary["origin"]
-    return jsonify({"has_model": True, "loaded": True, "summary": summary})
+    return jsonify({"has_model": True, "loaded": True, "summary": summary, "run": run_of_session(store)})
 
 
 @bp.route("/model-template.csv")
+@shows_model_of_the_page
 def model_template():
     """A CSV with the feature columns of the session's model as its header row and no data rows."""
     import csv
@@ -453,6 +463,8 @@ def import_bundle():
         return jsonify(
             {"error": "The run record of the file could not be read. DiGiTerra did not load the model."}
         ), HTTP_BAD_REQUEST
+    # The new name comes before the model, so a prediction that overlaps this request is refused.
+    store["run_id"] = manifest.get("run_id")
     for key in STORE_KEYS:
         store[key] = objects.get(key)
     store["model_name"] = (manifest.get("model") or {}).get("name")
@@ -480,7 +492,6 @@ def import_bundle():
     _config.remove_run_outputs(vis_dir, also=MODEL_BOUND_FILES)
     write_run_record(vis_dir, manifest)
     # The session and the folder take the run name of the loaded record, so the three agree.
-    store["run_id"] = manifest.get("run_id")
     _config.write_run_id(vis_dir, manifest.get("run_id"))
     return jsonify(
         {
@@ -490,6 +501,7 @@ def import_bundle():
             "package_drift": drift,
             "origin": origin,
             "summary": answer_summary,
+            "run": run_of_session(store),
             "note": (
                 "Installed package versions differ from the bundle for: " + ", ".join(drift) + "."
                 if drift
