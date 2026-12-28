@@ -13,6 +13,7 @@ from core.files import move_file_over
 from core.helpers import ensure_user_vis_dir
 from core.model_change import run_of_session, shows_model_of_the_page
 from core.state import get_session_id, get_session_storage
+from python_scripts.app_prediction import PREDICTION_SOURCES_KEY
 from python_scripts.reporting.report import build_report
 from python_scripts.reporting.results_zip import write_results_zip
 from routes.run_code import code_of_the_run
@@ -54,7 +55,8 @@ def results_zip():
         return ""
     try:
         report = build_report(store, ensure_user_vis_dir())
-        content = write_results_zip(report, code_of_the_run(store) if report.trained else None)
+        code = code_of_the_run(store) if report.trained else None
+        content = write_results_zip(report, code, store.get(PREDICTION_SOURCES_KEY))
     except Exception as error:
         logger.error("The results were not written: %s", error, exc_info=True)
         return jsonify({"error": "The results could not be written."}), HTTP_INTERNAL_SERVER_ERROR

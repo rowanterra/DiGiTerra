@@ -470,25 +470,25 @@ def _workbook_has_zeros_in_front(filepath) -> bool:
     return False
 
 
-def _keep_zeros_in_front_excel(data, filepath):
+def _keep_zeros_in_front_excel(data, filepath, sheet: int):
     """The rule of _keep_zeros_in_front for a workbook, which is read a second time as text."""
     import pandas as pd
 
     positions = _number_positions(data)
     if not positions or not len(data) or not _workbook_has_zeros_in_front(filepath):
         return data
-    text = pd.read_excel(filepath, sheet_name=0, engine="openpyxl", dtype=str, nrows=len(data))
+    text = pd.read_excel(filepath, sheet_name=sheet, engine="openpyxl", dtype=str, nrows=len(data))
     if text.shape != data.shape:
         return data
     return _with_ids_as_text(data, positions, text.iloc[:, positions])
 
 
-def _as_the_cells_are(data, filepath):
+def _as_the_cells_are(data, filepath, sheet: int):
     """The table of a workbook with the IDs and the True and False cells as the file has them."""
-    return _keep_zeros_in_front_excel(_keep_true_and_false_excel(data, filepath), filepath)
+    return _keep_zeros_in_front_excel(_keep_true_and_false_excel(data, filepath, sheet), filepath, sheet)
 
 
-def _keep_true_and_false_excel(data, filepath):
+def _keep_true_and_false_excel(data, filepath, sheet: int):
     """Keep True and False in a column that also has a blank cell.
 
     The reader makes 1.0 and 0.0 of such a column. The same table as a CSV file has True and
@@ -506,7 +506,7 @@ def _keep_true_and_false_excel(data, filepath):
     ]
     if not places:
         return data
-    cells = pd.read_excel(filepath, sheet_name=0, engine="openpyxl", dtype=object, nrows=len(data))
+    cells = pd.read_excel(filepath, sheet_name=sheet, engine="openpyxl", dtype=object, nrows=len(data))
     if cells.shape != data.shape:
         return data
     for i in places:
@@ -517,7 +517,7 @@ def _keep_true_and_false_excel(data, filepath):
 
 
 def _read_excel(filepath, max_cells: int, max_decoded_bytes: int = 0):
-    """Read the first sheet of a workbook.
+    """Read the first sheet of a workbook, after the sheet About This File of a DiGiTerra workbook.
 
     The zip directory is checked first: member count, inflation ratio, and total
     inflated size against the decoded budget, so a workbook that would expand past
@@ -530,10 +530,13 @@ def _read_excel(filepath, max_cells: int, max_decoded_bytes: int = 0):
     import openpyxl
     import pandas as pd
 
+    from python_scripts.reporting.workbook_style import data_sheet_index
+
     _preflight_zip(filepath, max_decoded_bytes)
     book = openpyxl.load_workbook(filepath, read_only=True, data_only=True, keep_links=False)
     try:
-        sheet = book.worksheets[0]
+        place = data_sheet_index(book)
+        sheet = book.worksheets[place]
         first = next(sheet.iter_rows(min_row=1, max_row=1, values_only=True), ())
         # Every column of the sheet counts, also one with an empty header cell.
         # pandas reads such a column and names it "Unnamed".
@@ -549,13 +552,13 @@ def _read_excel(filepath, max_cells: int, max_decoded_bytes: int = 0):
         )
     _check_width(n_cols, max_cells)
     if not max_cells:
-        return _as_the_cells_are(pd.read_excel(filepath, sheet_name=0, engine="openpyxl"), filepath)
+        return _as_the_cells_are(pd.read_excel(filepath, sheet_name=place, engine="openpyxl"), filepath, place)
     max_rows = max(1, max_cells // n_cols)
-    data = pd.read_excel(filepath, sheet_name=0, engine="openpyxl", nrows=max_rows + 1)
+    data = pd.read_excel(filepath, sheet_name=place, engine="openpyxl", nrows=max_rows + 1)
     if len(data) > max_rows:
         del data
         raise _too_many_rows(max_rows, n_cols, max_cells)
-    return _as_the_cells_are(data, filepath)
+    return _as_the_cells_are(data, filepath, place)
 
 
 def _read_parquet(filepath, max_cells: int, max_decoded_bytes: int = 0):

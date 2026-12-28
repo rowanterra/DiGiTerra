@@ -5,11 +5,15 @@ Header cells are bold on light gray with a line below. A table has its header ro
 sheet of settings its column of labels. Numbers keep the General format, which shows as many
 digits as the column has room for, and the cell keeps the full value.
 
+The first sheet of a workbook is About This File, with one line on what the file includes.
+
 This module changes the look alone. A cell value is never changed here, and a workbook that a
 person uploads is never passed to it.
 """
 
-from openpyxl.cell.cell import MergedCell
+import datetime
+
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE, MergedCell
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.styles.cell_style import StyleArray
 from openpyxl.utils import get_column_letter
@@ -22,6 +26,11 @@ MAX_WIDTH = 60
 
 # Sheets of the results workbook with labels in the first column and no header row.
 SETTINGS_SHEETS = ("Preprocessing", "Model Selection", "Overall Performance")
+
+# The reader of uploaded files knows the first sheet by its name and by the line in A1, so a
+# workbook of DiGiTerra can be uploaded again. A file with an earlier line needs the line kept there.
+ABOUT_SHEET = "About This File"
+ABOUT_LINE = "Includes the most recent settings and results, not everything explored."
 
 _HEADER_FONT = Font(name=FONT_NAME, size=FONT_SIZE, bold=True)
 _HEADER_FILL = PatternFill("solid", start_color="FFEDEDED", end_color="FFEDEDED")
@@ -129,6 +138,61 @@ def _style_sheet(sheet, is_settings: bool) -> None:
         sheet.freeze_panes = "B2" if sheet["A1"].value is None else "A2"
 
 
+def about_facts(data_file=None, joined_files=(), model=None, created=None) -> list[str]:
+    """The lines below the first cell of About This File. A fact that is not known has no line."""
+    created = created or datetime.datetime.now(datetime.UTC)
+    lines = [f"Data file: {data_file}"] if data_file else []
+    lines += [f"Joined file: {name}" for name in joined_files if name]
+    if model:
+        lines.append(f"Model: {model}")
+    lines.append(f"Created: {created:%Y-%m-%d %H:%M} UTC")
+    return [ILLEGAL_CHARACTERS_RE.sub("\ufffd", line) for line in lines]
+
+
+def table_facts(record, model=None) -> list[str]:
+    """about_facts for the file record of an uploaded table (data_record in reporting/bundle.py)."""
+    record = record or {}
+    joined = [(join.get("second_file") or {}).get("filename") for join in record.get("joins") or []]
+    return about_facts(record.get("filename"), joined, model)
+
+
+def add_about_sheet(workbook, facts=None) -> None:
+    """Put About This File in front of the other sheets, or give the one that is there new facts."""
+    if ABOUT_SHEET in workbook.sheetnames:
+        sheet = workbook[ABOUT_SHEET]
+        if facts is None:
+            return
+        sheet.delete_rows(2, sheet.max_row)
+    else:
+        sheet = workbook.create_sheet(ABOUT_SHEET, 0)
+    sheet["A1"] = ABOUT_LINE
+    for row, fact in enumerate(facts or [], start=2):
+        sheet.cell(row, 1).value = fact
+    # The file opens on this sheet. Two selected sheets are a group, and typing in one changes both.
+    for other in workbook.worksheets:
+        other.sheet_view.tabSelected = other is sheet
+    workbook.active = 0
+
+
+def _style_about_sheet(sheet) -> None:
+    sheet["A1"].font = _HEADER_FONT
+    longest = max(len(str(cell.value or "")) for cell in sheet["A"])
+    sheet.column_dimensions["A"].width = max(longest, len(ABOUT_LINE) * 1.15) + 2
+
+
+def data_sheet_index(workbook) -> int:
+    """The position of the sheet that an upload reads: the first one that is not About This File.
+
+    A sheet of a person's own with that name and another first cell is read as any sheet.
+    """
+    sheets = workbook.worksheets
+    if len(sheets) > 1 and sheets[0].title == ABOUT_SHEET:
+        first = next(sheets[0].iter_rows(min_row=1, max_row=1, max_col=1, values_only=True), (None,))
+        if first and first[0] == ABOUT_LINE:
+            return 1
+    return 0
+
+
 def style_workbook(workbook, settings_sheets=()) -> None:
     """Give every sheet of an openpyxl workbook the look of this module.
 
@@ -137,4 +201,7 @@ def style_workbook(workbook, settings_sheets=()) -> None:
     """
     _set_default_font(workbook)
     for sheet in workbook.worksheets:
-        _style_sheet(sheet, sheet.title in settings_sheets)
+        if sheet.title == ABOUT_SHEET and sheet["A1"].value == ABOUT_LINE:
+            _style_about_sheet(sheet)
+        else:
+            _style_sheet(sheet, sheet.title in settings_sheets)

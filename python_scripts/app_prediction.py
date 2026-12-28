@@ -44,6 +44,7 @@ logger = logging.getLogger(__name__)
 _PREDICT_LOCKS: dict = {}
 _PREDICT_LOCKS_GUARD = threading.Lock()
 KEPT_PREDICTION_FILES = 5
+PREDICTION_SOURCES_KEY = "prediction_sources"
 
 
 def _joined_columns_hint(store, missing) -> str:
@@ -109,6 +110,15 @@ def run_predict(store: dict, request, upload_folder: str, user_vis_dir: Path, *a
                 name = _own_predictions_file(Path(user_vis_dir))
                 result["results_file"] = name
                 result["results"] = result["results"].replace("predictions.csv", name)
+                # The workbook of these rows states the file and the model on its first sheet.
+                # The newest prediction is last, and as many entries stay as there are copies.
+                sources = dict(store.get(PREDICTION_SOURCES_KEY) or {})
+                sources.pop(name, None)
+                sources[name] = {
+                    "file": clean_upload_name(request.files["predictFile"].filename),
+                    "model": store.get("model_name"),
+                }
+                store[PREDICTION_SOURCES_KEY] = dict(list(sources.items())[-KEPT_PREDICTION_FILES:])
             except OSError as e:
                 logger.warning("No copy of the predictions file was written: %s", e)
         return result, status

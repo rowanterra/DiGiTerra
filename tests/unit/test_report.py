@@ -84,7 +84,9 @@ def test_the_report_fills_as_far_as_the_person_has_gone(client):
     archive, _ = _zip(client)
     assert _used(archive) == TABS[:5]
     rows = pd.read_csv(archive.open("predictions.csv"))
-    assert len(rows) == 5 and len(pd.read_excel(io.BytesIO(archive.read("predictions.xlsx")))) == 5
+    sheets = pd.read_excel(io.BytesIO(archive.read("predictions.xlsx")), sheet_name=None, header=None)
+    assert len(rows) == 5 and len(sheets["Predictions"]) == 5 + 1
+    assert "Data file: new_rows.csv" in set(sheets["About This File"][0])
     text = _text(archive.read("report.pdf"))
     assert "DiGiTerra Report" in text and NOTE in text and "new_rows.csv" in text
     # The numbers are the text of the results page.

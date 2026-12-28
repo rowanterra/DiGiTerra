@@ -162,7 +162,7 @@ def test_predictions_xlsx_export(client):
     assert r.status_code == 200, r.get_json()
     assert r.headers["Content-Disposition"].endswith("filename=predictions.xlsx")
     book = openpyxl.load_workbook(io.BytesIO(r.data), read_only=True)
-    sheet = book.worksheets[0]
+    sheet = book["Predictions"]
     rows = list(sheet.iter_rows(values_only=True))
     book.close()
     assert rows[0] == ("c0", "c1", "prediction")
@@ -277,9 +277,11 @@ def test_the_workbook_of_one_response_keeps_its_rows_after_a_later_prediction(cl
     finally:
         config.reset_session_scope(token)
 
-    of_first = pd.read_excel(io.BytesIO(client.get("/download/predictions.xlsx?file=" + first).data))
+    of_first = pd.read_excel(
+        io.BytesIO(client.get("/download/predictions.xlsx?file=" + first).data), sheet_name="Predictions"
+    )
     assert of_first["prediction"].tolist() == [10.0, 20.0]
-    newest = pd.read_excel(io.BytesIO(client.get("/download/predictions.xlsx").data))
+    newest = pd.read_excel(io.BytesIO(client.get("/download/predictions.xlsx").data), sheet_name="Predictions")
     assert newest["prediction"].tolist() == [70.0, 80.0, 90.0]
     assert not (vis_dir / "predictions.xlsx").exists()
     for name in ("manifest.json", "../predictions.csv", "predictions_" + "b" * 16 + ".csv"):

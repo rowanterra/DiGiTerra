@@ -17,6 +17,7 @@ from core.helpers import ensure_user_vis_dir
 from core.model_change import run_of_session, serves_a_file_of_the_page, shows_model_of_the_page
 from core.state import get_session_storage
 from core.table_change import replaces_table
+from python_scripts.app_prediction import PREDICTION_SOURCES_KEY
 from python_scripts.helpers import _as_text_cell, excel_table
 from python_scripts.reporting.results_zip import predictions_workbook
 from python_scripts.reporting.workbook_style import style_workbook
@@ -89,8 +90,10 @@ def download_predictions_xlsx():
     if not csv_path.is_file() or _is_stale(vis_dir, csv_path.name):
         message = "File not found." if requested else "No predictions have been written for this session."
         return jsonify({"error": message}), HTTP_NOT_FOUND
+    sources = get_session_storage().get(PREDICTION_SOURCES_KEY) or {}
+    source = sources.get(requested or next(reversed(sources), None))
     try:
-        buffer = io.BytesIO(predictions_workbook(csv_path))
+        buffer = io.BytesIO(predictions_workbook(csv_path, source))
     except Exception as e:
         logger.error("Error writing predictions workbook: %s", str(e))
         return jsonify({"error": "The predictions workbook could not be written."}), HTTP_INTERNAL_SERVER_ERROR

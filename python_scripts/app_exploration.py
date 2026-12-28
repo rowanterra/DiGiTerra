@@ -20,7 +20,8 @@ from core.table_change import refusal_of_columns
 from python_scripts.config import file_is_held
 from python_scripts.helpers import excel_table, preprocess_data, text_cells_as_text
 from python_scripts.plotting.plot_style import drawing, graphic
-from python_scripts.reporting.workbook_style import style_workbook
+from python_scripts.reporting.bundle import data_record
+from python_scripts.reporting.workbook_style import add_about_sheet, style_workbook, table_facts
 
 DESCRIPTIVE_DECIMALS = 6
 
@@ -306,6 +307,7 @@ def handle_corr(
         excel_table(df_corr.describe().T).to_excel(writer, sheet_name="Descriptive Statistics")
         for title, method in corr_methods:
             excel_table(df_corr.corr(method=method)).to_excel(writer, sheet_name=title)
+        add_about_sheet(writer.book, table_facts(data_record(store)))
         style_workbook(writer.book)
     selected_columns = list(df_corr.columns)
     descriptive_stats = []

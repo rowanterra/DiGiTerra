@@ -64,6 +64,7 @@ from python_scripts.preprocessing.learning_curve import (
     plot_curve,
 )
 from python_scripts.preprocessing.learning_curve import wanted as curve_wanted
+from python_scripts.preprocessing.model_comparison import label as model_label
 from python_scripts.preprocessing.past_values import STORE_KEY as PAST_VALUES_KEY
 from python_scripts.preprocessing.past_values import describe as describe_past_values
 from python_scripts.preprocessing.past_values import forecast_distance, reset_last_value, set_last_value
@@ -95,6 +96,7 @@ from python_scripts.reporting.run_history import (
     page_entries,
     write_history_file,
 )
+from python_scripts.reporting.workbook_style import table_facts
 
 DEFAULT_CV_FOLDS = 5
 
@@ -990,6 +992,10 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             scaler = scaler_for_model(modelName, scaler)
             y_scaler_kind = target_scaler_kind(scaler, target_transform)
 
+            def _about_file():
+                """The facts on the first sheet of a workbook of this run."""
+                return table_facts(trained_on, model_label(modelName))
+
             def _setting_rows():
                 """Rows for the Preprocessing sheet of the workbook: settings its writers do not receive."""
                 rows = []
@@ -1294,6 +1300,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 if cv_result and isinstance(cv_result, tuple) and cv_result[0] is not None:
                     cv_file_path, cv_summary_df = cv_result
                     cv_file = cv_file_path.name
+                    fit_xlsx_column_widths(cv_file_path, about=_about_file())
                     # Convert summary to dict for JSON serialization
                     cv_summary_data = cv_summary_df.to_dict("records")
                     tracker.update_stage(
@@ -1331,6 +1338,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 if cv_result and isinstance(cv_result, tuple) and cv_result[0] is not None:
                     cv_file_path, cv_summary_df = cv_result
                     cv_file = cv_file_path.name
+                    fit_xlsx_column_widths(cv_file_path, about=_about_file())
                     # Convert summary to dict for JSON serialization
                     cv_summary_data = cv_summary_df.to_dict("records")
                     tracker.update_stage(
@@ -1412,7 +1420,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             except Exception as excel_err:
                 logger.warning("Excel export failed (model results unchanged): %s", excel_err)
             else:
-                fit_xlsx_column_widths(_config.VIS_DIR / "model_performance.xlsx", _setting_rows())
+                fit_xlsx_column_widths(_config.VIS_DIR / "model_performance.xlsx", _setting_rows(), _about_file())
 
         ## Cluster results
         elif modelName in CLUSTER_MODELS:
@@ -1454,7 +1462,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             except Exception as excel_err:
                 logger.warning("Excel export failed for cluster (model results unchanged): %s", excel_err)
             else:
-                fit_xlsx_column_widths(_config.VIS_DIR / "model_performance.xlsx", _setting_rows())
+                fit_xlsx_column_widths(_config.VIS_DIR / "model_performance.xlsx", _setting_rows(), _about_file())
 
         ## Regression results
         else:
@@ -1590,7 +1598,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             except Exception as excel_err:
                 logger.warning("Excel export failed (model results unchanged): %s", excel_err)
             else:
-                fit_xlsx_column_widths(_config.VIS_DIR / "model_performance.xlsx", _setting_rows())
+                fit_xlsx_column_widths(_config.VIS_DIR / "model_performance.xlsx", _setting_rows(), _about_file())
 
             try:
                 _y_train = df[predictor_names].to_numpy()

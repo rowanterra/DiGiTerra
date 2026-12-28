@@ -28,7 +28,13 @@ from python_scripts.config import VIS_DIR
 from python_scripts.preprocessing.split_fill import fold_fill_steps, unfilled_columns, with_target_zeros_replaced
 from python_scripts.preprocessing.uncertainty import interval_bounds
 from python_scripts.preprocessing.utilities import _get_scaler, class_target, make_preprocessor
-from python_scripts.reporting.workbook_style import MAX_WIDTH, MIN_WIDTH, SETTINGS_SHEETS, style_workbook
+from python_scripts.reporting.workbook_style import (
+    MAX_WIDTH,
+    MIN_WIDTH,
+    SETTINGS_SHEETS,
+    add_about_sheet,
+    style_workbook,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -795,11 +801,12 @@ XLSX_MIN_WIDTH = MIN_WIDTH
 XLSX_MAX_WIDTH = MAX_WIDTH
 
 
-def fit_xlsx_column_widths(file_path, preprocessing_rows=None) -> None:
+def fit_xlsx_column_widths(file_path, preprocessing_rows=None, about=None) -> None:
     """Give a workbook of a run the look of all workbooks, with columns as wide as their longest cell.
 
     preprocessing_rows is a list of (label, value) pairs added below the last row
-    of the Preprocessing sheet, for settings the sheet writers do not know.
+    of the Preprocessing sheet, for settings the sheet writers do not know. about is the list of facts for the
+    first sheet, About This File (table_facts in reporting/workbook_style.py).
 
     A workbook opens with the default width of about 8 characters, which cuts a
     label such as "Precision (macro)". The width is the longest text in the
@@ -835,6 +842,7 @@ def fit_xlsx_column_widths(file_path, preprocessing_rows=None) -> None:
                     if cell.column == 1 and isinstance(cell.value, str) and cell.value.endswith(":"):
                         # A label is a name, not the start of a sentence.
                         cell.value = cell.value.rstrip(": ")
+        add_about_sheet(workbook, about)
         style_workbook(workbook, SETTINGS_SHEETS)
         workbook.save(file_path)
     except Exception as e:

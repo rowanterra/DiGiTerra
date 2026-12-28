@@ -32,9 +32,9 @@ def test_the_fold_scores_have_the_sign_of_the_summary():
     assert "error" not in result, result
     book = pd.read_excel(folder / "cross_validation.xlsx", sheet_name=None)
     mean = book["Summary"].set_index("Metric")["Mean"]
-    for name in ("r2", "rmse", "mae"):
-        assert book["Fold Scores"][f"test_{name}"].mean() == pytest.approx(mean[name])
-    assert (book["Fold Scores"][["test_rmse", "test_mae"]] > 0).all(axis=None)
+    for name in ("R²", "RMSE", "MAE"):
+        assert book["Fold Scores"][name].mean() == pytest.approx(mean[name])
+    assert (book["Fold Scores"][["RMSE", "MAE"]] > 0).all(axis=None)
 
 
 @pytest.mark.parametrize("field, columns", [("transformerCols", [11]), ("stratifyColumn", 11)])
