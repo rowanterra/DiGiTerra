@@ -20,16 +20,24 @@ _run: ContextVar = ContextVar("digiterra_graphics_pdf", default=None)
 
 
 class RunPdf:
-    """PdfPages that stays open until the run is done with it. close() of a pipeline leaves it open."""
+    """PdfPages that stays open until the run is done with it. close() of a pipeline leaves it open.
+
+    The file and its first page are written with the first graphic, so a run with no
+    graphic has no PDF.
+    """
 
     def __init__(self, path, about, keep_open: bool):
-        self._pages = PdfPages(path, metadata={"Title": "DiGiTerra graphics"})
+        self._path = path
+        self._about = about
+        self._pages = None
         self._keep_open = keep_open
         self._closed = False
-        if about:
-            _draw_first_page(self._pages, about)
 
     def savefig(self, *args, **kwargs):
+        if self._pages is None:
+            self._pages = PdfPages(self._path, metadata={"Title": "DiGiTerra graphics"})
+            if self._about:
+                _draw_first_page(self._pages, self._about)
         self._pages.savefig(*args, **kwargs)
 
     def close(self):
@@ -39,7 +47,8 @@ class RunPdf:
     def close_file(self):
         if not self._closed:
             self._closed = True
-            self._pages.close()
+            if self._pages is not None:
+                self._pages.close()
 
 
 def _draw_first_page(pages, about) -> None:
@@ -58,7 +67,7 @@ def _draw_first_page(pages, about) -> None:
 
 
 def begin_run_pdf(about):
-    """Start the PDF of a run. about: (name, value) pairs of the first page. The file is made at the first page."""
+    """Start the PDF of a run. about: (name, value) pairs of the first page. The file is made with the first graphic."""
     return _run.set({"about": [(n, v) for n, v in about if v], "pdf": None})
 
 

@@ -1437,7 +1437,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
 
             # Determine mode label
             mode_label = (
-                "DiGiTerra Simple Modeling"
+                "DiGiTerra"
                 if modeling_mode == "simple"
                 else ("DiGiTerra Advanced Modeling" if modeling_mode == "advanced" else "DiGiTerra AutoML")
             )

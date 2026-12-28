@@ -434,8 +434,8 @@ def apply_hyperparameter_search(
 
     if fit_groups is not None:
         # Cross-validation fits a clone of this search on each outer fold, and a clone
-        # has no group labels for the rows of that fold. The outer folds are grouped
-        # there (run_cross_validation), and the search inside each fold uses random folds.
+        # has no group labels for the rows of that fold. cross_validate_groups gives
+        # each clone grouped folds of its own.
         search_model.cv = random_cv
 
     finalizing = "Finalizing best parameters..."
@@ -504,3 +504,70 @@ def fit_with_plan_folds(model, X_train, y_train, seed=None, cv_folds: int = 5):
     if note not in plan.note:
         plan.note += note
     return model
+
+
+def _searches_of(estimator) -> list[tuple[str, int]]:
+    """(name of the cv setting, fold count) of each part of an estimator that chooses settings on folds.
+
+    A part is a hyperparameter search, or a model such as LassoCV that chooses its penalty and
+    has no cv setting from the request. A model inside a search is left out, because the search
+    fits it on rows with other positions.
+    """
+    params = estimator.get_params(deep=True)
+    searches, builtin = [], []
+    for name, value in params.items():
+        if name != "cv" and not name.endswith("__cv"):
+            continue
+        owner = params[name[: -len("__cv")]] if name != "cv" else estimator
+        if hasattr(owner, "refit") and hasattr(owner, "estimator"):
+            searches.append((name, getattr(value, "n_splits", None) or 5))
+        elif value is None:
+            builtin.append((name, 5))
+    inside = tuple(name[: -len("cv")] for name, _ in searches)
+    return searches + [(name, count) for name, count in builtin if not name.startswith(inside or ("\0",))]
+
+
+def with_time_ordered_penalty_search(estimator, smallest_fold: int):
+    """A clone whose built-in penalty search uses time-ordered folds, for rows that are in time order.
+
+    smallest_fold: the row count of the smallest training part. With too few rows for the
+    folds the estimator keeps the folds of scikit-learn, as in fit_with_plan_folds.
+    """
+    from sklearn.base import clone
+    from sklearn.model_selection import TimeSeriesSplit
+
+    out = clone(estimator)
+    params = out.get_params(deep=True)
+    for name, count in _searches_of(out):
+        if params[name] is None and smallest_fold > count:
+            out.set_params(**{name: TimeSeriesSplit(n_splits=count)})
+    return out
+
+
+def chooses_settings_on_folds(estimator) -> bool:
+    """True for an estimator that contains a hyperparameter search or a built-in penalty search."""
+    return bool(_searches_of(estimator))
+
+
+def cross_validate_groups(estimator, X, y, groups, folds, scoring, seed=None, **options) -> dict:
+    """scikit-learn's cross_validate on given folds, with the groups kept whole in the inner search too.
+
+    A search inside a fold has no group labels of its own, so its folds had rows of one group
+    on both sides. Here each outer fold is scored on its own, and the search in it gets folds
+    made from the labels of the training rows of that outer fold.
+    """
+    from sklearn.base import clone
+    from sklearn.model_selection import cross_validate
+
+    labels = np.asarray(groups)
+    parts = []
+    for train, test in folds:
+        fold_estimator = clone(estimator)
+        fold_labels = labels[train]
+        n_groups = len(np.unique(fold_labels))
+        for name, count in _searches_of(fold_estimator) if n_groups >= 2 else []:
+            splitter = GroupKFold(n_splits=min(count, n_groups), shuffle=True, random_state=seed)
+            inner = list(splitter.split(np.zeros(len(train)), groups=fold_labels))
+            fold_estimator.set_params(**{name: inner})
+        parts.append(cross_validate(fold_estimator, X, y, scoring=scoring, cv=[(train, test)], **options))
+    return {key: np.concatenate([part[key] for part in parts]) for key in parts[0]}

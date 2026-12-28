@@ -335,7 +335,7 @@ def run_regression(
 
         # Determine mode label for baseline graphics
         mode_label = (
-            "DiGiTerra Simple Modeling"
+            "DiGiTerra"
             if modeling_mode == "simple"
             else ("DiGiTerra Advanced Modeling" if modeling_mode == "advanced" else "DiGiTerra AutoML")
         )
@@ -807,7 +807,7 @@ def run_regression(
     elif modeling_mode == "advanced":
         mode_label = "DiGiTerra Advanced Modeling"
     else:
-        mode_label = "DiGiTerra Simple Modeling"
+        mode_label = "DiGiTerra"
 
     art = {
         "type": "regression",

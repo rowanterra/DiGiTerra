@@ -7,6 +7,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The title of a graphic from Simple mode ends in "(DiGiTerra)". Before, it ended in "(DiGiTerra Simple Modeling)", which was cut off in lists and small pictures.
 - The Visualization stage of a run shows a percentage for each finished figure, and for each row of the SHAP summary. Before, the stage stayed at 10 percent until every figure was finished.
 - Text in the desktop application can be selected and copied with Ctrl+C or Cmd+C. Code for this run has the button Copy All Code on its title line.
 - Inference shows Open a Shared Model only when no model was trained in the session. The button on the welcome screen opens a model file at any time.
@@ -59,6 +60,7 @@ Tests
 
 ### Fixed
 
+- Cross-validation and the learning curve of a run with a Group Column keep each group on one side of the folds that choose the settings, too. Before, the hyperparameter search inside each cross-validation fold, and the penalty search of Lasso CV, Ridge CV, Elastic Net CV, Lars CV and Lasso Lars CV inside each fold of both, had rows of one group on both sides. In a time-ordered run, the penalty search of these five models inside each cross-validation fold uses time-ordered folds. In such runs, the scores of the cross-validation table can differ from version 0.3.0. The model, its test scores and its predictions are the same.
 - Requests that change the table of one session at the same moment, such as Forecast from past values in two tabs, run one after the other. Before, Remove could leave added columns in the table.
 - The Save dialog of the desktop application saves the file as it was when the dialog opened. Before, a run that finished while the dialog was open replaced the content of the saved file.
 - Two pair plots whose column names differ only in characters that a file name cannot have are two files. Before, the second graphic replaced the first.

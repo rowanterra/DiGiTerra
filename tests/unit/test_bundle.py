@@ -7,6 +7,7 @@ through the Flask test client.
 
 import io
 import json
+import re
 import subprocess
 import sys
 import uuid
@@ -28,6 +29,7 @@ from python_scripts.reporting.bundle import (
     render_model_card,
     sha256_file,
 )
+from tests.traced_memory import traced
 from tests.unit.test_pipelines import BASE
 
 warnings.filterwarnings("ignore")
@@ -306,10 +308,8 @@ def _zip_bomb_bundle(good_bundle: bytes, member: str, inflated_mb: int) -> io.By
     return out
 
 
-def test_compressed_bundle_is_refused_before_the_payload_is_inflated(client, monkeypatch):
+def test_compressed_bundle_is_refused_before_the_payload_is_inflated(client, monkeypatch, tmp_path):
     """The signature can only be checked after model.skops is read, so the zip is bounded first."""
-    import tracemalloc
-
     import python_scripts.reporting.bundle as bundle_mod
 
     sid = uuid.uuid4().hex
@@ -320,11 +320,14 @@ def test_compressed_bundle_is_refused_before_the_payload_is_inflated(client, mon
 
     bomb = _zip_bomb_bundle(good, "model.skops", inflated_mb=64)
     assert len(bomb.getvalue()) < 1 << 20  # a small file that declares 64 MB
-    tracemalloc.start()
-    with pytest.raises(BundleError, match="is 64 MB|inflates|larger than"):
-        load_bundle(bomb, force=True)
-    _, peak = tracemalloc.get_traced_memory()
-    tracemalloc.stop()
+    path = tmp_path / "bomb.zip"
+    path.write_bytes(bomb.getvalue())
+    peak, error = traced(
+        "from python_scripts.reporting.bundle import load_bundle",
+        "load_bundle(open(path, 'rb'), force=True)",
+        path,
+    )
+    assert error.startswith("BundleError") and re.search("is 64 MB|inflates|larger than", error)
     assert peak < 8 << 20, f"peak {peak / 2**20:.1f} MB"
 
     # The same refusal reaches the route, and the manifest read is bounded too.

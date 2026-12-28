@@ -91,8 +91,10 @@ def learning_curve_values(
     training, fold_values}], skipped (sizes at which a fold did not fit) and reason.
     """
     from sklearn.model_selection import learning_curve
+    from sklearn.utils import check_random_state
 
     from python_scripts.helpers import cross_validation_pipeline
+    from python_scripts.preprocessing.hyperparameter_search import chooses_settings_on_folds, cross_validate_groups
 
     scoring, score_label = SCORE[problem_type]
     out = {"score": scoring, "score_label": score_label, "points": [], "folds": 0, "skipped": 0, "reason": None}
@@ -140,6 +142,11 @@ def learning_curve_values(
         y_scaler_type,
         nan_strategy,
     )
+    inner_folds = groups is not None and chooses_settings_on_folds(pipeline)
+    if inner_folds:
+        # The same order of rows as learning_curve draws from the seed.
+        order = check_random_state(seed)
+        outer = [(order.permutation(train), test) for train, test in splitter.split(X_raw, y_values, groups)]
     for step, fraction in enumerate(FRACTIONS):
         if on_step is not None:
             on_step(step, len(FRACTIONS))
@@ -147,19 +154,34 @@ def learning_curve_values(
             warnings.simplefilter("ignore")
             # The same seed at each size gives the same order of rows, so a larger
             # subset contains the smaller one.
-            sizes, train_scores, valid_scores = learning_curve(
-                pipeline,
-                X_raw,
-                y_values,
-                groups=groups,
-                cv=splitter,
-                train_sizes=[fraction],
-                scoring=scoring,
-                shuffle=True,
-                random_state=seed,
-                error_score=np.nan,
-                n_jobs=1,
-            )
+            if inner_folds:
+                size = int(fraction * len(outer[0][0]))
+                scores = cross_validate_groups(
+                    pipeline,
+                    X_raw,
+                    y_values,
+                    groups,
+                    [(train[:size], test) for train, test in outer],
+                    scoring,
+                    seed=seed,
+                    return_train_score=True,
+                    error_score=np.nan,
+                )
+                sizes, train_scores, valid_scores = [size], [scores["train_score"]], [scores["test_score"]]
+            else:
+                sizes, train_scores, valid_scores = learning_curve(
+                    pipeline,
+                    X_raw,
+                    y_values,
+                    groups=groups,
+                    cv=splitter,
+                    train_sizes=[fraction],
+                    scoring=scoring,
+                    shuffle=True,
+                    random_state=seed,
+                    error_score=np.nan,
+                    n_jobs=1,
+                )
         valid = np.asarray(valid_scores[0], dtype=float)
         train = np.asarray(train_scores[0], dtype=float)
         if not np.all(np.isfinite(valid)):

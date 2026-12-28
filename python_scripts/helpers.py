@@ -1066,7 +1066,20 @@ def run_cross_validation(
     # Every target is scored: a multi-target run is averaged over its targets
     # (sklearn's uniform average), not read from the first one alone.
     y_values = y_raw.iloc[:, 0] if isinstance(y_raw, pd.DataFrame) and y_raw.shape[1] == 1 else y_raw
-    results = cross_validate(pipeline, X_raw, y_values, scoring=scoring, cv=cv, groups=groups)
+    from python_scripts.preprocessing.hyperparameter_search import (
+        chooses_settings_on_folds,
+        cross_validate_groups,
+        with_time_ordered_penalty_search,
+    )
+
+    if plan_column and getattr(split_plan, "method", "") == "time":
+        smallest = min(len(train) for train, _ in cv.split(X_raw))
+        pipeline = with_time_ordered_penalty_search(pipeline, smallest)
+    if groups is not None and chooses_settings_on_folds(pipeline):
+        outer_folds = list(cv.split(X_raw, y_values, groups))
+        results = cross_validate_groups(pipeline, X_raw, y_values, groups, outer_folds, scoring, seed=seed)
+    else:
+        results = cross_validate(pipeline, X_raw, y_values, scoring=scoring, cv=cv, groups=groups)
     summary_df, fold_df = _build_cv_summary(results, scoring)
     file_path = write_cross_validation_results(summary_df, fold_df, cv_type, folds)
     # Return both file path and summary data for frontend display

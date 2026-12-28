@@ -413,7 +413,7 @@ def run_classification(
     elif modeling_mode == "advanced":
         mode_label = "DiGiTerra Advanced Modeling"
     else:
-        mode_label = "DiGiTerra Simple Modeling"
+        mode_label = "DiGiTerra"
 
     art = {
         "type": "classification",

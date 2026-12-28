@@ -150,4 +150,5 @@ def test_every_graphic_of_the_results_is_in_the_graphics_pdf(csv_name, features,
     pdf = client.get("/download/visualizations.pdf")
     assert pdf.status_code == 200
     pages = len(re.findall(rb"/Type /Page\b", pdf.data))
-    assert pages == pictures
+    # The first page names the data file and the target.
+    assert pages == pictures + 1

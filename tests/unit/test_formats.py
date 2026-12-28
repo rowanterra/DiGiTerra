@@ -13,8 +13,11 @@ import pandas as pd
 import pytest
 
 from python_scripts import config
+from tests.traced_memory import traced
 
 warnings.filterwarnings("ignore")
+
+READER = "from core.helpers import read_table_bounded"
 
 
 @pytest.fixture
@@ -89,23 +92,15 @@ def test_bounded_reader_rejects_an_unsupported_extension(tmp_path):
 
 def test_bounded_parquet_reader_stops_at_the_budget(tmp_path):
     """A Parquet file over the budget is refused from the schema, not after a full read."""
-    import tracemalloc
-
-    from core.helpers import FrameTooLarge, read_table_bounded
+    from core.helpers import read_table_bounded
 
     path = tmp_path / "wide.parquet"
     _frame(60_000, 10).to_parquet(path, index=False, engine="pyarrow", row_group_size=5_000)
 
-    tracemalloc.start()
-    with pytest.raises(FrameTooLarge, match="more than"):
-        read_table_bounded(str(path), max_cells=10_000)
-    bounded_peak = tracemalloc.get_traced_memory()[1]
-    tracemalloc.stop()
-
-    tracemalloc.start()
-    pd.read_parquet(path, engine="pyarrow")
-    full_peak = tracemalloc.get_traced_memory()[1]
-    tracemalloc.stop()
+    bounded_peak, error = traced(READER, "read_table_bounded(path, max_cells=10_000)", path)
+    assert error.startswith("FrameTooLarge") and "more than" in error
+    full_peak, error = traced("import pandas as pd", "pd.read_parquet(path, engine='pyarrow')", path)
+    assert not error
 
     assert bounded_peak < full_peak / 4
     assert read_table_bounded(str(path), max_cells=10_000_000).shape == (60_000, 10)
@@ -122,23 +117,15 @@ def test_bounded_parquet_reader_rejects_too_many_columns(tmp_path):
 
 def test_bounded_excel_reader_stops_at_the_budget(tmp_path):
     """pandas passes nrows to openpyxl as file_rows_needed and the row iterator stops there."""
-    import tracemalloc
-
-    from core.helpers import FrameTooLarge, read_table_bounded
+    from core.helpers import read_table_bounded
 
     path = tmp_path / "wide.xlsx"
     _frame(20_000, 10).to_excel(path, index=False, engine="openpyxl")
 
-    tracemalloc.start()
-    with pytest.raises(FrameTooLarge, match="more than"):
-        read_table_bounded(str(path), max_cells=1_000)
-    bounded_peak = tracemalloc.get_traced_memory()[1]
-    tracemalloc.stop()
-
-    tracemalloc.start()
-    pd.read_excel(path, engine="openpyxl")
-    full_peak = tracemalloc.get_traced_memory()[1]
-    tracemalloc.stop()
+    bounded_peak, error = traced(READER, "read_table_bounded(path, max_cells=1_000)", path)
+    assert error.startswith("FrameTooLarge") and "more than" in error
+    full_peak, error = traced("import pandas as pd", "pd.read_excel(path, engine='openpyxl')", path)
+    assert not error
 
     assert bounded_peak < full_peak / 2
     assert read_table_bounded(str(path), max_cells=10_000_000).shape == (20_000, 10)
@@ -199,39 +186,28 @@ def _zip_bomb_xlsx(tmp_path, inflated_mb: int):
 
 
 def test_workbook_that_inflates_past_the_budget_is_refused_before_opening(tmp_path):
-    import tracemalloc
-
-    from core.helpers import FrameTooLarge, read_table_bounded
 
     path = _zip_bomb_xlsx(tmp_path, inflated_mb=40)
     assert path.stat().st_size < 1 << 20  # under a megabyte on disk
-    tracemalloc.start()
-    with pytest.raises(FrameTooLarge, match="inflates|inflated"):
-        read_table_bounded(path, max_cells=1_000_000, max_frame_mb=1)
-    _, peak = tracemalloc.get_traced_memory()
-    tracemalloc.stop()
+    peak, error = traced(READER, "read_table_bounded(path, max_cells=1_000_000, max_frame_mb=1)", path)
+    assert error.startswith("ZipTooLarge") and "inflate" in error
     # The 40 MB comment was never inflated.
     assert peak < 8 << 20, f"peak {peak / 2**20:.1f} MB"
 
 
 def test_parquet_over_the_decoded_budget_is_refused_from_the_footer(tmp_path):
-    import tracemalloc
-
     import numpy as np
 
-    from core.helpers import FrameTooLarge, estimate_decoded_bytes, read_table_bounded
+    from core.helpers import estimate_decoded_bytes, read_table_bounded
 
     rows = 600_000
     df = pd.DataFrame({"a": np.arange(rows, dtype="int64"), "b": np.arange(rows, dtype="float64")})
     path = tmp_path / "wide.parquet"
     df.to_parquet(path, index=False, engine="pyarrow")
     assert estimate_decoded_bytes(path) > 9 << 20
-    tracemalloc.start()
-    with pytest.raises(FrameTooLarge, match="decodes to"):
-        # 1 MB frame budget times the factor of 8 is below the 9.6 MB the file decodes to.
-        read_table_bounded(path, max_cells=0, max_frame_mb=1)
-    _, peak = tracemalloc.get_traced_memory()
-    tracemalloc.stop()
+    # 1 MB frame budget times the factor of 8 is below the 9.6 MB the file decodes to.
+    peak, error = traced(READER, "read_table_bounded(path, max_cells=0, max_frame_mb=1)", path)
+    assert error.startswith("FrameTooLarge") and "decodes to" in error
     assert peak < 2 << 20, f"peak {peak / 2**20:.1f} MB"
     # Within budget the same file reads in batches.
     assert len(read_table_bounded(path, max_cells=0, max_frame_mb=64)) == rows
