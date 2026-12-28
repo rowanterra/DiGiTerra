@@ -539,7 +539,7 @@
       Object.keys(res.model_params).forEach((k) => out.push('<tr><th scope="row">' + esc(k) + '</th><td>' + esc(res.model_params[k] === null ? 'None' : res.model_params[k]) + '</td></tr>'));
       out.push('</tbody></table></details>');
     }
-    out.push('<p><a href="' + API + '/export-bundle' + runQuery() + '">Download the run record and model (bundle)</a>' + (res.model_card_url ? ' &middot; <a href="' + API + esc(res.model_card_url) + runQuery() + '">Model card</a>' : '') + '</p>');
+    out.push('<p><a href="' + API + '/export-bundle' + runQuery() + '">Download the run record and model (bundle)</a>' + (res.model_card_url ? ' &middot; <a href="' + API + esc(res.model_card_url) + runQuery() + '" target="_blank" rel="noopener">Model card</a>' : '') + '</p>');
     $('result').innerHTML = out.join('');
     $('result').querySelectorAll('th[data-metric]').forEach((th) => attachHelp(th, METRIC_HELP[th.dataset.metric], th.textContent.trim()));
     $('resultRaw').textContent = JSON.stringify(res, null, 1);

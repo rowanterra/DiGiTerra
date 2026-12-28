@@ -65,3 +65,56 @@ def test_the_message_about_a_stopped_run_goes_when_that_run_has_ended(server, pa
     finally:
         jobs.release("another", "stopped-run")
         session.close()
+
+
+CARD_LINK = "a[href*='model_card.html']"
+IN_DIALOG = "() => document.querySelector('#modelCardDialog iframe').contentDocument?.querySelector('h1')?.textContent"
+
+
+def _card_in_the_window(page, link):  # noqa: F811
+    """Open the model card as the desktop window does, save it, and close it. No other page opens."""
+    pages = len(page.context.pages)
+    address = page.url
+    page.evaluate(BRIDGE)
+    page.click(link)
+    page.wait_for_function(IN_DIALOG)
+    assert page.evaluate(IN_DIALOG)
+    page.click("#modelCardDialog button:text('Save')")
+    page.wait_for_function("() => window.saved.length === 1")
+    assert page.evaluate("() => window.saved[0]") == ["model_card.html", "model_card.html"]
+    assert page.text_content("#modelCardDialog [role=status]") == "Saved /x"
+    page.click("#modelCardDialog button:text('Close')")
+    assert not page.evaluate("() => document.getElementById('modelCardDialog').open")
+    assert len(page.context.pages) == pages and page.url == address
+
+
+def test_the_model_card_opens_inside_the_desktop_window(server, page):  # noqa: F811
+    """A link to a new tab went to the default browser, which answered 404 without the session."""
+    page.goto(server + "/guided")
+    upload_iris(page)
+    page.click("nav.steps button[data-step='3']")
+    page.click("#runBtn")
+    page.wait_for_selector("#result " + CARD_LINK, timeout=180000)
+    # In a browser the card has a tab of its own, so the results stay on the page.
+    with page.context.expect_page() as opened:
+        page.click("#result " + CARD_LINK)
+    opened.value.wait_for_selector("h1")
+    opened.value.close()
+    _card_in_the_window(page, "#result " + CARD_LINK)
+
+
+def test_the_model_card_of_the_main_page_opens_inside_the_desktop_window(server, page):  # noqa: F811
+    session = Session(page.context.browser, server, intercept=False)
+    page = session.page  # noqa: F811
+    session.upload_and_preprocess("diabetes.csv", "Numeric", "A-J", "K")
+    _mode(page, "simple")
+    page.select_option("#simpleNModels", "Ridge")
+    page.click("#processButton", force=True)
+    page.wait_for_selector(CARD_LINK, state="attached", timeout=180000)
+    _card_in_the_window(page, CARD_LINK)
+    # The card of a model that is gone: the sentence of the server is in the dialog.
+    page.evaluate(
+        "(s) => { document.querySelector(s).href = '/user-visualizations/model_card.html?run=1'; }", CARD_LINK
+    )
+    page.click(CARD_LINK)
+    page.wait_for_function("() => document.querySelector('#modelCardDialog [role=status]').textContent.length > 20")

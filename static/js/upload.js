@@ -319,8 +319,8 @@ corrForm.addEventListener('submit', async(e) => {
         // show div to tell user they can download resutls
         let dataExploration = document.getElementById('dataExploration')
         const timestamp = formatDateTimeForFilename()
-        const pdfDownloadName = `dataexploration_exploration_graphics_${timestamp}.pdf`
-        const xlsxDownloadName = `dataexploration_exploration_stats_${timestamp}.xlsx`
+        const pdfDownloadName = `dataexploration_graphics_${timestamp}.pdf`
+        const xlsxDownloadName = `dataexploration_stats_${timestamp}.xlsx`
         const pdfHref = `${withApiRoot('/download/correlation_matrices.pdf')}?download_name=${encodeURIComponent(pdfDownloadName)}${fileQuery('correlation_matrices.pdf')}`
         const xlsxHref = `${withApiRoot('/download/correlation_matrices.xlsx')}?download_name=${encodeURIComponent(xlsxDownloadName)}${fileQuery('correlation_matrices.xlsx')}`
         dataExploration.innerHTML = `

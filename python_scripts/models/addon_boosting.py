@@ -25,7 +25,6 @@ import importlib.util
 import json
 import logging
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -37,6 +36,8 @@ from types import SimpleNamespace
 import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 from sklearn.utils.validation import check_array, check_is_fitted
+
+from python_scripts.models.addon_fit_worker import OWNER_FILE, remove_fit_folder
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +92,20 @@ def set_stop_check(check) -> None:
     _STOP_CHECK.set(check)
 
 
+def _worker_python() -> tuple[str, dict | None]:
+    """The Python program of the worker, and its environment variables or None for those of this process.
+
+    In a virtual environment on Windows, sys.executable is a launcher that starts the real
+    Python as a second process. Ending the launcher left the second process at work, with a
+    file of the job folder open. The real Python is started here, with the variable that
+    names the virtual environment, as the multiprocessing module does.
+    """
+    real = getattr(sys, "_base_executable", None)
+    if os.name != "nt" or not real or os.path.normcase(real) == os.path.normcase(sys.executable):
+        return sys.executable, None
+    return real, dict(os.environ, __PYVENV_LAUNCHER__=sys.executable)
+
+
 def _start_worker(folder: str):
     """Run the fit worker on a job folder and return its exit code and error text.
 
@@ -100,9 +115,11 @@ def _start_worker(folder: str):
     """
     stopped = _STOP_CHECK.get()
     log_path = os.path.join(folder, "stderr.txt")
+    python, environment = _worker_python()
     with open(log_path, "w", encoding="utf-8") as log:
         process = subprocess.Popen(  # noqa: S603 - the command is this Python and a file of this package
-            [sys.executable, _WORKER, folder, "--parent", str(os.getpid())],
+            [python, _WORKER, folder, "--parent", str(os.getpid())],
+            env=environment,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=log,
@@ -135,7 +152,6 @@ def _start_worker(folder: str):
 
 
 FIT_FOLDER_PREFIX = "digiterra_addon_fit_"
-_OWNER_FILE = "owner.txt"
 # A folder with no readable owner is removed by its age.
 _ABANDONED_FIT_SECONDS = 7 * 24 * 3600
 
@@ -154,13 +170,12 @@ def remove_abandoned_fit_folders(temporary: str | None = None, now: float | None
             if folder.is_symlink() or not folder.is_dir():
                 continue
             try:
-                abandoned = not _process_is_running(int((folder / _OWNER_FILE).read_text(encoding="utf-8")))
+                abandoned = not _process_is_running(int((folder / OWNER_FILE).read_text(encoding="utf-8")))
             except (OSError, ValueError, OverflowError):
                 age = (time.time() if now is None else now) - folder.stat().st_mtime
                 abandoned = age > _ABANDONED_FIT_SECONDS
             if abandoned:
-                shutil.rmtree(folder, ignore_errors=True)
-                removed += not folder.exists()
+                removed += remove_fit_folder(str(folder), seconds=0)
         except OSError:
             continue
     return removed
@@ -177,8 +192,9 @@ def _fit_in_worker(kind: str, label: str, job: dict, X, y, sample_weight=None, c
         raise AddonNotInstalled(
             f"{label} is not installed. Install the boosting add-on from the project folder: {INSTALL_COMMAND}"
         )
-    with tempfile.TemporaryDirectory(prefix=FIT_FOLDER_PREFIX) as folder:
-        with open(os.path.join(folder, _OWNER_FILE), "w", encoding="utf-8") as f:
+    folder = tempfile.mkdtemp(prefix=FIT_FOLDER_PREFIX)
+    try:
+        with open(os.path.join(folder, OWNER_FILE), "w", encoding="utf-8") as f:
             f.write(str(os.getpid()))
         arrays = {"X": np.asarray(X, dtype=np.float64), "y": np.asarray(y)}
         if sample_weight is not None:
@@ -218,6 +234,9 @@ def _fit_in_worker(kind: str, label: str, job: dict, X, y, sample_weight=None, c
             raise ValueError(out["error"])
         with np.load(os.path.join(folder, "out.npz"), allow_pickle=False) as data:
             returned = {name: data[name] for name in data.files}
+    finally:
+        if not remove_fit_folder(folder):
+            logger.info("The folder of a fit is still in use. The next start of DiGiTerra removes it: %s", folder)
     return out, returned
 
 

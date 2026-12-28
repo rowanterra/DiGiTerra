@@ -108,6 +108,47 @@ def main(folder: str) -> int:
     return 0
 
 
+OWNER_FILE = "owner.txt"
+
+
+def remove_fit_folder(folder: str, seconds: float = 2.0) -> bool:
+    """Remove a job folder. Return False when a file in it is still open after this many seconds.
+
+    Windows does not delete an open file, and a process that was ended closes its files a
+    moment later. The file with the id of the owner goes last, so a folder that stays is
+    known by its owner and the next start of DiGiTerra removes it.
+    """
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            names = os.listdir(folder)
+        except FileNotFoundError:
+            return True
+        except OSError:
+            names = None
+        gone = names is not None
+        for name in sorted(names or [], key=lambda n: n == OWNER_FILE):
+            path = os.path.join(folder, name)
+            if name == OWNER_FILE and not gone:
+                break
+            try:
+                if os.path.isdir(path) and not os.path.islink(path):
+                    shutil.rmtree(path)
+                else:
+                    os.remove(path)
+            except OSError:
+                gone = False
+        if gone:
+            try:
+                os.rmdir(folder)
+                return True
+            except OSError:
+                pass
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.1)
+
+
 def _wait_for_the_end_of(parent: int) -> bool:
     """Return True when the process with this id has ended, False when it cannot be watched."""
     if os.name == "nt":
@@ -146,7 +187,13 @@ def _end_with_the_parent(folder: str, parent: int) -> None:
         except Exception:
             ended = False
         if ended:
-            shutil.rmtree(folder, ignore_errors=True)
+            if os.name == "nt":
+                # The error text of this process goes to a file in the folder.
+                try:
+                    os.close(2)
+                except OSError:
+                    pass
+            remove_fit_folder(folder)
             os._exit(3)
 
     threading.Thread(target=watch, daemon=True).start()

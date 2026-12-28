@@ -18,6 +18,7 @@ const FILES = [
   'join.js',
   'preprocess.js',
   'modeling.js',
+  'model_card.js',
   'narrative.js',
   'inference.js',
   'run_code.js',

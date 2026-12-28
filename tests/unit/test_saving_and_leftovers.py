@@ -1,16 +1,18 @@
 """The Save dialog of the desktop app, and the files an ended copy of the application leaves."""
 
+import ntpath
 import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from core import files, jobs
 from core.files import copy_beside_then_replace, remove_unfinished_saves
 from python_scripts import config
-from python_scripts.models import addon_boosting
+from python_scripts.models import addon_boosting, addon_fit_worker
 
 
 @pytest.fixture
@@ -250,3 +252,57 @@ def test_the_launcher_works_outside_the_folder_of_the_program(tmp_path, monkeypa
         assert Path.cwd() == tmp_path.resolve()
     finally:
         os.chdir(before)
+
+
+# --- a file that is still open in the folder of an add-on fit ---------------------------
+
+
+def _busy(monkeypatch, name, times):
+    """Refuse to remove the file `name` this many times, as Windows does for an open file."""
+    left = {"n": times}
+    remove = os.remove
+
+    def refuse(path, *args, **kwargs):
+        if os.path.basename(path) == name and left["n"]:
+            left["n"] -= 1
+            raise PermissionError(32, "The process cannot access the file")
+        return remove(path, *args, **kwargs)
+
+    monkeypatch.setattr(addon_fit_worker.os, "remove", refuse)
+
+
+def _fit_folder(tmp_path, owner):
+    folder = tmp_path / "digiterra_addon_fit_a"
+    folder.mkdir()
+    (folder / "owner.txt").write_text(str(owner))
+    (folder / "stderr.txt").write_text("")
+    (folder / "data.npz").write_text("x")
+    return folder
+
+
+def test_a_fit_folder_goes_as_soon_as_its_file_is_closed(tmp_path, monkeypatch):
+    folder = _fit_folder(tmp_path, os.getpid())
+    _busy(monkeypatch, "stderr.txt", 3)
+    assert addon_fit_worker.remove_fit_folder(str(folder)) is True
+    assert not folder.exists()
+
+
+def test_a_fit_folder_that_stays_keeps_its_owner_for_the_next_start(tmp_path, monkeypatch):
+    """The file with the owner went first, so the folder stayed for seven days."""
+    folder = _fit_folder(tmp_path, _ended_process_id())
+    with monkeypatch.context() as patch:
+        _busy(patch, "stderr.txt", 1000)
+        assert addon_fit_worker.remove_fit_folder(str(folder), seconds=0.3) is False
+    assert sorted(p.name for p in folder.iterdir()) == ["owner.txt", "stderr.txt"]
+    assert addon_boosting.remove_abandoned_fit_folders(str(tmp_path)) == 1
+    assert not folder.exists()
+
+
+def test_the_fit_worker_of_a_virtual_environment_on_windows_is_the_real_python(monkeypatch):
+    """The launcher of the environment starts a second process, which outlived the launcher."""
+    launcher, real = r"C:\app\.venv\Scripts\python.exe", r"C:\Python312\python.exe"
+    monkeypatch.setattr(addon_boosting, "os", SimpleNamespace(name="nt", path=ntpath, environ={"A": "1"}))
+    monkeypatch.setattr(addon_boosting, "sys", SimpleNamespace(executable=launcher, _base_executable=real))
+    assert addon_boosting._worker_python() == (real, {"A": "1", "__PYVENV_LAUNCHER__": launcher})
+    monkeypatch.setattr(addon_boosting, "sys", SimpleNamespace(executable=real, _base_executable=real))
+    assert addon_boosting._worker_python() == (real, None)
