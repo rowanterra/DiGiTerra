@@ -310,7 +310,7 @@ def _run_predict(
             )
         if fallback_count(store.get("model")):
             prediction_notes.append(
-                f"{fallback_count(store.get('model'))} rows had no training row inside the radius. The prediction "
+                f"{fallback_count(store.get('model'))} rows had no training row inside the radius, so the prediction "
                 "for such a row is the value of the nearest training row."
             )
 

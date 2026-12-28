@@ -188,7 +188,7 @@ def history_frame(history) -> pd.DataFrame:
                 "Outlier handling": entry.get("outliers"),
                 "Hyperparameter search": entry.get("hyperparameter_search"),
                 "Cross-validation": entry.get("cross_validation"),
-                "Data check warnings": entry.get("warnings"),
+                "Data warnings": entry.get("warnings"),
                 "Trained past a blocking data check": "yes" if entry.get("trained_past_blocking_check") else "no",
             }
         )
@@ -210,7 +210,7 @@ def history_frame(history) -> pd.DataFrame:
         "Outlier handling",
         "Hyperparameter search",
         "Cross-validation",
-        "Data check warnings",
+        "Data warnings",
         "Trained past a blocking data check",
     ]
     start = [c for c in frame.columns if c not in fixed_end]

@@ -126,7 +126,7 @@ _NN_PARAM_HELP = {
     "max_epochs": "Largest number of passes over the fitting rows.",
     "patience": "The fit stops when the validation loss has not improved for this number of passes, "
     "and keeps the weights of the best pass.",
-    "validation_fraction": "Share of the training rows kept out of the fit and used to choose the stopping pass. "
+    "validation_fraction": "Share of the training rows set aside and used to choose the stopping pass. "
     "The test rows are not used for this.",
     "n_estimators": "Number of passes over the table, each with another order of the columns and another "
     "scaling. The prediction is the mean of the passes. A larger number takes more time. From 1 to 32. "

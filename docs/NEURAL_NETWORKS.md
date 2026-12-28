@@ -50,7 +50,7 @@ Advanced mode shows the settings of the selected network. A blank field keeps th
 | `batch_size` | auto | Rows in one training step. With auto, one tenth of the fitting rows, at least 16 and at most 256 |
 | `max_epochs` | 300 | Largest number of passes over the fitting rows |
 | `patience` | 30 | The fit stops after this number of passes without a lower validation loss |
-| `validation_fraction` | 0.15 | Share of the training rows kept out of the fit and used to choose the stopping pass |
+| `validation_fraction` | 0.15 | Share of the training rows set aside and used to choose the stopping pass |
 
 The validation rows come from the training rows. The test rows of the run are not used during the fit. The fit keeps the weights of the pass with the lowest validation loss. A table with fewer than 20 training rows has no validation rows, and the fit runs for `max_epochs` passes.
 
@@ -62,7 +62,7 @@ The seed of the run sets the starting weights, the order of the rows in each pas
 
 ## Small tables
 
-A run of a network with fewer than 1,000 training rows shows a warning in the data checks. At that size, tree models usually score as well or better. The run finishes.
+A run of a network with fewer than 1,000 training rows shows a data warning. At that size, tree models usually score as well or better. The run finishes.
 
 On a small table the result of a network also depends more on the seed, because the validation set for the stopping pass has few rows. On a table of 240 rows (`scripts/oat/oat_e10_network_models.py`), the test R² of the dense network was between 0.85 and 0.96 across cases that each changed one setting by 10%.
 

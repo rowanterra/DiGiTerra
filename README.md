@@ -7,7 +7,7 @@
 
 DiGiTerra is a graphical interface for data exploration and machine learning on tabular data (CSV, delimited text, Excel, and Parquet files). It runs in a browser or as a desktop application on macOS, Windows, and Linux.
 
-DiGiTerra is written for researchers who would like to produce predictive models but do not have coding experience. It was originally written for biogeochemical researchers at the U.S. Department of Energy National Energy Technology Laboratory. A run is saved with a record of the input file, settings, data checks, and package versions, so that the run can be repeated. `paper/paper.md` compares DiGiTerra with other interfaces.
+DiGiTerra is written for researchers who would like to produce predictive models but do not have coding experience. It was originally written for biogeochemical researchers at the U.S. Department of Energy National Energy Technology Laboratory. A run is saved with a record of the input file, settings, data warnings, and package versions, so that the run can be repeated. `paper/paper.md` compares DiGiTerra with other interfaces.
 
 ## Install and run
 

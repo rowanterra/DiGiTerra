@@ -2736,6 +2736,7 @@ async function sendPastValues(body) {
         return;
     }
     window.pastValuesTimeColumn = body.timeColumn;
+    document.getElementById('advancedToolsDetails').open = true;
     remove.classList.remove('hidden');
     const added = data.past_values.new_columns || [];
     const first = data.numcols - added.length;
@@ -3123,10 +3124,10 @@ function formatStatCell(key, value) {
 // server computes the map, draws the figure, and writes the sentences under it.
 
 const SAMPLE_MAP_HELP = {
-    sampleMapType: 'PCA draws the two directions with the largest variance. t-SNE draws similar samples close together, and the distance between two groups has no meaning.',
-    sampleMapColor: 'Colors the points by the values of one column. The color does not move a point. Columns to explore sets the columns of the map.',
+    sampleMapType: 'PCA plots the two directions with the largest variance. t-SNE plots similar samples close together, and the distance between two groups has no meaning.',
+    sampleMapColor: 'Colors the points by the values of one column, and the color does not move a point. Columns to explore sets the columns of the map.',
     sampleMapPerplexity: 'About how many neighbors t-SNE uses for each sample, usually 5 to 50. The value must be less than the number of samples. Empty uses 30, or less for a small table.',
-    sampleMapSeed: 'Empty starts t-SNE from the PCA map, so the same data draws the same map. A whole number starts t-SNE from random positions.',
+    sampleMapSeed: 'Empty starts t-SNE from the PCA map, so the same data gives the same map. A whole number starts t-SNE from random positions.',
 };
 
 /* eslint-disable-next-line no-unused-vars */
@@ -3256,7 +3257,7 @@ function initSampleMap(baseRequest) {
         document.getElementById('sampleMapSeedControl').classList.toggle('hidden', !tsne);
         errorBox.innerHTML = '';
         hideElement(errorBox);
-        status.textContent = tsne ? 'Computing the t-SNE map. A large table takes up to a few minutes.' : 'Computing the PCA map.';
+        status.textContent = tsne ? 'Computing the t-SNE map, and a large table takes up to a few minutes.' : 'Computing the PCA map.';
         image.style.opacity = '0.6';
         try {
             const response = await fetch('/sample-map', {
@@ -3569,6 +3570,7 @@ async function joinApply() {
         // The notes on the cells of the second file follow the sentence of the join.
         done.textContent = [data.join_note || 'The files are joined.', ...(data.warnings || [])].join(' ');
         done.classList.remove('hidden');
+        joinEl('advancedToolsDetails').open = true;
         keepFileMarks(data);
         joinShowDownload(data.table_file);
     } catch (error) {
@@ -3631,6 +3633,7 @@ function joinWire() {
         joinShowDownload(null);
         const details = joinEl('joinDetails');
         if (details) details.open = false;
+        joinEl('advancedToolsDetails').open = false;
     });
 }
 
@@ -4895,7 +4898,7 @@ const SETTING_GROUPS = [
         if (!yn) return '';
         if (yn.value !== 'Yes' && yn.value !== 'yes') return 'The split is not stratified.';
         const name = col && col.value ? (col.options && col.options[col.selectedIndex] ? col.options[col.selectedIndex].text : col.value) : '';
-        return name ? `The split keeps the mix of column ${name} the same in both halves.` : 'The split is stratified. Choose the column.';
+        return name ? `The split keeps the mix of column ${name} the same in both halves.` : 'The split is stratified, so choose the column.';
     } },
     { key: 'scaler', ids: ['preprocessScaler'], text: () => {
         const e = document.getElementById('scaler');
@@ -4910,12 +4913,12 @@ const SETTING_GROUPS = [
         const t = document.getElementById('trainSize');
         const seed = document.getElementById('seedValue');
         const train = t && t.value ? Math.round(Number(t.value) * 100) : 80;
-        const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'No seed is set. One is drawn for the run.';
+        const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'No seed is set, so the run takes a random one.';
         const group = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
         const groupText = group ? ` All rows of one group in column ${group} stay on one side.` : '';
         const by = ((document.getElementById('scoreByColumn') || {}).value || '').trim().toUpperCase();
         const byText = by ? ` The results state the test scores of each value of column ${by}.` : '';
-        const curveText = (document.getElementById('learningCurve') || {}).checked ? ' The run draws a learning curve.' : '';
+        const curveText = (document.getElementById('learningCurve') || {}).checked ? ' The run plots a learning curve.' : '';
         return `${train} percent of the rows train the model and ${100 - train} percent form the test set.${groupText}${byText}${curveText} ${seedText}`;
     } },
 ];
@@ -5257,12 +5260,12 @@ async function runPreprocessDetection() {
         if (inText.length) {
             const { subject, one } = columnsAre(inText);
             host.appendChild(preprocessSentence(
-                `${subject} ${one ? 'is' : 'are'} in text format. DiGiTerra will one-hot encode the ${one ? 'column' : 'columns'}.`, 'text'));
+                `${subject} ${one ? 'is' : 'are'} in text format, and DiGiTerra will one-hot encode the ${one ? 'column' : 'columns'}.`, 'text'));
         }
         if (codes.length) {
             const { subject, one } = columnsAre(codes);
             host.appendChild(preprocessSentence(
-                `${subject} ${one ? 'has' : 'have'} few different whole numbers. DiGiTerra will read the numbers as categories.`, 'text'));
+                `${subject} ${one ? 'has' : 'have'} few different whole numbers, and DiGiTerra will read the numbers as categories.`, 'text'));
         }
         if (setDefaults) {
             setPreprocessDefault('useTransformer', 'Yes');
@@ -7788,7 +7791,7 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
             setTimeout(ask, SLOT_ASK_MS);
             return;
         }
-        errorDiv.innerHTML = '<p class="slot-free">The stopped run has ended. A new run can start now.</p>';
+        errorDiv.innerHTML = '<p class="slot-free">The stopped run has ended, and a new run can start now.</p>';
     };
     setTimeout(ask, SLOT_ASK_MS);
 }
@@ -7994,7 +7997,7 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
             if (currentLoadingDiv) {
                 currentLoadingDiv.innerHTML = `
                     <p style="color: #d32f2f; font-weight: 600;">Connection Error</p>
-                    <p style="color: #666;">The page lost the connection to the server. The run may still be going on.</p>
+                    <p style="color: #666;">The page lost the connection to the server, but the run may still be going on.</p>
                 `;
             }
             
@@ -8031,7 +8034,7 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
         const stepTimeNote = (stageName, stage) => {
             if (stage.status !== 'running' || stageName !== progress.current_stage) return '';
             if (secondsInStep < STEP_TIME_NOTE_SECONDS || overallProgress >= 100) return '';
-            return `<div class="progress-stage-message progress-stage-time">This step has run for ${formatTime(secondsInStep)}. The percentage changes when the step ends.</div>`;
+            return `<div class="progress-stage-message progress-stage-time">This step has run for ${formatTime(secondsInStep)}, and the percentage changes when the step ends.</div>`;
         };
 
         // Generate HTML for stages
@@ -8296,9 +8299,9 @@ function readColumnLetter(id) {
     return /^[A-Z]{1,3}$/.test(letter) ? columnToIndex(letter) : '';
 }
 
-// Run notes shown above every result. Problems (blocked or warned data checks, a
+// Run notes shown above every result. Problems (blocked runs or data warnings, a
 // model not kept, a model no better than the baseline) keep their shaded boxes.
-// Everything else is one short line per item in a two-column list: data checks,
+// Everything else is one short line per item in a two-column list: no data warnings,
 // the model AutoML chose, the split, the baseline, and the files for this run.
 function renderRunNotes(data) {
     const boxes = [];
@@ -8311,17 +8314,17 @@ function renderRunNotes(data) {
         const warnings = Array.isArray(checks.warnings) ? checks.warnings : [];
         if (blocking.length > 0) {
             const reason = checks.override_reason ? ` Reason given: ${escapeHtml(checks.override_reason)}` : '';
-            boxes.push(`<p class="run-note run-note-block"><strong>Less valid for conclusion making. Data checks blocked this run and the override trained it anyway.</strong> ${columnNamesHtml(blocking.map(f => f.message).join(' '))}${reason}</p>`);
+            boxes.push(`<p class="run-note run-note-block"><strong>Less valid for conclusion making. A problem in the data blocked this run and the override trained it anyway.</strong> ${columnNamesHtml(blocking.map(f => f.message).join(' '))}${reason}</p>`);
         }
         if (warnings.length > 0) {
-            boxes.push(`<p class="run-note run-note-warn"><strong>Data checks.</strong> ${columnNamesHtml(warnings.map(f => f.message).join(' '))}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Data warning${warnings.length > 1 ? 's' : ''}.</strong> ${columnNamesHtml(warnings.map(f => f.message).join(' '))}</p>`);
         }
         const repairs = Array.isArray(checks.repairs) ? checks.repairs : [];
         if (repairs.length > 0) {
             boxes.push(`<p class="run-note run-note-warn"><strong>Values changed by DiGiTerra.</strong> ${columnNamesHtml(repairs.join(' '))}</p>`);
         }
         if (blocking.length === 0 && warnings.length === 0) {
-            row('Data checks', `Passed: ${escapeHtml(String(checks.n_rows))} rows, ${escapeHtml(String(checks.n_features))} feature columns`);
+            row('Data warnings', `None for ${escapeHtml(String(checks.n_rows))} rows and ${escapeHtml(String(checks.n_features))} feature columns`);
         }
     }
     const base = data && data.baseline;
@@ -8352,7 +8355,7 @@ function renderRunNotes(data) {
         boxes.push(`<p class="run-note run-note-warn"><strong>Model not kept.</strong> ${escapeHtml(String(data.capacity_note))}</p>`);
     }
     if (data && data.target_transform === 'log10') {
-        row('Target', 'Fitted on the base 10 logarithm. Metrics, figures and predictions are in data units.');
+        row('Target', 'Fitted on the base 10 logarithm, with metrics, figures and predictions in data units.');
     }
     if (data && data.detection_limits_note) {
         row('Detection limits', columnNamesHtml(data.detection_limits_note));
@@ -8382,7 +8385,7 @@ function renderRunNotes(data) {
             const what = base.kind === 'classification' && base.majority_class !== undefined
                 ? `most common class (${escapeHtml(String(base.majority_class))})`
                 : 'training mean';
-            row('Baseline', `Predicting the ${what} scores ${escapeHtml(metric)} ${escapeHtml(fmt3(baseScore))} on the test set. The model scores ${escapeHtml(fmt3(modelScore))}.`);
+            row('Baseline', `Predicting the ${what} scores ${escapeHtml(metric)} ${escapeHtml(fmt3(baseScore))} on the test set, and the model scores ${escapeHtml(fmt3(modelScore))}.`);
         }
     }
     const ranges = data && data.score_ranges;
@@ -8480,7 +8483,7 @@ function runHistoryHtml(runs, file) {
         .map(h => `<th scope="col">${h}</th>`).join('');
     const link = file ? sessionFileLink(file, 'Download the list with all settings (CSV)') : '';
     return `<div class="run-rows run-history"><details class="app-details"><summary>Runs of this session (${runs.length})</summary>`
-        + '<p class="run-rows__note">Newest first. Scores are comparable between runs with the same file, targets, seed, and test size.</p>'
+        + '<p class="run-rows__note">Newest first, and scores are comparable between runs with the same file, targets, seed, and test size.</p>'
         + `<div class="run-rows__scroll"><table class="run-rows__table run-rows__table--text"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
         + `<p class="run-rows__file">${link} <button type="button" class="run-history__clear" onclick="clearRunHistory(this)">Clear the list</button></p></details></div>`;
 }
@@ -9898,6 +9901,61 @@ else loadNetworkModels();
 })();
 
 
+// === keep_together.js ===
+// Keeps a short parenthesis at the end of a label or a heading on one line, as in
+// "Validation R² (mean of 5 folds)". The line can break before the parenthesis, not in it.
+// A short heading of a table column, such as "Lowest fold", also stays on one line.
+(function () {
+    'use strict';
+
+    const NAMES = 'label, th, dt, summary, legend, h2, h3, h4, h5, .narrative-label';
+    const LONGEST = 32;
+    const LONGEST_HEADING = 20;
+
+    function kept(text) {
+        const span = document.createElement('span');
+        span.className = 'keep-together';
+        span.textContent = text;
+        return span;
+    }
+
+    function keep(text) {
+        const element = text.parentElement;
+        if (!element || !element.matches(NAMES)) return;
+        const parts = text.data.match(/^([\s\S]*?)(\([^()]+\))([\s:*]*)$/);
+        const words = parts ? parts[1] : text.data;
+        const nodes = [];
+        if (element.matches('th') && words.trim().includes(' ') && words.trim().length <= LONGEST_HEADING) {
+            nodes.push(kept(words.trim()));
+            if (parts) nodes.push(document.createTextNode(' '));
+        } else if (parts && parts[2].length <= LONGEST) {
+            nodes.push(document.createTextNode(words));
+        }
+        if (nodes.length === 0) return;
+        if (parts) nodes.push(parts[2].length <= LONGEST ? kept(parts[2]) : document.createTextNode(parts[2]), document.createTextNode(parts[3]));
+        text.replaceWith(...nodes);
+    }
+
+    function keepIn(root) {
+        if (root.nodeType === Node.TEXT_NODE) { keep(root); return; }
+        if (root.nodeType !== Node.ELEMENT_NODE) return;
+        const found = [...root.querySelectorAll(NAMES)];
+        if (root.matches(NAMES)) found.push(root);
+        found.forEach((element) => [...element.childNodes]
+            .filter((node) => node.nodeType === Node.TEXT_NODE && node.data.trim())
+            .forEach(keep));
+    }
+
+    function start() {
+        keepIn(document.body);
+        new MutationObserver((changes) => changes.forEach((change) => change.addedNodes.forEach(keepIn)))
+            .observe(document.body, { childList: true, subtree: true });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
+})();
+
+
 // === narrative.js ===
 /**
  * The application as a narrative: one rail down the left carrying navigation, the
@@ -10755,9 +10813,9 @@ predictionForm.addEventListener('submit', async (e) => {
             const perfUrl = trainingViz ? (trainingPerfUrl || trainingVizUrl) : '';
             const graphicChoices = [
                 mapUrl ? { key: 'map', label: 'Feature space', url: mapUrl, alt: 'New rows on the first two principal components of the training features', note: data.model_type === 'cluster'
-                    ? 'Training rows are gray and new rows are outlined. New rows outside the training points are extrapolations.'
-                    : 'Training rows are colored by the target and new rows are outlined. New rows outside the training points are extrapolations.' } : null,
-                inferenceVizUrl ? { key: 'measured', label: 'Predicted and measured values', url: inferenceVizUrl, alt: 'Predicted and measured values for the training, test, and new rows', note: 'New rows with a measured value in the file are drawn at that value with the 90% interval. The right panel shows every new row.' } : null,
+                    ? 'Training rows are gray and new rows are outlined, and new rows outside the training points are extrapolations.'
+                    : 'Training rows are colored by the target and new rows are outlined, and new rows outside the training points are extrapolations.' } : null,
+                inferenceVizUrl ? { key: 'measured', label: 'Predicted and measured values', url: inferenceVizUrl, alt: 'Predicted and measured values for the training, test, and new rows', note: 'New rows with a measured value in the file are plotted at that value with the 90% interval, and the right panel shows every new row.' } : null,
                 spreadUrl ? { key: 'spread', label: 'Feature spread', url: spreadUrl, alt: 'Feature spread of training rows and new rows', note: 'Each feature in the training rows (filled) and the new rows (hatched).' } : null,
                 perfUrl ? { key: 'performance', label: 'Model performance', url: perfUrl, alt: 'Training performance', note: 'Training and test performance of the model.' } : null,
             ].filter(Boolean);
@@ -10769,7 +10827,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 <img id="inferenceGraphic" src="${graphicChoices[0].url}" alt="${escapeHtml(graphicChoices[0].alt)}" class="inference-model-graphic-img">
                 <p class="field-note" id="inferenceGraphicNote">${escapeHtml(graphicChoices[0].note)}</p>
             ` : (document.body.classList.contains('model-from-file')
-                ? '<p class="field-note">No graphic. The model file does not contain the training rows that the graphics draw.</p>'
+                ? '<p class="field-note">No graphic, because the model file does not contain the training rows that the graphics show.</p>'
                 : '<p class="field-note">No graphic for this run.</p>');
             const rowCount = summary.length && summary[0].n != null ? summary[0].n : null;
 
@@ -10887,7 +10945,7 @@ if (automlForm) {
                     <p style="font-size: 1.3em; font-weight: 700; margin-bottom: 12px; color: #856404; display: flex; align-items: center; gap: 10px;">
                         <span>AutoML is running...</span>
                     </p>
-                    <p style="color: #856404; margin-bottom: 16px; font-size: 1.05em;">Setting up automated model selection and optimization. This may take several hours for large datasets.</p>
+                    <p style="color: #856404; margin-bottom: 16px; font-size: 1.05em;">Setting up automated model selection and optimization, which may take several hours for large datasets.</p>
                     <div class="spinner" style="margin: 0 auto; border-top-color: #856404;"></div>
                     <p style="color: var(--app-muted); margin-top: 16px; font-size: 0.95em; font-style: italic;">Progress updates will appear here as AutoML evaluates different models and configurations.</p>
                 </div>
@@ -11037,7 +11095,7 @@ function sharedModelSenderHtml(summary, loaded) {
         return `Sender code <strong>${code}</strong>.${stated} ${scope.are} unchanged since the file was signed.${scope.tail} The code is not on the trusted list, so the sender is not confirmed.${trust}`;
     }
     if (sender.state === 'invalid') {
-        return 'The sender signature does not verify. The file was changed after the sender signed the file.';
+        return 'The sender signature does not verify, so the file was changed after the sender signed the file.';
     }
     if (sender.state === 'unavailable') return 'This copy cannot check sender signatures, because the cryptography package is not installed.';
     return 'No sender signature. DiGiTerra cannot confirm who wrote the file or that the file is unchanged.';
@@ -11088,10 +11146,10 @@ function sharedModelSummaryHtml(summary, loaded) {
     }
     const base = summary.baseline;
     if (base && base.metric) {
-        row('Baseline', `${escapeHtml(String(base.description || 'The baseline'))} scores ${escapeHtml(String(base.baseline_value))} ${escapeHtml(String(base.metric))} on the test set. The model scores ${escapeHtml(String(base.model_value))}.`);
+        row('Baseline', `${escapeHtml(String(base.description || 'The baseline'))} scores ${escapeHtml(String(base.baseline_value))} ${escapeHtml(String(base.metric))} on the test set, and the model scores ${escapeHtml(String(base.model_value))}.`);
     }
     if (summary.target_transform && summary.target_transform !== 'none') {
-        row('Target scale', `The model was fitted to the ${escapeHtml(String(summary.target_transform))} of the target. Predictions are in the units of the target.`);
+        row('Target scale', `The model was fitted to the ${escapeHtml(String(summary.target_transform))} of the target, and the predictions are in the units of the target.`);
     }
     const boxes = [];
     if (summary.note) {
@@ -11101,7 +11159,7 @@ function sharedModelSummaryHtml(summary, loaded) {
         boxes.push(`<div class="run-note-box shared-model-block"><strong>Trained past a blocking data check.</strong> ${escapeHtml((summary.blocking || []).join(' '))}</div>`);
     }
     if ((summary.warnings || []).length) {
-        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Warnings of the run.</strong> ${columnNamesHtml(summary.warnings.join(' '), sharedModelNames(summary))}</div>`);
+        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Data warning${summary.warnings.length > 1 ? 's' : ''}.</strong> ${columnNamesHtml(summary.warnings.join(' '), sharedModelNames(summary))}</div>`);
     }
     if ((summary.package_drift || []).length) {
         boxes.push(`<div class="run-note-box shared-model-warn"><strong>Package versions differ from the run.</strong> ${escapeHtml(summary.package_drift.join(', '))}. Predictions can differ in the last digits.</div>`);
@@ -12074,17 +12132,17 @@ function whatIfChart(options) {
         }
         const cautions = [];
         if ((data.outside || []).length) {
-            cautions.push(`Outside the range of the model development file: ${data.outside.join(', ')}. The prediction is an extrapolation.`);
+            cautions.push(`Outside the range of the model development file: ${data.outside.join(', ')}, so the prediction is an extrapolation.`);
         }
         if ((data.unseen_categories || []).length) {
-            cautions.push(`Category not in the training rows: ${data.unseen_categories.join(', ')}. The model reads the value as none of its categories.`);
+            cautions.push(`Category not in the training rows: ${data.unseen_categories.join(', ')}, so the model reads the value as none of its categories.`);
         }
         (data.outside_target || []).forEach((t) => {
             cautions.push(`The prediction of ${t.name} is outside the range of the model development file (${whatIfNumber(t.min)} to ${whatIfNumber(t.max)}).`);
         });
         if (data.novel_row) cautions.push('The novelty detector marks this row as unlike the training rows.');
         if ((data.capped_columns || []).length) {
-            cautions.push(`Outlier capping limited the value of: ${data.capped_columns.join(', ')}. The model uses the limit in place of the typed value.`);
+            cautions.push(`Outlier capping limited the value of: ${data.capped_columns.join(', ')}, so the model uses the limit in place of the typed value.`);
         }
         (data.notes || []).forEach((note) => cautions.push(note));
         if (cautions.length) {
@@ -12139,7 +12197,7 @@ function whatIfChart(options) {
                 });
                 figure.appendChild(legend);
                 caption = `Probability of each class across ${curve.column}, with the other columns unchanged.`;
-                if (entry.classes_left_out) caption += ` ${entry.classes_left_out} classes with lower probabilities are not drawn.`;
+                if (entry.classes_left_out) caption += ` ${entry.classes_left_out} classes with lower probabilities are not plotted.`;
             } else {
                 const labels = [];
                 entry.values.forEach((v) => { if (!labels.includes(v)) labels.push(v); });
@@ -12177,7 +12235,7 @@ function whatIfChart(options) {
             });
             const data = await response.json();
             if (response.status === 429) {
-                showError('The server limits the requests of one minute. The prediction updates in a few seconds.');
+                showError('The server limits the requests of one minute, so the prediction updates in a few seconds.');
                 window.setTimeout(() => send(asStart), 3000);
             } else if (data.model_changed) {
                 // Another tab trained or opened a model. The fields are read again.
@@ -12292,10 +12350,10 @@ function whatIfChart(options) {
             const data = await response.json();
             if (!response.ok) { showError(data.error || 'The row was not read.'); return; }
             measured = data.row;
-            if (startNote) startNote.textContent = `The start values are the values of file row ${number}.`;
+            if (startNote) startNote.textContent = `The sliders start at the values of file row ${number}, and the prediction updates after each change.`;
             Object.keys(data.row.values).forEach((name) => setValue(name, data.row.values[name]));
             if ((data.row.blank_columns || []).length) {
-                showError(`File row ${number} has a blank in: ${data.row.blank_columns.join(', ')}. These columns keep the start value.`);
+                showError(`File row ${number} has a blank in: ${data.row.blank_columns.join(', ')}, so these columns keep the start value.`);
             }
             await send(true);
         } catch (error) {
@@ -12315,10 +12373,10 @@ function whatIfChart(options) {
         const start = whatIfElement('div', 'what-if-start');
         const startTexts = {
             median: fields.inputs.some((f) => f.kind === 'category')
-                ? 'The start values are the column medians and the most frequent categories.'
-                : 'The start values are the column medians.',
-            middle: 'The start values are the middle of each range.',
-            middle_table_changed: 'The start values are the middle of each range, because the table has changed since the run.',
+                ? 'The sliders start at the column medians and the most frequent categories, and the prediction updates after each change.'
+                : 'The sliders start at the column medians, and the prediction updates after each change.',
+            middle: 'The sliders start at the middle of each range, and the prediction updates after each change.',
+            middle_table_changed: 'The sliders start at the middle of each range, because the table has changed since the run.',
         };
         startText = startTexts[fields.start_from] || startTexts.middle;
         startNote = whatIfElement('p', 'field-note', startText);
@@ -13302,9 +13360,9 @@ window.addEventListener('beforeunload', () => {
         power_t: 'Exponent of the inverse-scaling learning rate schedule.',
         n_clusters: 'Number of groups to form.',
         n_init: 'How many times the clustering is started from new centers. The best run is kept.',
-        init: 'How the starting centres of a clustering model are chosen. For gradient boosting, the estimator of the first prediction.',
-        eps: 'Neighbourhood radius of DBSCAN. For a LARS model, the machine precision of the computation.',
-        min_samples: 'Rows a neighbourhood needs to form a core point.',
+        init: 'How the starting centers of a clustering model are chosen. For gradient boosting, the estimator of the first prediction.',
+        eps: 'Neighborhood radius of DBSCAN. For a LARS model, the machine precision of the computation.',
+        min_samples: 'Rows a neighborhood needs to form a core point.',
         loss: 'The loss the model minimizes.',
         n_components: 'Number of components kept.',
         fit_intercept: 'Whether an intercept is fitted.',
@@ -13330,7 +13388,7 @@ window.addEventListener('beforeunload', () => {
         l2_leaf_reg: 'L2 penalty on the leaf values. Blank is 3. A typed value turns off the automatic learning rate, and a blank learning_rate is then 0.03.',
         random_strength: 'Amount of randomness that CatBoost adds to the scores of candidate splits.',
         border_count: 'Number of thresholds that CatBoost tries for each feature column.',
-        loss_function: 'The loss that CatBoost minimizes: RMSE (squared error) or MAE (absolute error).',
+        loss_function: 'The measure of the error that the model minimizes on the training rows.',
         // Names that several models share.
         tol_float: 'Stopping tolerance for the solver.',
         copy_x: 'Whether the estimator works on a copy of the data. DiGiTerra passes a table of its own to every fit, so the setting changes no result.',
@@ -13370,7 +13428,7 @@ window.addEventListener('beforeunload', () => {
         means_init: 'Starting center of each group, such as "[[0, 1], [2, 3]]" for two groups and two feature columns. A blank field uses the method of Init Params.',
         precisions_init: 'Starting inverse covariance of each group, as a list in brackets. A blank field uses the method of Init Params.',
         verbose_interval: 'Number of iterations between two lines of solver progress in the server log. The result is unchanged.',
-        affinity: 'How the similarity of two rows is measured. Euclidean uses the negative squared distance. Precomputed reads the table as similarities.',
+        affinity: 'How the similarity of two rows is measured.',
         bin_seeding: 'Whether the starting points come from a grid in place of every row. True takes less time.',
         cluster_all: 'Whether a row far from every group joins the nearest group. False marks the row as noise.',
         compute_labels: 'Whether the group of every training row is computed after the fit.',
@@ -13411,6 +13469,7 @@ window.addEventListener('beforeunload', () => {
         class_prior: 'Share of each class before the features are read. A blank field uses the shares of the training rows.',
         reg_param: 'Pulls the covariance of each class toward a round shape. Larger values regularize more.',
         binarize: 'Feature values above this number are read as 1, and the others as 0. A blank field expects features of 0 and 1.',
+        min_categories: 'Smallest number of categories that each feature is given. A blank field takes the number from the training rows.',
         min_category_count: 'Smallest number of categories that each feature is given.',
         convergence_iter: 'Number of iterations with the same number of groups after which the fit stops.',
         preference: 'How readily a row becomes the center of a group. Larger values give more groups. A blank field uses the median similarity.',
@@ -13423,6 +13482,21 @@ window.addEventListener('beforeunload', () => {
         max_no_improvement: 'Number of batches without an improvement after which the fit stops.',
         reassignment_ratio: 'How readily centers with few rows are moved. Larger values take longer and can give better groups.',
         max_eps: 'Largest distance between two rows of one neighborhood. Smaller values take less time.',
+        alpha_1: 'First parameter of the gamma prior on the noise. Larger values assume that the noise is known better.',
+        alpha_2: 'Second parameter of the gamma prior on the noise. Larger values assume more noise.',
+        lambda_1: 'First parameter of the gamma prior on the size of the coefficients. Larger values keep the coefficients nearer to 0.',
+        lambda_2: 'Second parameter of the gamma prior on the size of the coefficients. Larger values allow larger coefficients.',
+        compute_score: 'Whether the fit stores its log marginal likelihood at each iteration. The model is the same.',
+        threshold_lambda: 'Limit above which a feature is taken out of the model. Smaller values take out more features.',
+        alpha_init: 'Starting value of the noise precision. A blank field uses 1 divided by the variance of the target.',
+        lambda_init: 'Starting value of the precision of the coefficients. A blank field uses 1.',
+        monotonic_cst: 'For each feature, 1 for a prediction that only rises, -1 for one that only falls, and 0 for no limit. A blank field sets no limit.',
+        jitter: 'Largest random amount that is added to the target before the fit, which can make the result more stable. A blank field adds none.',
+        var_smoothing: 'Share of the largest feature variance that is added to every variance, so that no variance is 0.',
+        eigen_solver: 'The method that computes the eigenvectors. A blank field lets scikit-learn choose, and the choice changes mostly the time.',
+        eigen_tol: 'Stopping tolerance of the method that computes the eigenvectors.',
+        assign_labels: 'How the rows are put into groups at the end: kmeans, discretize, or cluster_qr.',
+        kernel_params: 'Extra settings of the similarity measure, as a dictionary. A blank field adds none.',
         xi: 'Smallest steepness in the ordering that marks the edge of a group. The value has an effect only with the xi method.',
     };
     let tipCounter = 0;
@@ -13531,7 +13605,8 @@ window.addEventListener('beforeunload', () => {
         });
     }
     // A parameter field that the page draws after the load takes its explanation here.
-    window.attachParameterHelp = (label, name, control, fallback) => attachHelp(label, PARAM_HELP[name] || fallback || '', control);
+    const DRAWN_HELP = { loss_function: 'The loss that CatBoost minimizes: RMSE (squared error) or MAE (absolute error).' };
+    window.attachParameterHelp = (label, name, control, fallback) => attachHelp(label, DRAWN_HELP[name] || PARAM_HELP[name.toLowerCase()] || fallback || '', control);
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 })();

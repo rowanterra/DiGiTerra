@@ -250,6 +250,7 @@ async function sendPastValues(body) {
         return;
     }
     window.pastValuesTimeColumn = body.timeColumn;
+    document.getElementById('advancedToolsDetails').open = true;
     remove.classList.remove('hidden');
     const added = data.past_values.new_columns || [];
     const first = data.numcols - added.length;

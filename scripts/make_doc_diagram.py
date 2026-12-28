@@ -95,7 +95,7 @@ add(
     "takes and the right lane holds the steps the application takes. A shaded band behind "
     "each group of steps names the page they belong to: Upload, Data Exploration, Model "
     "Preprocessing, Modeling, and Inference on New Data. Rectangles are steps and diamonds "
-    "are branch points. A blocking data check stops the run, a run with no free training slot "
+    "are branch points. A blocking problem in the data stops the run, a run with no free training slot "
     "is queued, and a prediction file whose columns do not match is refused.</desc>"
 )
 add("  <defs>")
@@ -126,7 +126,7 @@ vline(LEFT_CX, row(1) + hb, row(2) - hb)
 box(LEFT_CX, row(2), "Upload a file (CSV, XLSX, Parquet)")
 cross(LEFT_CX, row(2) + hb, APP_CX, row(3) - hb)
 
-box(APP_CX, row(3), "Parse in an isolated process; run the data checks", size=12)
+box(APP_CX, row(3), "Parse in an isolated process; check the data", size=12)
 vline(APP_CX, row(3) + hb, row(4) - hd)
 
 diamond(APP_CX, row(4), "Blocking finding?")
@@ -142,7 +142,7 @@ cross(APP_CX, row(5) + hb, LEFT_CX, row(6) - hb)
 box(LEFT_CX, row(6), "Choose predictors, target, encoding, scaling, holdout", size=11)
 cross(LEFT_CX, row(6) + hb, APP_CX, row(7) - hb)
 
-box(APP_CX, row(7), "Build the design matrix and split")
+box(APP_CX, row(7), "Save the settings of the run")
 cross(APP_CX, row(7) + hb, LEFT_CX, row(8) - hb)
 
 box(LEFT_CX, row(8), "Choose AutoML, Simple or Advanced; set the estimator", size=11)
@@ -157,7 +157,7 @@ hline(row(10), TERM_X + TERM_W / 2, APP_CX + BOX_W / 2)
 vline(APP_CX, row(9) + hd, row(10) - hb)
 tag("Y", APP_CX - 30, row(9) + hd + 14)
 
-box(APP_CX, row(10), "Fit the model and score against a baseline", size=12)
+box(APP_CX, row(10), "Split the rows, fit and compare with a baseline", size=12)
 vline(APP_CX, row(10) + hb, row(11) - hb)
 
 box(APP_CX, row(11), "Write the manifest, model card and signed bundle", size=12)
@@ -173,7 +173,7 @@ box(TERM_X + TERM_W / 2, row(13), "Prediction refused", w=TERM_W, cls="dg-termin
 vline(APP_CX, row(13) + hd, row(14) - hb)
 tag("Y", APP_CX + 12, row(13) + hd + 14)
 
-box(APP_CX, row(14), "Write predictions (CSV, XLSX)", size=12)
+box(APP_CX, row(14), "Write predictions (CSV)", size=12)
 cross(APP_CX, row(14) + hb, LEFT_CX, row(15) - hb)
 
 box(LEFT_CX, row(15), "End", w=160, stadium=True)

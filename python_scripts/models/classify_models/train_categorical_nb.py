@@ -5,6 +5,7 @@ from sklearn.naive_bayes import CategoricalNB
 
 from python_scripts.estimator_params import capturing
 from python_scripts.preprocessing.run_classification_pipeline import run_classification
+from python_scripts.preprocessing.utilities import scaler_step_for_model
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +73,7 @@ def train_categorical_nb(
     # have, so the value is raised here to the codes of the file and not set after this step.
     min_categories = kwargs.get("min_categories", kwargs.get("min_category_count"))
     if X_scaler_type != "none":
-        effective_scaler = "minmax_clip"
+        effective_scaler = scaler_step_for_model("CategoricalNB_classifier", X_scaler_type)
         min_categories = max(2, int(min_categories or 0))
     elif capturing():
         # The table of defaults builds the estimator on a frame of eight rows, with no file

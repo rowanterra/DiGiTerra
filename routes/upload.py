@@ -26,6 +26,7 @@ from core.helpers import (
     FrameTooLarge,
     allowed_file,
     clean_upload_name,
+    original_upload_name,
     estimate_decoded_bytes,
     parser_error_sentence,
     text_encoding_note,
@@ -201,6 +202,7 @@ def upload_file():
         admit_frame(get_session_id(), data)
     except MemoryBudgetExceeded as e:
         return jsonify({"error": str(e)}), HTTP_TOO_MANY_REQUESTS
+    store["original_file_name"] = original_upload_name(file.filename)
     store["data_fingerprint"] = {
         "filename": safe_filename_val,
         "sha256": file_sha256,

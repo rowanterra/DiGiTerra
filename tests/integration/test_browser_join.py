@@ -36,9 +36,11 @@ def test_the_page_counts_the_matches_and_joins_the_files(browser, base_url, tmp_
         with page.expect_response(lambda r: r.url.endswith("/upload")):
             page.evaluate("() => document.getElementById('uploadForm').requestSubmit()")
         page.wait_for_timeout(500)
-        assert session.visible("joinCard") == "visible"
+        # The two tools for advanced users are last on the page, under one closed line.
+        assert page.evaluate("() => document.getElementById('advancedToolsDetails').open") is False
         assert page.evaluate("() => document.getElementById('joinDetails').open") is False
 
+        page.click("#advancedToolsDetails > summary")
         page.click("#joinDetails > summary")
         with page.expect_response(lambda r: r.url.endswith("/join/check")) as check:
             page.set_input_files("#joinFile", str(second))
@@ -108,6 +110,7 @@ def test_a_second_file_with_no_matching_column_leaves_the_join_off(browser, base
         with page.expect_response(lambda r: r.url.endswith("/upload")):
             page.evaluate("() => document.getElementById('uploadForm').requestSubmit()")
         page.wait_for_timeout(500)
+        page.click("#advancedToolsDetails > summary")
         page.click("#joinDetails > summary")
         with page.expect_response(lambda r: r.url.endswith("/join/check")):
             page.set_input_files("#joinFile", str(second))
@@ -156,6 +159,7 @@ def test_the_join_card_fits_a_narrow_window_and_lists_no_empty_note(browser, bas
         with page.expect_response(lambda r: r.url.endswith("/upload")):
             page.evaluate("() => document.getElementById('uploadForm').requestSubmit()")
         page.wait_for_timeout(500)
+        page.click("#advancedToolsDetails > summary")
         page.click("#joinDetails > summary")
         with page.expect_response(lambda r: r.url.endswith("/join/check")):
             page.set_input_files("#joinFile", str(second))
@@ -236,6 +240,7 @@ def test_the_rule_for_repeated_values_is_hidden_when_no_value_repeats(browser, b
     try:
         page = session.page
         _upload(page, os.path.join(EXAMPLES, "penguins.csv"))
+        page.click("#advancedToolsDetails > summary")
         page.click("#joinDetails > summary")
         # No value of the second file is known yet, so the rule is not on the page.
         assert page.is_hidden("#joinRepeatedDiv")

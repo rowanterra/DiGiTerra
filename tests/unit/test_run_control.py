@@ -14,7 +14,7 @@ import pytest
 
 from app import app
 from core import jobs, state
-from core.helpers import UPLOAD_NAME_STEM_LENGTH, clean_upload_name, upload_disk_name
+from core.helpers import UPLOAD_NAME_STEM_LENGTH, clean_upload_name, original_upload_name, upload_disk_name
 from python_scripts import app_model_training
 from python_scripts.app_model_training import StagedStore, run_model_training
 from python_scripts.preprocessing import progress_tracker
@@ -990,3 +990,16 @@ def test_a_stopped_run_that_ends_late_leaves_the_results_of_the_new_run(client, 
     assert _folder_state(folder) == files_of_the_new_run
     assert list(folder.glob(config.STAGING_PREFIX + "*")) == []
     assert stopped_id not in jobs._stopping
+
+
+@pytest.mark.parametrize(
+    "given, expected",
+    [
+        ("my data (final).csv", "my data (final).csv"),
+        ("C:\\Users\\a\\my data.csv", "my data.csv"),
+        ("folder/été 1.csv", "été 1.csv"),
+        ("a\nimport os.csv", "aimport os.csv"),
+    ],
+)
+def test_the_original_name_has_no_folder_and_no_control_character(given, expected):
+    assert original_upload_name(given) == expected

@@ -84,7 +84,7 @@ from python_scripts.preprocessing.uncertainty import (
     min_validation_rows,
     set_conformal,
 )
-from python_scripts.preprocessing.utilities import scaler_for_model
+from python_scripts.preprocessing.utilities import scaler_for_model, scaler_step_for_model
 from python_scripts.reporting.bundle import build_manifest, data_record, serialized_size, write_run_record
 from python_scripts.reporting.run_history import (
     HISTORY_FILE,
@@ -374,8 +374,8 @@ def _no_rows_message(rows_before: int, blank_columns: dict, targets: list, filen
         return "The file has no data rows. Upload a file that contains data."
     if not blank_columns:
         return (
-            f"No rows are left for the model. Each of the {rows_before:,} rows has a blank or a removed value in a "
-            "modeling column. The settings on Model Preprocessing remove such a row. "
+            f"No rows are left for the model, because each of the {rows_before:,} rows has a blank or a removed value "
+            "in a modeling column. The settings on Model Preprocessing remove such a row. "
             "Select a fill for missing values, or leave out the columns with the most blanks, then train again."
         )
     parts = []
@@ -1125,7 +1125,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     ).strip()
                 model_comparison["note"] = (
                     f"{model_comparison.get('note') or ''} The comparison used the {len(comparison_rows)} training "
-                    f"rows. The {n_test_rows} test rows were not used."
+                    f"rows, and the {n_test_rows} test rows were not used."
                 ).strip()
                 if (VIS_DIR / "model_comparison.png").exists():
                     model_comparison["figure"] = "model_comparison.png"
@@ -1281,7 +1281,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     indicator_names=indicator_names,
                     predictor_names=predictor_names,
                     model=storedModel,
-                    scaler="minmax_clip" if modelName == "CategoricalNB_classifier" and scaler != "none" else scaler,
+                    scaler=scaler_step_for_model(modelName, scaler),
                     cv_type=cross_validation_type,
                     cv_folds=cross_validation_folds,
                     useTransformer=useTransformer,
@@ -1705,9 +1705,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                         indicator_names=indicator_names,
                         predictor_names=predictor_names,
                         model=storedModel,
-                        scaler="minmax_clip"
-                        if modelName == "CategoricalNB_classifier" and scaler != "none"
-                        else scaler,
+                        scaler=scaler_step_for_model(modelName, scaler),
                         useTransformer=useTransformer,
                         transformer_cols=transformer_names,
                         seed=seed,
@@ -1730,7 +1728,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     logger.warning("Learning curve not drawn (model results unchanged): %s", curve_err, exc_info=True)
                     curve = {
                         "points": [],
-                        "reason": "The learning curve was not drawn, because one fit of the curve failed.",
+                        "reason": "The learning curve was not plotted, because one fit of the curve failed.",
                     }
                     curve["text"] = curve["reason"]
                     result["learning_curve"] = curve
@@ -1749,7 +1747,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             no_interval = Finding(
                 "interval_not_measured",
                 "warn",
-                f"No 90% prediction interval is reported. The test set has {interval_shortfall} rows, and a "
+                f"No 90% prediction interval is reported, because the test set has {interval_shortfall} rows and a "
                 f"90% interval needs {min_validation_rows()} rows or more. A larger test set gives an interval.",
             )
         limited = None
@@ -1791,7 +1789,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "cross_validation_type_changed",
                 "warn",
                 f"The run used plain K-Fold in place of {stratified_type}, because stratified folds need classes "
-                "and the target is a number. The records of the run state KFold.",
+                "and the target is a number, and the records of the run state KFold.",
             )
         zeros_note = None
         if target_zeros_replaced and problem_type != "cluster":
@@ -1799,8 +1797,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "target_zeros_replaced",
                 "warn",
                 f"The zero setting replaced {target_zeros_replaced} target values of 0 with another value, in the "
-                "training rows and in the test rows. The scores are for the replaced values, not for the measured "
-                "values. The scope Feature columns only leaves the target as measured.",
+                "training rows and in the test rows, so the scores are for the replaced values and not for the "
+                "measured values. The scope Feature columns only leaves the target as measured.",
                 columns=list(predictor_names),
             )
         fallback_note = None
@@ -1809,8 +1807,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             fallback_note = Finding(
                 "radius_fallback",
                 "warn",
-                f"{fallback_rows} test rows had no training row inside the radius. The prediction for such a row "
-                "is the value of the nearest training row, which is a different rule from the radius average. "
+                f"{fallback_rows} test rows had no training row inside the radius, so the prediction for such a "
+                "row is the value of the nearest training row, which is a different rule from the radius average. "
                 "A larger radius leaves fewer such rows.",
             )
         category_note = None
@@ -1832,7 +1830,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "scaler_changed",
                 "warn",
                 f"The run used the MinMax scaler in place of the {requested_scaler} scaler, because the model takes "
-                "no negative feature value. The records of the run state the MinMax scaler.",
+                "no negative feature value, and the records of the run state the MinMax scaler.",
             )
         # The rows that the cleaning settings removed, stated with the results.
         rows_removed_note = None
@@ -1847,8 +1845,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             rows_removed_note = Finding(
                 "rows_removed",
                 "warn",
-                f"The cleaning settings removed {removed_rows} of {int(rows_before_cleaning)} rows. "
-                f"The run used {rows_after_cleaning} rows. Rows with a blank {scope} are removed "
+                f"The cleaning settings removed {removed_rows} of {int(rows_before_cleaning)} rows, "
+                f"so the run used {rows_after_cleaning} rows. Rows with a blank {scope} are removed "
                 "when no fill is selected, and rows with a zero are removed when that setting is selected.",
             )
         # Checks of a run with past-value columns: the split, and features of the same time as the target.
@@ -1862,7 +1860,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     "past_values_rows_removed",
                     "warn",
                     f"{past_rows_removed:,} rows were removed before the run, because a past-value column of the "
-                    "model has a blank there. These rows are at the start of a record or after a gap.",
+                    "model has a blank there, which happens at the start of a record or after a gap.",
                 )
             if problem_type != "cluster" and not (
                 split_plan.method == "time" and split_plan.column == spec_p["time_column"]
@@ -1870,8 +1868,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 past_split_note = Finding(
                     "past_values_split_not_by_time",
                     "warn",
-                    "The model uses past-value columns, and the test rows are not the latest rows in time. "
-                    "Consecutive readings are similar, so the test score can be too high. "
+                    "The model uses past-value columns, and the test rows are not the latest rows in time, "
+                    "so the test score can be too high, because consecutive readings are similar. "
                     "Select the time-ordered split with "
                     f"column '{spec_p['time_column']}', then train again.",
                 )
@@ -1921,7 +1919,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             graphics_note = Finding(
                 "graphics_not_drawn",
                 "warn",
-                "These graphics could not be drawn from the values of this run: "
+                "These graphics could not be plotted from the values of this run: "
                 + "; ".join(graphics_not_drawn())
                 + ". The model and its scores are not affected. Predictions that are far too large, from a "
                 "model that did not converge, are a common cause.",

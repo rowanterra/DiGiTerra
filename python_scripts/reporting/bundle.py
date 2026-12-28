@@ -590,23 +590,22 @@ def render_model_card(manifest: dict) -> str:
     blocking = checks.get("blocking") or []
     warnings = checks.get("warnings") or []
     if blocking:
-        findings_html += (
-            "<p class='block'><strong>Less valid for conclusion making.</strong> Data checks blocked this run "
-        )
-        findings_html += "and the override trained it anyway. "
+        findings_html += "<p class='block'><strong>Less valid for conclusion making.</strong> "
+        findings_html += "A problem in the data blocked this run and the override trained it anyway. "
         findings_html += html.escape(" ".join(f["message"] for f in blocking))
         if checks.get("override_reason"):
             findings_html += " Reason given: " + html.escape(str(checks["override_reason"]))
         findings_html += "</p>"
     if warnings:
-        findings_html += "<p class='warn'><strong>Warnings.</strong> " + html.escape(
-            " ".join(f["message"] for f in warnings)
+        findings_html += (
+            "<p class='warn'><strong>Data warning"
+            + ("s" if len(warnings) > 1 else "")
+            + ".</strong> "
+            + html.escape(" ".join(f["message"] for f in warnings))
         )
         findings_html += "</p>"
     if not blocking and not warnings and checks:
-        findings_html = (
-            f"<p>Data checks passed on {checks.get('n_rows')} rows and {checks.get('n_features')} features.</p>"
-        )
+        findings_html = f"<p>None for {checks.get('n_rows')} rows and {checks.get('n_features')} features.</p>"
 
     repairs = checks.get("repairs") or []
     if repairs:
@@ -741,8 +740,8 @@ Python {html.escape(str(env.get("python")))}.</p>
 {_rows([(k, v) for k, v in (m.get("preprocessing") or {}).items()])}
 </table>
 
-<h2>Data checks</h2>
-{findings_html or "<p>No data checks were recorded for this run.</p>"}
+<h2>Data warnings</h2>
+{findings_html or "<p>No checks of the data were recorded for this run.</p>"}
 
 <h2>Performance</h2>
 <table>
@@ -872,7 +871,7 @@ SHARE_REVEALS = [
     "The names of the feature and target columns.",
     "The lowest and highest value of each number column, and the values of each category column.",
     "The mean and spread of each feature, which the scaler keeps.",
-    "The scores of the run, the baseline with the mean or the class counts of the target, and the data check messages.",
+    "The scores of the run, the baseline with the mean or the class counts of the target, and the data warnings.",
     "The settings of the run, the seed, the time of the run, the package versions, "
     "and the operating system of this computer.",
 ]

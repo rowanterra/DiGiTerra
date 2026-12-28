@@ -4,10 +4,10 @@
 // server computes the map, draws the figure, and writes the sentences under it.
 
 const SAMPLE_MAP_HELP = {
-    sampleMapType: 'PCA draws the two directions with the largest variance. t-SNE draws similar samples close together, and the distance between two groups has no meaning.',
-    sampleMapColor: 'Colors the points by the values of one column. The color does not move a point. Columns to explore sets the columns of the map.',
+    sampleMapType: 'PCA plots the two directions with the largest variance. t-SNE plots similar samples close together, and the distance between two groups has no meaning.',
+    sampleMapColor: 'Colors the points by the values of one column, and the color does not move a point. Columns to explore sets the columns of the map.',
     sampleMapPerplexity: 'About how many neighbors t-SNE uses for each sample, usually 5 to 50. The value must be less than the number of samples. Empty uses 30, or less for a small table.',
-    sampleMapSeed: 'Empty starts t-SNE from the PCA map, so the same data draws the same map. A whole number starts t-SNE from random positions.',
+    sampleMapSeed: 'Empty starts t-SNE from the PCA map, so the same data gives the same map. A whole number starts t-SNE from random positions.',
 };
 
 /* eslint-disable-next-line no-unused-vars */
@@ -137,7 +137,7 @@ function initSampleMap(baseRequest) {
         document.getElementById('sampleMapSeedControl').classList.toggle('hidden', !tsne);
         errorBox.innerHTML = '';
         hideElement(errorBox);
-        status.textContent = tsne ? 'Computing the t-SNE map. A large table takes up to a few minutes.' : 'Computing the PCA map.';
+        status.textContent = tsne ? 'Computing the t-SNE map, and a large table takes up to a few minutes.' : 'Computing the PCA map.';
         image.style.opacity = '0.6';
         try {
             const response = await fetch('/sample-map', {

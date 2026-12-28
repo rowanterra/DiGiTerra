@@ -421,7 +421,7 @@ def _held_output(user_vis_dir: Path, names, what: str) -> str | None:
 def _held_message(name: str, what: str) -> str:
     return (
         f"The file {name} of the earlier {what} is open in another program. "
-        f"DiGiTerra cannot replace an open file. Close the file, then draw the {what} again."
+        f"DiGiTerra cannot replace an open file. Close the file, then plot the {what} again."
     )
 
 
@@ -593,8 +593,8 @@ def handle_sample_map(
         )
         if together < 0.5:
             text.append(
-                "The two axes show less than half of the variance. "
-                "Samples that are close on the map can differ in the other directions."
+                "The two axes show less than half of the variance, "
+                "so samples that are close on the map can differ in the other directions."
             )
         text.append(
             "The table lists the weight of each column on each axis. "
@@ -644,7 +644,7 @@ def handle_sample_map(
             f"with perplexity {perplexity:g}."
         )
         if seed is None:
-            text.append("t-SNE started from the PCA map, so the same data and perplexity draw the same map.")
+            text.append("t-SNE started from the PCA map, so the same data and perplexity give the same map.")
         else:
             text.append(f"t-SNE started from random positions with seed {seed}.")
         if sampled:
@@ -686,7 +686,9 @@ def handle_sample_map(
     if empty_columns:
         text.append(_no_number(empty_columns))
     if len(Z) > MAX_DRAWN_ROWS:
-        text.append(f"The figure draws {MAX_DRAWN_ROWS:,} samples selected at random. The file of coordinates has all.")
+        text.append(
+            f"The figure plots {MAX_DRAWN_ROWS:,} samples selected at random, and the file of coordinates has all."
+        )
 
     # The page shows the summary under the figure and the other sentences in a closed region.
     if method == "pca":

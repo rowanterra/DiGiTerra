@@ -20,6 +20,7 @@ const FILES = [
   'modeling.js',
   'model_card.js',
   'cite.js',
+  'keep_together.js',
   'narrative.js',
   'inference.js',
   'run_code.js',

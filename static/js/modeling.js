@@ -2257,7 +2257,7 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
             setTimeout(ask, SLOT_ASK_MS);
             return;
         }
-        errorDiv.innerHTML = '<p class="slot-free">The stopped run has ended. A new run can start now.</p>';
+        errorDiv.innerHTML = '<p class="slot-free">The stopped run has ended, and a new run can start now.</p>';
     };
     setTimeout(ask, SLOT_ASK_MS);
 }
@@ -2463,7 +2463,7 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
             if (currentLoadingDiv) {
                 currentLoadingDiv.innerHTML = `
                     <p style="color: #d32f2f; font-weight: 600;">Connection Error</p>
-                    <p style="color: #666;">The page lost the connection to the server. The run may still be going on.</p>
+                    <p style="color: #666;">The page lost the connection to the server, but the run may still be going on.</p>
                 `;
             }
             
@@ -2500,7 +2500,7 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
         const stepTimeNote = (stageName, stage) => {
             if (stage.status !== 'running' || stageName !== progress.current_stage) return '';
             if (secondsInStep < STEP_TIME_NOTE_SECONDS || overallProgress >= 100) return '';
-            return `<div class="progress-stage-message progress-stage-time">This step has run for ${formatTime(secondsInStep)}. The percentage changes when the step ends.</div>`;
+            return `<div class="progress-stage-message progress-stage-time">This step has run for ${formatTime(secondsInStep)}, and the percentage changes when the step ends.</div>`;
         };
 
         // Generate HTML for stages
@@ -2765,9 +2765,9 @@ function readColumnLetter(id) {
     return /^[A-Z]{1,3}$/.test(letter) ? columnToIndex(letter) : '';
 }
 
-// Run notes shown above every result. Problems (blocked or warned data checks, a
+// Run notes shown above every result. Problems (blocked runs or data warnings, a
 // model not kept, a model no better than the baseline) keep their shaded boxes.
-// Everything else is one short line per item in a two-column list: data checks,
+// Everything else is one short line per item in a two-column list: no data warnings,
 // the model AutoML chose, the split, the baseline, and the files for this run.
 function renderRunNotes(data) {
     const boxes = [];
@@ -2780,17 +2780,17 @@ function renderRunNotes(data) {
         const warnings = Array.isArray(checks.warnings) ? checks.warnings : [];
         if (blocking.length > 0) {
             const reason = checks.override_reason ? ` Reason given: ${escapeHtml(checks.override_reason)}` : '';
-            boxes.push(`<p class="run-note run-note-block"><strong>Less valid for conclusion making. Data checks blocked this run and the override trained it anyway.</strong> ${columnNamesHtml(blocking.map(f => f.message).join(' '))}${reason}</p>`);
+            boxes.push(`<p class="run-note run-note-block"><strong>Less valid for conclusion making. A problem in the data blocked this run and the override trained it anyway.</strong> ${columnNamesHtml(blocking.map(f => f.message).join(' '))}${reason}</p>`);
         }
         if (warnings.length > 0) {
-            boxes.push(`<p class="run-note run-note-warn"><strong>Data checks.</strong> ${columnNamesHtml(warnings.map(f => f.message).join(' '))}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Data warning${warnings.length > 1 ? 's' : ''}.</strong> ${columnNamesHtml(warnings.map(f => f.message).join(' '))}</p>`);
         }
         const repairs = Array.isArray(checks.repairs) ? checks.repairs : [];
         if (repairs.length > 0) {
             boxes.push(`<p class="run-note run-note-warn"><strong>Values changed by DiGiTerra.</strong> ${columnNamesHtml(repairs.join(' '))}</p>`);
         }
         if (blocking.length === 0 && warnings.length === 0) {
-            row('Data checks', `Passed: ${escapeHtml(String(checks.n_rows))} rows, ${escapeHtml(String(checks.n_features))} feature columns`);
+            row('Data warnings', `None for ${escapeHtml(String(checks.n_rows))} rows and ${escapeHtml(String(checks.n_features))} feature columns`);
         }
     }
     const base = data && data.baseline;
@@ -2821,7 +2821,7 @@ function renderRunNotes(data) {
         boxes.push(`<p class="run-note run-note-warn"><strong>Model not kept.</strong> ${escapeHtml(String(data.capacity_note))}</p>`);
     }
     if (data && data.target_transform === 'log10') {
-        row('Target', 'Fitted on the base 10 logarithm. Metrics, figures and predictions are in data units.');
+        row('Target', 'Fitted on the base 10 logarithm, with metrics, figures and predictions in data units.');
     }
     if (data && data.detection_limits_note) {
         row('Detection limits', columnNamesHtml(data.detection_limits_note));
@@ -2851,7 +2851,7 @@ function renderRunNotes(data) {
             const what = base.kind === 'classification' && base.majority_class !== undefined
                 ? `most common class (${escapeHtml(String(base.majority_class))})`
                 : 'training mean';
-            row('Baseline', `Predicting the ${what} scores ${escapeHtml(metric)} ${escapeHtml(fmt3(baseScore))} on the test set. The model scores ${escapeHtml(fmt3(modelScore))}.`);
+            row('Baseline', `Predicting the ${what} scores ${escapeHtml(metric)} ${escapeHtml(fmt3(baseScore))} on the test set, and the model scores ${escapeHtml(fmt3(modelScore))}.`);
         }
     }
     const ranges = data && data.score_ranges;
@@ -2949,7 +2949,7 @@ function runHistoryHtml(runs, file) {
         .map(h => `<th scope="col">${h}</th>`).join('');
     const link = file ? sessionFileLink(file, 'Download the list with all settings (CSV)') : '';
     return `<div class="run-rows run-history"><details class="app-details"><summary>Runs of this session (${runs.length})</summary>`
-        + '<p class="run-rows__note">Newest first. Scores are comparable between runs with the same file, targets, seed, and test size.</p>'
+        + '<p class="run-rows__note">Newest first, and scores are comparable between runs with the same file, targets, seed, and test size.</p>'
         + `<div class="run-rows__scroll"><table class="run-rows__table run-rows__table--text"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
         + `<p class="run-rows__file">${link} <button type="button" class="run-history__clear" onclick="clearRunHistory(this)">Clear the list</button></p></details></div>`;
 }

@@ -260,7 +260,7 @@ def score_ranges(
         "reason": None,
     }
     if n < MIN_ROWS_FOR_RANGE:
-        out["reason"] = f"The test set has {n} rows. A range is stated for {MIN_ROWS_FOR_RANGE} rows or more."
+        out["reason"] = f"The test set has {n} rows, and a range is stated for {MIN_ROWS_FOR_RANGE} rows or more."
         return out
     members = None
     if groups is not None:
@@ -411,7 +411,7 @@ def scores_by_group(rows: HoldoutRows | None, groups: pd.Series | None, column: 
 
 
 TEST_ROWS_FILE = "test_row_predictions.csv"
-TIME_SPLIT_NOTE = "The rows of a time-ordered test set can depend on each other. The range is then too narrow."
+TIME_SPLIT_NOTE = "The rows of a time-ordered test set can depend on each other, and the range is then too narrow."
 
 
 def _format(value, digits: int) -> str:
@@ -437,7 +437,7 @@ def score_range_text(ranges: dict | None, digits: int = 3) -> str:
         drawn = f"the {ranges['rows']} test rows"
     text = (
         f"Range of each test score: {'; '.join(parts)}. A range contains {ranges['level'] * 100:.0f} percent of "
-        f"the scores of {ranges['resamples']:,} resamples of {drawn}. The model was not fitted again."
+        f"the scores of {ranges['resamples']:,} resamples of {drawn}, and the model was not fitted again."
     )
     if ranges.get("note"):
         text += " " + str(ranges["note"])

@@ -733,9 +733,9 @@ window.addEventListener('beforeunload', () => {
         power_t: 'Exponent of the inverse-scaling learning rate schedule.',
         n_clusters: 'Number of groups to form.',
         n_init: 'How many times the clustering is started from new centers. The best run is kept.',
-        init: 'How the starting centres of a clustering model are chosen. For gradient boosting, the estimator of the first prediction.',
-        eps: 'Neighbourhood radius of DBSCAN. For a LARS model, the machine precision of the computation.',
-        min_samples: 'Rows a neighbourhood needs to form a core point.',
+        init: 'How the starting centers of a clustering model are chosen. For gradient boosting, the estimator of the first prediction.',
+        eps: 'Neighborhood radius of DBSCAN. For a LARS model, the machine precision of the computation.',
+        min_samples: 'Rows a neighborhood needs to form a core point.',
         loss: 'The loss the model minimizes.',
         n_components: 'Number of components kept.',
         fit_intercept: 'Whether an intercept is fitted.',
@@ -761,7 +761,7 @@ window.addEventListener('beforeunload', () => {
         l2_leaf_reg: 'L2 penalty on the leaf values. Blank is 3. A typed value turns off the automatic learning rate, and a blank learning_rate is then 0.03.',
         random_strength: 'Amount of randomness that CatBoost adds to the scores of candidate splits.',
         border_count: 'Number of thresholds that CatBoost tries for each feature column.',
-        loss_function: 'The loss that CatBoost minimizes: RMSE (squared error) or MAE (absolute error).',
+        loss_function: 'The measure of the error that the model minimizes on the training rows.',
         // Names that several models share.
         tol_float: 'Stopping tolerance for the solver.',
         copy_x: 'Whether the estimator works on a copy of the data. DiGiTerra passes a table of its own to every fit, so the setting changes no result.',
@@ -801,7 +801,7 @@ window.addEventListener('beforeunload', () => {
         means_init: 'Starting center of each group, such as "[[0, 1], [2, 3]]" for two groups and two feature columns. A blank field uses the method of Init Params.',
         precisions_init: 'Starting inverse covariance of each group, as a list in brackets. A blank field uses the method of Init Params.',
         verbose_interval: 'Number of iterations between two lines of solver progress in the server log. The result is unchanged.',
-        affinity: 'How the similarity of two rows is measured. Euclidean uses the negative squared distance. Precomputed reads the table as similarities.',
+        affinity: 'How the similarity of two rows is measured.',
         bin_seeding: 'Whether the starting points come from a grid in place of every row. True takes less time.',
         cluster_all: 'Whether a row far from every group joins the nearest group. False marks the row as noise.',
         compute_labels: 'Whether the group of every training row is computed after the fit.',
@@ -842,6 +842,7 @@ window.addEventListener('beforeunload', () => {
         class_prior: 'Share of each class before the features are read. A blank field uses the shares of the training rows.',
         reg_param: 'Pulls the covariance of each class toward a round shape. Larger values regularize more.',
         binarize: 'Feature values above this number are read as 1, and the others as 0. A blank field expects features of 0 and 1.',
+        min_categories: 'Smallest number of categories that each feature is given. A blank field takes the number from the training rows.',
         min_category_count: 'Smallest number of categories that each feature is given.',
         convergence_iter: 'Number of iterations with the same number of groups after which the fit stops.',
         preference: 'How readily a row becomes the center of a group. Larger values give more groups. A blank field uses the median similarity.',
@@ -854,6 +855,21 @@ window.addEventListener('beforeunload', () => {
         max_no_improvement: 'Number of batches without an improvement after which the fit stops.',
         reassignment_ratio: 'How readily centers with few rows are moved. Larger values take longer and can give better groups.',
         max_eps: 'Largest distance between two rows of one neighborhood. Smaller values take less time.',
+        alpha_1: 'First parameter of the gamma prior on the noise. Larger values assume that the noise is known better.',
+        alpha_2: 'Second parameter of the gamma prior on the noise. Larger values assume more noise.',
+        lambda_1: 'First parameter of the gamma prior on the size of the coefficients. Larger values keep the coefficients nearer to 0.',
+        lambda_2: 'Second parameter of the gamma prior on the size of the coefficients. Larger values allow larger coefficients.',
+        compute_score: 'Whether the fit stores its log marginal likelihood at each iteration. The model is the same.',
+        threshold_lambda: 'Limit above which a feature is taken out of the model. Smaller values take out more features.',
+        alpha_init: 'Starting value of the noise precision. A blank field uses 1 divided by the variance of the target.',
+        lambda_init: 'Starting value of the precision of the coefficients. A blank field uses 1.',
+        monotonic_cst: 'For each feature, 1 for a prediction that only rises, -1 for one that only falls, and 0 for no limit. A blank field sets no limit.',
+        jitter: 'Largest random amount that is added to the target before the fit, which can make the result more stable. A blank field adds none.',
+        var_smoothing: 'Share of the largest feature variance that is added to every variance, so that no variance is 0.',
+        eigen_solver: 'The method that computes the eigenvectors. A blank field lets scikit-learn choose, and the choice changes mostly the time.',
+        eigen_tol: 'Stopping tolerance of the method that computes the eigenvectors.',
+        assign_labels: 'How the rows are put into groups at the end: kmeans, discretize, or cluster_qr.',
+        kernel_params: 'Extra settings of the similarity measure, as a dictionary. A blank field adds none.',
         xi: 'Smallest steepness in the ordering that marks the edge of a group. The value has an effect only with the xi method.',
     };
     let tipCounter = 0;
@@ -962,7 +978,8 @@ window.addEventListener('beforeunload', () => {
         });
     }
     // A parameter field that the page draws after the load takes its explanation here.
-    window.attachParameterHelp = (label, name, control, fallback) => attachHelp(label, PARAM_HELP[name] || fallback || '', control);
+    const DRAWN_HELP = { loss_function: 'The loss that CatBoost minimizes: RMSE (squared error) or MAE (absolute error).' };
+    window.attachParameterHelp = (label, name, control, fallback) => attachHelp(label, DRAWN_HELP[name] || PARAM_HELP[name.toLowerCase()] || fallback || '', control);
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 })();

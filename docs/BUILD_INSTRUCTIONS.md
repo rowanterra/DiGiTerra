@@ -128,7 +128,7 @@ Linux: library requirements differ between distributions, so a build is tested o
 2. Windows: double-click `dist/DiGiTerra/DiGiTerra.exe`.
 3. Linux: run `dist/DiGiTerra/DiGiTerra`.
 
-A working build starts without an error, displays the page, accepts a CSV upload, draws a figure, and writes files to the platform directories listed in README.md.
+A working build starts without an error, displays the page, accepts a CSV upload, plots a figure, and writes files to the platform directories listed in README.md.
 
 ## Distribution
 

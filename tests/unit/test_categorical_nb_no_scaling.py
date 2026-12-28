@@ -110,3 +110,15 @@ def test_the_table_of_defaults_shows_the_empty_form_and_the_result_shows_the_fit
     assert rows["min_categories"]["default"] is None
     result, store = _run(pd.read_csv(WINE), scaler="none")
     assert result["model_params"]["min_categories"] == store["model"].min_categories == 1681
+
+
+def test_the_quantile_scaler_is_the_scaler_of_the_run():
+    """Before 0.4.0 the run used the MinMax scaler and the records stated quantile."""
+    from sklearn.preprocessing import MinMaxScaler, QuantileTransformer
+
+    frame = pd.read_csv(WINE)
+    result, store = _run(frame, scaler="quantile")
+    assert "error" not in result, result.get("error")
+    assert isinstance(store["X_scaler"], QuantileTransformer)
+    result, store = _run(frame, scaler="minmax")
+    assert isinstance(store["X_scaler"], MinMaxScaler) and store["X_scaler"].clip

@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from python_scripts.preprocessing.utilities import sort_class_labels_numeric_bins
+from python_scripts.preprocessing.utilities import scaler_step_for_model, sort_class_labels_numeric_bins
 
 SOURCE_URLS = {
     "regression": "https://github.com/rowanterra/DiGiTerra/blob/main/python_scripts/preprocessing/run_regression_pipeline.py",
@@ -99,7 +99,7 @@ TESTED_MODELS: frozenset[str] = frozenset(
 
 INCLUDED = "Read the file, remove rows with a blank, split, scale, fit, score."
 NOT_INCLUDED = (
-    "Data checks, plots, SHAP values, prediction intervals, score ranges, scores by group column, "
+    "Data warnings, plots, SHAP values, prediction intervals, score ranges, scores by group column, "
     "the learning curve, the model file."
 )
 
@@ -271,7 +271,7 @@ def _reasons(store: dict, request: dict, problem_type: str, model_name: str, res
         out.append("The run has more than one target column.")
     repairs = ((result or {}).get("data_checks") or {}).get("repairs") or []
     if repairs:
-        out.append("DiGiTerra changed values during the run. The data checks list the changes.")
+        out.append("DiGiTerra changed values during the run, and the data warnings list the changes.")
     if model_name not in TESTED_MODELS:
         out.append(f"Code for the model {model_name} is not yet compared with DiGiTerra.")
     return out
@@ -326,7 +326,8 @@ def build_run_code(store: dict, result: dict | None = None) -> dict:
     scaler = str(store.get("feature_scaler") or "none").lower()
     seed = int(store.get("seed"))
     test_size = float(request.get("testSize") or 0.2)
-    filename = str((store.get("data_fingerprint") or {}).get("filename") or "data.csv")
+    fingerprint = store.get("data_fingerprint") or {}
+    filename = str(store.get("original_file_name") or fingerprint.get("filename") or "data.csv")
     drop_all = str(request.get("dropMissing", "none")) == "all"
     is_classification = problem_type == "classification"
 
@@ -452,10 +453,12 @@ def build_run_code(store: dict, result: dict | None = None) -> dict:
         train_name, test_name = "X_train_encoded", "X_test_encoded"
         step += 1
     if scaler in SCALERS:
+        # Categorical Naive Bayes has counts for the codes 0 and 1, so the values keep to 0 and 1.
+        clip = "clip=True" if scaler_step_for_model(model_name, scaler) == "minmax_clip" else ""
         lines += [
             "",
             f"# {step}. Scale the feature columns with values from the training rows only",
-            f"scaler = {SCALERS[scaler]}()",
+            f"scaler = {SCALERS[scaler]}({clip})",
             f"X_train_scaled = scaler.fit_transform({train_name})",
             f"X_test_scaled = scaler.transform({test_name})",
         ]

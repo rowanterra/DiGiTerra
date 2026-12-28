@@ -443,3 +443,17 @@ def scaler_for_model(model_name: str, kind: str) -> str:
     if model_name in NON_NEGATIVE_MODELS and kind in ("standard", "robust"):
         return "minmax"
     return kind
+
+
+def scaler_step_for_model(model_name: str, kind: str) -> str:
+    """Return the kind of scaler that is fitted for a run that states ``kind``.
+
+    Categorical Naive Bayes has a count for the codes 0 and 1 only, so its MinMax scaler
+    limits a new value to the training range. The quantile scaler has values in 0 to 1 and
+    that limit by itself, so it stays. Before 0.4.0 a run with the quantile scaler used
+    MinMax and the records stated quantile.
+    """
+    kind = scaler_for_model(model_name, kind)
+    if model_name == "CategoricalNB_classifier" and kind == "minmax":
+        return "minmax_clip"
+    return kind

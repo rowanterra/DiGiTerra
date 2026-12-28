@@ -341,6 +341,20 @@ def test_a_model_outside_the_tested_list_gets_no_code(monkeypatch):
     assert answer["reasons"] == ["Code for the model Ridge is not yet compared with DiGiTerra."]
 
 
+def test_the_code_reads_the_file_by_its_own_name(tmp_path, monkeypatch):
+    """The records name this file my_data_final.csv, and the file on the computer has the other name."""
+    path = tmp_path / "my data (final).csv"
+    pd.read_csv(EXAMPLES / "diabetes.csv").head(REGRESSION_ROWS).to_csv(path, index=False)
+    answer = _check(path, "Ridge", monkeypatch)
+    assert "my data (final).csv" in answer["code"]
+
+
+def test_the_code_of_categorical_naive_bayes_keeps_new_values_in_the_training_range(monkeypatch):
+    path = _dataset("classification", "CategoricalNB_classifier")
+    answer = _check(path, "CategoricalNB_classifier", monkeypatch, scaler="minmax")
+    assert "scaler = MinMaxScaler(clip=True)" in answer["code"]
+
+
 def test_a_session_with_no_run_gets_no_code():
     app.config["TESTING"] = True
     with app.test_client() as client:

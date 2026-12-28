@@ -251,6 +251,7 @@ async function joinApply() {
         // The notes on the cells of the second file follow the sentence of the join.
         done.textContent = [data.join_note || 'The files are joined.', ...(data.warnings || [])].join(' ');
         done.classList.remove('hidden');
+        joinEl('advancedToolsDetails').open = true;
         keepFileMarks(data);
         joinShowDownload(data.table_file);
     } catch (error) {
@@ -313,6 +314,7 @@ function joinWire() {
         joinShowDownload(null);
         const details = joinEl('joinDetails');
         if (details) details.open = false;
+        joinEl('advancedToolsDetails').open = false;
     });
 }
 

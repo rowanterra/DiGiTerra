@@ -1255,7 +1255,7 @@ const SETTING_GROUPS = [
         if (!yn) return '';
         if (yn.value !== 'Yes' && yn.value !== 'yes') return 'The split is not stratified.';
         const name = col && col.value ? (col.options && col.options[col.selectedIndex] ? col.options[col.selectedIndex].text : col.value) : '';
-        return name ? `The split keeps the mix of column ${name} the same in both halves.` : 'The split is stratified. Choose the column.';
+        return name ? `The split keeps the mix of column ${name} the same in both halves.` : 'The split is stratified, so choose the column.';
     } },
     { key: 'scaler', ids: ['preprocessScaler'], text: () => {
         const e = document.getElementById('scaler');
@@ -1270,12 +1270,12 @@ const SETTING_GROUPS = [
         const t = document.getElementById('trainSize');
         const seed = document.getElementById('seedValue');
         const train = t && t.value ? Math.round(Number(t.value) * 100) : 80;
-        const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'No seed is set. One is drawn for the run.';
+        const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'No seed is set, so the run takes a random one.';
         const group = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
         const groupText = group ? ` All rows of one group in column ${group} stay on one side.` : '';
         const by = ((document.getElementById('scoreByColumn') || {}).value || '').trim().toUpperCase();
         const byText = by ? ` The results state the test scores of each value of column ${by}.` : '';
-        const curveText = (document.getElementById('learningCurve') || {}).checked ? ' The run draws a learning curve.' : '';
+        const curveText = (document.getElementById('learningCurve') || {}).checked ? ' The run plots a learning curve.' : '';
         return `${train} percent of the rows train the model and ${100 - train} percent form the test set.${groupText}${byText}${curveText} ${seedText}`;
     } },
 ];
@@ -1617,12 +1617,12 @@ async function runPreprocessDetection() {
         if (inText.length) {
             const { subject, one } = columnsAre(inText);
             host.appendChild(preprocessSentence(
-                `${subject} ${one ? 'is' : 'are'} in text format. DiGiTerra will one-hot encode the ${one ? 'column' : 'columns'}.`, 'text'));
+                `${subject} ${one ? 'is' : 'are'} in text format, and DiGiTerra will one-hot encode the ${one ? 'column' : 'columns'}.`, 'text'));
         }
         if (codes.length) {
             const { subject, one } = columnsAre(codes);
             host.appendChild(preprocessSentence(
-                `${subject} ${one ? 'has' : 'have'} few different whole numbers. DiGiTerra will read the numbers as categories.`, 'text'));
+                `${subject} ${one ? 'has' : 'have'} few different whole numbers, and DiGiTerra will read the numbers as categories.`, 'text'));
         }
         if (setDefaults) {
             setPreprocessDefault('useTransformer', 'Yes');

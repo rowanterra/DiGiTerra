@@ -27,12 +27,12 @@ MIN_TRAINING_ROWS = 30
 MIN_GROUPS = 3
 SCORE = {"regression": ("r2", "R²"), "classification": ("accuracy", "accuracy")}
 
-RISING = "The curve still rises at the largest size. More samples of the same kind would probably raise the score."
+RISING = "The curve still rises at the largest size, so more samples of the same kind would probably raise the score."
 NO_GAIN = "The curve shows no clear gain from more rows of the same kind."
 
 TIME_REASON = (
-    "No learning curve is drawn for a time-ordered split. "
-    "Random subsets of the training rows would mix earlier and later rows."
+    "No learning curve is plotted for a time-ordered split, "
+    "because random subsets of the training rows would mix earlier and later rows."
 )
 
 
@@ -205,7 +205,7 @@ def learning_curve_values(
         )
     if len(out["points"]) < 2:
         out["points"] = []
-        out["reason"] = "The model did not fit on the smaller subsets of the training rows, so no curve is drawn."
+        out["reason"] = "The model did not fit on the smaller subsets of the training rows, so no curve is plotted."
     return out
 
 
@@ -262,13 +262,13 @@ def plot_curve(curve: dict, out_path: Path, model_label: str = "") -> Path:
         )
         ax.plot(
             rows, [p["validation"] for p in points], color="black", marker="o", markersize=5, linewidth=1.3,
-            label=f"Rows left out of the fit (mean of {curve['folds']} folds, band: lowest to highest fold)",
+            label=f"Validation rows (mean of {curve['folds']} folds, band: lowest to highest fold)",
         )  # fmt: skip
         ax.plot(
             rows, [p["training"] for p in points], color="black", marker="s", markersize=4, markerfacecolor="white",
-            linewidth=1.0, linestyle="--", label="Rows used in the fit",
+            linewidth=1.0, linestyle="--", label="Training rows",
         )  # fmt: skip
-        ax.set_xlabel("Training rows used in the fit", fontsize=9)
+        ax.set_xlabel("Number of training rows", fontsize=9)
         ax.set_ylabel(f"Cross-validated {curve['score_label']}", fontsize=9)
         ax.set_xticks(rows)
         ax.tick_params(labelsize=8)
@@ -290,7 +290,7 @@ def curve_sheet(curve: dict, digits: int = 3) -> dict[str, pd.DataFrame]:
     if not curve:
         return {}
     if curve.get("reason"):
-        return {"Learning Curve": pd.DataFrame({"Training rows": ["not drawn"], "Note": [curve["reason"]]})}
+        return {"Learning Curve": pd.DataFrame({"Training rows": ["not plotted"], "Note": [curve["reason"]]})}
     label = curve["score_label"]
     frame = pd.DataFrame(
         [

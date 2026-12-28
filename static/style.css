@@ -7033,3 +7033,22 @@ body.dark-mode .welcome-cite { padding: 10px 14px 0; }
 .welcomesection.logos { margin-top: 0; }
 .welcome-cite-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .welcome-cite { margin-bottom: 10px; }
+/* --- Short labels on one line, and the tools for advanced users ------------ */
+.keep-together { white-space: nowrap; }
+/* "Scores by Group Column (optional)" is the longest label of the split settings. */
+#preprocessSplit .scaling-container,
+#preprocessSeed .scaling-container { grid-template-columns: 15.5rem auto !important; }
+#preprocessSplit .split-row .scaling-container { flex: 0 0 auto; }
+#preprocessSplit .split-row .scaling-container + .scaling-container { grid-template-columns: 6rem auto !important; }
+#preprocessSplit .scaling-container > label { white-space: nowrap; }
+@media (max-width: 620px) {
+    #preprocessSplit .split-row .scaling-container { flex: 1 1 100%; }
+    #preprocessSplit .scaling-container,
+    #preprocessSplit .split-row .scaling-container + .scaling-container,
+    #preprocessSeed .scaling-container { grid-template-columns: minmax(0, 1fr) auto !important; }
+    #preprocessSplit .scaling-container > label { white-space: normal; }
+}
+.narrative-views details.advanced-tools { margin: 14px 0 0; }
+.narrative-views details.advanced-tools > summary { color: var(--app-muted); font-weight: 400; }
+.narrative-views details.advanced-tools[open] > summary { margin-bottom: 8px; }
+.advanced-tools > .join-card { min-width: 0; max-width: 100%; box-sizing: border-box; }

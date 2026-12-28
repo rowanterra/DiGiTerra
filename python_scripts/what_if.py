@@ -342,22 +342,22 @@ def _row_values(table, fields: list[dict], targets, file_row: int, changed: bool
     """
     if table is None and changed:
         raise WhatIfError(
-            "The table of this session has changed since the run, so the table has no rows of the "
-            "model development file. Run the model again to start from a file row."
+            "The table of this session has changed since the run and has no rows of the model "
+            "development file. Run the model again to start from a file row."
         )
     if table is None:
         raise WhatIfError("The model came from a file, and the file has no rows of the model development data.")
     if listed:
         if int(file_row) not in listed:
             raise WhatIfError(
-                f"The table has no file row {file_row}. The file rows of the table are between "
-                f"{min(listed)} and {max(listed)}, and a join or a blank line of the file left out some rows."
+                f"The table has no file row {file_row}, because its file rows are between "
+                f"{min(listed)} and {max(listed)}. A join or a blank line of the file left out some rows."
             )
         position = listed.index(int(file_row))
     else:
         position = int(file_row) - 2
     if position < 0 or position >= len(table):
-        raise WhatIfError(f"The table has file rows 2 to {len(table) + 1}. Row {file_row} is not in the table.")
+        raise WhatIfError(f"The table has file rows 2 to {len(table) + 1}, and row {file_row} is not in the table.")
     row = table.iloc[position]
     values, blank = {}, []
     for field in fields:
@@ -463,8 +463,8 @@ def _predict_frame(store: dict, frame: pd.DataFrame) -> pd.DataFrame:
     df = prepare_new_rows(store, frame, normalize_predict_preprocess_mode)
     if len(df) < rows:
         raise WhatIfError(
-            "The settings of the training run remove this row. The run removed rows with 0 or a blank "
-            "in a feature column. Type another value."
+            "The settings of the training run remove this row, because the run removed rows with 0 or "
+            "a blank in a feature column. Type another value."
         )
     features = list(store["feature_order"])
     loaded = store.get("imported_manifest") is not None
@@ -540,7 +540,7 @@ def _curve(store: dict, fields: list[dict], row: dict, column: str, problem_type
     """The prediction across the slider range of one number column, the other columns unchanged."""
     field = next((f for f in fields if f["name"] == column), None)
     if field is None or field["kind"] != "number" or field.get("slider_min") is None:
-        raise WhatIfError(f"The model has no number column '{column[:80]}' with a range, so no curve is drawn.")
+        raise WhatIfError(f"The model has no number column '{column[:80]}' with a range, so no curve is plotted.")
     low, high = field["slider_min"], field["slider_max"]
     xs = np.linspace(low, high, CURVE_POINTS)
     if field.get("integer"):
@@ -576,7 +576,7 @@ def predict_row(
     if reason:
         raise WhatIfError(reason)
     if token is not None and str(token) != model_token(store):
-        raise ModelChanged("The model of this session has changed. The page shows the columns of the new model.")
+        raise ModelChanged("The model of this session has changed, and the page shows the columns of the new model.")
     fields = describe(store, vis_dir)["inputs"]
     row = _typed_row(fields, values)
     problem_type = store.get("model_type") or "regression"
@@ -600,7 +600,8 @@ def predict_row(
         )
     if fallback_count(store.get("model")):
         notes.append(
-            "No training row is inside the radius of this row. The prediction is the value of the nearest training row."
+            "No training row is inside the radius of this row, "
+            "so the prediction is the value of the nearest training row."
         )
     capped = []
     if get_last_capped_cells() and "capped_columns" in pred.columns:

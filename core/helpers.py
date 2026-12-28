@@ -742,6 +742,19 @@ def clean_upload_name(filename: str) -> str:
     return f"{stem}.{ext}" if ext else stem
 
 
+def original_upload_name(filename: str) -> str:
+    """The name of an uploaded file on the computer that it came from, without a folder.
+
+    The code of a run reads the file by this name. clean_upload_name gives the name that
+    the page and the records show, which can differ, as my_data.csv for "my data.csv".
+    """
+    import re
+    import unicodedata
+
+    name = re.split(r"[\\/]", str(filename or ""))[-1]
+    return "".join(ch for ch in name if unicodedata.category(ch)[0] != "C").strip()
+
+
 def upload_disk_name(filename: str) -> str:
     """A generated name for the copy on disk, with the extension of the uploaded file.
 

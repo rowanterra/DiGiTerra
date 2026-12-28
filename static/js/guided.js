@@ -42,8 +42,8 @@
     cvType: 'Cross-validation on all rows of the cleaned file, reported separately from the test score. The folds refit the missing-value fill, scaler, target transform, and replacement of zeros, but not feature selection or outlier removal. Stratified K-fold keeps the class mix in each fold.',
     cvFolds: 'How many folds the cross-validation uses.',
     search: 'Searches over hyperparameter values with cross-validation and keeps the best set. Randomized search tries a sample of combinations, and grid search tries all of them. The chosen values are written to the run record.',
-    runBtn: 'Fits the model with the settings on this page. A blocking data check stops the run and reports the reason.',
-    result: 'The metrics on the held-out test rows, the baseline on the same rows, the data checks, and the parameters as fitted. The bundle link downloads the run record and the model.',
+    runBtn: 'Fits the model with the settings on this page. A blocking problem in the data stops the run, and the message states the reason.',
+    result: 'The metrics on the held-out test rows, the baseline on the same rows, the data warnings, and the parameters as fitted. The bundle link downloads the run record and the model.',
     predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
     stepsNav: 'The four steps. A step opens when the step before it is done. Any opened step can be revisited.',
   };
@@ -418,7 +418,7 @@
       if ($('errors').textContent !== shown) return;
       const answer = await getJSON('/run-slot').catch(() => ({}));
       if ($('errors').textContent !== shown) return;
-      if (answer.free) $('errors').textContent = 'The stopped run has ended. A new run can start now.';
+      if (answer.free) $('errors').textContent = 'The stopped run has ended, and a new run can start now.';
       else setTimeout(ask, 3000);
     };
     setTimeout(ask, 3000);
@@ -517,7 +517,7 @@
       out.push('</tbody></table>');
     }
     if (res.train_n !== undefined) out.push('<p>' + esc(res.train_n) + ' training rows, ' + esc(res.test_n) + ' test rows.' + (res.split_note ? ' ' + named(res.split_note) : '') + '</p>');
-    if (res.target_transform === 'log10') out.push('<p>The model fitted the base 10 logarithm of the target. The metrics and figures are in the units of the data.</p>');
+    if (res.target_transform === 'log10') out.push('<p>The model fitted the base 10 logarithm of the target, and the metrics and figures are in the units of the data.</p>');
     if (res.detection_limits_note) out.push('<p>' + named(res.detection_limits_note) + '</p>');
     if (res.baseline) {
       const b = res.baseline;
@@ -527,12 +527,13 @@
     if (res.test_rows_file) out.push('<p><a href="' + API + '/download/' + encodeURIComponent(res.test_rows_file) + runQuery() + '" download>Download all test rows with measured and predicted values (CSV)</a></p>');
     const dc = res.data_checks;
     if (dc && ((dc.blocking && dc.blocking.length) || (dc.warnings && dc.warnings.length))) {
-      out.push('<h3>Data checks</h3><ul class="checks">');
+      const found = (dc.blocking || []).length + (dc.warnings || []).length;
+      out.push('<h3>Data warning' + (found > 1 ? 's' : '') + '</h3><ul class="checks">');
       (dc.blocking || []).forEach((c) => out.push('<li><span class="block-sev">blocking</span>: ' + named(c.message) + '</li>'));
       (dc.warnings || []).forEach((c) => out.push('<li><span class="warn-sev">warning</span>: ' + named(c.message) + '</li>'));
       out.push('</ul>');
     } else if (dc) {
-      out.push('<p>Data checks: no findings on ' + esc(dc.n_rows) + ' rows and ' + esc(dc.n_features) + ' features.</p>');
+      out.push('<p>Data warnings: none for ' + esc(dc.n_rows) + ' rows and ' + esc(dc.n_features) + ' features.</p>');
     }
     if (res.model_params) {
       out.push('<details><summary>Estimator parameters as fitted</summary><table><thead><tr><th scope="col">Parameter</th><th scope="col">Value</th></tr></thead><tbody>');

@@ -122,9 +122,9 @@ predictionForm.addEventListener('submit', async (e) => {
             const perfUrl = trainingViz ? (trainingPerfUrl || trainingVizUrl) : '';
             const graphicChoices = [
                 mapUrl ? { key: 'map', label: 'Feature space', url: mapUrl, alt: 'New rows on the first two principal components of the training features', note: data.model_type === 'cluster'
-                    ? 'Training rows are gray and new rows are outlined. New rows outside the training points are extrapolations.'
-                    : 'Training rows are colored by the target and new rows are outlined. New rows outside the training points are extrapolations.' } : null,
-                inferenceVizUrl ? { key: 'measured', label: 'Predicted and measured values', url: inferenceVizUrl, alt: 'Predicted and measured values for the training, test, and new rows', note: 'New rows with a measured value in the file are drawn at that value with the 90% interval. The right panel shows every new row.' } : null,
+                    ? 'Training rows are gray and new rows are outlined, and new rows outside the training points are extrapolations.'
+                    : 'Training rows are colored by the target and new rows are outlined, and new rows outside the training points are extrapolations.' } : null,
+                inferenceVizUrl ? { key: 'measured', label: 'Predicted and measured values', url: inferenceVizUrl, alt: 'Predicted and measured values for the training, test, and new rows', note: 'New rows with a measured value in the file are plotted at that value with the 90% interval, and the right panel shows every new row.' } : null,
                 spreadUrl ? { key: 'spread', label: 'Feature spread', url: spreadUrl, alt: 'Feature spread of training rows and new rows', note: 'Each feature in the training rows (filled) and the new rows (hatched).' } : null,
                 perfUrl ? { key: 'performance', label: 'Model performance', url: perfUrl, alt: 'Training performance', note: 'Training and test performance of the model.' } : null,
             ].filter(Boolean);
@@ -136,7 +136,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 <img id="inferenceGraphic" src="${graphicChoices[0].url}" alt="${escapeHtml(graphicChoices[0].alt)}" class="inference-model-graphic-img">
                 <p class="field-note" id="inferenceGraphicNote">${escapeHtml(graphicChoices[0].note)}</p>
             ` : (document.body.classList.contains('model-from-file')
-                ? '<p class="field-note">No graphic. The model file does not contain the training rows that the graphics draw.</p>'
+                ? '<p class="field-note">No graphic, because the model file does not contain the training rows that the graphics show.</p>'
                 : '<p class="field-note">No graphic for this run.</p>');
             const rowCount = summary.length && summary[0].n != null ? summary[0].n : null;
 
@@ -254,7 +254,7 @@ if (automlForm) {
                     <p style="font-size: 1.3em; font-weight: 700; margin-bottom: 12px; color: #856404; display: flex; align-items: center; gap: 10px;">
                         <span>AutoML is running...</span>
                     </p>
-                    <p style="color: #856404; margin-bottom: 16px; font-size: 1.05em;">Setting up automated model selection and optimization. This may take several hours for large datasets.</p>
+                    <p style="color: #856404; margin-bottom: 16px; font-size: 1.05em;">Setting up automated model selection and optimization, which may take several hours for large datasets.</p>
                     <div class="spinner" style="margin: 0 auto; border-top-color: #856404;"></div>
                     <p style="color: var(--app-muted); margin-top: 16px; font-size: 0.95em; font-style: italic;">Progress updates will appear here as AutoML evaluates different models and configurations.</p>
                 </div>
@@ -404,7 +404,7 @@ function sharedModelSenderHtml(summary, loaded) {
         return `Sender code <strong>${code}</strong>.${stated} ${scope.are} unchanged since the file was signed.${scope.tail} The code is not on the trusted list, so the sender is not confirmed.${trust}`;
     }
     if (sender.state === 'invalid') {
-        return 'The sender signature does not verify. The file was changed after the sender signed the file.';
+        return 'The sender signature does not verify, so the file was changed after the sender signed the file.';
     }
     if (sender.state === 'unavailable') return 'This copy cannot check sender signatures, because the cryptography package is not installed.';
     return 'No sender signature. DiGiTerra cannot confirm who wrote the file or that the file is unchanged.';
@@ -455,10 +455,10 @@ function sharedModelSummaryHtml(summary, loaded) {
     }
     const base = summary.baseline;
     if (base && base.metric) {
-        row('Baseline', `${escapeHtml(String(base.description || 'The baseline'))} scores ${escapeHtml(String(base.baseline_value))} ${escapeHtml(String(base.metric))} on the test set. The model scores ${escapeHtml(String(base.model_value))}.`);
+        row('Baseline', `${escapeHtml(String(base.description || 'The baseline'))} scores ${escapeHtml(String(base.baseline_value))} ${escapeHtml(String(base.metric))} on the test set, and the model scores ${escapeHtml(String(base.model_value))}.`);
     }
     if (summary.target_transform && summary.target_transform !== 'none') {
-        row('Target scale', `The model was fitted to the ${escapeHtml(String(summary.target_transform))} of the target. Predictions are in the units of the target.`);
+        row('Target scale', `The model was fitted to the ${escapeHtml(String(summary.target_transform))} of the target, and the predictions are in the units of the target.`);
     }
     const boxes = [];
     if (summary.note) {
@@ -468,7 +468,7 @@ function sharedModelSummaryHtml(summary, loaded) {
         boxes.push(`<div class="run-note-box shared-model-block"><strong>Trained past a blocking data check.</strong> ${escapeHtml((summary.blocking || []).join(' '))}</div>`);
     }
     if ((summary.warnings || []).length) {
-        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Warnings of the run.</strong> ${columnNamesHtml(summary.warnings.join(' '), sharedModelNames(summary))}</div>`);
+        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Data warning${summary.warnings.length > 1 ? 's' : ''}.</strong> ${columnNamesHtml(summary.warnings.join(' '), sharedModelNames(summary))}</div>`);
     }
     if ((summary.package_drift || []).length) {
         boxes.push(`<div class="run-note-box shared-model-warn"><strong>Package versions differ from the run.</strong> ${escapeHtml(summary.package_drift.join(', '))}. Predictions can differ in the last digits.</div>`);

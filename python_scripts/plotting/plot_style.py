@@ -92,7 +92,7 @@ def drawing():
 
 # The names of the graphics that the run in progress could not draw. None outside a run.
 _not_drawn: ContextVar = ContextVar("digiterra_graphics_not_drawn", default=None)
-NOT_DRAWN_TEXT = "This graphic could not be drawn from these values."
+NOT_DRAWN_TEXT = "This graphic could not be plotted from these values."
 
 
 def begin_graphics_of_run() -> None:

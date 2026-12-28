@@ -259,17 +259,17 @@ function whatIfChart(options) {
         }
         const cautions = [];
         if ((data.outside || []).length) {
-            cautions.push(`Outside the range of the model development file: ${data.outside.join(', ')}. The prediction is an extrapolation.`);
+            cautions.push(`Outside the range of the model development file: ${data.outside.join(', ')}, so the prediction is an extrapolation.`);
         }
         if ((data.unseen_categories || []).length) {
-            cautions.push(`Category not in the training rows: ${data.unseen_categories.join(', ')}. The model reads the value as none of its categories.`);
+            cautions.push(`Category not in the training rows: ${data.unseen_categories.join(', ')}, so the model reads the value as none of its categories.`);
         }
         (data.outside_target || []).forEach((t) => {
             cautions.push(`The prediction of ${t.name} is outside the range of the model development file (${whatIfNumber(t.min)} to ${whatIfNumber(t.max)}).`);
         });
         if (data.novel_row) cautions.push('The novelty detector marks this row as unlike the training rows.');
         if ((data.capped_columns || []).length) {
-            cautions.push(`Outlier capping limited the value of: ${data.capped_columns.join(', ')}. The model uses the limit in place of the typed value.`);
+            cautions.push(`Outlier capping limited the value of: ${data.capped_columns.join(', ')}, so the model uses the limit in place of the typed value.`);
         }
         (data.notes || []).forEach((note) => cautions.push(note));
         if (cautions.length) {
@@ -324,7 +324,7 @@ function whatIfChart(options) {
                 });
                 figure.appendChild(legend);
                 caption = `Probability of each class across ${curve.column}, with the other columns unchanged.`;
-                if (entry.classes_left_out) caption += ` ${entry.classes_left_out} classes with lower probabilities are not drawn.`;
+                if (entry.classes_left_out) caption += ` ${entry.classes_left_out} classes with lower probabilities are not plotted.`;
             } else {
                 const labels = [];
                 entry.values.forEach((v) => { if (!labels.includes(v)) labels.push(v); });
@@ -362,7 +362,7 @@ function whatIfChart(options) {
             });
             const data = await response.json();
             if (response.status === 429) {
-                showError('The server limits the requests of one minute. The prediction updates in a few seconds.');
+                showError('The server limits the requests of one minute, so the prediction updates in a few seconds.');
                 window.setTimeout(() => send(asStart), 3000);
             } else if (data.model_changed) {
                 // Another tab trained or opened a model. The fields are read again.
@@ -477,10 +477,10 @@ function whatIfChart(options) {
             const data = await response.json();
             if (!response.ok) { showError(data.error || 'The row was not read.'); return; }
             measured = data.row;
-            if (startNote) startNote.textContent = `The start values are the values of file row ${number}.`;
+            if (startNote) startNote.textContent = `The sliders start at the values of file row ${number}, and the prediction updates after each change.`;
             Object.keys(data.row.values).forEach((name) => setValue(name, data.row.values[name]));
             if ((data.row.blank_columns || []).length) {
-                showError(`File row ${number} has a blank in: ${data.row.blank_columns.join(', ')}. These columns keep the start value.`);
+                showError(`File row ${number} has a blank in: ${data.row.blank_columns.join(', ')}, so these columns keep the start value.`);
             }
             await send(true);
         } catch (error) {
@@ -500,10 +500,10 @@ function whatIfChart(options) {
         const start = whatIfElement('div', 'what-if-start');
         const startTexts = {
             median: fields.inputs.some((f) => f.kind === 'category')
-                ? 'The start values are the column medians and the most frequent categories.'
-                : 'The start values are the column medians.',
-            middle: 'The start values are the middle of each range.',
-            middle_table_changed: 'The start values are the middle of each range, because the table has changed since the run.',
+                ? 'The sliders start at the column medians and the most frequent categories, and the prediction updates after each change.'
+                : 'The sliders start at the column medians, and the prediction updates after each change.',
+            middle: 'The sliders start at the middle of each range, and the prediction updates after each change.',
+            middle_table_changed: 'The sliders start at the middle of each range, because the table has changed since the run.',
         };
         startText = startTexts[fields.start_from] || startTexts.middle;
         startNote = whatIfElement('p', 'field-note', startText);
