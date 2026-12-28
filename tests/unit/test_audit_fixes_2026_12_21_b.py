@@ -188,7 +188,7 @@ def test_clustering_follows_a_grouped_split(monkeypatch):
     )
     assert seen, "the clustering run did not read the split plan"
     assert not (set(df.loc[seen["train"], "site"]) & set(df.loc[seen["test"], "site"]))
-    assert "no group is in both halves" in (result.get("split_note") or "")
+    assert "no group is in both sets" in (result.get("split_note") or "")
 
 
 # --- notes of a run ------------------------------------------------------------

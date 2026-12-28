@@ -1255,7 +1255,7 @@ const SETTING_GROUPS = [
         if (!yn) return '';
         if (yn.value !== 'Yes' && yn.value !== 'yes') return 'The split is not stratified.';
         const name = col && col.value ? (col.options && col.options[col.selectedIndex] ? col.options[col.selectedIndex].text : col.value) : '';
-        return name ? `The split keeps the mix of column ${name} the same in both halves.` : 'The split is stratified, so choose the column.';
+        return name ? `The training and test sets have about the same proportions of column ${name}.` : 'The split is stratified, so choose the column.';
     } },
     { key: 'scaler', ids: ['preprocessScaler'], text: () => {
         const e = document.getElementById('scaler');
@@ -1601,8 +1601,8 @@ async function runPreprocessDetection() {
     if (clean && clean.zero_columns && clean.zero_columns.length) {
         found = true;
         const one = clean.zero_columns.length === 1;
-        const sentence = `The ${one ? 'column' : 'columns'} ${columnListHtml(clean.zero_columns)} ${one ? 'contains' : 'contain'} a zero.`;
-        host.appendChild(preprocessSentence(`${sentence} DiGiTerra will keep the zeros.`, 'cleaning'));
+        const sentence = `The ${one ? 'column' : 'columns'} ${columnListHtml(clean.zero_columns)} ${one ? 'contains' : 'contain'} a zero`;
+        host.appendChild(preprocessSentence(`${sentence}, and DiGiTerra will keep the zeros.`, 'cleaning'));
     }
     if (text && Array.isArray(text.transformer_indices) && text.transformer_indices.length) {
         found = true;
@@ -1656,15 +1656,15 @@ function syncBlankRowsSentence() {
     const words = document.getElementById('blankRowsSentence');
     if (!words) return;
     const count = Number(words.dataset.rows);
-    const rows = count === 1 ? '1 row has a blank.' : `${count} rows have a blank.`;
+    const rows = count === 1 ? '1 row has a blank' : `${count} rows have a blank`;
     const strategy = (document.getElementById('imputeStrategy') || {}).value || 'none';
     const actions = {
-        none: count === 1 ? 'DiGiTerra will remove the row.' : 'DiGiTerra will remove the rows.',
+        none: count === 1 ? 'DiGiTerra will remove this row.' : 'DiGiTerra will remove these rows.',
         mean: 'DiGiTerra will fill each blank with the column mean.',
         median: 'DiGiTerra will fill each blank with the column median.',
     };
     const action = actions[strategy] || `DiGiTerra will fill each blank with ${strategy}.`;
-    words.textContent = `${rows} ${action} `;
+    words.textContent = `${rows}, and ${action} `;
 }
 
 function setPreprocessDefault(id, value) {

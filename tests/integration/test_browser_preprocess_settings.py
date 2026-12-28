@@ -78,7 +78,7 @@ def test_the_default_for_blanks_covers_the_selected_columns_and_a_second_visit_k
         _open_preprocess(page, path)
         first = _values(page)
         # 120 rows have a blank in a selected column. 352 rows have a blank in the column "notes".
-        assert first["sentence"].startswith("120 rows have a blank. DiGiTerra will remove the rows.")
+        assert first["sentence"].startswith("120 rows have a blank, and DiGiTerra will remove these rows.")
         assert first["scope"] == "indicatorAndTarget"
         assert first["label"] == "All columns of the file"
 
@@ -217,7 +217,7 @@ def test_a_corrected_file_with_the_same_columns_sets_the_defaults_again(browser,
         page.evaluate("() => { if (window.moveToUpload) moveToUpload(); }")
         _open_preprocess(page, second_path)
         after = _values(page)
-        assert after["sentence"].startswith("30 rows have a blank. DiGiTerra will remove the rows.")
+        assert after["sentence"].startswith("30 rows have a blank, and DiGiTerra will remove these rows.")
         assert after["strategy"] == "none"
         assert after["scope"] == "indicatorAndTarget"
         assert page.evaluate("() => document.getElementById('imputeStrategy').disabled") is False

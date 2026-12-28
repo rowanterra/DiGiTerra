@@ -272,7 +272,7 @@ def _split_indices(ddf, test_size, seed, strat=None, plan=None, source=None, fea
     n_test_groups = len(np.unique(groups[test_pos]))
     plan.note = (
         f"Grouped holdout on column '{column}': {n_test_groups} of {n_groups} groups "
-        f"({len(test_pos)} of {n} rows) are the test set, and no group is in both halves.{strat_note}{feature_note}"
+        f"({len(test_pos)} of {n} rows) are the test set, and no group is in both sets.{strat_note}{feature_note}"
     )
     plan.train_groups = groups[train_pos]
     return index[train_pos], index[test_pos]

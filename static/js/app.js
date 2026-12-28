@@ -642,7 +642,7 @@ window.addEventListener('beforeunload', () => {
         transformerColumn: 'The text columns to one-hot encode, as letters.',
         imputeStrategy: 'What to do with a blank in a modeling column. The row is removed, or the blank is filled with the column mean or median of the training rows, with 0, or with 0.01.',
         zeroHandle: 'What to do with zeros in the modeling columns, for data where zero means not measured: keep them, remove the rows, or fill them.',
-        scalingYesNo: 'Keeps the mix of one column the same in both halves of the split. A rare class or a site is then not left out of the test rows by chance.',
+        scalingYesNo: 'Gives the training and test sets about the same proportions of one column. A rare class or a site is then not left out of the test rows by chance.',
         specificVariableSelect: 'The column whose mix the split preserves.',
         quantileBins: 'A numeric column is stratified by binning it first: equal-count quantiles, or thresholds typed in the box.',
         scaler: 'Rescales the features before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, quantile maps the values to a uniform distribution, and robust uses the median and quartiles.',

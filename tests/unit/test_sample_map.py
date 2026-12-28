@@ -190,7 +190,7 @@ def test_tsne_without_a_seed_draws_one_map_and_seeds_draw_other_maps(client):
     _, b = run("1")
     _, c = run(2)
     assert plain["tsne"]["start"] == "pca" and plain["seed"] is None
-    assert plain["text"][1] == "t-SNE started from the PCA map, so the same data and perplexity draw the same map."
+    assert plain["text"][1] == "t-SNE started from the PCA map, so the same data and perplexity give the same map."
     assert first["tsne"]["perplexity"] == sm.default_perplexity(60) == 19
     assert np.array_equal(p1, p2)
     assert np.array_equal(a, b)

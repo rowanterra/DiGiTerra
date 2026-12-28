@@ -32,7 +32,7 @@ from tests.unit.test_features_2026_12_19 import _request, _upload  # noqa: E402
 
 SEED = 20261223
 FILES = ("test_row_predictions.csv", "model_performance.xlsx", "run_history.csv", "learning_curve.png")
-GAIN = "More samples of the same kind would probably raise the score."
+GAIN = "so more samples of the same kind would probably raise the score."
 
 
 def now():

@@ -7071,3 +7071,14 @@ body.dark-mode .welcome-cite { padding: 10px 14px 0; }
 .narrative-views details.advanced-tools > summary { color: var(--app-muted); font-weight: 400; }
 .narrative-views details.advanced-tools[open] > summary { margin-bottom: 8px; }
 .advanced-tools > .join-card { min-width: 0; max-width: 100%; box-sizing: border-box; }
+/* The two buttons above the inference results have one height. */
+.narrative-views .inference-actions button.predictionresultButton,
+.narrative-views .inference-actions > button.secondary-button {
+    box-sizing: border-box;
+    height: 34px !important;
+    min-height: 34px;
+    margin: 0;
+    line-height: 1.2;
+    border-width: 1px;
+    border-style: solid;
+}

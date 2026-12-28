@@ -720,8 +720,17 @@ def test_the_example_path_runs_from_the_welcome_screen_to_a_prediction(live_sess
     _figures_in_view(p, ".inference-model-graphic-img")
     p.wait_for_selector("#exampleRowAgreement", timeout=60000)
 
+    heights = p.eval_on_selector_all(
+        ".inference-actions button", "(all) => all.map((b) => b.getBoundingClientRect().height)"
+    )
+    assert len(heights) == 2 and heights[0] == heights[1], heights
+    summary = p.inner_text("#predictedRows")
+    assert (
+        "were predicted, all values are within the range" in summary
+        and "and the lowest class probability is" in summary
+    )
     line = p.inner_text("#exampleRowAgreement")
-    match = re.search(r"(\d+) of (\d+) rows match", line)
+    match = re.search(r"in (\d+) of (\d+) rows", line)
     assert match, line
     agreed, total = int(match.group(1)), int(match.group(2))
     assert total == 22, line

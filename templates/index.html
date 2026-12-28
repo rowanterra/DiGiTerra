@@ -772,7 +772,7 @@
                                     <input type="text" id="transformerColumn" name="transformerColumn" placeholder="Ex: A-D" style="flex: 1;">
                                     <button type="button" id="autoDetectTransformers" class="button-secondary" style="white-space: nowrap; padding: 8px 16px; font-size: 0.9em;" hidden>Auto-detect</button>
                                 </div>
-                                <small style="display: block; margin-top: 4px; font-size: 0.85em;">Selects non-numeric and low-cardinality numeric feature columns</small>
+                                <small style="display: block; margin-top: 4px; font-size: 0.85em;">Selects text columns and numeric columns with few different values</small>
                             </div>
                         </div>
                     </div>
@@ -926,7 +926,7 @@
                             <label for="groupSplitColumn" data-help="The column that names the site, well or sample of a row. The rows of one group go to the same side of the split.">Group Column (optional)</label>
                             <input type="text" id="groupSplitColumn" name="groupSplitColumn" placeholder="Ex: B" maxlength="3" autocomplete="off">
                         </div>
-                        <p class="field-note">Type the column letter of the site or sample id, or leave the field empty for a random split.</p>
+                        <p class="field-note">Type the column letter of the site or sample ID, or leave the field empty for a random split.</p>
                         <div class="scaling-container">
                             <label for="scoreByColumn" data-help="Adds the test scores for each value of this column, such as each site or season. The column does not change the model or the split. With a Group Column and an empty field, the groups are scored.">Scores by Group Column (optional)</label>
                             <input type="text" id="scoreByColumn" name="scoreByColumn" placeholder="Ex: C" maxlength="3" autocomplete="off">
@@ -5906,7 +5906,7 @@
                                     </select>
                                 </div>
                                 <div class="scaling-container">
-                                    <label for="advancedSplitColumn" data-help="Column letter of the date column for a time-ordered holdout, or of the site, well, or sample id for a grouped holdout. Stratification is not applied by these two methods.">Split Column</label>
+                                    <label for="advancedSplitColumn" data-help="Column letter of the date column for a time-ordered holdout, or of the site, well, or sample ID for a grouped holdout. Stratification is not applied by these two methods.">Split Column</label>
                                     <input type="text" id="advancedSplitColumn" name="advancedSplitColumn" placeholder="Ex: A">
                                 </div>
 

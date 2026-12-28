@@ -55,8 +55,6 @@ predictionForm.addEventListener('submit', async (e) => {
             if (inferenceViz) {
                 inferenceVizUrl = withApiRoot('/user-visualizations/' + inferenceViz) + '?v=' + encodeURIComponent(inferenceVizVersion) + '&t=' + Date.now() + query(inferenceViz);
             }
-            const modelType = data.model_type || 'regression';
-            const modelTypeLabel = modelType === 'classification' ? 'Classification' : modelType === 'cluster' ? 'Clustering' : 'Regression';
 
             let summaryTableHtml = '';
             if (summary.length > 0) {
@@ -146,7 +144,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 <div class="model-card inference-card">
                     <h2>Inference Results</h2>
                     <div class="run-notes" id="inferenceNotes">
-                        <p class="run-note field-note" id="inferenceNoteLine"><span>${rowCount != null ? `${rowCount} rows` : 'Rows'} of <strong>${escapeHtml(data.filename || 'file')}</strong> predicted (${escapeHtml(modelTypeLabel.toLowerCase())}).</span></p>
+                        <p class="run-note field-note" id="inferenceNoteLine"><span id="predictedRows">${rowCount != null ? `${rowCount} ${rowCount === 1 ? 'row' : 'rows'}` : 'The rows'} of <strong>${escapeHtml(data.filename || 'file')}</strong> ${rowCount === 1 ? 'was' : 'were'} predicted.</span></p>
                     </div>
                     <div class="inference-actions">
                         <a href="${withApiRoot('/download/' + predictionFile)}?download_name=${encodeURIComponent(predictionDownloadName)}" onclick="return downloadFile('${predictionFile}', '${predictionDownloadName}')">
@@ -168,7 +166,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 </div>
             `
             showApplicabilityLine(data.applicability_summary)
-            showUncertaintyLine(data.uncertainty_summary)
+            showPredictedRowsSentence(data.applicability_summary, data.uncertainty_summary)
             showDetectionLimitLine(data.detection_limits_note)
             showPastValuesLine(data.past_values_note)
             showCappingLine(data.outlier_capping_note)
@@ -828,7 +826,7 @@ async function showExampleRowAgreement(preview) {
         if (!host) return
         const line = document.createElement('span')
         line.id = 'exampleRowAgreement'
-        line.textContent = `${agree} of ${expected.length} rows match the species each row was drawn from.`
+        line.textContent = `The prediction matches the species used to generate the row in ${agree} of ${expected.length} rows.`
         host.appendChild(line)
     } catch (err) {
         console.error('Could not compare the example rows with the key:', err)
@@ -845,7 +843,8 @@ function inferenceNoteHost() {
    A model answers for any row whose columns parse, and nothing else on the page
    separates a prediction on familiar data from one on a row nothing like it. */
 function showApplicabilityLine(summary) {
-    if (!summary || !summary.rows) return
+    // Rows inside the range are part of the first sentence, see showPredictedRowsSentence.
+    if (!summary || !summary.rows || (summary.novel === 0 && summary.out_of_range === 0)) return
     const host = inferenceNoteHost()
     if (!host) return
     const line = document.createElement('span')
@@ -856,9 +855,7 @@ function showApplicabilityLine(summary) {
     const unlike = summary.novel === 1
         ? '1 row of the inference file is unlike the model development data.'
         : `${summary.novel} of ${summary.rows} rows of the inference file are unlike the model development data.`
-    if (summary.novel === 0 && summary.out_of_range === 0) {
-        line.textContent = 'All values in the inference file are within the range of the model development data.'
-    } else if (summary.novel === 0) {
+    if (summary.novel === 0) {
         line.textContent = outOfRange
     } else if (summary.out_of_range === 0) {
         line.textContent = unlike
@@ -866,18 +863,12 @@ function showApplicabilityLine(summary) {
         line.textContent = `${unlike} ${outOfRange}`
     }
     // Rows the model has not seen the like of are a true warning: the note says so first.
-    if (summary.novel > 0 || summary.out_of_range > 0) {
-        line.textContent = `Warning: ${line.textContent}`
-        host.classList.add('run-note-warn')
-        host.insertBefore(line, host.firstChild)
-        return
-    }
-    host.appendChild(line)
+    line.textContent = `Warning: ${line.textContent}`
+    host.classList.add('run-note-warn')
+    host.insertBefore(line, host.firstChild)
 }
 
 
-/* One line on how much to trust a single prediction: the interval's half-width for a
-   regression run, or the least confident prediction for a classifier. */
 /** One line when values below a detection limit were replaced in the new rows. */
 function showDetectionLimitLine(note) {
     if (!note) return
@@ -923,24 +914,34 @@ function showPredictionNotes(notes) {
     })
 }
 
-function showUncertaintyLine(summary) {
-    if (!summary) return
-    const host = inferenceNoteHost()
-    if (!host) return
-    let text = ''
+/* How much to trust a single prediction, as a part of a sentence: the interval's half-width for a
+   regression run, or the least confident prediction for a classifier. */
+function uncertaintyWords(summary) {
+    if (!summary) return ''
     if (summary.kind === 'interval' && summary.half_width !== null && summary.half_width !== undefined) {
         const units = summary.units ? ` ${summary.units}` : ''
-        text = `The ${summary.coverage}% prediction interval is ±${summary.half_width.toPrecision(3)}${units}.`
+        return `the ${summary.coverage}% prediction interval is ±${summary.half_width.toPrecision(3)}${units}`
     } else if (summary.kind === 'interval_factor' && summary.factor) {
-        text = `The ${summary.coverage}% prediction interval is the prediction divided and multiplied by ${summary.factor.toPrecision(3)}.`
+        return `the ${summary.coverage}% prediction interval is the prediction divided and multiplied by ${summary.factor.toPrecision(3)}`
     } else if (summary.kind === 'probability' && summary.lowest !== null && summary.lowest !== undefined) {
-        text = `Lowest class probability among predictions is ${summary.lowest.toFixed(3)}.`
+        return `the lowest class probability is ${summary.lowest.toFixed(3)}`
     }
-    if (!text) return
-    const line = document.createElement('span')
-    line.id = 'uncertaintySummary'
-    line.textContent = text
-    host.appendChild(line)
+    return ''
+}
+
+/* The first sentence: the rows, the range of their values, and the uncertainty. */
+function showPredictedRowsSentence(applicability, uncertainty) {
+    const line = document.getElementById('predictedRows')
+    if (!line) return
+    const inRange = applicability && applicability.rows && applicability.novel === 0 && applicability.out_of_range === 0
+    const parts = [
+        inRange ? 'all values are within the range of the model development data' : '',
+        uncertaintyWords(uncertainty),
+    ].filter(Boolean)
+    if (parts.length === 0) return
+    const last = line.lastChild
+    last.textContent = last.textContent.replace(/\.$/, '')
+    line.append(`${parts.length === 2 ? `, ${parts[0]}` : ''}, and ${parts[parts.length - 1]}.`)
 }
 
 
@@ -962,7 +963,7 @@ function showCheckBlock(check) {
         if (!notes) return
         const span = document.createElement('span')
         span.id = 'inferenceCheck'
-        span.innerHTML = `No measured values in the file. To score predictions against measured values, the file needs a column named ${names}.`
+        span.innerHTML = `The file has no measured values, and a column named ${names} is needed to score the predictions.`
         notes.appendChild(span)
         return
     }

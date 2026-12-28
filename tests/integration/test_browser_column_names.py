@@ -85,7 +85,7 @@ def test_the_preprocessing_page_says_that_a_column_is_in_text_format(session):  
     p.evaluate("() => showTab('model-preprocessing')")
     line = p.locator(".preprocess-finding", has_text="in text format")
     line.wait_for(timeout=10000)
-    assert "The columns island and sex are in text format." in " ".join(line.inner_text().split())
+    assert "The columns island and sex are in text format, and" in " ".join(line.inner_text().split())
     assert line.locator("code.column-name").all_inner_texts() == ["island", "sex"]
     assert not session.errors, session.errors
 
@@ -104,7 +104,7 @@ def test_a_column_of_number_codes_is_not_called_text(session):  # noqa: F811
     p.press("#predictors", "Tab")
     line = p.locator(".preprocess-finding", has_text="few different whole numbers")
     line.wait_for(timeout=10000)
-    assert "The column sex has few different whole numbers." in " ".join(line.inner_text().split())
+    assert "The column sex has few different whole numbers, and" in " ".join(line.inner_text().split())
     assert p.locator(".preprocess-finding", has_text="in text format").count() == 0
     assert p.input_value("#transformerColumn") == "B"
     assert not session.errors, session.errors

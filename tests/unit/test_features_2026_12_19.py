@@ -292,7 +292,7 @@ def test_simple_mode_group_column_keeps_each_site_on_one_side(client):
     df = _sites()
     res = _run(client, df, [1, 2, 3], [4], "Linear", splitMethod="group", splitColumn=0)
     note = res.get("split_note") or ""
-    assert "'site'" in note and "no group is in both halves" in note
+    assert "'site'" in note and "no group is in both sets" in note
     assert res["train_n"] + res["test_n"] == len(df)
     assert res["test_n"] % 6 == 0
 

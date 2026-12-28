@@ -4902,7 +4902,7 @@ const SETTING_GROUPS = [
         if (!yn) return '';
         if (yn.value !== 'Yes' && yn.value !== 'yes') return 'The split is not stratified.';
         const name = col && col.value ? (col.options && col.options[col.selectedIndex] ? col.options[col.selectedIndex].text : col.value) : '';
-        return name ? `The split keeps the mix of column ${name} the same in both halves.` : 'The split is stratified, so choose the column.';
+        return name ? `The training and test sets have about the same proportions of column ${name}.` : 'The split is stratified, so choose the column.';
     } },
     { key: 'scaler', ids: ['preprocessScaler'], text: () => {
         const e = document.getElementById('scaler');
@@ -5248,8 +5248,8 @@ async function runPreprocessDetection() {
     if (clean && clean.zero_columns && clean.zero_columns.length) {
         found = true;
         const one = clean.zero_columns.length === 1;
-        const sentence = `The ${one ? 'column' : 'columns'} ${columnListHtml(clean.zero_columns)} ${one ? 'contains' : 'contain'} a zero.`;
-        host.appendChild(preprocessSentence(`${sentence} DiGiTerra will keep the zeros.`, 'cleaning'));
+        const sentence = `The ${one ? 'column' : 'columns'} ${columnListHtml(clean.zero_columns)} ${one ? 'contains' : 'contain'} a zero`;
+        host.appendChild(preprocessSentence(`${sentence}, and DiGiTerra will keep the zeros.`, 'cleaning'));
     }
     if (text && Array.isArray(text.transformer_indices) && text.transformer_indices.length) {
         found = true;
@@ -5303,15 +5303,15 @@ function syncBlankRowsSentence() {
     const words = document.getElementById('blankRowsSentence');
     if (!words) return;
     const count = Number(words.dataset.rows);
-    const rows = count === 1 ? '1 row has a blank.' : `${count} rows have a blank.`;
+    const rows = count === 1 ? '1 row has a blank' : `${count} rows have a blank`;
     const strategy = (document.getElementById('imputeStrategy') || {}).value || 'none';
     const actions = {
-        none: count === 1 ? 'DiGiTerra will remove the row.' : 'DiGiTerra will remove the rows.',
+        none: count === 1 ? 'DiGiTerra will remove this row.' : 'DiGiTerra will remove these rows.',
         mean: 'DiGiTerra will fill each blank with the column mean.',
         median: 'DiGiTerra will fill each blank with the column median.',
     };
     const action = actions[strategy] || `DiGiTerra will fill each blank with ${strategy}.`;
-    words.textContent = `${rows} ${action} `;
+    words.textContent = `${rows}, and ${action} `;
 }
 
 function setPreprocessDefault(id, value) {
@@ -10762,8 +10762,6 @@ predictionForm.addEventListener('submit', async (e) => {
             if (inferenceViz) {
                 inferenceVizUrl = withApiRoot('/user-visualizations/' + inferenceViz) + '?v=' + encodeURIComponent(inferenceVizVersion) + '&t=' + Date.now() + query(inferenceViz);
             }
-            const modelType = data.model_type || 'regression';
-            const modelTypeLabel = modelType === 'classification' ? 'Classification' : modelType === 'cluster' ? 'Clustering' : 'Regression';
 
             let summaryTableHtml = '';
             if (summary.length > 0) {
@@ -10853,7 +10851,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 <div class="model-card inference-card">
                     <h2>Inference Results</h2>
                     <div class="run-notes" id="inferenceNotes">
-                        <p class="run-note field-note" id="inferenceNoteLine"><span>${rowCount != null ? `${rowCount} rows` : 'Rows'} of <strong>${escapeHtml(data.filename || 'file')}</strong> predicted (${escapeHtml(modelTypeLabel.toLowerCase())}).</span></p>
+                        <p class="run-note field-note" id="inferenceNoteLine"><span id="predictedRows">${rowCount != null ? `${rowCount} ${rowCount === 1 ? 'row' : 'rows'}` : 'The rows'} of <strong>${escapeHtml(data.filename || 'file')}</strong> ${rowCount === 1 ? 'was' : 'were'} predicted.</span></p>
                     </div>
                     <div class="inference-actions">
                         <a href="${withApiRoot('/download/' + predictionFile)}?download_name=${encodeURIComponent(predictionDownloadName)}" onclick="return downloadFile('${predictionFile}', '${predictionDownloadName}')">
@@ -10875,7 +10873,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 </div>
             `
             showApplicabilityLine(data.applicability_summary)
-            showUncertaintyLine(data.uncertainty_summary)
+            showPredictedRowsSentence(data.applicability_summary, data.uncertainty_summary)
             showDetectionLimitLine(data.detection_limits_note)
             showPastValuesLine(data.past_values_note)
             showCappingLine(data.outlier_capping_note)
@@ -11535,7 +11533,7 @@ async function showExampleRowAgreement(preview) {
         if (!host) return
         const line = document.createElement('span')
         line.id = 'exampleRowAgreement'
-        line.textContent = `${agree} of ${expected.length} rows match the species each row was drawn from.`
+        line.textContent = `The prediction matches the species used to generate the row in ${agree} of ${expected.length} rows.`
         host.appendChild(line)
     } catch (err) {
         console.error('Could not compare the example rows with the key:', err)
@@ -11552,7 +11550,8 @@ function inferenceNoteHost() {
    A model answers for any row whose columns parse, and nothing else on the page
    separates a prediction on familiar data from one on a row nothing like it. */
 function showApplicabilityLine(summary) {
-    if (!summary || !summary.rows) return
+    // Rows inside the range are part of the first sentence, see showPredictedRowsSentence.
+    if (!summary || !summary.rows || (summary.novel === 0 && summary.out_of_range === 0)) return
     const host = inferenceNoteHost()
     if (!host) return
     const line = document.createElement('span')
@@ -11563,9 +11562,7 @@ function showApplicabilityLine(summary) {
     const unlike = summary.novel === 1
         ? '1 row of the inference file is unlike the model development data.'
         : `${summary.novel} of ${summary.rows} rows of the inference file are unlike the model development data.`
-    if (summary.novel === 0 && summary.out_of_range === 0) {
-        line.textContent = 'All values in the inference file are within the range of the model development data.'
-    } else if (summary.novel === 0) {
+    if (summary.novel === 0) {
         line.textContent = outOfRange
     } else if (summary.out_of_range === 0) {
         line.textContent = unlike
@@ -11573,18 +11570,12 @@ function showApplicabilityLine(summary) {
         line.textContent = `${unlike} ${outOfRange}`
     }
     // Rows the model has not seen the like of are a true warning: the note says so first.
-    if (summary.novel > 0 || summary.out_of_range > 0) {
-        line.textContent = `Warning: ${line.textContent}`
-        host.classList.add('run-note-warn')
-        host.insertBefore(line, host.firstChild)
-        return
-    }
-    host.appendChild(line)
+    line.textContent = `Warning: ${line.textContent}`
+    host.classList.add('run-note-warn')
+    host.insertBefore(line, host.firstChild)
 }
 
 
-/* One line on how much to trust a single prediction: the interval's half-width for a
-   regression run, or the least confident prediction for a classifier. */
 /** One line when values below a detection limit were replaced in the new rows. */
 function showDetectionLimitLine(note) {
     if (!note) return
@@ -11630,24 +11621,34 @@ function showPredictionNotes(notes) {
     })
 }
 
-function showUncertaintyLine(summary) {
-    if (!summary) return
-    const host = inferenceNoteHost()
-    if (!host) return
-    let text = ''
+/* How much to trust a single prediction, as a part of a sentence: the interval's half-width for a
+   regression run, or the least confident prediction for a classifier. */
+function uncertaintyWords(summary) {
+    if (!summary) return ''
     if (summary.kind === 'interval' && summary.half_width !== null && summary.half_width !== undefined) {
         const units = summary.units ? ` ${summary.units}` : ''
-        text = `The ${summary.coverage}% prediction interval is ±${summary.half_width.toPrecision(3)}${units}.`
+        return `the ${summary.coverage}% prediction interval is ±${summary.half_width.toPrecision(3)}${units}`
     } else if (summary.kind === 'interval_factor' && summary.factor) {
-        text = `The ${summary.coverage}% prediction interval is the prediction divided and multiplied by ${summary.factor.toPrecision(3)}.`
+        return `the ${summary.coverage}% prediction interval is the prediction divided and multiplied by ${summary.factor.toPrecision(3)}`
     } else if (summary.kind === 'probability' && summary.lowest !== null && summary.lowest !== undefined) {
-        text = `Lowest class probability among predictions is ${summary.lowest.toFixed(3)}.`
+        return `the lowest class probability is ${summary.lowest.toFixed(3)}`
     }
-    if (!text) return
-    const line = document.createElement('span')
-    line.id = 'uncertaintySummary'
-    line.textContent = text
-    host.appendChild(line)
+    return ''
+}
+
+/* The first sentence: the rows, the range of their values, and the uncertainty. */
+function showPredictedRowsSentence(applicability, uncertainty) {
+    const line = document.getElementById('predictedRows')
+    if (!line) return
+    const inRange = applicability && applicability.rows && applicability.novel === 0 && applicability.out_of_range === 0
+    const parts = [
+        inRange ? 'all values are within the range of the model development data' : '',
+        uncertaintyWords(uncertainty),
+    ].filter(Boolean)
+    if (parts.length === 0) return
+    const last = line.lastChild
+    last.textContent = last.textContent.replace(/\.$/, '')
+    line.append(`${parts.length === 2 ? `, ${parts[0]}` : ''}, and ${parts[parts.length - 1]}.`)
 }
 
 
@@ -11669,7 +11670,7 @@ function showCheckBlock(check) {
         if (!notes) return
         const span = document.createElement('span')
         span.id = 'inferenceCheck'
-        span.innerHTML = `No measured values in the file. To score predictions against measured values, the file needs a column named ${names}.`
+        span.innerHTML = `The file has no measured values, and a column named ${names} is needed to score the predictions.`
         notes.appendChild(span)
         return
     }
@@ -13285,7 +13286,7 @@ window.addEventListener('beforeunload', () => {
         transformerColumn: 'The text columns to one-hot encode, as letters.',
         imputeStrategy: 'What to do with a blank in a modeling column. The row is removed, or the blank is filled with the column mean or median of the training rows, with 0, or with 0.01.',
         zeroHandle: 'What to do with zeros in the modeling columns, for data where zero means not measured: keep them, remove the rows, or fill them.',
-        scalingYesNo: 'Keeps the mix of one column the same in both halves of the split. A rare class or a site is then not left out of the test rows by chance.',
+        scalingYesNo: 'Gives the training and test sets about the same proportions of one column. A rare class or a site is then not left out of the test rows by chance.',
         specificVariableSelect: 'The column whose mix the split preserves.',
         quantileBins: 'A numeric column is stratified by binning it first: equal-count quantiles, or thresholds typed in the box.',
         scaler: 'Rescales the features before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, quantile maps the values to a uniform distribution, and robust uses the median and quartiles.',
