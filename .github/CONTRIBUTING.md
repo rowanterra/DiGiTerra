@@ -28,12 +28,14 @@ MPLBACKEND=Agg pytest tests/ -q
 
 `tests/conftest.py` sets `DIGITERRA_APP_SUPPORT_DIR` and `DIGITERRA_OUTPUT_DIR` to a directory under the system temp directory before the app is imported, so uploads and generated files stay out of the real app-support directory. The log directory is not redirected. A test run writes to `LOG_DIR` from `python_scripts/config.py` (on Linux `~/.cache/DiGiTerra/logs`, on macOS `~/Library/Logs/DiGiTerra`, on Windows `%APPDATA%\DiGiTerra\Logs`).
 
+A new feature needs a test of what the feature does. A fix needs a test that fails without the fix. The tests are in the pull request with the code.
+
 ## Repository layout
 
 | Path | Contents |
 |------|----------|
 | `app.py` | Web entry point. Imports the Flask app from `core/flask_app.py`. |
-| `desktop_app.py` | Desktop entry point. Calls `core/desktop.py`. |
+| `desktop_app.py` | Desktop entry point. Checks for an open window (`core/one_window.py`), then calls `core/desktop.py`. |
 | `core/` | `flask_app.py` (app object, session cookie, upload size limit), `desktop.py` (pywebview window and save dialog), `errors.py` (JSON error handlers), `state.py` (bounded session store), `constants.py`, `helpers.py`. |
 | `routes/` | Blueprints: `main.py` (index, progress SSE), `upload.py`, `exploration.py`, `preprocess.py`, `modeling.py`, `prediction.py`, `assets.py`, `guided.py`. |
 | `python_scripts/` | `config.py` (paths, URL prefix, session output scope), `model_registry.py`, `app_model_training.py`, `app_exploration.py`, `app_prediction.py`, `helpers.py`, `models/`, `preprocessing/`, `plotting/`. |
@@ -64,7 +66,7 @@ Training runs in `python_scripts/app_model_training.py`, which looks up the mode
 
 `ruff check .` and `ruff format --check .` use the configuration in `pyproject.toml` (line length 120, rule sets E, F, I, B, and UP), and CI fails on a finding from either.
 
-CI (`.github/workflows/tests.yml`) runs on each push and pull request to `main`, on Ubuntu, macOS, and Windows with Python 3.11 and 3.12. Each job installs the requirements, runs `scripts/check_requirements.py`, `npm run lint`, `npm run check-bundle`, `ruff check .`, `ruff format --check .`, `scripts/check_language.py`, the notices check, and `npm audit`, installs a Chromium for Playwright, and runs `pytest tests/` with `DIGITERRA_REQUIRE_BROWSER=1`, so a browser test that skips is counted as a failure.
+CI (`.github/workflows/tests.yml`) runs on each push and pull request to `main`, on Ubuntu, macOS, and Windows with Python 3.11, 3.12, and 3.13. Each job installs the requirements, runs `scripts/check_requirements.py`, `npm run lint`, `npm run check-bundle`, `ruff check .`, `ruff format --check .`, `scripts/check_language.py`, the notices check, and `npm audit`, installs a Chromium for Playwright, and runs `pytest tests/` with `DIGITERRA_REQUIRE_BROWSER=1`, so a browser test that skips is counted as a failure.
 
 The JSON response shape is described in `docs/API_RESPONSES.md`.
 

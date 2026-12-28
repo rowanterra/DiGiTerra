@@ -1,19 +1,19 @@
-# DiGiTerra 0.3.0
+# DiGiTerra 0.4.0
 
 [![tests](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml/badge.svg)](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-forestgreen.svg)](https://github.com/rowanterra/DiGiTerra/blob/main/LICENSE)
 [![DOI: 10.5281/zenodo.25490756](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25490756-forestgreen.svg)](https://doi.org/10.5281/zenodo.25490756)
-![Python 3.11 and 3.12](https://img.shields.io/badge/python-3.11%20%7C%203.12-forestgreen.svg)
+![Python 3.11 to 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-forestgreen.svg)
 
 DiGiTerra is a graphical interface for data exploration and machine learning on tabular data (CSV, delimited text, Excel, and Parquet files). It runs in a browser or as a desktop application on macOS, Windows, and Linux.
 
-DiGiTerra is written for researchers who would like to produce predictive models but do not have coding experience. It was originally written for biogeochemical researchers at the U.S. Department of Energy National Energy Technology Laboratory. A run is saved with a record of the input file, settings, data checks, and package versions, so that the run can be repeated. `paper/paper.md` compares DiGiTerra with other interfaces.
+DiGiTerra is written for researchers who would like to produce predictive models but do not have coding experience. It was originally written for biogeochemical researchers at the U.S. Department of Energy National Energy Technology Laboratory. A run is saved with a record of the input file, settings, data warnings, and package versions, so that the run can be repeated. `paper/paper.md` compares DiGiTerra with other interfaces.
 
 ## Install and run
 
-DiGiTerra runs on Python 3.11 and 3.12. Python 3.13 and later are not supported yet, because the pinned NumPy and SHAP versions do not install on them.
+DiGiTerra runs on Python 3.11, 3.12, and 3.13. Python 3.14 is not supported yet.
 
-From the project root (the directory with `app.py` and `requirements.txt`), on macOS or a Linux system that has Python 3.11 or 3.12 with pip:
+From the project root (the directory with `app.py` and `requirements.txt`), on macOS or a Linux system that has Python 3.11, 3.12, or 3.13 with pip:
 
 ```bash
 python3.12 -m venv .venv
@@ -51,9 +51,30 @@ The commands in the table run inside the environment made above, where `python` 
 
 On macOS, AirPlay Receiver uses port 5000, and `python app.py` then stops with "Port 5000 is in use by another program". `DIGITERRA_PORT` selects another port: `DIGITERRA_PORT=5050 python app.py`, then open http://127.0.0.1:5050.
 
+The desktop application has one window. A second start brings the open window to the front.
+
 The desktop window uses the web view of the operating system (pywebview). Windows needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes. Linux needs GTK 3, WebKit2GTK, and PyGObject (`docs/BUILD_INSTRUCTIONS.md` lists the packages). macOS and the browser commands need no extra package.
 
 The guided page has four steps: upload a table, choose the target, train a model, and read the result. Full mode shows additional model and preprocessing options.
+
+### Optional boosting add-on (LightGBM and CatBoost)
+
+The base install has 69 models and does not include LightGBM or CatBoost. A second requirements file adds both libraries to the same environment:
+
+```bash
+pip install -r requirements-boost.txt
+```
+
+After a restart of the application, the model lists of Advanced mode have a group "Boosting Add-on" with LightGBM and CatBoost for regression and for classification. The add-on models are not in Simple mode, the guided page, the AutoML comparison, or "Code for this run".
+
+- macOS: LightGBM needs the OpenMP library, which the LightGBM package does not contain. `brew install libomp` installs the library. Without the library, a LightGBM run stops with a message that states this command.
+- Windows: LightGBM needs the Microsoft Visual C++ Redistributable (2015 or later), which most Windows computers have.
+- Size: the CatBoost package is about 100 MB on Windows and Linux and about 30 MB on macOS, and installs plotly and graphviz with it. The LightGBM package is 1.5 to 3.5 MB.
+- The desktop build files exclude LightGBM and CatBoost, so a desktop application does not contain the add-on.
+
+LightGBM and CatBoost fit in a worker process, one for each fit, and are not loaded into the DiGiTerra process, which adds about one second to a fit. DiGiTerra copies the fitted trees into number arrays and computes predictions from the arrays with NumPy, so a model file of an add-on model also opens on a copy of DiGiTerra without the add-on. `docs/SECURITY_REVIEW.md` describes the copy and the checks.
+
+On 14 tables with default settings, the add-on models scored about the same as the best of Gradient Boosting, Histogram Gradient Boosting, AdaBoost, and Random Forest. CatBoost was higher on 4 tables (by 0.005 to 0.018 in R² or accuracy), lower on 1, and within the spread of the folds on 9. LightGBM was higher on 1 (by 0.001) and within the spread on 13. `docs/boosting_addon_comparison_2026-12-24/REPORT.txt` has the record.
 
 Tests need the packages in `requirements-dev.txt`, which include pytest. On macOS and Linux, tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`, or with `make test`. `make check` runs lint, tests, bundle check, and requirements check.
 
@@ -64,6 +85,18 @@ In Windows PowerShell, which has no `make`:
 $env:MPLBACKEND = "Agg"
 .venv\Scripts\python -m pytest tests/ -q
 ```
+
+## Optional neural network models
+
+A dense network and a residual network need PyTorch, which is an optional install. After the command below, Advanced mode lists the two networks for regression and for classification under Neural Networks.
+
+```bash
+pip install -r requirements-nn.txt
+```
+
+The same command installs TabICL 2, a pretrained model for tables. Advanced mode lists TabICL for regression and for classification. The first TabICL run downloads a weights file of about 110 MB from huggingface.co.
+
+The desktop builds do not include the network models or TabICL. `docs/NEURAL_NETWORKS.md` has a smaller CPU-only install for Linux, the settings, and a comparison of the networks with the other models.
 
 ## First run
 
@@ -101,6 +134,7 @@ A built desktop application includes Python and the packages that DiGiTerra uses
 | Desktop build | `docs/BUILD_INSTRUCTIONS.md` |
 | Docker and Helm | `deploy/README.md` |
 | Version pins and the install check | `docs/DEPENDENCIES.md` |
+| Optional neural network models | `docs/NEURAL_NETWORKS.md` |
 | Accessibility | `docs/ACCESSIBILITY.md` |
 | Software and datasets that DiGiTerra uses, with references | `docs/ACKNOWLEDGEMENTS.md` and `docs/THIRD_PARTY_NOTICES.md` |
 | Contributions, conduct, and security reports | `.github/CONTRIBUTING.md`, `.github/CODE_OF_CONDUCT.md`, and `.github/SECURITY.md` |

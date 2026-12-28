@@ -97,7 +97,14 @@
   header fieldset .tip { left: 0; top: 1.7rem; }
   .helpwrap.open .tip { display: block; }
   .helpwrap.dismissed .tip { display: none; }
+  .column-name { padding: 0 .3rem; border: 1px solid var(--hairline); border-radius: 4px; background: var(--sunken); color: var(--ink); font-family: Consolas, 'Liberation Mono', Menlo, Courier, monospace; font-size: .92em; overflow-wrap: anywhere; }
   .hidden { display: none !important; }
+  nav.pages { display: flex; align-items: center; gap: .8rem; }
+  .cite-dialog { width: min(40rem, 90vw); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.25rem; background: var(--panel); color: var(--ink); }
+  .cite-dialog::backdrop { background: rgba(7, 34, 20, .35); }
+  .keep-together { white-space: nowrap; }
+  .cite-text { overflow-wrap: anywhere; user-select: text; line-height: 1.45; }
+  .cite-note { font-size: .85rem; color: var(--soft); }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   @media (max-width: 900px) { body { overflow: auto; height: auto; } main { overflow: visible; } body[data-mode="full"] #step3 .body, body[data-mode="full"] #step4 .body { grid-template-columns: 1fr; } }
 </style>
@@ -119,7 +126,7 @@
       <li><button type="button" data-step="4" disabled>4 Result</button></li>
     </ol>
   </nav>
-  <nav aria-label="Other pages"><a href="{{ full_page }}">Classic page</a></nav>
+  <nav class="pages" aria-label="Other pages"><a href="{{ full_page }}">Classic page</a> <button type="button" id="citeButton" aria-haspopup="dialog">Cite</button></nav>
 </header>
 
 <main id="main">
@@ -142,7 +149,7 @@
         <button type="submit" class="primary">Upload</button>
         <p class="status" id="uploadStatus" aria-live="polite"></p>
       </form>
-      <p id="modeHelp">Guided uses default settings. Full shows additional model and preprocessing options. The buttons at the top and bottom of the page move between the steps.</p>
+      <p id="modeHelp">Guided uses default settings, and Full shows additional model and preprocessing options. The buttons at the top and bottom of the page move between the steps.</p>
     </div>
     <div class="actions"><span class="spacer"></span><button type="button" class="next" data-go="2" disabled>Next: target</button></div>
   </section>
@@ -251,7 +258,12 @@
 <footer>
   The model and run record are downloaded from step 4. <a href="https://github.com/rowanterra/DiGiTerra/blob/main/docs/VERIFICATION.md#run-records-and-bundles" target="_blank" rel="noopener">Run record contents</a> &middot; <a href="https://github.com/rowanterra/DiGiTerra/blob/main/docs/ACCESSIBILITY.md" target="_blank" rel="noopener">Accessibility</a>
 </footer>
+{% include "_cite_dialog.html" %}
 <script>window.DIGITERRA_API_ROOT = {{ api_root|tojson }};</script>
+<script src="{{ static_root }}/js/column_names.js"></script>
+<script src="{{ static_root }}/js/model_card.js"></script>
+<script src="{{ static_root }}/js/cite.js"></script>
+<script src="{{ static_root }}/js/keep_together.js"></script>
 <script src="{{ static_root }}/js/guided.js"></script>
 </body>
 </html>

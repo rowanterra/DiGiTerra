@@ -40,6 +40,9 @@ let uploadedFileName = '';
 // Data panel of the modeling page; written by upload.js.
 /* eslint-disable-next-line no-unused-vars */
 let uploadedShape = { rows: null, columns: null };
+// Names of the files joined to the uploaded file, in order; written by upload.js and join.js.
+/* eslint-disable-next-line no-unused-vars */
+let uploadedJoinedFiles = [];
 const API_ROOT = (window.API_ROOT || '').replace(/\/+$/, '');
 
 // The server sets a CSRF cookie that script can read; every request the page makes
@@ -58,6 +61,9 @@ function csrfToken() {
 // fetch is wrapped once, so no call site has to remember the header.
 (function addCsrfHeaderToFetch() {
     const original = window.fetch;
+    // The name of the table that this page read. The server refuses a column selection that
+    // was made from an earlier table, for example after another tab opened another file.
+    let tableOfPage = '';
     window.fetch = function (input, init) {
         const options = init ? { ...init } : {};
         const method = (options.method || (typeof input === 'object' && input && input.method) || 'GET').toUpperCase();
@@ -65,13 +71,15 @@ function csrfToken() {
         const sameOrigin = !/^https?:\/\//i.test(url) || url.startsWith(window.location.origin);
         if (sameOrigin && method !== 'GET' && method !== 'HEAD') {
             const token = csrfToken();
-            if (token) {
-                const headers = new Headers(options.headers || (typeof input === 'object' && input ? input.headers : undefined));
-                headers.set('X-DiGiTerra-CSRF', token);
-                options.headers = headers;
-            }
+            const headers = new Headers(options.headers || (typeof input === 'object' && input ? input.headers : undefined));
+            if (token) headers.set('X-DiGiTerra-CSRF', token);
+            if (tableOfPage) headers.set('X-DiGiTerra-Table', tableOfPage);
+            options.headers = headers;
         }
-        return original.call(this, input, options);
+        return original.call(this, input, options).then((response) => {
+            if (sameOrigin) tableOfPage = response.headers.get('X-DiGiTerra-Table') || tableOfPage;
+            return response;
+        });
     };
 })();
 
@@ -79,25 +87,56 @@ function withApiRoot(path) {
     if (!path) return API_ROOT || '';
     if (/^https?:\/\//i.test(path) || path.startsWith('//')) return path;
     if (!path.startsWith('/')) return `${API_ROOT}/${path}`;
+    // The fetch of this page adds the prefix too, so a path that has it stays as it is.
+    if (API_ROOT && path.startsWith(`${API_ROOT}/`)) return path;
     return `${API_ROOT}${path}`;
 }
 
-function rewritePrefixedAssetUrls(root = document) {
-    const anchors = root.querySelectorAll('a[href^="/download/"]');
-    anchors.forEach((anchor) => {
-        const href = anchor.getAttribute('href');
-        if (href) {
-            anchor.setAttribute('href', withApiRoot(href));
-        }
-    });
+/* The run whose results are on the page, and the run whose model Predict and What If use. All
+   tabs of a browser share one session with one model. The server refuses a request that names
+   an earlier run, so a page never shows a file or a prediction of the model of another tab. */
+const runsOfPage = { results: '', model: '', own: false };
 
-    const images = root.querySelectorAll('img[src^="/user-visualizations/"]');
-    images.forEach((image) => {
-        const src = image.getAttribute('src');
-        if (src) {
-            image.setAttribute('src', withApiRoot(src));
-        }
-    });
+/** The page trained this model or opened it from a file. */
+/* eslint-disable-next-line no-unused-vars */
+function pageHasModel(run) {
+    runsOfPage.model = run || '';
+    runsOfPage.own = true;
+}
+
+/** A page with no model of its own uses the model that the session has. */
+/* eslint-disable-next-line no-unused-vars */
+function pageUsesSessionModel(state) {
+    if (!runsOfPage.own) runsOfPage.model = (state && state.run) || '';
+}
+
+/* eslint-disable-next-line no-unused-vars */
+const runHeader = (run) => (run ? { 'X-DiGiTerra-Run': run } : {});
+
+/* The time at which the server wrote each file that an answer named. A file that a later
+   request wrote again under the same name is refused. */
+const fileMarks = {};
+/* eslint-disable-next-line no-unused-vars */
+const keepFileMarks = (answer) => Object.assign(fileMarks, (answer && answer.file_marks) || {});
+
+/** The end of the address of a file: the run of its page and the mark of the file. */
+function fileQuery(name, run = '') {
+    const made = fileMarks[name];
+    return (run ? `&run=${encodeURIComponent(run)}` : '') + (made ? `&made=${encodeURIComponent(made)}` : '');
+}
+/* eslint-disable-next-line no-unused-vars */
+const resultQuery = () => fileQuery('', runsOfPage.results);
+
+/** Add the address prefix to the links and images of root, and to root itself. */
+function rewritePrefixedAssetUrls(root = document) {
+    const rewrite = (selector, attribute) => {
+        const found = [...root.querySelectorAll(selector)];
+        if (root instanceof Element && root.matches(selector)) found.push(root);
+        found.forEach((element) => element.setAttribute(attribute, withApiRoot(element.getAttribute(attribute))));
+    };
+    rewrite(['/download/', '/user-visualizations/', '/export-bundle', '/model-template.csv']
+        .map((path) => `a[href^="${path}"]`).join(', '), 'href');
+    rewrite('img[src^="/user-visualizations/"]', 'src');
 }
 
 const nativeFetch = window.fetch.bind(window);
@@ -214,6 +253,7 @@ function initModelingModeSelectionSync() {
 
 // HTML escape utility. Escapes the five characters that matter in both text and
 // attribute position, so the result is safe inside value="..." as well.
+/* eslint-disable-next-line no-unused-vars */
 function escapeHtml(text) {
     return String(text ?? '')
         .replace(/&/g, '&amp;')
@@ -247,8 +287,8 @@ const _showError = (target, message, useErrorClass = true) => {
     if (element) {
         showElement(element);
         const className = useErrorClass ? 'error-message' : '';
-        // Sanitize message to prevent XSS - escape HTML and use textContent for safety
-        const sanitizedMessage = escapeHtml(String(message));
+        // columnNamesHtml escapes the message, and draws the column names as badges.
+        const sanitizedMessage = columnNamesHtml(String(message));
         element.innerHTML = `<div class="${className}"><p class="error-text">${sanitizedMessage}</p></div>`;
         // Announce to screen readers (use original message for screen reader, but sanitized for display)
         announceToScreenReader(String(message), 'assertive');
@@ -776,6 +816,99 @@ function showSaveNotice(text, isError) {
     if (!isError) showSaveNotice.timer = setTimeout(() => { box.hidden = true; }, 8000);
 }
 
+/* Links whose file the server makes when the link is opened, and the name of the file in
+   the session folder. */
+const MADE_FILES = {
+    '/export-bundle': 'model_bundle.zip',
+    '/model-template.csv': 'model_template.csv',
+    '/download/results.zip': 'results.zip',
+};
+
+/** Let the server make a file, then save it with the Save dialog of the desktop app.
+    The desktop window does not tell the page when a download has ended, and Windows opens
+    a download panel of its own. The Save dialog answers whether the file was saved. */
+async function saveMadeFile(href, sourceName) {
+    const run = new URL(href, window.location.origin).searchParams.get('run') || '';
+    const response = await fetch(withApiRoot(href), { credentials: 'same-origin' });
+    if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        return { saved: false, cancelled: false, message: body.error || 'The file could not be written.' };
+    }
+    const named = /filename="?([^";]+)/.exec(response.headers.get('Content-Disposition') || '');
+    return window.pywebview.api.save_file(sourceName, named ? named[1] : sourceName, { run });
+}
+
+/* The marks of the link that is opened now, for the Save dialog of the desktop application. */
+let marksOfClick = null;
+
+/** The sentence of the server for a file that it does not give, or '' when it gives the file. */
+async function fileRefusal(href) {
+    const asked = await fetch(href, { method: 'HEAD', credentials: 'same-origin' });
+    if (asked.ok) return '';
+    const answer = await fetch(href, { credentials: 'same-origin' });
+    if (answer.ok) return '';
+    const body = await answer.json().catch(() => ({}));
+    return body.error || 'DiGiTerra could not give the file.';
+}
+
+/* A link to a file asks the server first. A refused file would replace the page with the answer
+   of the server, and the results on the page would be gone. A link that opens a tab of its own
+   shows the sentence there. */
+document.addEventListener('click', (event) => {
+    if (marksOfClick || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest ? event.target.closest('a[href]') : null;
+    if (!link || link.target === '_blank') return;
+    const url = new URL(link.href, window.location.origin);
+    if (url.origin !== window.location.origin
+        || !/\/(download\/[^/]+|export-bundle|model-template\.csv)$/.test(url.pathname)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    fileRefusal(url.href).catch(() => '').then((refusal) => {
+        if (refusal) {
+            showSaveNotice(refusal, true);
+            return;
+        }
+        marksOfClick = { run: url.searchParams.get('run') || '', made: url.searchParams.get('made') || '' };
+        // The page can remove the link while the server answers. A click counts only in the page.
+        const removed = !link.isConnected;
+        if (removed) document.body.appendChild(link);
+        try {
+            link.click();
+        } finally {
+            marksOfClick = null;
+            if (removed) link.remove();
+        }
+    });
+}, true);
+
+/* A graphic that the server refuses leaves an empty place, so the reason is shown. */
+document.addEventListener('error', (event) => {
+    const image = event.target;
+    if (!(image instanceof HTMLImageElement) || !image.src.includes('/user-visualizations/')) return;
+    const address = image.src;
+    // A graphic that the run did not draw has no file (404), which is no news of another model.
+    fetch(address, { method: 'HEAD', credentials: 'same-origin' }).then((asked) => (asked.status === 409 ? fileRefusal(address) : '')).then((refusal) => {
+        if (refusal && image.isConnected && image.src === address) showSaveNotice(refusal, true);
+    }).catch(() => {});
+}, true);
+
+document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || !window.pywebview?.api?.save_file) return;
+    const link = event.target.closest('a[href]');
+    if (!link) return;
+    const href = link.getAttribute('href');
+    const path = href.split('?')[0];
+    const route = Object.keys(MADE_FILES).find((r) => path === r || path === `${API_ROOT}${r}`);
+    if (!route) return;
+    event.preventDefault();
+    saveMadeFile(href, MADE_FILES[route])
+        .then(showSaveAnswer)
+        .catch((error) => {
+            console.error('Error saving the file:', error);
+            showSaveAnswer({ saved: false });
+        });
+});
+
 document.addEventListener('click', (event) => {
     if (event.defaultPrevented) {
         return;
@@ -800,7 +933,7 @@ document.addEventListener('click', (event) => {
             const sourceFilename = decodeURIComponent(downloadUrl.pathname.replace(/^.*\/download\//, ''));
             const downloadName = requestedName ? decodeURIComponent(requestedName) : sourceFilename;
             console.log('Intercepting download link, calling pywebview API:', sourceFilename, downloadName);
-            window.pywebview.api.save_file(sourceFilename, downloadName)
+            window.pywebview.api.save_file(sourceFilename, downloadName, marksOfClick)
             .then(showSaveAnswer)
             .catch((error) => {
                 console.error('Error saving file via pywebview API:', error);
@@ -878,7 +1011,8 @@ function getColumnIndices(input) {
             columns.push(columnToIndex(part.trim()));
         }
     });
-    return columns;
+    // A column that is typed twice counts once.
+    return [...new Set(columns)];
 }
 
 function columnToIndex(column) {
@@ -1358,34 +1492,38 @@ function updateAutomlSettingsDisplay() {
     // AutoML settings based on intensity level
     // Rationale: AutoML should focus on core optimization (hyperparameters, model selection)
     // Feature selection and outlier detection are optional and may not always help
-    let cvType, cvFolds, featureSelection, outlierHandling, hyperparameterSearch, crossValidation;
+    let cvFolds, featureSelection, outlierHandling, hyperparameterSearch, crossValidation;
     
     if (intensity === 'quick') {
         // Quick: Minimal preprocessing, focus on fast hyperparameter search
-        cvType = 'KFold';
         cvFolds = '3';
         featureSelection = 'None (let model handle features)';
         outlierHandling = 'None (preserve all data)';
         hyperparameterSearch = 'Randomized (20 iterations, 3 CV folds)';
-        crossValidation = `${cvType} (${cvFolds} folds)`;
+        crossValidation = `KFold (${cvFolds} folds, inside the search)`;
     } else if (intensity === 'long') {
         // Long: Comprehensive preprocessing + thorough search
-        cvType = 'KFold';
         cvFolds = '10';
         featureSelection = 'RFE (10 features at most)';
         outlierHandling = 'Isolation Forest (remove)';
         hyperparameterSearch = 'Grid Search (exhaustive, 10 CV folds)';
-        crossValidation = `${cvType} (${cvFolds} folds)`;
+        crossValidation = `KFold (${cvFolds} folds, inside the search)`;
     } else {
         // Medium: Balanced approach with moderate preprocessing
-        cvType = 'KFold';
         cvFolds = '5';
         featureSelection = 'RFE (10 features at most)';
         outlierHandling = 'Isolation Forest (remove)';
         hyperparameterSearch = 'Randomized (50 iterations, 5 CV folds)';
-        crossValidation = `${cvType} (${cvFolds} folds)`;
+        crossValidation = `KFold (${cvFolds} folds, inside the search)`;
     }
     
+    // Clustering has no target, so these three have nothing to score against.
+    if (outputType.value === 'Cluster') {
+        featureSelection = 'Not used for clustering';
+        hyperparameterSearch = 'Not used for clustering';
+        crossValidation = 'Not used for clustering';
+    }
+
     // Update display elements
     const modelDisplay = document.getElementById('automlDisplayModel');
     const scalerDisplay = document.getElementById('automlDisplayScaler');
@@ -1401,13 +1539,52 @@ function updateAutomlSettingsDisplay() {
     setSettingDetail(hyperparameterDisplay, hyperparameterSearch);
     // A run with a group column uses grouped folds in the search and in the cross-validation.
     const groupColumn = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
-    if (groupColumn) {
+    if (groupColumn && outputType.value !== 'Cluster') {
         hyperparameterSearch += `, grouped by column ${groupColumn}`;
         crossValidation = crossValidation.replace('KFold', `Grouped by column ${groupColumn}`);
     }
     setSettingDetail(hyperparameterDisplay, hyperparameterSearch);
     setSettingDetail(cvDisplay, crossValidation);
+    updateSelectionTargets();
 }
+
+/* Feature selection with several regression targets reads all of them or the first one.
+   Each mode has its own field, shown only when the run has a use for the choice. */
+const SELECTION_TARGETS_FIELDS = {
+    advanced: { select: 'featureSelectionTargets', row: 'featureSelectionTargetsRow',
+        selects: () => (document.getElementById('featureSelectionMethod') || {}).value !== 'none' },
+    automl: { select: 'automlFeatureSelectionTargets', row: 'automlFeatureSelectionTargetsRow',
+        selects: () => (document.getElementById('automlIntensity') || {}).value !== 'quick' },
+};
+
+function selectionTargetColumns() {
+    if ((document.getElementById('outputType1') || {}).value !== 'Numeric') return [];
+    const typed = ((document.getElementById('predictors') || {}).value || '').toUpperCase().replace(/\s/g, '');
+    return typed ? getColumnIndices(typed) : [];
+}
+
+function updateSelectionTargets() {
+    const targets = selectionTargetColumns();
+    const name = (window.uploadedColumnNames || [])[targets[0]];
+    Object.values(SELECTION_TARGETS_FIELDS).forEach((field) => {
+        const select = document.getElementById(field.select);
+        const row = document.getElementById(field.row);
+        if (!select || !row) return;
+        row.classList.toggle('hidden', targets.length < 2 || !field.selects());
+        select.options[1].textContent = name === undefined ? 'First target only' : `First target only (${name})`;
+    });
+}
+
+/* The value for the request: 'all' when the field has no use for the run. */
+/* eslint-disable-next-line no-unused-vars */
+function selectionTargetsChoice(mode) {
+    const field = SELECTION_TARGETS_FIELDS[mode];
+    if (!field || selectionTargetColumns().length < 2 || !field.selects()) return 'all';
+    return (document.getElementById(field.select) || {}).value || 'all';
+}
+
+document.addEventListener('change', updateSelectionTargets);
+document.addEventListener('input', updateSelectionTargets);
 
 // Writes a setting value with any part in parentheses as indented sub-points:
 // "Randomized (20 iterations, 3 CV folds)" shows "Randomized" over two bullets.
@@ -1583,7 +1760,7 @@ function downloadFile(filename, downloadName = filename) {
     try {
         if (window.pywebview?.api?.save_file) {
             pywebviewReady = true;
-            window.pywebview.api.save_file(filename, downloadName)
+            window.pywebview.api.save_file(filename, downloadName, marksOfClick)
                 .then(showSaveAnswer)
                 .catch((error) => { console.error('Error saving file via pywebview API:', error); });
             return false;
@@ -2090,7 +2267,7 @@ document.addEventListener('DOMContentLoaded', () => {
 // Graphics open large inside the app window. Each result, exploration and inference
 // graphic gets a corner button; the viewer shows the graphic's current image at up
 // to 90 percent of the window and closes on Esc, the close button or a click outside.
-const EXPANDABLE_GRAPHIC_SELECTOR = 'img.result-graphic, #correlationMatrixImage, #pairplotImage, #inferenceGraphic';
+const EXPANDABLE_GRAPHIC_SELECTOR = 'img.result-graphic, #correlationMatrixImage, #pairplotImage, #sampleMapImage, #inferenceGraphic';
 function graphicViewer() {
     let viewer = document.getElementById('graphicViewer');
     if (viewer) return viewer;

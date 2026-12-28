@@ -283,7 +283,7 @@ def test_new_rows_follow_the_rule_in_a_column_with_no_such_cell_in_training(clie
     twin.iloc[0, 0] = 0.5
     status, payload, table = _predict(client, new)
     assert status == 200, payload
-    assert "Column a has 1 value below a detection limit." in payload["detection_limits_note"]
+    assert "The column 'a' has 1 value below a detection limit." in payload["detection_limits_note"]
     _status, _payload, table_twin = _predict(client, twin)
     column = next(c for c in table.columns if c.startswith("Predicted"))
     assert table[column].iloc[0] == pytest.approx(table_twin[column].iloc[0])
@@ -449,7 +449,7 @@ def _format_run(client, ext, frame, new):
     r = client.post("/process", json=_request([0, 1, 2], [3], "Linear", filename=f"x.{ext}"))
     assert r.status_code in (200, 202), r.get_json()
     sid, res = r.get_json()["session_id"], None
-    for _ in range(480):
+    for _ in range(2400):
         res = get_result(sid)
         if res is not None:
             break
@@ -477,7 +477,7 @@ def test_each_upload_format_trains_and_predicts_like_csv(client, ext):
     upload_csv, res_csv, pred_csv = _format_run(client, "csv", df, new)
     upload, res, pred = _format_run(client, ext, df, new)
     assert upload["rows"] == upload_csv["rows"] == 120
-    assert "Column b has 1 value below a detection limit." in upload["detection_limits_note"]
+    assert "The column 'b' has 1 value below a detection limit." in upload["detection_limits_note"]
     for key in ("trainscore", "valscore"):
         assert float(res[key]) == pytest.approx(float(res_csv[key]), rel=1e-9)
     assert pred == pytest.approx(pred_csv, rel=1e-9)

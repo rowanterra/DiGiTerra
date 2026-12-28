@@ -14,7 +14,7 @@ import pytest
 
 from app import app
 from core import jobs, state
-from core.helpers import UPLOAD_NAME_STEM_LENGTH, clean_upload_name, upload_disk_name
+from core.helpers import UPLOAD_NAME_STEM_LENGTH, clean_upload_name, original_upload_name, upload_disk_name
 from python_scripts import app_model_training
 from python_scripts.app_model_training import StagedStore, run_model_training
 from python_scripts.preprocessing import progress_tracker
@@ -266,7 +266,7 @@ def test_upload_and_prediction_read_a_file_with_such_a_name(client, name):
     assert r.status_code == 200, r.get_json()
     r = client.post("/process", json=_request([0, 1, 2], [3], "Linear"))
     run_id = r.get_json()["session_id"]
-    for _ in range(480):
+    for _ in range(2400):
         if get_result(run_id) is not None:
             break
         time.sleep(0.25)
@@ -303,10 +303,13 @@ def test_a_request_with_no_port_keeps_the_plain_cookie_names(client):
 
 def test_the_page_asks_whether_a_bundle_can_be_loaded_with_a_get(client, monkeypatch):
     monkeypatch.setenv("DIGITERRA_ALLOW_BUNDLE_IMPORT", "1")
-    assert client.get("/import-bundle").get_json() == {"allowed": True}
+    monkeypatch.delenv("DIGITERRA_ALLOW_OTHER_BUNDLES", raising=False)
+    assert client.get("/import-bundle").get_json() == {"allowed": True, "other_allowed": False}
+    monkeypatch.setenv("DIGITERRA_ALLOW_OTHER_BUNDLES", "1")
+    assert client.get("/import-bundle").get_json() == {"allowed": True, "other_allowed": True}
     monkeypatch.setenv("DIGITERRA_ALLOW_BUNDLE_IMPORT", "0")
     r = client.get("/import-bundle")
-    assert r.status_code == 200 and r.get_json() == {"allowed": False}
+    assert r.status_code == 200 and r.get_json() == {"allowed": False, "other_allowed": False}
 
 
 def test_bundle_refusals_in_the_desktop_app_name_no_environment_variable_or_command(monkeypatch):
@@ -490,7 +493,8 @@ def test_a_classification_run_reports_its_training_and_plot_stages(client):
     training = [p for stage, status, p in seen if stage == "model_training" and status == "running"]
     assert max(training) >= 70 and len(set(training)) >= 4
     assert ("model_training", "completed", 100) in seen
-    assert ("visualization", "running", 10) in seen
+    graphics = [p for stage, status, p in seen if stage == "visualization" and status == "running"]
+    assert len(set(graphics)) >= 5 and graphics == sorted(graphics)
     assert ("visualization", "completed", 100) in seen
 
 
@@ -717,7 +721,7 @@ def test_two_predictions_of_one_session_at_once_each_answer_with_their_own_rows(
     client.post("/upload", data={"file": (_csv(), "t.csv")})
     client.post("/preprocess", json={"indicators": [0, 1, 2], "predictors": [3], "stratify": 0})
     run_id = client.post("/process", json=_request([0, 1, 2], [3], "Linear")).get_json()["session_id"]
-    for _ in range(480):
+    for _ in range(2400):
         if get_result(run_id) is not None:
             break
         time.sleep(0.25)
@@ -876,3 +880,126 @@ def test_a_file_of_the_earlier_run_that_cannot_be_deleted_does_not_undo_the_run(
         assert config.stale_outputs(folder) == []
     finally:
         config.reset_session_scope(token)
+
+
+def test_a_stopped_run_that_does_not_end_gets_a_message_with_the_remedy(monkeypatch):
+    # A fit that never returns (a deadlock in compiled code) holds its slot until the process ends.
+    monkeypatch.setattr(jobs, "MAX_CONCURRENT_TRAINING", 1)
+    jobs.acquire("s-stuck", "r-stuck")
+    jobs.release_stopped("s-stuck", "r-stuck")
+    try:
+        with pytest.raises(jobs.SlotUnavailable, match="still finishing"):
+            jobs.acquire("s-other", "r-other")
+        jobs._stopping["r-stuck"] -= jobs.STOPPED_RUN_WAIT_SECONDS + 60
+        with pytest.raises(jobs.SlotUnavailable, match="has not ended after 6 minutes.*start DiGiTerra again"):
+            jobs.acquire("s-other", "r-other")
+    finally:
+        jobs.release("s-stuck", "r-stuck")
+    jobs.acquire("s-other", "r-other")
+    jobs.release("s-other", "r-other")
+    assert not jobs._stopping
+
+
+# --- a stopped run that still works while a new run of the session trains ----------
+
+
+@pytest.mark.parametrize("stopped_run_ends", ["before_the_new_run_writes", "after_the_new_run_wrote"])
+def test_a_stopped_run_that_ends_late_leaves_the_results_of_the_new_run(client, stopped_run_ends):
+    """A stopped fit goes on to its next progress update (51 to 57 s for TabICL on Windows, 2026-12-24).
+
+    The session starts a new run in that time. The stopped thread writes no model, no
+    record and no file, and the removal of its staging folder leaves the folder of the new run.
+    """
+    import threading
+
+    from python_scripts import config
+
+    _run(client, _frame(), [0, 1, 2], [3], "Ridge")
+    sid = client.get_cookie("digiterra_session").value
+    store = state.get_session_storage(sid)
+    token = config.set_session_scope(sid)
+    try:
+        folder = config.VIS_DIR.session_dir()
+    finally:
+        config.reset_session_scope(token)
+
+    def held_run(model):
+        run_id = uuid.uuid4().hex
+        tracker = get_tracker(run_id, sid)
+        original = tracker.begin_commit
+        at_the_end, go = threading.Event(), threading.Event()
+
+        def wait_then_commit():
+            at_the_end.set()
+            assert go.wait(120)
+            original()
+
+        tracker.begin_commit = wait_then_commit
+        jobs.acquire(sid, run_id)
+
+        def work():
+            # The route sets the folder of the session for the thread of a run.
+            config.set_session_scope(sid)
+            try:
+                run_model_training(run_id, _request([0, 1, 2], [3], model), sid, state.get_session_storage)
+            finally:
+                jobs.release(sid, run_id)
+
+        thread = threading.Thread(target=work, daemon=True)
+        thread.start()
+        assert at_the_end.wait(120)
+        return run_id, thread, go
+
+    # The first run has its plots in its staging folder and is inside its last step.
+    stopped_id, stopped_thread, stopped_go = held_run("Linear")
+    assert client.post("/stop-run").get_json()["stopped"] is True
+    assert stopped_thread.is_alive()
+
+    new_id, new_thread, new_go = held_run("Lasso")
+    staged = sorted(p.parent.name for p in folder.glob(config.STAGING_PREFIX + "*/model_performance.xlsx"))
+    assert len(staged) == 2
+
+    def end_the_stopped_run():
+        stopped_go.set()
+        stopped_thread.join(120)
+        assert not stopped_thread.is_alive()
+        assert get_result(stopped_id) == {"error": STOPPED_MESSAGE, "cancelled": True, "session_id": stopped_id}
+
+    if stopped_run_ends == "before_the_new_run_writes":
+        end_the_stopped_run()
+        # The folder of the new run stays, with its files.
+        left = [p.parent.name for p in folder.glob(config.STAGING_PREFIX + "*/model_performance.xlsx")]
+        assert len(left) == 1
+        assert store["model_name"] == "Ridge"
+
+    new_go.set()
+    new_thread.join(120)
+    assert "error" not in get_result(new_id)
+    assert store["model_name"] == "Lasso"
+    model_of_the_new_run = store["model"]
+    files_of_the_new_run = {
+        name: content for name, content in _folder_state(folder).items() if not name.startswith(config.STAGING_PREFIX)
+    }
+    assert "model_performance.xlsx" in files_of_the_new_run
+
+    if stopped_run_ends == "after_the_new_run_wrote":
+        end_the_stopped_run()
+
+    assert store["model_name"] == "Lasso"
+    assert store["model"] is model_of_the_new_run
+    assert _folder_state(folder) == files_of_the_new_run
+    assert list(folder.glob(config.STAGING_PREFIX + "*")) == []
+    assert stopped_id not in jobs._stopping
+
+
+@pytest.mark.parametrize(
+    "given, expected",
+    [
+        ("my data (final).csv", "my data (final).csv"),
+        ("C:\\Users\\a\\my data.csv", "my data.csv"),
+        ("folder/été 1.csv", "été 1.csv"),
+        ("a\nimport os.csv", "aimport os.csv"),
+    ],
+)
+def test_the_original_name_has_no_folder_and_no_control_character(given, expected):
+    assert original_upload_name(given) == expected

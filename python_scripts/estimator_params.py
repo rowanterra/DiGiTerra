@@ -115,6 +115,11 @@ def _capture_check(model) -> None:
         raise EstimatorCaptured(model)
 
 
+def capturing() -> bool:
+    """True while a trainer runs on the eight-row frame of built_estimator, with no file of a run."""
+    return _CAPTURE.get()
+
+
 def built_estimator(name: str):
     """The estimator the trainer for `name` builds from an empty form, not fitted.
 

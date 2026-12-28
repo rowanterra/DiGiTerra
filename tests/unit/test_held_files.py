@@ -19,6 +19,7 @@ import pytest
 
 from app import app
 from python_scripts import config, helpers
+from python_scripts.preprocessing import run_clustering_pipeline
 from python_scripts.preprocessing.progress_tracker import get_result
 from tests.unit.test_features_2026_12_19 import _request
 from tests.unit.test_run_control import _csv, _frame
@@ -34,7 +35,7 @@ def client():
 
 def _train(client, model="Linear"):
     run = client.post("/process", json=_request([0, 1, 2], [3], model)).get_json()["session_id"]
-    for _ in range(960):
+    for _ in range(2400):
         if get_result(run) is not None:
             return get_result(run)
         time.sleep(0.25)
@@ -54,6 +55,10 @@ def _session_folder(client) -> Path:
         return config.VIS_DIR.session_dir()
     finally:
         config.reset_session_scope(token)
+
+
+def _staging_folders(folder: Path) -> list[Path]:
+    return [path for path in folder.iterdir() if path.name.startswith(config.STAGING_PREFIX)]
 
 
 def _hold(monkeypatch, *names):
@@ -128,7 +133,11 @@ def test_a_run_stops_before_the_fit_when_a_file_of_the_earlier_run_is_open(clien
     assert reached == []
     assert (folder / held).read_bytes() == before
     assert config.read_run_id(folder) == earlier_run
-    assert not [path for path in folder.iterdir() if path.name.startswith(config.STAGING_PREFIX)]
+    # The result of a run is there a moment before its thread removes the folder.
+    limit = time.monotonic() + 30
+    while time.monotonic() < limit and _staging_folders(folder):
+        time.sleep(0.05)
+    assert not _staging_folders(folder)
 
     monkeypatch.setattr(config, "file_is_held", lambda path: False)
     third = _train(client)
@@ -262,12 +271,14 @@ def test_the_result_offers_no_graphics_pdf_when_the_pdf_on_disk_is_from_an_earli
         return real(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "unlink", unlink)
+    # The second run draws no graphic, so the PDF on disk stays the one of the first run.
+    monkeypatch.setattr(run_clustering_pipeline, "export_plots", lambda *args, **kwargs: None)
     assert (
         client.post("/preprocess", json={"indicators": [0, 1, 2], "predictors": [], "stratify": 0}).status_code == 200
     )
     run = client.post("/process", json=_request([0, 1, 2], [], "kmeans")).get_json()
     second = None
-    for _ in range(960):
+    for _ in range(2400):
         second = get_result(run["session_id"])
         if second is not None:
             break

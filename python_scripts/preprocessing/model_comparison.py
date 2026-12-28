@@ -21,9 +21,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from sklearn.base import clone
-from sklearn.impute import SimpleImputer
 from sklearn.model_selection import KFold, StratifiedKFold, cross_val_score
 from sklearn.pipeline import Pipeline
+
+from python_scripts.preprocessing.split_fill import fold_fill_steps, unfilled_columns, with_target_zeros_replaced
+from python_scripts.preprocessing.utilities import class_target
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +129,7 @@ def compare_candidates(
     seeds: int = DEFAULT_SEEDS,
     folds: int = DEFAULT_FOLDS,
     seed: int = 42,
-    nan_strategy: str | None = None,
+    fill_plan=None,
     out_dir: Path | None = None,
     progress=None,
     target_transformer=None,
@@ -157,9 +159,11 @@ def compare_candidates(
     y_values = y.iloc[:, 0] if isinstance(y, pd.DataFrame) else y
     keep = y_values.notna()
     numeric, y_values = numeric[keep], y_values[keep]
-    if not nan_strategy:
-        keep = numeric[numeric_names].notna().all(axis=1) if encoded else numeric.notna().all(axis=1)
-        numeric, y_values = numeric[keep], y_values[keep]
+    keep = numeric[unfilled_columns(fill_plan, numeric_names)].notna().all(axis=1)
+    numeric, y_values = numeric[keep], y_values[keep]
+    y_values = with_target_zeros_replaced(fill_plan, y_values.to_frame(), [y_values.name]).iloc[:, 0]
+    if task == "classification":
+        y_values = class_target(y_values)
 
     # A time-ordered run ranks the candidates on folds whose training rows are
     # earlier than the scored rows. The folds have no random part, so one round is run.
@@ -190,7 +194,7 @@ def compare_candidates(
         except Exception as e:
             logger.info("Candidate %s skipped: %s", name, e)
             continue
-        steps = []
+        steps = fold_fill_steps(fill_plan, numeric.columns)
         if encoded:
             from sklearn.compose import ColumnTransformer
             from sklearn.preprocessing import OneHotEncoder
@@ -205,10 +209,6 @@ def compare_candidates(
                         ]
                     ),
                 )
-            )
-        if nan_strategy:
-            steps.append(
-                ("impute", SimpleImputer(strategy="most_frequent" if nan_strategy == "mode" else nan_strategy))
             )
         if scaler is not None:
             steps.append(("scaler", clone(scaler)))
@@ -292,7 +292,12 @@ def compare_candidates(
     }
     if out_dir is not None:
         try:
-            record["png"] = str(plot_comparison(scores, summary, task, seeds, folds, Path(out_dir) / COMPARISON_PNG))
+            from python_scripts.plotting.plot_style import graphic
+
+            figure = Path(out_dir) / COMPARISON_PNG
+            with graphic("Candidate model comparison", figure):
+                plot_comparison(scores, summary, task, seeds, folds, figure)
+            record["png"] = str(figure)
             rows = [{"model": n, "fold": i + 1, SCORING[task]: v} for n, vs in scores.items() for i, v in enumerate(vs)]
             from python_scripts.helpers import text_cells_as_text
 
@@ -310,43 +315,48 @@ def plot_comparison(scores: dict, summary: list[dict], task: str, seeds: int, fo
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
+    from python_scripts.plotting.graphics_pdf import add_run_page
+    from python_scripts.plotting.plot_style import drawing
+
     order = [r["model"] for r in summary][::-1]  # best at the top of a horizontal plot
     data = [scores[n] for n in order]
-    fig, ax = plt.subplots(figsize=(6.5, max(2.4, 0.42 * len(order) + 1.2)))
-    box = ax.boxplot(
-        data,
-        orientation="horizontal",
-        widths=0.6,
-        patch_artist=True,
-        showfliers=False,
-        medianprops={"color": "black", "linewidth": 1.2},
-        whiskerprops={"color": "black", "linewidth": 0.9},
-        capprops={"color": "black", "linewidth": 0.9},
-        boxprops={"linewidth": 0.9, "edgecolor": "black", "facecolor": "white"},
-    )
-    box["boxes"][-1].set_facecolor("#9aa7a3")  # the chosen model, filled
-    rng = np.random.default_rng(0)
-    for i, vals in enumerate(data, start=1):
-        ax.scatter(
-            vals,
-            i + rng.uniform(-0.15, 0.15, len(vals)),
-            s=9,
-            facecolors="none",
-            edgecolors="black",
-            linewidths=0.6,
-            zorder=3,
+    with drawing():
+        fig, ax = plt.subplots(figsize=(6.5, max(2.4, 0.42 * len(order) + 1.2)))
+        box = ax.boxplot(
+            data,
+            orientation="horizontal",
+            widths=0.6,
+            patch_artist=True,
+            showfliers=False,
+            medianprops={"color": "black", "linewidth": 1.2},
+            whiskerprops={"color": "black", "linewidth": 0.9},
+            capprops={"color": "black", "linewidth": 0.9},
+            boxprops={"linewidth": 0.9, "edgecolor": "black", "facecolor": "white"},
         )
-    ax.set_yticks(range(1, len(order) + 1))
-    ax.set_yticklabels([label(n) for n in order], fontsize=8)
-    ax.set_xlabel(
-        f"Cross-validated {SCORE_LABEL[task]} ({folds} folds, {seeds} seed{'s' if seeds != 1 else ''})", fontsize=9
-    )
-    ax.tick_params(axis="x", labelsize=8)
-    ax.grid(False)
-    for side in ("top", "right"):
-        ax.spines[side].set_visible(False)
-    ax.set_title("Candidate models on the same folds; the filled box is the model chosen", fontsize=9, loc="left")
-    fig.tight_layout()
-    fig.savefig(out_path, dpi=150, facecolor="white")
-    plt.close(fig)
+        box["boxes"][-1].set_facecolor("#9aa7a3")  # the chosen model, filled
+        rng = np.random.default_rng(0)
+        for i, vals in enumerate(data, start=1):
+            ax.scatter(
+                vals,
+                i + rng.uniform(-0.15, 0.15, len(vals)),
+                s=9,
+                facecolors="none",
+                edgecolors="black",
+                linewidths=0.6,
+                zorder=3,
+            )
+        ax.set_yticks(range(1, len(order) + 1))
+        ax.set_yticklabels([label(n) for n in order], fontsize=8)
+        ax.set_xlabel(
+            f"Cross-validated {SCORE_LABEL[task]} ({folds} folds, {seeds} seed{'s' if seeds != 1 else ''})", fontsize=9
+        )
+        ax.tick_params(axis="x", labelsize=8)
+        ax.grid(False)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        ax.set_title("Candidate models on the same folds; the filled box is the model chosen", fontsize=9, loc="left")
+        fig.tight_layout()
+        fig.savefig(out_path, dpi=150, facecolor="white")
+        add_run_page(fig)
+        plt.close(fig)
     return out_path

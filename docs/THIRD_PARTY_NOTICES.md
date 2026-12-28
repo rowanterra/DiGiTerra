@@ -11,7 +11,7 @@ gave no expression; the full license text of each package is in its own distribu
 | flask | 3.1.3 | BSD-3-Clause | https://github.com/pallets/flask/ |
 | waitress | 3.0.2 | ZPL-2.1 | https://github.com/Pylons/waitress |
 | matplotlib | 3.11.1 | Python Software Foundation License | https://matplotlib.org |
-| numpy | 1.26.4 | BSD License | https://numpy.org |
+| numpy | 2.4.6 | BSD License | https://numpy.org |
 | openpyxl | 3.1.5 | MIT | https://openpyxl.readthedocs.io |
 | pandas | 2.3.3 | BSD License | https://pandas.pydata.org |
 | scikit-learn | 1.9.0 | BSD-3-Clause | https://scikit-learn.org |
@@ -25,6 +25,30 @@ gave no expression; the full license text of each package is in its own distribu
 | pyarrow | 25.0.1 | Apache-2.0 | https://arrow.apache.org/ |
 | prettytable | 3.18.0 | BSD-3-Clause | https://github.com/prettytable/prettytable |
 | skops | 0.14.0 | MIT | https://github.com/skops-dev/skops |
+| cryptography | 51.0.1 | Apache-2.0 OR BSD-3-Clause | https://github.com/pyca/cryptography |
+
+The optional network models and TabICL 2 (`requirements-nn.txt`, `docs/NEURAL_NETWORKS.md`) use two more packages,
+which the base install does not include. The tabicl package installs huggingface-hub (Apache-2.0),
+tokenizers (Apache-2.0), einops (MIT), psutil (BSD-3-Clause), and tqdm (MPL-2.0 and MIT) at the versions that pip
+selects. Licenses of tabicl and of the weights were read from the package and from the repository page on 2026-12-24.
+
+| Package | Version | License | Source |
+|---------|---------|---------|----------|
+| torch | 2.16.0 | BSD-3-Clause for PyTorch. The package states other licenses for the libraries inside it. | https://pytorch.org |
+| tabicl | 2.2.1 | BSD-3-Clause | https://github.com/soda-inria/tabicl |
+
+The TabICL weights files (`tabicl-regressor-v2-20260212.ckpt`, `tabicl-classifier-v2-20260212.ckpt`) are not part of
+DiGiTerra or of the tabicl package. A TabICL run downloads the file of its task from the Hugging Face repository
+`jingang/TabICL`, which states the BSD-3-Clause license and asks for no account.
+
+The optional boosting add-on (`requirements-boost.txt`) is not part of the base install
+and is not copied into a PyInstaller build. License read from the package metadata on
+2026-12-23.
+
+| Package | Version | License | Source |
+| --- | --- | --- | --- |
+| lightgbm | 4.7.0 | MIT | https://github.com/lightgbm-org/LightGBM |
+| catboost | 1.2.10 | Apache-2.0 | https://catboost.ai |
 
 The frontend has no runtime JavaScript dependency. ESLint is a development
 dependency only (see `package.json`).

@@ -57,6 +57,93 @@ window.goToModelPreprocessing = window.goToModelPreprocessing || function() {
 };
 
 
+// === column_names.js ===
+/* Column names in the messages of the page.
+   A server message names a column in single quotes, as in: The column 'sex' is in text
+   format. The page draws the name as a badge in place of the quotes. The full page and
+   the guided page both load this file, so it uses nothing from the other scripts. */
+
+/* A direction character of a column name, such as the right-to-left override, would turn the
+   order of the letters after it. Outside a badge the characters are left out. A badge is
+   a <bdi> element, which ends their effect at its edge and keeps the name for a copy. */
+const DIRECTION_CHARACTERS = /[\u202a-\u202e\u2066-\u2069]/g;
+
+function columnNameEscape(text) {
+    const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    return String(text).replace(/[&<>"']/g, (c) => entities[c]);
+}
+
+/** The HTML of one column name. */
+function columnNameHtml(name) {
+    return `<bdi><code class="column-name">${columnNameEscape(name)}</code></bdi>`;
+}
+
+/** The HTML of a list of column names: a, b, and c. */
+/* eslint-disable-next-line no-unused-vars */
+function columnListHtml(names) {
+    const badges = names.map(columnNameHtml);
+    if (badges.length < 3) return badges.join(' and ');
+    return `${badges.slice(0, -1).join(', ')}, and ${badges[badges.length - 1]}`;
+}
+
+/* The names of the uploaded table and of a model opened from a file. */
+function knownColumnNames() {
+    const model = window.loadedSharedModel || {};
+    const inputs = (model.inputs || []).map((input) => input && input.name);
+    return [...(window.uploadedColumnNames || []), ...inputs, ...(model.targets || [])];
+}
+
+/** The HTML of a message, with each quoted column name as a badge.
+    A quoted text is a column name when it is one of `names`, or when the words before
+    it say so ("column 'x'"). Cell values after "such as" keep their quotes. */
+/* eslint-disable-next-line no-unused-vars */
+function columnNamesHtml(message, names) {
+    const text = String(message);
+    const known = [...new Set((names || knownColumnNames()).map(String))]
+        .filter(Boolean)
+        .sort((a, b) => b.length - a.length);
+    let html = '';
+    let plain = '';
+    let afterName = false;
+    let valueEnd = -1;
+    const plainHtml = () => columnNameEscape(plain.replace(DIRECTION_CHARACTERS, ''));
+    let i = 0;
+    while (i < text.length) {
+        let name = null;
+        const separator = valueEnd < 0 ? '' : plain.slice(valueEnd);
+        if (text[i] === "'" && (/such as $/.test(plain) || /^(, | and |, and | or |, or )$/.test(separator))) {
+            // A cell value. The value ends at a quote with no letter or digit after it.
+            const value = /^'.*?'(?!\w)/s.exec(text.slice(i));
+            if (value) {
+                plain += value[0];
+                i += value[0].length;
+                valueEnd = plain.length;
+                continue;
+            }
+        }
+        if (text[i] === "'" && !/\w$/.test(plain)) {
+            name = known.find((n) => text.startsWith(`${n}'`, i + 1)) || null;
+            const stated = /\bcolumns? $/i.test(plain) || (afterName && /^(, | and |, and )$/.test(plain));
+            if (name === null && stated) {
+                const end = text.indexOf("'", i + 1);
+                if (end > i + 1) name = text.slice(i + 1, end);
+            }
+        }
+        if (name === null) {
+            plain += text[i];
+            i += 1;
+        } else {
+            html += plainHtml() + columnNameHtml(name);
+            plain = '';
+            valueEnd = -1;
+            afterName = true;
+            i += name.length + 2;
+        }
+    }
+    return html + plainHtml();
+}
+
+
 // === core.js ===
 /**
  * DiGiTerra front-end logic. Handoff note: All API calls, uploads, progress polling,
@@ -100,6 +187,9 @@ let uploadedFileName = '';
 // Data panel of the modeling page; written by upload.js.
 /* eslint-disable-next-line no-unused-vars */
 let uploadedShape = { rows: null, columns: null };
+// Names of the files joined to the uploaded file, in order; written by upload.js and join.js.
+/* eslint-disable-next-line no-unused-vars */
+let uploadedJoinedFiles = [];
 const API_ROOT = (window.API_ROOT || '').replace(/\/+$/, '');
 
 // The server sets a CSRF cookie that script can read; every request the page makes
@@ -118,6 +208,9 @@ function csrfToken() {
 // fetch is wrapped once, so no call site has to remember the header.
 (function addCsrfHeaderToFetch() {
     const original = window.fetch;
+    // The name of the table that this page read. The server refuses a column selection that
+    // was made from an earlier table, for example after another tab opened another file.
+    let tableOfPage = '';
     window.fetch = function (input, init) {
         const options = init ? { ...init } : {};
         const method = (options.method || (typeof input === 'object' && input && input.method) || 'GET').toUpperCase();
@@ -125,13 +218,15 @@ function csrfToken() {
         const sameOrigin = !/^https?:\/\//i.test(url) || url.startsWith(window.location.origin);
         if (sameOrigin && method !== 'GET' && method !== 'HEAD') {
             const token = csrfToken();
-            if (token) {
-                const headers = new Headers(options.headers || (typeof input === 'object' && input ? input.headers : undefined));
-                headers.set('X-DiGiTerra-CSRF', token);
-                options.headers = headers;
-            }
+            const headers = new Headers(options.headers || (typeof input === 'object' && input ? input.headers : undefined));
+            if (token) headers.set('X-DiGiTerra-CSRF', token);
+            if (tableOfPage) headers.set('X-DiGiTerra-Table', tableOfPage);
+            options.headers = headers;
         }
-        return original.call(this, input, options);
+        return original.call(this, input, options).then((response) => {
+            if (sameOrigin) tableOfPage = response.headers.get('X-DiGiTerra-Table') || tableOfPage;
+            return response;
+        });
     };
 })();
 
@@ -139,25 +234,56 @@ function withApiRoot(path) {
     if (!path) return API_ROOT || '';
     if (/^https?:\/\//i.test(path) || path.startsWith('//')) return path;
     if (!path.startsWith('/')) return `${API_ROOT}/${path}`;
+    // The fetch of this page adds the prefix too, so a path that has it stays as it is.
+    if (API_ROOT && path.startsWith(`${API_ROOT}/`)) return path;
     return `${API_ROOT}${path}`;
 }
 
-function rewritePrefixedAssetUrls(root = document) {
-    const anchors = root.querySelectorAll('a[href^="/download/"]');
-    anchors.forEach((anchor) => {
-        const href = anchor.getAttribute('href');
-        if (href) {
-            anchor.setAttribute('href', withApiRoot(href));
-        }
-    });
+/* The run whose results are on the page, and the run whose model Predict and What If use. All
+   tabs of a browser share one session with one model. The server refuses a request that names
+   an earlier run, so a page never shows a file or a prediction of the model of another tab. */
+const runsOfPage = { results: '', model: '', own: false };
 
-    const images = root.querySelectorAll('img[src^="/user-visualizations/"]');
-    images.forEach((image) => {
-        const src = image.getAttribute('src');
-        if (src) {
-            image.setAttribute('src', withApiRoot(src));
-        }
-    });
+/** The page trained this model or opened it from a file. */
+/* eslint-disable-next-line no-unused-vars */
+function pageHasModel(run) {
+    runsOfPage.model = run || '';
+    runsOfPage.own = true;
+}
+
+/** A page with no model of its own uses the model that the session has. */
+/* eslint-disable-next-line no-unused-vars */
+function pageUsesSessionModel(state) {
+    if (!runsOfPage.own) runsOfPage.model = (state && state.run) || '';
+}
+
+/* eslint-disable-next-line no-unused-vars */
+const runHeader = (run) => (run ? { 'X-DiGiTerra-Run': run } : {});
+
+/* The time at which the server wrote each file that an answer named. A file that a later
+   request wrote again under the same name is refused. */
+const fileMarks = {};
+/* eslint-disable-next-line no-unused-vars */
+const keepFileMarks = (answer) => Object.assign(fileMarks, (answer && answer.file_marks) || {});
+
+/** The end of the address of a file: the run of its page and the mark of the file. */
+function fileQuery(name, run = '') {
+    const made = fileMarks[name];
+    return (run ? `&run=${encodeURIComponent(run)}` : '') + (made ? `&made=${encodeURIComponent(made)}` : '');
+}
+/* eslint-disable-next-line no-unused-vars */
+const resultQuery = () => fileQuery('', runsOfPage.results);
+
+/** Add the address prefix to the links and images of root, and to root itself. */
+function rewritePrefixedAssetUrls(root = document) {
+    const rewrite = (selector, attribute) => {
+        const found = [...root.querySelectorAll(selector)];
+        if (root instanceof Element && root.matches(selector)) found.push(root);
+        found.forEach((element) => element.setAttribute(attribute, withApiRoot(element.getAttribute(attribute))));
+    };
+    rewrite(['/download/', '/user-visualizations/', '/export-bundle', '/model-template.csv']
+        .map((path) => `a[href^="${path}"]`).join(', '), 'href');
+    rewrite('img[src^="/user-visualizations/"]', 'src');
 }
 
 const nativeFetch = window.fetch.bind(window);
@@ -274,6 +400,7 @@ function initModelingModeSelectionSync() {
 
 // HTML escape utility. Escapes the five characters that matter in both text and
 // attribute position, so the result is safe inside value="..." as well.
+/* eslint-disable-next-line no-unused-vars */
 function escapeHtml(text) {
     return String(text ?? '')
         .replace(/&/g, '&amp;')
@@ -307,8 +434,8 @@ const _showError = (target, message, useErrorClass = true) => {
     if (element) {
         showElement(element);
         const className = useErrorClass ? 'error-message' : '';
-        // Sanitize message to prevent XSS - escape HTML and use textContent for safety
-        const sanitizedMessage = escapeHtml(String(message));
+        // columnNamesHtml escapes the message, and draws the column names as badges.
+        const sanitizedMessage = columnNamesHtml(String(message));
         element.innerHTML = `<div class="${className}"><p class="error-text">${sanitizedMessage}</p></div>`;
         // Announce to screen readers (use original message for screen reader, but sanitized for display)
         announceToScreenReader(String(message), 'assertive');
@@ -836,6 +963,99 @@ function showSaveNotice(text, isError) {
     if (!isError) showSaveNotice.timer = setTimeout(() => { box.hidden = true; }, 8000);
 }
 
+/* Links whose file the server makes when the link is opened, and the name of the file in
+   the session folder. */
+const MADE_FILES = {
+    '/export-bundle': 'model_bundle.zip',
+    '/model-template.csv': 'model_template.csv',
+    '/download/results.zip': 'results.zip',
+};
+
+/** Let the server make a file, then save it with the Save dialog of the desktop app.
+    The desktop window does not tell the page when a download has ended, and Windows opens
+    a download panel of its own. The Save dialog answers whether the file was saved. */
+async function saveMadeFile(href, sourceName) {
+    const run = new URL(href, window.location.origin).searchParams.get('run') || '';
+    const response = await fetch(withApiRoot(href), { credentials: 'same-origin' });
+    if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        return { saved: false, cancelled: false, message: body.error || 'The file could not be written.' };
+    }
+    const named = /filename="?([^";]+)/.exec(response.headers.get('Content-Disposition') || '');
+    return window.pywebview.api.save_file(sourceName, named ? named[1] : sourceName, { run });
+}
+
+/* The marks of the link that is opened now, for the Save dialog of the desktop application. */
+let marksOfClick = null;
+
+/** The sentence of the server for a file that it does not give, or '' when it gives the file. */
+async function fileRefusal(href) {
+    const asked = await fetch(href, { method: 'HEAD', credentials: 'same-origin' });
+    if (asked.ok) return '';
+    const answer = await fetch(href, { credentials: 'same-origin' });
+    if (answer.ok) return '';
+    const body = await answer.json().catch(() => ({}));
+    return body.error || 'DiGiTerra could not give the file.';
+}
+
+/* A link to a file asks the server first. A refused file would replace the page with the answer
+   of the server, and the results on the page would be gone. A link that opens a tab of its own
+   shows the sentence there. */
+document.addEventListener('click', (event) => {
+    if (marksOfClick || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest ? event.target.closest('a[href]') : null;
+    if (!link || link.target === '_blank') return;
+    const url = new URL(link.href, window.location.origin);
+    if (url.origin !== window.location.origin
+        || !/\/(download\/[^/]+|export-bundle|model-template\.csv)$/.test(url.pathname)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    fileRefusal(url.href).catch(() => '').then((refusal) => {
+        if (refusal) {
+            showSaveNotice(refusal, true);
+            return;
+        }
+        marksOfClick = { run: url.searchParams.get('run') || '', made: url.searchParams.get('made') || '' };
+        // The page can remove the link while the server answers. A click counts only in the page.
+        const removed = !link.isConnected;
+        if (removed) document.body.appendChild(link);
+        try {
+            link.click();
+        } finally {
+            marksOfClick = null;
+            if (removed) link.remove();
+        }
+    });
+}, true);
+
+/* A graphic that the server refuses leaves an empty place, so the reason is shown. */
+document.addEventListener('error', (event) => {
+    const image = event.target;
+    if (!(image instanceof HTMLImageElement) || !image.src.includes('/user-visualizations/')) return;
+    const address = image.src;
+    // A graphic that the run did not draw has no file (404), which is no news of another model.
+    fetch(address, { method: 'HEAD', credentials: 'same-origin' }).then((asked) => (asked.status === 409 ? fileRefusal(address) : '')).then((refusal) => {
+        if (refusal && image.isConnected && image.src === address) showSaveNotice(refusal, true);
+    }).catch(() => {});
+}, true);
+
+document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || !window.pywebview?.api?.save_file) return;
+    const link = event.target.closest('a[href]');
+    if (!link) return;
+    const href = link.getAttribute('href');
+    const path = href.split('?')[0];
+    const route = Object.keys(MADE_FILES).find((r) => path === r || path === `${API_ROOT}${r}`);
+    if (!route) return;
+    event.preventDefault();
+    saveMadeFile(href, MADE_FILES[route])
+        .then(showSaveAnswer)
+        .catch((error) => {
+            console.error('Error saving the file:', error);
+            showSaveAnswer({ saved: false });
+        });
+});
+
 document.addEventListener('click', (event) => {
     if (event.defaultPrevented) {
         return;
@@ -860,7 +1080,7 @@ document.addEventListener('click', (event) => {
             const sourceFilename = decodeURIComponent(downloadUrl.pathname.replace(/^.*\/download\//, ''));
             const downloadName = requestedName ? decodeURIComponent(requestedName) : sourceFilename;
             console.log('Intercepting download link, calling pywebview API:', sourceFilename, downloadName);
-            window.pywebview.api.save_file(sourceFilename, downloadName)
+            window.pywebview.api.save_file(sourceFilename, downloadName, marksOfClick)
             .then(showSaveAnswer)
             .catch((error) => {
                 console.error('Error saving file via pywebview API:', error);
@@ -938,7 +1158,8 @@ function getColumnIndices(input) {
             columns.push(columnToIndex(part.trim()));
         }
     });
-    return columns;
+    // A column that is typed twice counts once.
+    return [...new Set(columns)];
 }
 
 function columnToIndex(column) {
@@ -1418,34 +1639,38 @@ function updateAutomlSettingsDisplay() {
     // AutoML settings based on intensity level
     // Rationale: AutoML should focus on core optimization (hyperparameters, model selection)
     // Feature selection and outlier detection are optional and may not always help
-    let cvType, cvFolds, featureSelection, outlierHandling, hyperparameterSearch, crossValidation;
+    let cvFolds, featureSelection, outlierHandling, hyperparameterSearch, crossValidation;
     
     if (intensity === 'quick') {
         // Quick: Minimal preprocessing, focus on fast hyperparameter search
-        cvType = 'KFold';
         cvFolds = '3';
         featureSelection = 'None (let model handle features)';
         outlierHandling = 'None (preserve all data)';
         hyperparameterSearch = 'Randomized (20 iterations, 3 CV folds)';
-        crossValidation = `${cvType} (${cvFolds} folds)`;
+        crossValidation = `KFold (${cvFolds} folds, inside the search)`;
     } else if (intensity === 'long') {
         // Long: Comprehensive preprocessing + thorough search
-        cvType = 'KFold';
         cvFolds = '10';
         featureSelection = 'RFE (10 features at most)';
         outlierHandling = 'Isolation Forest (remove)';
         hyperparameterSearch = 'Grid Search (exhaustive, 10 CV folds)';
-        crossValidation = `${cvType} (${cvFolds} folds)`;
+        crossValidation = `KFold (${cvFolds} folds, inside the search)`;
     } else {
         // Medium: Balanced approach with moderate preprocessing
-        cvType = 'KFold';
         cvFolds = '5';
         featureSelection = 'RFE (10 features at most)';
         outlierHandling = 'Isolation Forest (remove)';
         hyperparameterSearch = 'Randomized (50 iterations, 5 CV folds)';
-        crossValidation = `${cvType} (${cvFolds} folds)`;
+        crossValidation = `KFold (${cvFolds} folds, inside the search)`;
     }
     
+    // Clustering has no target, so these three have nothing to score against.
+    if (outputType.value === 'Cluster') {
+        featureSelection = 'Not used for clustering';
+        hyperparameterSearch = 'Not used for clustering';
+        crossValidation = 'Not used for clustering';
+    }
+
     // Update display elements
     const modelDisplay = document.getElementById('automlDisplayModel');
     const scalerDisplay = document.getElementById('automlDisplayScaler');
@@ -1461,13 +1686,52 @@ function updateAutomlSettingsDisplay() {
     setSettingDetail(hyperparameterDisplay, hyperparameterSearch);
     // A run with a group column uses grouped folds in the search and in the cross-validation.
     const groupColumn = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
-    if (groupColumn) {
+    if (groupColumn && outputType.value !== 'Cluster') {
         hyperparameterSearch += `, grouped by column ${groupColumn}`;
         crossValidation = crossValidation.replace('KFold', `Grouped by column ${groupColumn}`);
     }
     setSettingDetail(hyperparameterDisplay, hyperparameterSearch);
     setSettingDetail(cvDisplay, crossValidation);
+    updateSelectionTargets();
 }
+
+/* Feature selection with several regression targets reads all of them or the first one.
+   Each mode has its own field, shown only when the run has a use for the choice. */
+const SELECTION_TARGETS_FIELDS = {
+    advanced: { select: 'featureSelectionTargets', row: 'featureSelectionTargetsRow',
+        selects: () => (document.getElementById('featureSelectionMethod') || {}).value !== 'none' },
+    automl: { select: 'automlFeatureSelectionTargets', row: 'automlFeatureSelectionTargetsRow',
+        selects: () => (document.getElementById('automlIntensity') || {}).value !== 'quick' },
+};
+
+function selectionTargetColumns() {
+    if ((document.getElementById('outputType1') || {}).value !== 'Numeric') return [];
+    const typed = ((document.getElementById('predictors') || {}).value || '').toUpperCase().replace(/\s/g, '');
+    return typed ? getColumnIndices(typed) : [];
+}
+
+function updateSelectionTargets() {
+    const targets = selectionTargetColumns();
+    const name = (window.uploadedColumnNames || [])[targets[0]];
+    Object.values(SELECTION_TARGETS_FIELDS).forEach((field) => {
+        const select = document.getElementById(field.select);
+        const row = document.getElementById(field.row);
+        if (!select || !row) return;
+        row.classList.toggle('hidden', targets.length < 2 || !field.selects());
+        select.options[1].textContent = name === undefined ? 'First target only' : `First target only (${name})`;
+    });
+}
+
+/* The value for the request: 'all' when the field has no use for the run. */
+/* eslint-disable-next-line no-unused-vars */
+function selectionTargetsChoice(mode) {
+    const field = SELECTION_TARGETS_FIELDS[mode];
+    if (!field || selectionTargetColumns().length < 2 || !field.selects()) return 'all';
+    return (document.getElementById(field.select) || {}).value || 'all';
+}
+
+document.addEventListener('change', updateSelectionTargets);
+document.addEventListener('input', updateSelectionTargets);
 
 // Writes a setting value with any part in parentheses as indented sub-points:
 // "Randomized (20 iterations, 3 CV folds)" shows "Randomized" over two bullets.
@@ -1643,7 +1907,7 @@ function downloadFile(filename, downloadName = filename) {
     try {
         if (window.pywebview?.api?.save_file) {
             pywebviewReady = true;
-            window.pywebview.api.save_file(filename, downloadName)
+            window.pywebview.api.save_file(filename, downloadName, marksOfClick)
                 .then(showSaveAnswer)
                 .catch((error) => { console.error('Error saving file via pywebview API:', error); });
             return false;
@@ -2150,7 +2414,7 @@ document.addEventListener('DOMContentLoaded', () => {
 // Graphics open large inside the app window. Each result, exploration and inference
 // graphic gets a corner button; the viewer shows the graphic's current image at up
 // to 90 percent of the window and closes on Esc, the close button or a click outside.
-const EXPANDABLE_GRAPHIC_SELECTOR = 'img.result-graphic, #correlationMatrixImage, #pairplotImage, #inferenceGraphic';
+const EXPANDABLE_GRAPHIC_SELECTOR = 'img.result-graphic, #correlationMatrixImage, #pairplotImage, #sampleMapImage, #inferenceGraphic';
 function graphicViewer() {
     let viewer = document.getElementById('graphicViewer');
     if (viewer) return viewer;
@@ -2229,6 +2493,137 @@ document.addEventListener('DOMContentLoaded', () => {
  */
 // Shared across the split files (they run in one script scope).
 let corrColsIndices = 'all';
+
+/* The fields that hold column letters, on every page of the app. */
+const COLUMN_LETTER_FIELDS = [
+    'indicators', 'predictors', 'corrCols', 'transformerColumn', 'specificVariableSelect',
+    'groupSplitColumn', 'scoreByColumn', 'advancedSplitColumn',
+    'pastTimeColumn', 'pastSiteColumn', 'pastColumns',
+];
+
+function forgetColumnLetters() {
+    COLUMN_LETTER_FIELDS.forEach((id) => {
+        const field = document.getElementById(id);
+        if (!field || !field.value) return;
+        field.value = '';
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+}
+
+/**
+ * Put a table that the server read on the page: the file name, the shape, the column
+ * names and the notes. An upload and a join both end here.
+ */
+function applyUploadedTable(data, fileName) {
+    uploadedFileName = fileName;
+    // The shape the server measured, kept for the Data panel of the modeling page.
+    uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
+    // The rail names the column behind a letter, so it needs the header row.
+    window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
+    // Each upload has a number. Model Preprocessing sets its defaults again for a new
+    // upload, so a corrected file with the same column names does not keep the settings
+    // of the earlier file.
+    window.uploadSerial = (window.uploadSerial || 0) + 1;
+    // Model Preprocessing repeats this note, because the page leaves Upload after the file is read.
+    window.uploadDetectionLimitNote = data.detection_limits_note || '';
+    // Cells such as <0.5 wait for a rule chosen on Model Preprocessing.
+    window.uploadDetectionLimitCount = Number(data.detection_limit_count) || 0;
+    // A new file starts with no rule chosen.
+    if (window.resetDetectionLimitRule) window.resetDetectionLimitRule();
+
+    // show the divs for preprocessing and selecting targets, indicators, output type, etc
+    let columnDiv = document.getElementById('columnsection');
+    columnDiv.classList.remove('hidden');
+
+    columnSelection.dataset.ready = 'false';
+    columnSelection.style.display = 'none';
+    setActiveTab('processing');
+    // Anything that has to run once the columns are on the page listens for this.
+    document.dispatchEvent(new CustomEvent('digiterra:upload-complete', { detail: { ok: true, joined: uploadedJoinedFiles.length > 0 } }));
+
+    // getting names of the first and last columns and their letter index
+    indicatorsSelect.innerHTML = '';
+    predictorsSelect.innerHTML = '';
+    let lastColVal = getColumnLetter(data.numcols - 1)
+    const columnList = document.getElementById('columnList');
+    const uploadHeader = document.getElementById('uploadHeader');
+    if (uploadHeader) {
+        uploadHeader.textContent = 'Data Exploration';
+        // Make the upload-card look like section-header (skinnier white block)
+        const uploadCard = uploadHeader.closest('.upload-card');
+        if (uploadCard) {
+            uploadCard.classList.add('section-header');
+            // Hide the upload form when showing Data Exploration
+            const uploadForm = uploadCard.querySelector('#uploadForm');
+            if (uploadForm) {
+                uploadForm.style.display = 'none';
+            }
+        }
+    }
+    const shortFileName = data.filename.length > 20
+        ? `${data.filename.slice(0, 20)}…`
+        : data.filename
+    let warningsHtml = '';
+    if (data.warnings && data.warnings.length > 0) {
+        warningsHtml = `
+            <div class="upload-warning" style="background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 4px; padding: 12px; margin-top: 12px; margin-bottom: 12px;">
+                <strong style="color: #856404;">Warning:</strong>
+                <ul style="margin: 8px 0 0 0; padding-left: 20px; color: #856404;">
+                    ${data.warnings.map(w => `<li>${columnNamesHtml(w)}</li>`).join('')}
+                </ul>
+            </div>
+        `;
+    }
+    
+    columnList.innerHTML = `
+        <table class="column-summary-table">
+            <tbody>
+                <tr>
+                    <th>File name</th>
+                    <td>${escapeHtml(shortFileName)}</td>
+                </tr>
+                <tr>
+                    <th>Total columns</th>
+                    <td>${data.numcols}</td>
+                </tr>
+                <tr>
+                    <th>First column</th>
+                    <td>A: ${escapeHtml(data.firstcol)}</td>
+                </tr>
+                <tr>
+                    <th>Last column</th>
+                    <td>${escapeHtml(lastColVal)}: ${escapeHtml(data.lastcol)}</td>
+                </tr>
+                ${data.rows ? `<tr><th>Total rows</th><td>${data.rows.toLocaleString()}</td></tr>` : ''}
+                ${data.total_cells ? `<tr><th>Total cells</th><td>${data.total_cells.toLocaleString()}</td></tr>` : ''}
+            </tbody>
+        </table>
+        ${data.detection_limits_note ? `<p class="upload-detection-note">${columnNamesHtml(data.detection_limits_note)}</p>` : ''}
+        ${warningsHtml}
+    `
+
+    // The card of #columnList is not drawn, so the notes of the upload have a block of their own.
+    const uploadNotes = document.getElementById('uploadNotes');
+    if (uploadNotes) {
+        const notes = [];
+        if (data.detection_limits_note) notes.push(String(data.detection_limits_note));
+        (Array.isArray(data.warnings) ? data.warnings : []).forEach((w) => {
+            const text = String(w || '').trim();
+            if (text && !notes.includes(text)) notes.push(text);
+        });
+        uploadNotes.innerHTML = notes.map((n) => `<p class="run-note run-note-warn">${columnNamesHtml(n)}</p>`).join('');
+        uploadNotes.classList.toggle('hidden', notes.length === 0);
+    }
+
+    let redobutton = document.getElementById("redobutton")
+    redobutton.classList.remove("hidden")
+
+    //hide upload form/button
+    let uploadForm = document.getElementById("uploadForm")
+    uploadForm.classList.add("hidden")
+    if (typeof narrativeSync === 'function') narrativeSync();
+}
+
 uploadForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const formData = new FormData(uploadForm);
@@ -2272,100 +2667,15 @@ uploadForm.addEventListener('submit', async (e) => {
         
         const data = await response.json();
 
-        // once recieves column names
-        uploadedFileName = formData.get('file').name;
-        // The shape the server measured, kept for the Data panel of the modeling page.
-        uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
-        // The rail names the column behind a letter, so it needs the header row.
-        window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
-        // Each upload has a number. Model Preprocessing sets its defaults again for a new
-        // upload, so a corrected file with the same column names does not keep the settings
-        // of the earlier file.
-        window.uploadSerial = (window.uploadSerial || 0) + 1;
-        // Model Preprocessing repeats this note, because the page leaves Upload after the file is read.
-        window.uploadDetectionLimitNote = data.detection_limits_note || '';
-        // Cells such as <0.5 wait for a rule chosen on Model Preprocessing.
-        window.uploadDetectionLimitCount = Number(data.detection_limit_count) || 0;
-        // A new file starts with no rule chosen.
-        if (window.resetDetectionLimitRule) window.resetDetectionLimitRule();
-
-        // show the divs for preprocessing and selecting targets, indicators, output type, etc
-        let columnDiv = document.getElementById('columnsection');
-        columnDiv.classList.remove('hidden');
-
-        columnSelection.dataset.ready = 'false';
-        columnSelection.style.display = 'none';
-        setActiveTab('processing');
-        // Anything that has to run once the columns are on the page listens for this.
-        document.dispatchEvent(new CustomEvent('digiterra:upload-complete', { detail: { ok: true } }));
-
-        // getting names of the first and last columns and their letter index
-        indicatorsSelect.innerHTML = '';
-        predictorsSelect.innerHTML = '';
-        let lastColVal = getColumnLetter(data.numcols - 1)
-        const columnList = document.getElementById('columnList');
-        const uploadHeader = document.getElementById('uploadHeader');
-        if (uploadHeader) {
-            uploadHeader.textContent = 'Data Exploration';
-            // Make the upload-card look like section-header (skinnier white block)
-            const uploadCard = uploadHeader.closest('.upload-card');
-            if (uploadCard) {
-                uploadCard.classList.add('section-header');
-                // Hide the upload form when showing Data Exploration
-                const uploadForm = uploadCard.querySelector('#uploadForm');
-                if (uploadForm) {
-                    uploadForm.style.display = 'none';
-                }
-            }
+        // A new file has no join.
+        uploadedJoinedFiles = [];
+        // A new file has no past-value columns.
+        resetPastValues();
+        // A column letter of the earlier file names another column in a file with other columns.
+        if (window.uploadedColumnNames && JSON.stringify(window.uploadedColumnNames) !== JSON.stringify(data.columns)) {
+            forgetColumnLetters();
         }
-        const shortFileName = data.filename.length > 20
-            ? `${data.filename.slice(0, 20)}…`
-            : data.filename
-        let warningsHtml = '';
-        if (data.warnings && data.warnings.length > 0) {
-            warningsHtml = `
-                <div class="upload-warning" style="background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 4px; padding: 12px; margin-top: 12px; margin-bottom: 12px;">
-                    <strong style="color: #856404;">Warning:</strong>
-                    <ul style="margin: 8px 0 0 0; padding-left: 20px; color: #856404;">
-                        ${data.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}
-                    </ul>
-                </div>
-            `;
-        }
-        
-        columnList.innerHTML = `
-            <table class="column-summary-table">
-                <tbody>
-                    <tr>
-                        <th>File name</th>
-                        <td>${escapeHtml(shortFileName)}</td>
-                    </tr>
-                    <tr>
-                        <th>Total columns</th>
-                        <td>${data.numcols}</td>
-                    </tr>
-                    <tr>
-                        <th>First column</th>
-                        <td>A: ${escapeHtml(data.firstcol)}</td>
-                    </tr>
-                    <tr>
-                        <th>Last column</th>
-                        <td>${escapeHtml(lastColVal)}: ${escapeHtml(data.lastcol)}</td>
-                    </tr>
-                    ${data.rows ? `<tr><th>Total rows</th><td>${data.rows.toLocaleString()}</td></tr>` : ''}
-                    ${data.total_cells ? `<tr><th>Total cells</th><td>${data.total_cells.toLocaleString()}</td></tr>` : ''}
-                </tbody>
-            </table>
-            ${data.detection_limits_note ? `<p class="upload-detection-note">${escapeHtml(String(data.detection_limits_note))}</p>` : ''}
-            ${warningsHtml}
-        `
-
-        let redobutton = document.getElementById("redobutton")
-        redobutton.classList.remove("hidden")
-
-        //hide upload form/button
-        let uploadForm = document.getElementById("uploadForm")
-        uploadForm.classList.add("hidden")
+        applyUploadedTable(data, formData.get('file').name);
 
     } catch (error) {
         console.error('Upload error:', error);
@@ -2373,6 +2683,113 @@ uploadForm.addEventListener('submit', async (e) => {
     }
     
 });
+
+/// Past values of a column as new columns, for a forecast.
+// The 0-based position of the time column while the table has past-value columns. Simple
+// and AutoML runs then hold out the latest rows instead of random rows.
+window.pastValuesTimeColumn = null;
+
+function resetPastValues() {
+    window.pastValuesTimeColumn = null;
+    const result = document.getElementById('pastValuesResult');
+    const error = document.getElementById('pastValuesError');
+    const remove = document.getElementById('pastValuesRemove');
+    if (result) result.textContent = '';
+    if (error) error.textContent = '';
+    if (remove) remove.classList.add('hidden');
+}
+
+/** The page state that follows the columns of the table, after columns are added or removed. */
+function applyTableColumns(data) {
+    uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
+    window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
+    // Model Preprocessing sets its defaults again, because the column letters changed.
+    window.uploadSerial = (window.uploadSerial || 0) + 1;
+    if (typeof narrativeRefreshData === 'function') narrativeRefreshData();
+    document.dispatchEvent(new CustomEvent('digiterra:columns-changed'));
+}
+
+async function sendPastValues(body) {
+    const error = document.getElementById('pastValuesError');
+    const result = document.getElementById('pastValuesResult');
+    const remove = document.getElementById('pastValuesRemove');
+    error.textContent = '';
+    let data;
+    try {
+        const response = await fetch('/past-values', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        data = await response.json();
+        if (!response.ok) {
+            error.textContent = data.error || `The server returned ${response.status}.`;
+            return;
+        }
+    } catch (e) {
+        console.error('Past values error:', e);
+        error.textContent = 'The request failed. Check that DiGiTerra is running, then try again.';
+        return;
+    }
+    applyTableColumns(data);
+    result.textContent = '';
+    if (!data.past_values) {
+        window.pastValuesTimeColumn = null;
+        remove.classList.add('hidden');
+        result.textContent = 'The past-value columns were removed.';
+        return;
+    }
+    window.pastValuesTimeColumn = body.timeColumn;
+    document.getElementById('advancedToolsDetails').open = true;
+    remove.classList.remove('hidden');
+    const added = data.past_values.new_columns || [];
+    const first = data.numcols - added.length;
+    const note = document.createElement('p');
+    note.innerHTML = columnNamesHtml(data.past_values_note || '');
+    const where = document.createElement('p');
+    where.textContent = `The new columns are ${getColumnLetter(first)} to ${getColumnLetter(data.numcols - 1)}. `
+        + 'Simple and AutoML runs now test on the latest rows in time.';
+    const list = document.createElement('ul');
+    added.forEach((name, i) => {
+        const item = document.createElement('li');
+        item.textContent = `${getColumnLetter(first + i)}: ${name}`;
+        list.appendChild(item);
+    });
+    result.append(note, where, list);
+}
+
+const pastValuesForm = document.getElementById('pastValuesForm');
+if (pastValuesForm) {
+    pastValuesForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const error = document.getElementById('pastValuesError');
+        const letter = (id) => document.getElementById(id).value.toUpperCase().replace(/\s/g, '');
+        const time = letter('pastTimeColumn');
+        const site = letter('pastSiteColumn');
+        const columns = letter('pastColumns');
+        if (!/^[A-Z]+$/.test(time)) {
+            error.textContent = 'Enter the letter of the time column, such as A.';
+            return;
+        }
+        if (site && !/^[A-Z]+$/.test(site)) {
+            error.textContent = 'Enter one letter for the site column, such as B, or leave the field blank.';
+            return;
+        }
+        const indices = getColumnIndices(columns);
+        if (!indices.length) {
+            error.textContent = 'Enter the letters of the columns for past values, such as C-E.';
+            return;
+        }
+        await sendPastValues({
+            timeColumn: columnToIndex(time),
+            siteColumn: site ? columnToIndex(site) : '',
+            columns: indices,
+            stepsBack: document.getElementById('pastStepsBack').value,
+            meanOver: document.getElementById('pastMeanOver').value,
+        });
+    });
+    document.getElementById('pastValuesRemove').addEventListener('click', () => sendPastValues({ remove: true }));
+}
 
 /// Section 2: Correlation Matrices
 corrForm.addEventListener('submit', async(e) => {
@@ -2408,13 +2825,15 @@ corrForm.addEventListener('submit', async(e) => {
             throw new Error(data.error || 'The upload failed.');
         }
 
+        keepFileMarks(data);
+
         // show div to tell user they can download resutls
         let dataExploration = document.getElementById('dataExploration')
         const timestamp = formatDateTimeForFilename()
-        const pdfDownloadName = `dataexploration_exploration_graphics_${timestamp}.pdf`
-        const xlsxDownloadName = `dataexploration_exploration_stats_${timestamp}.xlsx`
-        const pdfHref = `/download/correlation_matrices.pdf?download_name=${encodeURIComponent(pdfDownloadName)}`
-        const xlsxHref = `/download/correlation_matrices.xlsx?download_name=${encodeURIComponent(xlsxDownloadName)}`
+        const pdfDownloadName = `dataexploration_graphics_${timestamp}.pdf`
+        const xlsxDownloadName = `dataexploration_stats_${timestamp}.xlsx`
+        const pdfHref = `${withApiRoot('/download/correlation_matrices.pdf')}?download_name=${encodeURIComponent(pdfDownloadName)}${fileQuery('correlation_matrices.pdf')}`
+        const xlsxHref = `${withApiRoot('/download/correlation_matrices.xlsx')}?download_name=${encodeURIComponent(xlsxDownloadName)}${fileQuery('correlation_matrices.xlsx')}`
         dataExploration.innerHTML = `
             <a href="${pdfHref}" onclick="return downloadFile('correlation_matrices.pdf', '${pdfDownloadName}')">
                 <button type="button" class="export-button">Graphics PDF</button>
@@ -2461,7 +2880,7 @@ corrForm.addEventListener('submit', async(e) => {
         const correlationImages = data.correlation_images || {}
         const numericColumns = data.numeric_columns || []
         const pairplotImage = data.pairplot_image || ''
-        const withCacheBust = (url) => url ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}` : ''
+        const withCacheBust = (url) => url ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}${fileQuery(url.split('/').pop())}` : ''
         const correlationOptions = [
             { key: "pearson", label: "Pearson" },
             { key: "spearman", label: "Spearman" },
@@ -2503,6 +2922,7 @@ corrForm.addEventListener('submit', async(e) => {
                     <img id="pairplotImage" src="${withCacheBust(pairplotImage)}" alt="Pairplot preview">
                 </div>
             </div>
+            ${sampleMapPanelHtml()}
             <div class="exploration-table">
                 <h3 style="display: inline-block; margin-right: 12px; margin-bottom: 8px;">Descriptive Statistics</h3>
                 ${statsRows.length > 5 ? '<span style="color: #666; font-size: 0.9rem; font-weight: normal;">Scroll to see more rows</span>' : ''}
@@ -2518,6 +2938,8 @@ corrForm.addEventListener('submit', async(e) => {
                 matrixImage.src = withCacheBust(correlationImages[selectedKey])
             })
         }
+
+        initSampleMap(requestData)
 
         const pairplotXSelect = document.getElementById('pairplotXSelect')
         const pairplotYSelect = document.getElementById('pairplotYSelect')
@@ -2699,12 +3121,548 @@ function formatStatCell(key, value) {
 }
 
 
+// === sample_map.js ===
+// --- Sample map of Data Exploration -------------------------------------------
+// The rows of the file as points in two dimensions (/sample-map). PCA shows the two
+// directions with the largest variance. t-SNE keeps near neighbors together. The
+// server computes the map, draws the figure, and writes the sentences under it.
+
+const SAMPLE_MAP_HELP = {
+    sampleMapType: 'PCA plots the two directions with the largest variance. t-SNE plots similar samples close together, and the distance between two groups has no meaning.',
+    sampleMapColor: 'Colors the points by the values of one column, and the color does not move a point. Columns to explore sets the columns of the map.',
+    sampleMapPerplexity: 'About how many neighbors t-SNE uses for each sample, usually 5 to 50. The value must be less than the number of samples. Empty uses 30, or less for a small table.',
+    sampleMapSeed: 'Empty starts t-SNE from the PCA map, so the same data gives the same map. A whole number starts t-SNE from random positions.',
+};
+
+/* eslint-disable-next-line no-unused-vars */
+function sampleMapPanelHtml() {
+    const names = Array.isArray(window.uploadedColumnNames) ? window.uploadedColumnNames : [];
+    const options = names
+        .map((name) => `<option value="${escapeHtml(String(name))}">${escapeHtml(String(name))}</option>`)
+        .join('');
+    return `
+        <div class="sample-map-graphic" id="sampleMapPanel">
+            <div class="matrix-heading">
+                <h3>Sample Map</h3>
+                <span class="matrix-control"><label for="sampleMapType">Map type</label>
+                <select id="sampleMapType">
+                    <option value="pca">PCA</option>
+                    <option value="tsne">t-SNE</option>
+                </select></span>
+                <span class="matrix-control"><label for="sampleMapColor">Color by</label>
+                <select id="sampleMapColor">
+                    <option value="">No color</option>
+                    ${options}
+                </select></span>
+                <span class="matrix-control hidden" id="sampleMapPerplexityControl"><label for="sampleMapPerplexity">Perplexity</label>
+                <input type="number" id="sampleMapPerplexity" min="1" step="any" placeholder="30"></span>
+                <span class="matrix-control hidden" id="sampleMapSeedControl"><label for="sampleMapSeed">Seed</label>
+                <input type="number" id="sampleMapSeed" min="0" step="1" placeholder="none"></span>
+            </div>
+            <div id="sampleMapError" class="hidden"></div>
+            <p id="sampleMapStatus" class="field-note" role="status" aria-live="polite"></p>
+            <div class="sample-map-body">
+                <img id="sampleMapImage" class="hidden" alt="">
+                <div class="sample-map-notes">
+                    <p id="sampleMapSummary" class="sample-map-summary"></p>
+                    <div id="sampleMapDownloads" class="corr-downloads"></div>
+                    <details id="sampleMapMore" class="app-details hidden">
+                        <summary>More about this map</summary>
+                        <ul id="sampleMapText" class="sample-map-text"></ul>
+                        <div id="sampleMapWeights"></div>
+                    </details>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function sampleMapWeightsTable(pca) {
+    const box = document.getElementById('sampleMapWeights');
+    if (!box) return;
+    box.innerHTML = '';
+    if (!pca || !Array.isArray(pca.weights) || !pca.weights.length) return;
+    const wrapper = document.createElement('div');
+    wrapper.className = 'model-stats-table-wrapper';
+    const table = document.createElement('table');
+    table.className = 'stats-table model-stats-table sample-map-weights';
+    const caption = document.createElement('caption');
+    caption.textContent = pca.weights_total > pca.weights.length
+        ? `Column weights on PC1 and PC2: the ${pca.weights.length} largest of ${pca.weights_total}`
+        : 'Column weights on PC1 and PC2';
+    table.appendChild(caption);
+    const head = document.createElement('tr');
+    ['column', 'PC1', 'PC2'].forEach((label) => {
+        const th = document.createElement('th');
+        th.textContent = label;
+        th.scope = 'col';
+        head.appendChild(th);
+    });
+    const thead = document.createElement('thead');
+    thead.appendChild(head);
+    table.appendChild(thead);
+    const body = document.createElement('tbody');
+    pca.weights.forEach((row) => {
+        const tr = document.createElement('tr');
+        [String(row.column), Number(row.pc1).toFixed(3), Number(row.pc2).toFixed(3)].forEach((value) => {
+            const td = document.createElement('td');
+            td.textContent = value;
+            tr.appendChild(td);
+        });
+        body.appendChild(tr);
+    });
+    table.appendChild(body);
+    wrapper.appendChild(table);
+    box.appendChild(wrapper);
+}
+
+function sampleMapDownloadLink(file, downloadName, label) {
+    const link = document.createElement('a');
+    link.href = `${withApiRoot('/download/' + file)}?download_name=${encodeURIComponent(downloadName)}${fileQuery(file)}`;
+    link.addEventListener('click', (event) => {
+        if (!downloadFile(file, downloadName)) event.preventDefault();
+    });
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'export-button';
+    button.textContent = label;
+    link.appendChild(button);
+    return link;
+}
+
+/* The request of the last Evaluate click (columns, blanks, zeros) is the base of each map request. */
+/* eslint-disable-next-line no-unused-vars */
+function initSampleMap(baseRequest) {
+    const typeSelect = document.getElementById('sampleMapType');
+    const colorSelect = document.getElementById('sampleMapColor');
+    const perplexityInput = document.getElementById('sampleMapPerplexity');
+    const seedInput = document.getElementById('sampleMapSeed');
+    const image = document.getElementById('sampleMapImage');
+    const errorBox = document.getElementById('sampleMapError');
+    const status = document.getElementById('sampleMapStatus');
+    const textList = document.getElementById('sampleMapText');
+    const downloads = document.getElementById('sampleMapDownloads');
+    if (!typeSelect || !colorSelect || !image) return;
+
+    if (typeof window.attachParameterHelp === 'function') {
+        Object.keys(SAMPLE_MAP_HELP).forEach((id) => {
+            const control = document.getElementById(id);
+            const label = document.querySelector(`label[for="${id}"]`);
+            if (control && label) window.attachParameterHelp(label, `sample_map_${id}`, control, SAMPLE_MAP_HELP[id]);
+        });
+    }
+
+    let serial = 0;
+    const draw = async () => {
+        const request = serial + 1;
+        serial = request;
+        const tsne = typeSelect.value === 'tsne';
+        document.getElementById('sampleMapPerplexityControl').classList.toggle('hidden', !tsne);
+        document.getElementById('sampleMapSeedControl').classList.toggle('hidden', !tsne);
+        errorBox.innerHTML = '';
+        hideElement(errorBox);
+        status.textContent = tsne ? 'Computing the t-SNE map, and a large table takes up to a few minutes.' : 'Computing the PCA map.';
+        image.style.opacity = '0.6';
+        try {
+            const response = await fetch('/sample-map', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    ...baseRequest,
+                    method: typeSelect.value,
+                    colorBy: colorSelect.value,
+                    perplexity: tsne ? perplexityInput.value : '',
+                    seed: tsne ? seedInput.value : '',
+                }),
+            });
+            const data = await response.json().catch(() => ({}));
+            // A later request replaced this one, so its answer is not drawn.
+            if (request !== serial) return;
+            status.textContent = '';
+            image.style.opacity = '1';
+            if (!response.ok) {
+                showError(errorBox, data.error || `The map request failed (${response.status}).`);
+                return;
+            }
+            keepFileMarks(data);
+            image.src = `${data.image}${data.image.includes('?') ? '&' : '?'}t=${Date.now()}${fileQuery(data.image_file)}`;
+            image.alt = (data.text && data.text[0]) || 'Sample map';
+            image.classList.remove('hidden');
+            document.getElementById('sampleMapSummary').innerHTML = columnNamesHtml(data.summary || '');
+            document.getElementById('sampleMapMore').classList.remove('hidden');
+            textList.innerHTML = '';
+            (data.text || []).forEach((sentence) => {
+                const item = document.createElement('li');
+                item.innerHTML = columnNamesHtml(sentence);
+                textList.appendChild(item);
+            });
+            sampleMapWeightsTable(data.pca);
+            downloads.innerHTML = '';
+            const stamp = formatDateTimeForFilename();
+            downloads.appendChild(sampleMapDownloadLink(data.image_file, `dataexploration_sample_map_${data.method}_${stamp}.png`, 'Map PNG'));
+            downloads.appendChild(sampleMapDownloadLink(data.coordinates_file, `dataexploration_sample_map_${data.method}_coordinates_${stamp}.csv`, 'Coordinates CSV'));
+            if (data.pca && data.pca.weights_file) {
+                downloads.appendChild(sampleMapDownloadLink(data.pca.weights_file, `dataexploration_sample_map_pca_weights_${stamp}.csv`, 'Weights CSV'));
+            }
+        } catch (error) {
+            if (request !== serial) return;
+            status.textContent = '';
+            image.style.opacity = '1';
+            showError(errorBox, `The map request failed: ${error.message || 'request error'}`);
+        }
+    };
+
+    typeSelect.addEventListener('change', draw);
+    colorSelect.addEventListener('change', draw);
+    perplexityInput.addEventListener('change', draw);
+    seedInput.addEventListener('change', draw);
+    draw();
+}
+
+
+// === join.js ===
+// --- Join a second file ----------------------------------------------------------
+// A card on Data Exploration. The user selects a second file and the matching
+// columns. The server counts the rows that match (/join/check), and the page shows
+// the counts before the join. Join the Files sends the same file and columns to
+// /join/apply, and the joined table then is the table of the session.
+
+const JOIN_ACCEPTED = ['.csv', '.tsv', '.txt', '.xlsx', '.xlsm', '.parquet'];
+const JOIN_MAX_PAIRS = 5;
+let joinColumns = { first: [], second: [] };
+let joinLastCheck = null;
+let joinRequest = 0;
+
+function joinEl(id) { return document.getElementById(id); }
+
+function joinFile() {
+    const input = joinEl('joinFile');
+    return input && input.files && input.files.length ? input.files[0] : null;
+}
+
+function joinShowError(message) {
+    const box = joinEl('joinError');
+    if (!box) return;
+    box.textContent = message || '';
+    box.classList.toggle('hidden', !message);
+}
+
+function joinOption(select, value, label) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    select.appendChild(option);
+}
+
+function joinPairRow(first, second) {
+    const row = document.createElement('div');
+    row.className = 'join-pair';
+    const number = joinEl('joinPairs').children.length + 1;
+    [['first', joinColumns.first, first, 'first file'], ['second', joinColumns.second, second, 'second file']]
+        .forEach(([side, names, chosen, words], index) => {
+            const select = document.createElement('select');
+            select.className = `join-column join-column-${side}`;
+            select.setAttribute('aria-label', `Matching column ${number} of the ${words}`);
+            joinOption(select, '', `-- Column of the ${words} --`);
+            names.forEach((name) => joinOption(select, name, name));
+            select.value = names.includes(chosen) ? chosen : '';
+            select.addEventListener('change', joinRunCheck);
+            row.appendChild(select);
+            if (index === 0) {
+                const equals = document.createElement('span');
+                equals.className = 'join-equals';
+                equals.textContent = '=';
+                row.appendChild(equals);
+            }
+        });
+    if (number > 1) {
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'join-remove';
+        remove.textContent = 'Remove';
+        remove.setAttribute('aria-label', `Remove matching column ${number}`);
+        remove.addEventListener('click', () => { row.remove(); joinRunCheck(); });
+        row.appendChild(remove);
+    }
+    joinEl('joinPairs').appendChild(row);
+}
+
+/** The selected pairs. null when a row has one column selected and the other empty. */
+function joinSelectedPairs() {
+    const first = [];
+    const second = [];
+    let complete = true;
+    joinEl('joinPairs').querySelectorAll('.join-pair').forEach((row) => {
+        const a = row.querySelector('.join-column-first').value;
+        const b = row.querySelector('.join-column-second').value;
+        if (!a && !b) return;
+        if (!a || !b) { complete = false; return; }
+        first.push(a);
+        second.push(b);
+    });
+    return complete && first.length ? { first, second } : null;
+}
+
+function joinFormData(pairs) {
+    const form = new FormData();
+    form.append('file', joinFile());
+    if (pairs) {
+        form.append('firstColumns', JSON.stringify(pairs.first));
+        form.append('secondColumns', JSON.stringify(pairs.second));
+    }
+    if (joinEl('joinIgnoreCase').checked) form.append('ignoreCase', 'true');
+    return form;
+}
+
+async function joinPost(route, form) {
+    const response = await fetch(withApiRoot(route), { method: 'POST', body: form });
+    let data = null;
+    try { data = await response.json(); } catch (error) { data = null; }
+    if (!response.ok) {
+        throw new Error((data && data.error) || `The server returned ${response.status}.`);
+    }
+    return data;
+}
+
+/** Rows of the joined table for the selected settings. */
+function joinRowCount(check) {
+    const keep = joinEl('joinKeep').value;
+    const every = check.rows_multiply && joinEl('joinRepeated').value === 'all';
+    return (every ? check.rows_if_all_repeats : check.rows_if_one_row_per_value)[keep];
+}
+
+function joinRenderCheck() {
+    const box = joinEl('joinCheck');
+    const check = joinLastCheck;
+    const repeatedDiv = joinEl('joinRepeatedDiv');
+    const apply = joinEl('joinApply');
+    box.innerHTML = '';
+    if (!check) {
+        repeatedDiv.classList.add('hidden');
+        apply.disabled = true;
+        return;
+    }
+    repeatedDiv.classList.toggle('hidden', !check.rows_multiply);
+    const ruleMissing = check.rows_multiply && !joinEl('joinRepeated').value;
+    const number = (value) => Number(value).toLocaleString();
+    const rows = [
+        ['First file rows with a match', `${number(check.first_rows_matched)} of ${number(check.first_rows)}`],
+        ['Second file rows with a match', `${number(check.second_rows - check.second_rows_unmatched - check.second_rows_blank)} of ${number(check.second_rows)}`],
+        ['Columns added', number(check.added_columns.length)],
+        ['Rows of the joined table', ruleMissing ? 'Select a rule for repeated values' : number(joinRowCount(check))],
+    ];
+    if (check.rows_multiply) rows.splice(2, 0, ['Values repeated in the second file', number(check.multiplying_values)]);
+    const table = document.createElement('table');
+    table.className = 'column-summary-table join-check-table';
+    const body = document.createElement('tbody');
+    rows.forEach(([label, value]) => {
+        const tr = document.createElement('tr');
+        const th = document.createElement('th');
+        th.scope = 'row';
+        th.textContent = label;
+        const td = document.createElement('td');
+        td.textContent = value;
+        tr.appendChild(th);
+        tr.appendChild(td);
+        body.appendChild(tr);
+    });
+    table.appendChild(body);
+    box.appendChild(table);
+    // The first sentence repeats the second row of the table.
+    const notes = (check.messages || []).slice(1).filter((text) => String(text || '').trim());
+    const renamed = Object.entries(check.renamed_columns || {});
+    if (renamed.length) {
+        const shown = renamed.slice(0, 5).map(([from, to]) => `${from} is added as ${to}`).join(', ');
+        notes.push(`Column names in both files: ${shown}${renamed.length > 5 ? ', and more' : ''}.`);
+    }
+    if (notes.length) {
+        const list = document.createElement('ul');
+        list.className = 'join-notes';
+        notes.forEach((text) => {
+            const item = document.createElement('li');
+            item.textContent = text;
+            list.appendChild(item);
+        });
+        // The table has the counts. The sentences name example values and renamed columns, in a
+        // region that is open only when no row matches.
+        const details = document.createElement('details');
+        details.className = 'app-details join-match-details';
+        details.open = !check.first_rows_matched;
+        const summary = document.createElement('summary');
+        summary.textContent = 'Details of the match';
+        details.appendChild(summary);
+        details.appendChild(list);
+        box.appendChild(details);
+    }
+    apply.disabled = !check.first_rows_matched || ruleMissing;
+}
+
+async function joinRunCheck() {
+    joinShowError('');
+    const file = joinFile();
+    if (!file) return;
+    const pairs = joinSelectedPairs();
+    const settings = joinEl('joinSettings');
+    const known = !settings.classList.contains('hidden');
+    if (known && !pairs) {
+        joinLastCheck = null;
+        joinRenderCheck();
+        return;
+    }
+    const request = ++joinRequest;
+    try {
+        const data = await joinPost('/join/check', joinFormData(known ? pairs : null));
+        if (request !== joinRequest) return;
+        if (!known) {
+            joinColumns = { first: data.first_columns || [], second: data.second_columns || [] };
+            joinEl('joinPairs').innerHTML = '';
+            const suggested = data.suggested || [];
+            joinPairRow(suggested[0] || '', suggested[1] || '');
+            joinEl('joinRepeated').value = '';
+            settings.classList.remove('hidden');
+        }
+        joinLastCheck = data.check || null;
+        joinRenderCheck();
+    } catch (error) {
+        if (request !== joinRequest) return;
+        joinLastCheck = null;
+        joinRenderCheck();
+        joinShowError(error.message || 'The check of the join failed.');
+    }
+}
+
+function joinResetForm() {
+    joinRequest += 1;
+    joinLastCheck = null;
+    const input = joinEl('joinFile');
+    if (input) input.value = '';
+    joinEl('joinSettings').classList.add('hidden');
+    joinEl('joinPairs').innerHTML = '';
+    joinEl('joinIgnoreCase').checked = false;
+    joinEl('joinKeep').value = 'all';
+    joinEl('joinRepeated').value = '';
+    joinEl('joinCheck').innerHTML = '';
+    joinShowError('');
+}
+
+async function joinApply() {
+    const pairs = joinSelectedPairs();
+    if (!joinFile() || !pairs) return;
+    const apply = joinEl('joinApply');
+    const form = joinFormData(pairs);
+    form.append('keep', joinEl('joinKeep').value);
+    form.append('repeated', joinEl('joinRepeated').value || 'stop');
+    apply.disabled = true;
+    joinShowError('');
+    try {
+        const data = await joinPost('/join/apply', form);
+        uploadedJoinedFiles.push(data.second_filename || 'second file');
+        joinResetForm();
+        // The charts and tables of Data Exploration describe the table before the join.
+        ['explorationOutput', 'dataExploration'].forEach((id) => {
+            const el = joinEl(id);
+            if (el) el.innerHTML = '';
+        });
+        applyUploadedTable(data, uploadedFileName);
+        if (data.past_values_removed && typeof resetPastValues === 'function') {
+            // The join removed the past-value columns, so the page state of those columns ends.
+            resetPastValues();
+            const pastResult = document.getElementById('pastValuesResult');
+            if (pastResult) pastResult.textContent = data.past_values_removed_note || '';
+        }
+        const done = joinEl('joinDone');
+        // The notes on the cells of the second file follow the sentence of the join.
+        done.textContent = [data.join_note || 'The files are joined.', ...(data.warnings || [])].join(' ');
+        done.classList.remove('hidden');
+        joinEl('advancedToolsDetails').open = true;
+        keepFileMarks(data);
+        joinShowDownload(data.table_file);
+    } catch (error) {
+        joinShowError(error.message || 'The join failed.');
+        joinRenderCheck();
+    }
+}
+
+/** The button that saves the joined table. No file name, no button. */
+function joinShowDownload(fileName) {
+    const box = joinEl('joinDownload');
+    box.innerHTML = '';
+    box.classList.toggle('hidden', !fileName);
+    if (!fileName) return;
+    const downloadName = `joined_table_${formatDateTimeForFilename()}.csv`;
+    const link = document.createElement('a');
+    link.href = `${withApiRoot('/download/' + fileName)}?download_name=${encodeURIComponent(downloadName)}${fileQuery(fileName)}`;
+    link.addEventListener('click', (event) => {
+        if (!downloadFile(fileName, downloadName)) event.preventDefault();
+    });
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'export-button';
+    button.textContent = 'Joined Table CSV';
+    link.appendChild(button);
+    box.appendChild(link);
+}
+
+function joinWire() {
+    const input = joinEl('joinFile');
+    if (!input) return;
+    input.addEventListener('change', () => {
+        joinRequest += 1;
+        joinLastCheck = null;
+        joinEl('joinSettings').classList.add('hidden');
+        joinEl('joinCheck').innerHTML = '';
+        joinShowError('');
+        const file = joinFile();
+        if (!file) return;
+        if (!JOIN_ACCEPTED.some((ext) => file.name.toLowerCase().endsWith(ext))) {
+            joinShowError('Accepted file types are .csv, .tsv, .txt, .xlsx, .xlsm, and .parquet.');
+            return;
+        }
+        joinRunCheck();
+    });
+    joinEl('joinAddPair').addEventListener('click', () => {
+        if (joinEl('joinPairs').children.length < JOIN_MAX_PAIRS) joinPairRow('', '');
+    });
+    joinEl('joinIgnoreCase').addEventListener('change', joinRunCheck);
+    joinEl('joinKeep').addEventListener('change', joinRenderCheck);
+    joinEl('joinRepeated').addEventListener('change', joinRenderCheck);
+    joinEl('joinApply').addEventListener('click', joinApply);
+    // A new upload starts with no join.
+    document.addEventListener('digiterra:upload-complete', (event) => {
+        if (event.detail && event.detail.joined) return;
+        joinResetForm();
+        const done = joinEl('joinDone');
+        done.textContent = '';
+        done.classList.add('hidden');
+        joinShowDownload(null);
+        const details = joinEl('joinDetails');
+        if (details) details.open = false;
+        joinEl('advancedToolsDetails').open = false;
+    });
+}
+
+joinWire();
+
+
 // === preprocess.js ===
 /**
  * Preprocess tab: handlePreprocessFormSubmit, preprocess-form and exploration UI. Depends on core.js.
  */
 // Shared across the split files (they run in one script scope).
 let stratifyColumnNumber = '';
+
+/** Open the panel of a field and mark the field that the message is about. */
+function pointToPreprocessField(field) {
+    if (!field) return;
+    const panel = field.closest('.preprocess-panel');
+    if (panel) {
+        panel.classList.remove('hidden');
+        syncPreprocessLinks();
+    }
+    field.setAttribute('aria-invalid', 'true');
+    manageFocus(field);
+}
+
 async function handlePreprocessFormSubmit(e) {
     if (!e.target || e.target.id !== 'preprocessform') return;
     const stratErrorDiv = document.getElementById('stratErrorDiv');
@@ -2729,20 +3687,14 @@ async function handlePreprocessFormSubmit(e) {
         showError(stratErrorDiv, 'Enter a stratify variable. Quantiles and bins both need one.', false);
         // Set aria-invalid on the stratify field
         const stratifyInput = document.getElementById('specificVariableSelect');
-        if (stratifyInput) {
-            stratifyInput.setAttribute('aria-invalid', 'true');
-            manageFocus(stratifyInput);
-        }
+        pointToPreprocessField(stratifyInput);
     }
 
     else if (quantileBins =='quantiles' && quantiles==''){
         e.preventDefault();
         showError(stratErrorDiv, 'Enter the number of quantiles.', false);
         const quantilesInput = document.getElementById('quantiles');
-        if (quantilesInput) {
-            quantilesInput.setAttribute('aria-invalid', 'true');
-            manageFocus(quantilesInput);
-        }
+        pointToPreprocessField(quantilesInput);
     }
 
     else if (quantileBins =='Bins' && (bins=='' || binsLabel=='')){
@@ -2750,13 +3702,7 @@ async function handlePreprocessFormSubmit(e) {
         showError(stratErrorDiv, 'Enter the bin thresholds and the bin labels.', false);
         const binsInput = document.getElementById('bins');
         const binsLabelInput = document.getElementById('binsLabel');
-        if (binsInput && !binsInput.value) {
-            binsInput.setAttribute('aria-invalid', 'true');
-            manageFocus(binsInput);
-        } else if (binsLabelInput && !binsLabelInput.value) {
-            binsLabelInput.setAttribute('aria-invalid', 'true');
-            manageFocus(binsLabelInput);
-        }
+        pointToPreprocessField(binsInput && !binsInput.value ? binsInput : binsLabelInput);
     }
 
     // A stratify column with neither bins nor quantiles is the categorical case: the
@@ -2767,10 +3713,7 @@ async function handlePreprocessFormSubmit(e) {
         e.preventDefault();
         showError(stratErrorDiv, 'Enter a target column. Classification and regression both need one.', false);
         const predictorsInput = document.getElementById('predictors');
-        if (predictorsInput) {
-            predictorsInput.setAttribute('aria-invalid', 'true');
-            manageFocus(predictorsInput);
-        }
+        pointToPreprocessField(predictorsInput);
     }
     else if (stratifyColumn.trim() !== '' && (quantileBins === 'quantiles' || quantileBins === 'Bins') && predictors.trim() !== '' && outputType !== 'Cluster' && outputType !== 'Classifier') {
         const pCols = getColumnIndices(predictors.toUpperCase().replace(/\s/g, ''));
@@ -2779,10 +3722,7 @@ async function handlePreprocessFormSubmit(e) {
             e.preventDefault();
             showError(stratErrorDiv, 'Stratifying by the target column leaks target information into the train/test split, so a different stratify column is required.', false);
             const stratifyInput = document.getElementById('specificVariableSelect');
-            if (stratifyInput) {
-                stratifyInput.setAttribute('aria-invalid', 'true');
-                manageFocus(stratifyInput);
-            }
+            pointToPreprocessField(stratifyInput);
         }
     }
 
@@ -2825,8 +3765,7 @@ async function handlePreprocessFormSubmit(e) {
         if (window.uploadDetectionLimitCount > 0) {
             const rule = document.getElementById('preprocessDetectionLimitRule')?.value || '';
             if (!rule) {
-                // The message goes beside the select. The split panel, which has the
-                // other messages of this step, can be collapsed and out of view.
+                // The message goes beside the select, which the page scrolls to.
                 const ruleSelect = document.getElementById('preprocessDetectionLimitRule');
                 const ruleError = document.getElementById('preprocessDetectionLimitError');
                 const message = 'Select a rule for values below a detection limit.';
@@ -3480,25 +4419,77 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
         });
     }
 
-    // Helper function to show/hide both regular and advanced field containers
-    function toggleFieldVisibility(regularId, advancedId, show) {
-        const regularField = document.getElementById(regularId);
-        const advancedField = document.getElementById(advancedId);
-        if (regularField) {
-            if (show) {
-                regularField.classList.remove("hidden");
-            } else {
-                regularField.classList.add("hidden");
-            }
-        }
-        if (advancedField) {
-            if (show) {
-                advancedField.classList.remove("hidden");
-            } else {
-                advancedField.classList.add("hidden");
-            }
-        }
-    }
+/* The panel with the settings of each model, on the Simple and on the Advanced form. A
+   model without a panel has no settings on the Simple form. The Advanced form draws the
+   settings of the models that are not listed here from the estimator (modeling.js). */
+const SIMPLE_SETTINGS = {
+    Ridge: 'ridgeFields', Lasso: 'lassoFields', Logistic: 'logisticFields', Polynomial: 'polynomialFields',
+    ElasticNet: 'elasticNetFields', SVM: 'SVMFields', RF: 'RFFields', Perceptron: 'PerceptronFields',
+    MLP: 'MLPFields', 'K-Nearest': 'K-NearestFields', gradient_boosting: 'GradientBoostingFields',
+    Logistic_classifier: 'Logistic_classifierFields', MLP_classifier: 'MLP_classifierFields',
+    RF_classifier: 'RF_classifierFields', SVC_classifier: 'SVC_classifierFields',
+    agglo: 'AgglomerativeFields', gmm: 'GaussianFields', kmeans: 'KmeansFields',
+};
+const ADVANCED_SETTINGS = {
+    Linear: 'advancedLinearFields', Ridge: 'advancedRidgeFields', Lasso: 'advancedLassoFields',
+    Logistic: 'advancedLogisticFields', Polynomial: 'advancedPolynomialFields',
+    ElasticNet: 'advancedElasticNetFields', SVM: 'advancedSVMFields', RF: 'advancedRFFields',
+    Perceptron: 'advancedPerceptronFields', MLP: 'advancedMLPFields', 'K-Nearest': 'advancedK-NearestFields',
+    gradient_boosting: 'advancedGradientBoostingFields', agglo: 'advancedAgglomerativeFields',
+    gmm: 'advancedGaussianFields', kmeans: 'advancedKmeansFields',
+    affinity_propagation: 'advancedAffinityPropagationFields', bisecting_kmeans: 'advancedBisectingKmeansFields',
+    hdbscan: 'advancedHDBSCANFields', meanshift: 'advancedMeanshiftFields',
+    minibatch_kmeans: 'advancedMinibatchKmeansFields', optics: 'advancedOPTICSFields',
+};
+/* The panels of the other models carry the name of the model. */
+[
+    'AdaBoost', 'Bagging', 'DecisionTree', 'SGD', 'HistGradientBoosting', 'Huber', 'Quantile', 'LinearSVR', 'NuSVR',
+    'PassiveAggressive', 'RANSAC', 'TheilSen', 'RadiusNeighbors', 'OMP', 'LARS', 'LARSCV', 'LassoCV', 'ElasticNetCV',
+    'RidgeCV', 'Logistic_classifier', 'MLP_classifier', 'RF_classifier', 'SVC_classifier', 'AdaBoost_classifier',
+    'Bagging_classifier', 'DecisionTree_classifier', 'GradientBoosting_classifier', 'HistGradientBoosting_classifier',
+    'KNeighbors_classifier', 'LDA_classifier', 'LinearSVC_classifier', 'NuSVC_classifier',
+    'PassiveAggressive_classifier', 'QDA_classifier', 'Ridge_classifier', 'BernoulliNB_classifier',
+    'CategoricalNB_classifier', 'ComplementNB_classifier', 'MultinomialNB_classifier',
+].forEach((model) => { ADVANCED_SETTINGS[model] = `advanced${model}Fields`; });
+
+const MODELS_WITH_SETTINGS = {
+    Numeric: ['simpleNModels', 'advancedNModels'],
+    Classifier: ['simpleClassModels', 'advancedClassModels'],
+    Cluster: ['simpleClModels', 'advancedClModels'],
+};
+
+/* Each form shows the panel of its own selected model, for the task that is chosen. */
+function showModelSettings() {
+    const task = (document.getElementById('outputType1') || {}).value;
+    const selects = MODELS_WITH_SETTINGS[task] || [];
+    [SIMPLE_SETTINGS, ADVANCED_SETTINGS].forEach((panels, form) => {
+        const model = (document.getElementById(selects[form]) || {}).value;
+        Object.entries(panels).forEach(([name, id]) => {
+            const panel = document.getElementById(id);
+            if (panel) panel.classList.toggle('hidden', name !== model);
+        });
+    });
+}
+
+/* The degree belongs to the poly kernel, and gamma to the poly, rbf and sigmoid kernels. */
+const KERNEL_FIELDS = [
+    { kernel: 'kernel', degree: 'polykernelFields', gamma: 'svmGamma' },
+    { kernel: 'Class_kernel', degree: 'Class_polykernelFields', gamma: 'SVCGammaContainer' },
+    { kernel: 'advancedKernel', degree: 'advancedPolykernelFields', gamma: 'advancedSvmGamma' },
+    { kernel: 'advancedClass_kernel', degree: 'advancedClass_polykernelFields', gamma: 'advancedSVCGammaContainer' },
+];
+KERNEL_FIELDS.forEach((field) => {
+    const select = document.getElementById(field.kernel);
+    if (!select) return;
+    select.addEventListener('change', () => {
+        document.getElementById(field.degree).classList.toggle('hidden', select.value !== 'poly');
+        document.getElementById(field.gamma).classList.toggle('hidden', !['poly', 'rbf', 'sigmoid'].includes(select.value));
+    });
+});
+Object.values(MODELS_WITH_SETTINGS).flat().concat('outputType1').forEach((id) => {
+    const select = document.getElementById(id);
+    if (select) select.addEventListener('change', showModelSettings);
+});
 
     // Handle displaying the hyperparameters for specific models
     const outputType1Element = document.getElementById("outputType1");
@@ -3506,19 +4497,6 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
         outputType1Element.addEventListener("change", function() {
             let outputType = this.value;
             
-            // Hide all fields initially (both regular and advanced)
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
-            toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
-            toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
-            toggleFieldVisibility('polynomialFields', null, false);
-            toggleFieldVisibility('elasticNetFields', null, false);
-            toggleFieldVisibility('SVMFields', 'advancedSVMFields', false);
-            toggleFieldVisibility('RFFields', 'advancedRFFields', false);
-            toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', false);
-            toggleFieldVisibility('MLPFields', 'advancedMLPFields', false);
-            toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', false);
-            toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', false);
-
             updateOutputTypeDisplay(outputType);
             updateAutomlSettingsDisplay();
             // Update multi-output model availability when output type changes
@@ -3578,6 +4556,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
                 }
             });
         });
+        showModelSettings();
     }
     
     // Listen for changes to predictors input
@@ -3588,220 +4567,6 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
         // Initial check
         updateMultiOutputModelAvailability();
     }
-
-    // Displays the numeric models (Simple mode)
-    const nModelsElement = document.getElementById("simpleNModels");
-    if (nModelsElement) {
-        nModelsElement.addEventListener("change", function() {
-            let selectedModel = this.value;
-            
-            // Hide all fields (both regular and advanced)
-            toggleFieldVisibility('AgglomerativeFields', 'advancedAgglomerativeFields', false);
-            toggleFieldVisibility('GaussianFields', 'advancedGaussianFields', false);
-            toggleFieldVisibility('KmeansFields', 'advancedKmeansFields', false);
-            toggleFieldVisibility('Logistic_classifierFields', 'advancedLogistic_classifierFields', false);
-            toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
-            toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
-            toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
-            toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
-            toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
-            toggleFieldVisibility('polynomialFields', null, false);
-            toggleFieldVisibility('elasticNetFields', null, false);
-            toggleFieldVisibility('SVMFields', 'advancedSVMFields', false);
-            toggleFieldVisibility('RFFields', 'advancedRFFields', false);
-            toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', false);
-            toggleFieldVisibility('MLPFields', 'advancedMLPFields', false);
-            toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', false);
-            toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', false);
-
-            // Show fields based on selection (both regular and advanced)
-            if (selectedModel === "TerraFORMER") {
-                //terraformerFields.classList.remove("hidden");
-            } else if (selectedModel === "Ridge") {
-                toggleFieldVisibility('ridgeFields', null, true);
-            } else if (selectedModel === "Lasso") {
-                toggleFieldVisibility('lassoFields', null, true);
-            } else if (selectedModel === "Logistic"){
-                toggleFieldVisibility('logisticFields', null, true);
-            } else if (selectedModel === "Polynomial") {
-                toggleFieldVisibility('polynomialFields', null, true);
-            } else if (selectedModel === "ElasticNet") {
-                toggleFieldVisibility('elasticNetFields', null, true);
-            } else if (selectedModel === "SVM") {
-                toggleFieldVisibility('SVMFields', null, true);
-            } else if (selectedModel === "RF") {
-                toggleFieldVisibility('RFFields', null, true);
-            } else if (selectedModel === "Perceptron") {
-                toggleFieldVisibility('PerceptronFields', null, true);
-            } else if (selectedModel === "MLP") {
-                toggleFieldVisibility('MLPFields', null, true);
-            } else if (selectedModel === "K-Nearest") {
-                toggleFieldVisibility('K-NearestFields', null, true);
-            } else if (selectedModel === "gradient_boosting") {
-                toggleFieldVisibility('GradientBoostingFields', null, true);
-            }
-        });
-    }
-
-    // Displays the cluster models
-    const clModelsElement = document.getElementById("simpleClModels");
-    if (clModelsElement) {
-        clModelsElement.addEventListener("change", function() {
-        let selectedModel = this.value;
-        
-        // Hide all fields (both regular and advanced)
-        toggleFieldVisibility('AgglomerativeFields', 'advancedAgglomerativeFields', false);
-        toggleFieldVisibility('GaussianFields', 'advancedGaussianFields', false);
-        toggleFieldVisibility('KmeansFields', 'advancedKmeansFields', false);
-        toggleFieldVisibility('Logistic_classifierFields', 'advancedLogistic_classifierFields', false);
-        toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
-        toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
-        toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-        toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
-        toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
-        toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
-        toggleFieldVisibility('polynomialFields', null, false);
-        toggleFieldVisibility('elasticNetFields', null, false);
-        toggleFieldVisibility('SVMFields', 'advancedSVMFields', false);
-        toggleFieldVisibility('RFFields', 'advancedRFFields', false);
-        toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', false);
-        toggleFieldVisibility('MLPFields', 'advancedMLPFields', false);
-        toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', false);
-        toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', false);
-        // Additional clustering models
-        toggleFieldVisibility(null, 'advancedAffinityPropagationFields', false);
-        toggleFieldVisibility(null, 'advancedBisectingKmeansFields', false);
-        toggleFieldVisibility(null, 'advancedHDBSCANFields', false);
-        toggleFieldVisibility(null, 'advancedMeanshiftFields', false);
-        toggleFieldVisibility(null, 'advancedMinibatchKmeansFields', false);
-        toggleFieldVisibility(null, 'advancedOPTICSFields', false);
-
-        // Show fields based on selection (both regular and advanced)
-        if (selectedModel === 'agglo'){
-            toggleFieldVisibility('AgglomerativeFields', null, true);
-        }
-        else if (selectedModel === 'gmm'){
-            toggleFieldVisibility('GaussianFields', null, true);
-        }
-        else if (selectedModel === 'kmeans'){
-            toggleFieldVisibility('KmeansFields', null, true);
-        }
-        else if (selectedModel === 'dbscan'){
-            // DBSCAN fields already handled elsewhere
-        }
-        else if (selectedModel === 'birch'){
-            // BIRCH fields already handled elsewhere
-        }
-        else if (selectedModel === 'spectral'){
-            // Spectral fields already handled elsewhere
-        }
-        else if (selectedModel === 'affinity_propagation'){
-            toggleFieldVisibility(null, null, true);
-        }
-        else if (selectedModel === 'bisecting_kmeans'){
-            toggleFieldVisibility(null, null, true);
-        }
-        else if (selectedModel === 'hdbscan'){
-            toggleFieldVisibility(null, null, true);
-        }
-        else if (selectedModel === 'meanshift'){
-            toggleFieldVisibility(null, null, true);
-        }
-        else if (selectedModel === 'minibatch_kmeans'){
-            toggleFieldVisibility(null, null, true);
-        }
-        else if (selectedModel === 'optics'){
-            toggleFieldVisibility(null, null, true);
-        }
-        });
-    }
-
-    // Displays the classification models
-    const classModelsElement = document.getElementById("simpleClassModels");
-    if (classModelsElement) {
-        classModelsElement.addEventListener("change", function() {
-            let selectedModel = this.value;
-            
-            // Hide all fields (both regular and advanced)
-            toggleFieldVisibility('AgglomerativeFields', 'advancedAgglomerativeFields', false);
-            toggleFieldVisibility('GaussianFields', 'advancedGaussianFields', false);
-            toggleFieldVisibility('KmeansFields', 'advancedKmeansFields', false);
-            toggleFieldVisibility('Logistic_classifierFields', 'advancedLogistic_classifierFields', false);
-            toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
-            toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
-            toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
-            toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
-            toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
-            toggleFieldVisibility('polynomialFields', null, false);
-            toggleFieldVisibility('elasticNetFields', null, false);
-            toggleFieldVisibility('SVMFields', 'advancedSVMFields', false);
-            toggleFieldVisibility('RFFields', 'advancedRFFields', false);
-            toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', false);
-            toggleFieldVisibility('MLPFields', 'advancedMLPFields', false);
-            toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', false);
-            toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', false);
-
-            // Show fields based on selection (both regular and advanced)
-            if (selectedModel === 'Logistic_classifier'){
-                toggleFieldVisibility('Logistic_classifierFields', null, true);
-            }
-            else if (selectedModel === 'MLP_classifier'){
-                toggleFieldVisibility('MLP_classifierFields', null, true);
-            }
-            else if (selectedModel === 'RF_classifier'){
-                toggleFieldVisibility('RF_classifierFields', null, true);
-            }
-            else if (selectedModel === 'SVC_classifier'){
-                toggleFieldVisibility('SVC_classifierFields', null, true);
-            }
-        });
-    }
-
-    // Displays the SVM hyperparamters based on selected kernal
-    document.getElementById("kernel").addEventListener("change", function() {
-        let kernel = this.value;
-        let polykernelFields = document.getElementById("polykernelFields");
-        let svmGamma = document.getElementById("svmGamma");
-
-        if (kernel==='poly'){
-            svmGamma.classList.remove('hidden');
-            polykernelFields.classList.remove('hidden');
-        }
-
-        else if (kernel==='rbf'){
-            polykernelFields.classList.add('hidden');
-            svmGamma.classList.remove('hidden');
-        }
-        else {
-            svmGamma.classList.add('hidden');
-            polykernelFields.classList.add('hidden');
-        }
-
-    });
-
-    // Displays the SVM classification hyperparamters based on selected kernal
-    document.getElementById("Class_kernel").addEventListener("change", function() {
-        let kernel = this.value;
-        let class_polykernelFields = document.getElementById("Class_polykernelFields");
-        let svcGamma = document.getElementById("SVCGammaContainer");
-
-        if (kernel==='poly'){
-            svcGamma.classList.remove('hidden');
-            class_polykernelFields.classList.remove('hidden');
-        }
-
-        else if (kernel==='rbf'){
-            class_polykernelFields.classList.add('hidden');
-            svcGamma.classList.remove('hidden');
-        }
-        else {
-            svcGamma.classList.add('hidden');
-            class_polykernelFields.classList.add('hidden');
-        }
-
-    });
 
     // Displays or hides non required Ridge hyperparamters
     // Feature Selection toggle (works for both old and new locations)
@@ -4037,26 +4802,6 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
         }
     }
     
-    // Advanced SVM kernel change handler
-    const advancedKernel = document.getElementById('advancedKernel');
-    if (advancedKernel) {
-        advancedKernel.addEventListener('change', function() {
-            const polyFields = document.getElementById('advancedPolykernelFields');
-            const gammaDiv = document.getElementById('advancedSvmGamma');
-            if (this.value === 'poly') {
-                if (polyFields) polyFields.classList.remove('hidden');
-                if (gammaDiv) gammaDiv.classList.remove('hidden');
-            } else {
-                if (polyFields) polyFields.classList.add('hidden');
-                if (this.value === 'rbf' || this.value === 'sigmoid') {
-                    if (gammaDiv) gammaDiv.classList.remove('hidden');
-                } else {
-                    if (gammaDiv) gammaDiv.classList.add('hidden');
-                }
-            }
-        });
-    }
-    
     // Set up all advanced slider listeners
     setupAdvancedSlider('advancedNonreqRidgeSlider', 'advancedNonreqRidgeParams');
     setupAdvancedSlider('advancedNonreqLassoSlider', 'advancedNonreqLassoParams');
@@ -4119,224 +4864,6 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
     setupAdvancedSlider('advancedNonreqGaussianSlider', 'advancedNonreqGaussianParams');
     setupAdvancedSlider('advancedNonreqKmeansSlider', 'advancedNonreqKmeansParams');
     
-    // Advanced model selectors - show/hide hyperparameter fields
-    const advancedNModelsElement = document.getElementById("advancedNModels");
-    if (advancedNModelsElement) {
-        advancedNModelsElement.addEventListener("change", function() {
-            let selectedModel = this.value;
-            
-            // Hide all fields (both regular and advanced)
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
-            toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
-            toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
-            toggleFieldVisibility('polynomialFields', null, false);
-            toggleFieldVisibility('elasticNetFields', null, false);
-            toggleFieldVisibility('SVMFields', 'advancedSVMFields', false);
-            toggleFieldVisibility('RFFields', 'advancedRFFields', false);
-            toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', false);
-            toggleFieldVisibility('MLPFields', 'advancedMLPFields', false);
-            toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', false);
-            toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', false);
-            // Additional regression models
-            toggleFieldVisibility(null, 'advancedAdaBoostFields', false);
-            toggleFieldVisibility(null, 'advancedBaggingFields', false);
-            toggleFieldVisibility(null, 'advancedDecisionTreeFields', false);
-            toggleFieldVisibility(null, 'advancedSGDFields', false);
-            toggleFieldVisibility(null, 'advancedHistGradientBoostingFields', false);
-            toggleFieldVisibility(null, 'advancedHuberFields', false);
-            toggleFieldVisibility(null, 'advancedQuantileFields', false);
-            toggleFieldVisibility(null, 'advancedLinearSVRFields', false);
-            toggleFieldVisibility(null, 'advancedNuSVRFields', false);
-            toggleFieldVisibility(null, 'advancedPassiveAggressiveFields', false);
-            toggleFieldVisibility(null, 'advancedRANSACFields', false);
-            toggleFieldVisibility(null, 'advancedTheilSenFields', false);
-            toggleFieldVisibility(null, 'advancedRadiusNeighborsFields', false);
-            toggleFieldVisibility(null, 'advancedOMPFields', false);
-            toggleFieldVisibility(null, 'advancedLARSFields', false);
-            toggleFieldVisibility(null, 'advancedLARSCVFields', false);
-            toggleFieldVisibility(null, 'advancedLassoCVFields', false);
-            toggleFieldVisibility(null, 'advancedElasticNetCVFields', false);
-            toggleFieldVisibility(null, 'advancedRidgeCVFields', false);
-
-            // Show fields based on selection (both regular and advanced)
-            if (selectedModel === "Linear") {
-                toggleFieldVisibility(null, 'advancedLinearFields', true);
-            } else if (selectedModel === "Ridge") {
-                toggleFieldVisibility(null, 'advancedRidgeFields', true);
-            } else if (selectedModel === "Lasso") {
-                toggleFieldVisibility(null, 'advancedLassoFields', true);
-            } else if (selectedModel === "Logistic"){
-                toggleFieldVisibility(null, 'advancedLogisticFields', true);
-            } else if (selectedModel === "Polynomial") {
-                toggleFieldVisibility(null, null, true);
-            } else if (selectedModel === "ElasticNet") {
-                toggleFieldVisibility(null, null, true);
-            } else if (selectedModel === "SVM") {
-                toggleFieldVisibility(null, 'advancedSVMFields', true);
-            } else if (selectedModel === "RF") {
-                toggleFieldVisibility(null, 'advancedRFFields', true);
-            } else if (selectedModel === "Perceptron") {
-                toggleFieldVisibility(null, 'advancedPerceptronFields', true);
-            } else if (selectedModel === "MLP") {
-                toggleFieldVisibility(null, 'advancedMLPFields', true);
-            } else if (selectedModel === "K-Nearest") {
-                toggleFieldVisibility(null, 'advancedK-NearestFields', true);
-            } else if (selectedModel === "gradient_boosting") {
-                toggleFieldVisibility(null, 'advancedGradientBoostingFields', true);
-            } else if (selectedModel === "AdaBoost") {
-                toggleFieldVisibility(null, 'advancedAdaBoostFields', true);
-            } else if (selectedModel === "Bagging") {
-                toggleFieldVisibility(null, 'advancedBaggingFields', true);
-            } else if (selectedModel === "DecisionTree") {
-                toggleFieldVisibility(null, 'advancedDecisionTreeFields', true);
-            } else if (selectedModel === "SGD") {
-                toggleFieldVisibility(null, 'advancedSGDFields', true);
-            } else if (selectedModel === "HistGradientBoosting") {
-                toggleFieldVisibility(null, 'advancedHistGradientBoostingFields', true);
-            } else if (selectedModel === "Huber") {
-                toggleFieldVisibility(null, 'advancedHuberFields', true);
-            } else if (selectedModel === "Quantile") {
-                toggleFieldVisibility(null, 'advancedQuantileFields', true);
-            } else if (selectedModel === "LinearSVR") {
-                toggleFieldVisibility(null, 'advancedLinearSVRFields', true);
-            } else if (selectedModel === "NuSVR") {
-                toggleFieldVisibility(null, 'advancedNuSVRFields', true);
-            } else if (selectedModel === "PassiveAggressive") {
-                toggleFieldVisibility(null, 'advancedPassiveAggressiveFields', true);
-            } else if (selectedModel === "RANSAC") {
-                toggleFieldVisibility(null, 'advancedRANSACFields', true);
-            } else if (selectedModel === "TheilSen") {
-                toggleFieldVisibility(null, 'advancedTheilSenFields', true);
-            } else if (selectedModel === "RadiusNeighbors") {
-                toggleFieldVisibility(null, 'advancedRadiusNeighborsFields', true);
-            } else if (selectedModel === "OMP") {
-                toggleFieldVisibility(null, 'advancedOMPFields', true);
-            } else if (selectedModel === "LARS") {
-                toggleFieldVisibility(null, 'advancedLARSFields', true);
-            } else if (selectedModel === "LARSCV") {
-                toggleFieldVisibility(null, 'advancedLARSCVFields', true);
-            } else if (selectedModel === "LassoCV") {
-                toggleFieldVisibility(null, 'advancedLassoCVFields', true);
-            } else if (selectedModel === "ElasticNetCV") {
-                toggleFieldVisibility(null, 'advancedElasticNetCVFields', true);
-            } else if (selectedModel === "RidgeCV") {
-                toggleFieldVisibility(null, 'advancedRidgeCVFields', true);
-            }
-        });
-    }
-    
-    const advancedClModelsElement = document.getElementById("advancedClModels");
-    if (advancedClModelsElement) {
-        advancedClModelsElement.addEventListener("change", function() {
-            let selectedModel = this.value;
-            
-            // Hide all fields (both regular and advanced)
-            toggleFieldVisibility('AgglomerativeFields', 'advancedAgglomerativeFields', false);
-            toggleFieldVisibility('GaussianFields', 'advancedGaussianFields', false);
-            toggleFieldVisibility('KmeansFields', 'advancedKmeansFields', false);
-            toggleFieldVisibility('Logistic_classifierFields', 'advancedLogistic_classifierFields', false);
-            toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
-            toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
-            toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
-            toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
-            toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
-            toggleFieldVisibility('polynomialFields', null, false);
-            toggleFieldVisibility('elasticNetFields', null, false);
-            toggleFieldVisibility('SVMFields', 'advancedSVMFields', false);
-            toggleFieldVisibility('RFFields', 'advancedRFFields', false);
-            toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', false);
-            toggleFieldVisibility('MLPFields', 'advancedMLPFields', false);
-            toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', false);
-            toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', false);
-            // Additional clustering models
-            toggleFieldVisibility(null, 'advancedAffinityPropagationFields', false);
-            toggleFieldVisibility(null, 'advancedBisectingKmeansFields', false);
-            toggleFieldVisibility(null, 'advancedHDBSCANFields', false);
-            toggleFieldVisibility(null, 'advancedMeanshiftFields', false);
-            toggleFieldVisibility(null, 'advancedMinibatchKmeansFields', false);
-            toggleFieldVisibility(null, 'advancedOPTICSFields', false);
-
-            // Show fields based on selection (both regular and advanced)
-            if (selectedModel === 'agglo'){
-                toggleFieldVisibility(null, 'advancedAgglomerativeFields', true);
-            }
-            else if (selectedModel === 'gmm'){
-                toggleFieldVisibility(null, 'advancedGaussianFields', true);
-            }
-            else if (selectedModel === 'kmeans'){
-                toggleFieldVisibility(null, 'advancedKmeansFields', true);
-            }
-            else if (selectedModel === 'dbscan'){
-                // DBSCAN fields already handled elsewhere
-            }
-            else if (selectedModel === 'birch'){
-                // BIRCH fields already handled elsewhere
-            }
-            else if (selectedModel === 'spectral'){
-                // Spectral fields already handled elsewhere
-            }
-            else if (selectedModel === 'affinity_propagation'){
-                toggleFieldVisibility(null, 'advancedAffinityPropagationFields', true);
-            }
-            else if (selectedModel === 'bisecting_kmeans'){
-                toggleFieldVisibility(null, 'advancedBisectingKmeansFields', true);
-            }
-            else if (selectedModel === 'hdbscan'){
-                toggleFieldVisibility(null, 'advancedHDBSCANFields', true);
-            }
-            else if (selectedModel === 'meanshift'){
-                toggleFieldVisibility(null, 'advancedMeanshiftFields', true);
-            }
-            else if (selectedModel === 'minibatch_kmeans'){
-                toggleFieldVisibility(null, 'advancedMinibatchKmeansFields', true);
-            }
-            else if (selectedModel === 'optics'){
-                toggleFieldVisibility(null, 'advancedOPTICSFields', true);
-            }
-        });
-    }
-    
-    const advancedClassModelsElement = document.getElementById("advancedClassModels");
-    if (advancedClassModelsElement) {
-        advancedClassModelsElement.addEventListener("change", function() {
-            let selectedModel = this.value;
-            
-            // Hide all fields (both regular and advanced)
-            toggleFieldVisibility('AgglomerativeFields', 'advancedAgglomerativeFields', false);
-            toggleFieldVisibility('GaussianFields', 'advancedGaussianFields', false);
-            toggleFieldVisibility('KmeansFields', 'advancedKmeansFields', false);
-            toggleFieldVisibility('Logistic_classifierFields', 'advancedLogistic_classifierFields', false);
-            toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
-            toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
-            toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
-            toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
-            toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
-            toggleFieldVisibility('polynomialFields', null, false);
-            toggleFieldVisibility('elasticNetFields', null, false);
-            toggleFieldVisibility('SVMFields', 'advancedSVMFields', false);
-            toggleFieldVisibility('RFFields', 'advancedRFFields', false);
-            toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', false);
-            toggleFieldVisibility('MLPFields', 'advancedMLPFields', false);
-            toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', false);
-            toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', false);
-
-            // Show fields based on selection (both regular and advanced)
-            if (selectedModel === 'Logistic_classifier'){
-                toggleFieldVisibility(null, 'advancedLogistic_classifierFields', true);
-            }
-            else if (selectedModel === 'MLP_classifier'){
-                toggleFieldVisibility(null, 'advancedMLP_classifierFields', true);
-            }
-            else if (selectedModel === 'RF_classifier'){
-                toggleFieldVisibility(null, 'advancedRF_classifierFields', true);
-            }
-            else if (selectedModel === 'SVC_classifier'){
-                toggleFieldVisibility(null, 'advancedSVC_classifierFields', true);
-            }
-        });
-    }
 
 
 /* ==========================================================================
@@ -4375,7 +4902,7 @@ const SETTING_GROUPS = [
         if (!yn) return '';
         if (yn.value !== 'Yes' && yn.value !== 'yes') return 'The split is not stratified.';
         const name = col && col.value ? (col.options && col.options[col.selectedIndex] ? col.options[col.selectedIndex].text : col.value) : '';
-        return name ? `The split keeps the mix of column ${name} the same in both halves.` : 'The split is stratified. Choose the column.';
+        return name ? `The training and test sets have about the same proportions of column ${name}.` : 'The split is stratified, so choose the column.';
     } },
     { key: 'scaler', ids: ['preprocessScaler'], text: () => {
         const e = document.getElementById('scaler');
@@ -4390,10 +4917,13 @@ const SETTING_GROUPS = [
         const t = document.getElementById('trainSize');
         const seed = document.getElementById('seedValue');
         const train = t && t.value ? Math.round(Number(t.value) * 100) : 80;
-        const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'No seed is set. One is drawn for the run.';
+        const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'No seed is set, so the run takes a random one.';
         const group = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
         const groupText = group ? ` All rows of one group in column ${group} stay on one side.` : '';
-        return `${train} percent of the rows train the model and ${100 - train} percent form the test set.${groupText} ${seedText}`;
+        const by = ((document.getElementById('scoreByColumn') || {}).value || '').trim().toUpperCase();
+        const byText = by ? ` The results state the test scores of each value of column ${by}.` : '';
+        const curveText = (document.getElementById('learningCurve') || {}).checked ? ' The run plots a learning curve.' : '';
+        return `${train} percent of the rows train the model and ${100 - train} percent form the test set.${groupText}${byText}${curveText} ${seedText}`;
     } },
 ];
 
@@ -4582,10 +5112,11 @@ function detectionLimitLine() {
     return line;
 }
 
-function preprocessSentence(text, panelKey) {
+/* html: text of the page, with columnListHtml or columnNamesHtml for the names of the file. */
+function preprocessSentence(html, panelKey) {
     const line = document.createElement('p');
     line.className = 'preprocess-finding';
-    line.appendChild(document.createTextNode(text + ' '));
+    line.innerHTML = `${html} `;
     const panel = panelKey ? document.getElementById(`preprocessPanel_${panelKey}`) : null;
     if (panel) {
         const link = document.createElement('button');
@@ -4646,9 +5177,21 @@ async function runPreprocessDetection() {
     const body = JSON.stringify({ indicators: indicators, predictors: target });
     const post = (path) => fetch(`${API_ROOT}${path}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body,
-    }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    }).then(async (r) => {
+        const answer = await r.json().catch(() => ({}));
+        if (r.ok) return answer;
+        refusals.add(answer.error || 'DiGiTerra cannot check the selected columns for blanks, zeros and text.');
+        return null;
+    }).catch(() => {
+        refusals.add('DiGiTerra gives no answer. The selected columns are not checked for blanks, zeros and text.');
+        return null;
+    });
 
-    const [clean, text] = await Promise.all([post('/auto-detect-nan-zeros'), post('/auto-detect-transformers')]);
+    const refusals = new Set();
+    const answers = await Promise.all([post('/auto-detect-nan-zeros'), post('/auto-detect-transformers')]);
+    // With one check refused the page states the refusal alone and sets no defaults, so the
+    // next check that has an answer sets them.
+    const [clean, text] = refusals.size ? [null, null] : answers;
     lastNumericColumns = clean && Array.isArray(clean.numeric_columns) ? clean.numeric_columns : [];
     // A panel opened while the detection ran (the rail's change button) stays open.
     const wasOpen = Object.keys(FINDING_PANELS).filter((key) => {
@@ -4662,7 +5205,7 @@ async function runPreprocessDetection() {
     if (window.uploadDetectionLimitNote) {
         // On this page the pointer to this page is dropped; the rule menu sits under the note.
         const note = String(window.uploadDetectionLimitNote).replace(/\s*Select the rule for these values on Model Preprocessing\.?\s*$/, '');
-        host.appendChild(preprocessSentence(note, null));
+        host.appendChild(preprocessSentence(columnNamesHtml(note), null));
     }
     if (window.uploadDetectionLimitCount > 0) {
         found = true;
@@ -4675,8 +5218,14 @@ async function runPreprocessDetection() {
         window.uploadSerial || 0, window.uploadedColumnNames || [], window.uploadDetectionLimitCount || 0, indicators, target,
         (document.getElementById('outputType1') || {}).value || '',
     ]);
-    const setDefaults = defaultsKey !== lastPreprocessDefaultsKey;
-    lastPreprocessDefaultsKey = defaultsKey;
+    const setDefaults = !refusals.size && defaultsKey !== lastPreprocessDefaultsKey;
+    if (!refusals.size) lastPreprocessDefaultsKey = defaultsKey;
+    refusals.forEach((message) => {
+        const line = preprocessSentence(columnNamesHtml(message), null);
+        line.classList.add('error-text');
+        line.setAttribute('role', 'alert');
+        host.appendChild(line);
+    });
     if (clean && clean.blank_rows) {
         found = true;
         if (setDefaults) {
@@ -4698,24 +5247,41 @@ async function runPreprocessDetection() {
     }
     if (clean && clean.zero_columns && clean.zero_columns.length) {
         found = true;
-        const names = clean.zero_columns.join(' and ');
-        host.appendChild(preprocessSentence(`${names} contain a zero. DiGiTerra will keep the zeros.`, 'cleaning'));
+        const one = clean.zero_columns.length === 1;
+        const sentence = `The ${one ? 'column' : 'columns'} ${columnListHtml(clean.zero_columns)} ${one ? 'contains' : 'contain'} a zero`;
+        host.appendChild(preprocessSentence(`${sentence}, and DiGiTerra will keep the zeros.`, 'cleaning'));
     }
     if (text && Array.isArray(text.transformer_indices) && text.transformer_indices.length) {
         found = true;
         const names = window.uploadedColumnNames || [];
-        const labels = text.transformer_indices.map((i) => names[i] || indexToColumn(i)).join(' and ');
-        const one = text.transformer_indices.length === 1;
-        const sentence = one
-            ? `${labels} is text. DiGiTerra will one-hot encode the column.`
-            : `${labels} are text. DiGiTerra will one-hot encode the columns.`;
-        host.appendChild(preprocessSentence(sentence, 'text'));
+        const codes = text.number_code_indices || [];
+        const columnsAre = (indices) => {
+            const one = indices.length === 1;
+            const labels = columnListHtml(indices.map((i) => names[i] || indexToColumn(i)));
+            return { subject: `The ${one ? 'column' : 'columns'} ${labels}`, one };
+        };
+        const inText = text.transformer_indices.filter((i) => !codes.includes(i));
+        if (inText.length) {
+            const { subject, one } = columnsAre(inText);
+            host.appendChild(preprocessSentence(
+                `${subject} ${one ? 'is' : 'are'} in text format, and DiGiTerra will one-hot encode the ${one ? 'column' : 'columns'}.`, 'text'));
+        }
+        if (codes.length) {
+            const { subject, one } = columnsAre(codes);
+            host.appendChild(preprocessSentence(
+                `${subject} ${one ? 'has' : 'have'} few different whole numbers, and DiGiTerra will read the numbers as categories.`, 'text'));
+        }
         if (setDefaults) {
             setPreprocessDefault('useTransformer', 'Yes');
             setPreprocessDefault('transformerColumn', text.transformer_indices.map(indexToColumn).join(', '));
         }
     }
-    if (!found) {
+    if (setDefaults && text && !(text.transformer_indices || []).length) {
+        // The category columns of an earlier file or of earlier features do not stay in the field.
+        setPreprocessDefault('useTransformer', 'No');
+        setPreprocessDefault('transformerColumn', '');
+    }
+    if (!found && !refusals.size) {
         host.appendChild(preprocessSentence('No blanks or zeros in the selected columns.', 'cleaning'));
     }
     // Each panel sits under the last sentence that opens it and starts closed; a
@@ -4737,15 +5303,15 @@ function syncBlankRowsSentence() {
     const words = document.getElementById('blankRowsSentence');
     if (!words) return;
     const count = Number(words.dataset.rows);
-    const rows = count === 1 ? '1 row has a blank.' : `${count} rows have a blank.`;
+    const rows = count === 1 ? '1 row has a blank' : `${count} rows have a blank`;
     const strategy = (document.getElementById('imputeStrategy') || {}).value || 'none';
     const actions = {
-        none: count === 1 ? 'DiGiTerra will remove the row.' : 'DiGiTerra will remove the rows.',
+        none: count === 1 ? 'DiGiTerra will remove this row.' : 'DiGiTerra will remove these rows.',
         mean: 'DiGiTerra will fill each blank with the column mean.',
         median: 'DiGiTerra will fill each blank with the column median.',
     };
     const action = actions[strategy] || `DiGiTerra will fill each blank with ${strategy}.`;
-    words.textContent = `${rows} ${action} `;
+    words.textContent = `${rows}, and ${action} `;
 }
 
 function setPreprocessDefault(id, value) {
@@ -4833,6 +5399,11 @@ function initPreprocessPage() {
     });
     const strategy = document.getElementById('imputeStrategy');
     if (strategy) strategy.addEventListener('change', syncBlankRowsSentence);
+    // The reason for a refused step describes the settings before a change by hand.
+    host.addEventListener('change', (event) => {
+        const refusal = document.getElementById('stratErrorDiv');
+        if (event.isTrusted && refusal) refusal.innerHTML = '';
+    });
 }
 
 document.addEventListener('DOMContentLoaded', initPreprocessPage);
@@ -4955,6 +5526,7 @@ function initColumnPicker() {
         writeColumnPicker();
     });
     document.addEventListener('digiterra:upload-complete', () => { if (!host.hidden) renderColumnPicker(); });
+    document.addEventListener('digiterra:columns-changed', () => { if (!host.hidden) renderColumnPicker(); });
     const task = document.getElementById('outputType1');
     if (task) task.addEventListener('change', () => { if (!host.hidden) renderColumnPicker(); });
 }
@@ -4978,7 +5550,8 @@ processForm.addEventListener('submit', async (e) => {
         window.commitDataCleaningFormToHiddenSelects();
     }
 
-    // Determine current mode
+    // The mode and the target type of this run. The controls can change before the result
+    // arrives, so every message of the run is shown by these values, not by the controls.
     const simpleModeRadio = document.getElementById('simpleMode');
     const advancedModeRadio = document.getElementById('advancedMode');
     const automlModeRadio = document.getElementById('automlMode');
@@ -5028,21 +5601,15 @@ processForm.addEventListener('submit', async (e) => {
     const quantileBins = getCachedElement('quantileBins')?.value || '';
     const useTransformer = getCachedElement('useTransformer')?.value || '';
     
-    // Check if we're on Advanced Modeling or AutoML mode - use advanced cross-validation fields
-    // Note: currentMode is already defined above
-    // Simple Modeling page should never send cross-validation (it's removed from that page)
     const isAdvancedPage = currentMode === 'advanced' || currentMode === 'automl';
-    const crossValidationType = isAdvancedPage 
-        ? (getCachedElement('advancedCrossValidationType')?.value || (currentMode === 'automl' ? 'KFold' : ''))
-        : 'None'; // Simple Modeling page always uses 'None' for cross-validation
-    const crossValidationFolds = isAdvancedPage
-        ? (getCachedElement('advancedCrossValidationFolds')?.value || (currentMode === 'automl' ? '5' : ''))
-        : 5; // Default value, won't be used since type is 'None'
-    
-    // AutoML mode: set automatic defaults
-    if (currentMode === 'automl') {
-        // AutoML will use these defaults - they're set in the form or will be set by backend
-    }
+    // The cross-validation fields are on the Advanced form. An AutoML run cross-validates
+    // each candidate inside its hyperparameter search.
+    const crossValidationType = currentMode === 'advanced'
+        ? (getCachedElement('advancedCrossValidationType')?.value || '')
+        : 'None';
+    const crossValidationFolds = currentMode === 'advanced'
+        ? (getCachedElement('advancedCrossValidationFolds')?.value || '')
+        : 5; // Not used, since the type is 'None'
     
     //creating stratifying dictionary to send to the backend with the number of quantiles/bins
     if (quantileBins=='None'){
@@ -5360,13 +5927,15 @@ processForm.addEventListener('submit', async (e) => {
         }
     } 
     else if (selectedModel === "Polynomial") {
-        const degree_specificity = document.getElementById('degree_specificity');
+        const degree_specificity = getModeScopedElement('degree_specificity');
         hyperparameters['degree_specificity'] = parseFloat(degree_specificity.value)
 
     } 
     else if (selectedModel === "ElasticNet") {
-        const alpha = document.getElementById('ENAlpha');
-        const l1_ratio = document.getElementById('l1_ratio');
+        // Advanced mode has its own fields. The Simple fields were read in both modes, and
+        // Advanced mode showed no field, so the run used values that the page did not show.
+        const alpha = getModeScopedElement('ENAlpha');
+        const l1_ratio = getModeScopedElement('l1_ratio');
         hyperparameters['alpha'] = parseFloat(alpha.value)
         hyperparameters['l1_ratio'] = parseFloat(l1_ratio.value)
 
@@ -5399,7 +5968,7 @@ processForm.addEventListener('submit', async (e) => {
                     }
                 }
             }
-            else if (kernel.value === 'rbf'){
+            else if (kernel.value === 'rbf' || kernel.value === 'sigmoid'){
                 const gamma = isAdvancedPage 
                     ? document.getElementById('advancedGamma')
                     : document.getElementById('Gamma');
@@ -5488,8 +6057,8 @@ processForm.addEventListener('submit', async (e) => {
         
     } 
     else if (selectedModel === "Perceptron") {
-        const max_iter = document.getElementById('PercMax_iter');
-        const eta0 = document.getElementById('eta0');
+        const max_iter = getModeScopedElement('PercMax_iter');
+        const eta0 = getModeScopedElement('eta0');
         hyperparameters['max_iter'] = parseFloat(max_iter.value)
         hyperparameters['eta0'] = parseFloat(eta0.value)
 
@@ -5529,11 +6098,11 @@ processForm.addEventListener('submit', async (e) => {
         
     } 
     else if (selectedModel === "MLP") {
-        const hidden_layer_size1 = document.getElementById('hidden_layer_sizes1');
-        const hidden_layer_sizes2 = document.getElementById('hidden_layer_sizes2');
-        const hidden_layer_sizes3 = document.getElementById('hidden_layer_sizes3');
-        const activation = document.getElementById('activation');
-        const solver = document.getElementById('MLPSolver');
+        const hidden_layer_size1 = getModeScopedElement('hidden_layer_sizes1');
+        const hidden_layer_sizes2 = getModeScopedElement('hidden_layer_sizes2');
+        const hidden_layer_sizes3 = getModeScopedElement('hidden_layer_sizes3');
+        const activation = getModeScopedElement('activation');
+        const solver = getModeScopedElement('MLPSolver');
         
         hyperparameters['hidden_layer_sizes1'] = hidden_layer_size1.value
         hyperparameters['hidden_layer_sizes2'] = hidden_layer_sizes2.value
@@ -5706,11 +6275,11 @@ processForm.addEventListener('submit', async (e) => {
         }
     }
     else if (selectedModel === "MLP_classifier"){
-        const hidden_layer_sizes1 = document.getElementById('Class_hidden_layer_sizes1');
-        const hidden_layer_sizes2 = document.getElementById('Class_hidden_layer_sizes2');
-        const hidden_layer_sizes3 = document.getElementById('Class_hidden_layer_sizes3');
-        const activation = document.getElementById('Class_activation');
-        const solver = document.getElementById('Class_MLPSolver');
+        const hidden_layer_sizes1 = getModeScopedElement('Class_hidden_layer_sizes1');
+        const hidden_layer_sizes2 = getModeScopedElement('Class_hidden_layer_sizes2');
+        const hidden_layer_sizes3 = getModeScopedElement('Class_hidden_layer_sizes3');
+        const activation = getModeScopedElement('Class_activation');
+        const solver = getModeScopedElement('Class_MLPSolver');
         
         hyperparameters['hidden_layer_sizes1'] = hidden_layer_sizes1.value
         hyperparameters['hidden_layer_sizes2'] = hidden_layer_sizes2.value
@@ -5812,14 +6381,14 @@ processForm.addEventListener('submit', async (e) => {
     }
     
     else if (selectedModel === "SVC_classifier"){
-        const C = document.getElementById('SVC_C');
-        const kernel = document.getElementById('Class_kernel');
+        const C = getModeScopedElement('SVC_C');
+        const kernel = getModeScopedElement('Class_kernel');
         hyperparameters['C'] = parseFloat(C.value)
         hyperparameters['kernel'] = kernel.value
         if (kernel.value === 'poly'){
-            const degree = document.getElementById('Class_polyDegree');
+            const degree = getModeScopedElement('Class_polyDegree');
             hyperparameters['degree'] = parseFloat(degree.value)
-            const gamma = document.getElementById('SVCGamma');
+            const gamma = getModeScopedElement('SVCGamma');
             if (gamma.value === 'scale' || gamma.value === 'auto'){
                 hyperparameters['gamma'] = gamma.value;
             }
@@ -5827,8 +6396,8 @@ processForm.addEventListener('submit', async (e) => {
                 hyperparameters['gamma'] = parseFloat(gamma.value);
             }
         }
-        else if (kernel.value === 'rbf'){
-            const gamma = document.getElementById('SVCGamma');
+        else if (kernel.value === 'rbf' || kernel.value === 'sigmoid'){
+            const gamma = getModeScopedElement('SVCGamma');
             if (gamma.value === 'scale' || gamma.value === 'auto'){
                 hyperparameters['gamma'] = gamma.value;
             }
@@ -5868,7 +6437,7 @@ processForm.addEventListener('submit', async (e) => {
     }
 
     else if (selectedModel === 'agglo'){
-        const n_clusters = document.getElementById('Agg_n_clusters').value
+        const n_clusters = getModeScopedElement('Agg_n_clusters').value
         hyperparameters['n_clusters'] = parseInt(n_clusters)
         
         let nonreqAgglomerativeSlider = getModeScopedElement('nonreqAgglomerativeSlider')
@@ -5876,7 +6445,6 @@ processForm.addEventListener('submit', async (e) => {
             nonreq=true
             let metric = getModeScopedElement('Aggmetric').value
             let memory = getModeScopedElement('Aggmemory').value
-            let connectivity = getModeScopedElement('Aggconnectivity').value
             let compute_full_tree = getModeScopedElement('aggcompute_full_tree').value
             let linkage = getModeScopedElement('Agglinkage').value
             let distance_threshold = getModeScopedElement('Aggdistance_threshold').value
@@ -5884,7 +6452,6 @@ processForm.addEventListener('submit', async (e) => {
 
             hyperparameters['metric']=metric
             hyperparameters['memory']=memory
-            hyperparameters['connectivity']=connectivity
             hyperparameters['compute_full_tree']=compute_full_tree
             hyperparameters['linkage']=linkage
             hyperparameters['distance_threshold']=parseFloat(distance_threshold)
@@ -5895,7 +6462,7 @@ processForm.addEventListener('submit', async (e) => {
     }
 
     else if (selectedModel === 'gmm'){
-        const n_components = document.getElementById('Gaun_components').value
+        const n_components = getModeScopedElement('Gaun_components').value
         hyperparameters['n_components'] = parseInt(n_components)
         
         let nonreqGaussianSlider = getModeScopedElement('nonreqGaussianSlider')
@@ -5931,7 +6498,7 @@ processForm.addEventListener('submit', async (e) => {
     }
 
     else if (selectedModel === 'kmeans'){
-        const n_clusters = document.getElementById('Kmeansn_clusters').value
+        const n_clusters = getModeScopedElement('Kmeansn_clusters').value
         hyperparameters['n_clusters'] = parseInt(n_clusters)
         
         let nonreqKmeansSlider = getModeScopedElement('nonreqKmeansSlider')
@@ -6597,7 +7164,6 @@ processForm.addEventListener('submit', async (e) => {
             : null;
         if (nonreqSlider && nonreqSlider.checked) {
             nonreq = true;
-            const loss = document.getElementById('HistGradientBoostingClassifierLoss');
             const maxDepth = document.getElementById('HistGradientBoostingClassifierMaxDepth');
             const minSamplesLeaf = document.getElementById('HistGradientBoostingClassifierMinSamplesLeaf');
             const l2Regularization = document.getElementById('HistGradientBoostingClassifierL2Regularization');
@@ -6609,7 +7175,6 @@ processForm.addEventListener('submit', async (e) => {
             const nIterNoChange = document.getElementById('HistGradientBoostingClassifierNIterNoChange');
             const tol = document.getElementById('HistGradientBoostingClassifierTol');
             const verbose = document.getElementById('HistGradientBoostingClassifierVerbose');
-            if (loss) hyperparameters['loss'] = loss.value;
             if (maxDepth && maxDepth.value) hyperparameters['max_depth'] = parseInt(maxDepth.value);
             if (minSamplesLeaf) hyperparameters['min_samples_leaf'] = parseInt(minSamplesLeaf.value);
             if (l2Regularization) hyperparameters['l2_regularization'] = parseFloat(l2Regularization.value);
@@ -6699,10 +7264,8 @@ processForm.addEventListener('submit', async (e) => {
     }
     else if (selectedModel === 'NuSVC_classifier') {
         const nu = isAdvancedPage ? document.getElementById('advancedNuSVCNu') : null;
-        const c = isAdvancedPage ? document.getElementById('advancedNuSVCC') : null;
         const kernel = isAdvancedPage ? document.getElementById('advancedNuSVCKernel') : null;
         if (nu) hyperparameters['nu'] = parseFloat(nu.value);
-        if (c) hyperparameters['C'] = parseFloat(c.value);
         if (kernel) hyperparameters['kernel'] = kernel.value;
         
         const nonreqSlider = isAdvancedPage 
@@ -6875,14 +7438,12 @@ processForm.addEventListener('submit', async (e) => {
             const convergenceIter = document.getElementById('AffinityPropagationConvergenceIter');
             const copy = document.getElementById('AffinityPropagationCopy');
             const preference = document.getElementById('AffinityPropagationPreference');
-            const affinity = document.getElementById('AffinityPropagationAffinity');
             const verbose = document.getElementById('AffinityPropagationVerbose');
             if (damping) hyperparameters['damping'] = parseFloat(damping.value);
             if (maxIter) hyperparameters['max_iter'] = parseInt(maxIter.value);
             if (convergenceIter) hyperparameters['convergence_iter'] = parseInt(convergenceIter.value);
             if (copy) hyperparameters['copy'] = copy.value === 'true';
             if (preference && preference.value) hyperparameters['preference'] = parseFloat(preference.value);
-            if (affinity) hyperparameters['affinity'] = affinity.value;
             if (verbose) hyperparameters['verbose'] = verbose.value === 'true';
         }
     }
@@ -6981,7 +7542,6 @@ processForm.addEventListener('submit', async (e) => {
             const maxIter = document.getElementById('MinibatchKmeansMaxIter');
             const batchSize = document.getElementById('MinibatchKmeansBatchSize');
             const verbose = document.getElementById('MinibatchKmeansVerbose');
-            const computeLabels = document.getElementById('MinibatchKmeansComputeLabels');
             const tol = document.getElementById('MinibatchKmeansTol');
             const maxNoImprovement = document.getElementById('MinibatchKmeansMaxNoImprovement');
             const nInit = document.getElementById('MinibatchKmeansNInit');
@@ -6990,7 +7550,6 @@ processForm.addEventListener('submit', async (e) => {
             if (maxIter) hyperparameters['max_iter'] = parseInt(maxIter.value);
             if (batchSize) hyperparameters['batch_size'] = parseInt(batchSize.value);
             if (verbose) hyperparameters['verbose'] = parseInt(verbose.value);
-            if (computeLabels) hyperparameters['compute_labels'] = computeLabels.value === 'true';
             if (tol) hyperparameters['tol'] = parseFloat(tol.value);
             if (maxNoImprovement) hyperparameters['max_no_improvement'] = parseInt(maxNoImprovement.value);
             if (nInit) hyperparameters['n_init'] = nInit.value.trim() === 'auto' ? 'auto' : parseInt(nInit.value);
@@ -7040,6 +7599,13 @@ processForm.addEventListener('submit', async (e) => {
         let newUnits = units.replace("u*", "\u00B5")
         _unitMessageStr = `with ${newUnits} units`
         unitStr = `${newUnits}`
+    }
+
+    // An AutoML run starts from the default settings of the model. The page shows no settings
+    // in this mode, and values typed on the Advanced form reached the run unseen.
+    if (currentMode === 'automl') {
+        hyperparameters = {}
+        nonreq = false
     }
 
     // Extract hyperparameter search parameters based on current mode
@@ -7129,6 +7695,11 @@ processForm.addEventListener('submit', async (e) => {
         if (group !== '') {
             splitMethod = 'group';
             splitColumn = group;
+        } else if (window.pastValuesTimeColumn !== null && window.pastValuesTimeColumn !== undefined) {
+            // A table with past-value columns is tested on its latest rows. A random
+            // test row would have a close copy, the reading next to it, in the training rows.
+            splitMethod = 'time';
+            splitColumn = window.pastValuesTimeColumn;
         }
     }
 
@@ -7149,6 +7720,8 @@ processForm.addEventListener('submit', async (e) => {
         stratifyColumn: stratifyColumnNumber,
         splitMethod: splitMethod,
         splitColumn: splitColumn,
+        scoreByColumn: readColumnLetter('scoreByColumn'),
+        learningCurve: !!(document.getElementById('learningCurve') || {}).checked,
         allowUnsafe: allowUnsafe,
         allowUnsafeReason: allowUnsafeReason,
         stratifyBool: stratifyBool,
@@ -7168,6 +7741,7 @@ processForm.addEventListener('submit', async (e) => {
         searchNIter: parseInt(searchNIter),
         featureSelectionMethod: featureSelectionMethod,
         featureSelectionK: featureSelectionK ? parseInt(featureSelectionK) : null,
+        featureSelectionTargets: selectionTargetsChoice(currentMode),
         outlierMethod: outlierMethod,
         outlierAction: outlierAction,
         modelingMode: currentMode,
@@ -7177,12 +7751,6 @@ processForm.addEventListener('submit', async (e) => {
     
     // Function to start progress tracking via SSE
     function startProgressTracking(sessionId) {
-        // Determine which loading div to use based on current mode
-        const simpleMode = document.getElementById('simpleMode');
-        const advancedMode = document.getElementById('advancedMode');
-        const automlMode = document.getElementById('automlMode');
-        const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
-        
         let loadingDiv;
         if (currentMode === 'advanced') {
             loadingDiv = getAdvancedLoadingDiv();
@@ -7204,11 +7772,42 @@ processForm.addEventListener('submit', async (e) => {
         }
         if (stopButton) stopButton.style.display = 'inline-block';
         
+        openProgressStream(sessionId, 0);
+    }
+
+const SLOT_ASK_MS = 3000;
+
+/** A run was refused because a stopped run had not ended. When it has ended, say so.
+    The page stops asking when another message replaces this one. */
+function replaceErrorWhenASlotIsFree(errorDiv) {
+    const shown = errorDiv.textContent;
+    const ask = async () => {
+        if (errorDiv.textContent !== shown || !shown) return;
+        const answer = await fetch('/run-slot').then((r) => r.json()).catch(() => ({}));
+        if (errorDiv.textContent !== shown) return;
+        if (!answer.free) {
+            setTimeout(ask, SLOT_ASK_MS);
+            return;
+        }
+        errorDiv.innerHTML = '<p class="slot-free">The stopped run has ended, and a new run can start now.</p>';
+    };
+    setTimeout(ask, SLOT_ASK_MS);
+}
+
+    // The server ends a progress stream after a time limit, and the run goes on. A
+    // connection can also drop for a moment. The page connects again and gives up only
+    // after this many failures in a row with no message between them.
+    const PROGRESS_RECONNECT_TRIES = 8;
+    const PROGRESS_RECONNECT_WAIT_MS = 2000;
+
+    function openProgressStream(sessionId, failures) {
+        let failed = failures;
         const eventSource = new EventSource(`/progress/${sessionId}`);
         progressEventSource = eventSource;
         syncRunLock();
         
         eventSource.onmessage = function(event) {
+            failed = 0;
             try {
                 const progress = JSON.parse(event.data);
 
@@ -7236,17 +7835,11 @@ processForm.addEventListener('submit', async (e) => {
                             let newUnits = unitNameElement.value.replace("u*", "\u00B5");
                             fallbackUnitStr = `${newUnits}`;
                         }
-                        processModelResult(progress.data, fallbackUnitStr, progress.data.predictors || [], {});
+                        processModelResult(progress.data, fallbackUnitStr, progress.data.predictors || [], run);
                         // Only close event source in fallback case (callback not set)
                         eventSource.close();
                         progressEventSource = null;
                         syncRunLock();
-                        // Determine which loading div to use based on current mode
-                        const simpleMode = document.getElementById('simpleMode');
-                        const advancedMode = document.getElementById('advancedMode');
-                        const automlMode = document.getElementById('automlMode');
-                        const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
-                        
                         let loadingDiv;
                         if (currentMode === 'advanced') {
                             loadingDiv = getAdvancedLoadingDiv();
@@ -7292,11 +7885,6 @@ processForm.addEventListener('submit', async (e) => {
                     }
                     
                     // Re-enable appropriate button on error
-                    const simpleMode = document.getElementById('simpleMode');
-                    const advancedMode = document.getElementById('advancedMode');
-                    const automlMode = document.getElementById('automlMode');
-                    const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
-                    
                     let stopButton;
                     if (currentMode === 'automl') {
                         const automlButton = document.getElementById('automlSubmitButton');
@@ -7336,12 +7924,7 @@ processForm.addEventListener('submit', async (e) => {
                     return;
                 }
                 
-                // Update progress display - use correct loading div based on current mode
-                const simpleMode = document.getElementById('simpleMode');
-                const advancedMode = document.getElementById('advancedMode');
-                const automlMode = document.getElementById('automlMode');
-                const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
-                
+                // Update progress display - in the loading region of the mode of the run
                 let loadingDiv;
                 if (currentMode === 'advanced') {
                     loadingDiv = getAdvancedLoadingDiv();
@@ -7364,14 +7947,22 @@ processForm.addEventListener('submit', async (e) => {
         };
         
         eventSource.onerror = function(error) {
+            // A stream that Stop, Restart or a finished run closed is not opened again.
+            if (progressEventSource !== eventSource) {
+                eventSource.close();
+                return;
+            }
+            failed += 1;
+            if (failed < PROGRESS_RECONNECT_TRIES) {
+                eventSource.close();
+                setTimeout(() => {
+                    if (progressEventSource === eventSource) openProgressStream(sessionId, failed);
+                }, PROGRESS_RECONNECT_WAIT_MS);
+                return;
+            }
             console.error('SSE error:', error);
             
             // Re-enable appropriate button on SSE error
-            const simpleMode = document.getElementById('simpleMode');
-            const advancedMode = document.getElementById('advancedMode');
-            const automlMode = document.getElementById('automlMode');
-            const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
-            
             let stopButton;
             if (currentMode === 'automl') {
                 const automlButton = document.getElementById('automlSubmitButton');
@@ -7391,8 +7982,6 @@ processForm.addEventListener('submit', async (e) => {
             }
             if (stopButton) stopButton.style.display = 'none';
             
-            // Determine which loading div to use based on CURRENT mode (not the mode when tracking started)
-            // This ensures errors are displayed in the correct loading div even if user changed modes
             let currentLoadingDiv;
             if (currentMode === 'advanced') {
                 currentLoadingDiv = getAdvancedLoadingDiv();
@@ -7406,7 +7995,7 @@ processForm.addEventListener('submit', async (e) => {
             if (currentLoadingDiv) {
                 currentLoadingDiv.innerHTML = `
                     <p style="color: #d32f2f; font-weight: 600;">Connection Error</p>
-                    <p style="color: #666;">The connection to the server failed.</p>
+                    <p style="color: #666;">The page lost the connection to the server, but the run may still be going on.</p>
                 `;
             }
             
@@ -7427,11 +8016,7 @@ processForm.addEventListener('submit', async (e) => {
         const elapsedTime = progress.elapsed_time || 0;
         const _estimatedTimeRemaining = progress.estimated_time_remaining || 0;
         
-        // Check if this is AutoML mode for enhanced display
-        const _simpleMode = document.getElementById('simpleMode');
-        const _advancedMode = document.getElementById('advancedMode');
-        const automlMode = document.getElementById('automlMode');
-        const isAutoML = automlMode?.checked;
+        const isAutoML = currentMode === 'automl';
         
         // Format time
         const formatTime = (seconds) => {
@@ -7447,7 +8032,7 @@ processForm.addEventListener('submit', async (e) => {
         const stepTimeNote = (stageName, stage) => {
             if (stage.status !== 'running' || stageName !== progress.current_stage) return '';
             if (secondsInStep < STEP_TIME_NOTE_SECONDS || overallProgress >= 100) return '';
-            return `<div class="progress-stage-message progress-stage-time">This step has run for ${formatTime(secondsInStep)}. The percentage changes when the step ends.</div>`;
+            return `<div class="progress-stage-message progress-stage-time">This step has run for ${formatTime(secondsInStep)}, and the percentage changes when the step ends.</div>`;
         };
 
         // Generate HTML for stages
@@ -7499,6 +8084,11 @@ processForm.addEventListener('submit', async (e) => {
     }
     
     let isAsyncProcessing = false;
+    const run = { mode: currentMode, outputType: selectedOutputType };
+    runOnPage = run;
+    // The mode stays fixed from here, also before the server has answered.
+    runStarting = true;
+    syncRunLock();
     if (typeof narrativeSetStep === 'function') narrativeSetStep('run');
     try {
         const startRun = () => fetch('/process', {
@@ -7533,22 +8123,15 @@ processForm.addEventListener('submit', async (e) => {
             // Capture variables needed by processModelResult in closure
             const capturedUnitStr = unitStr;
             const capturedPredictorCols = predictorCols;
-            const capturedHyperparameters = hyperparameters;
             processResultData = function(resultData) {
                 // Pass captured variables to processModelResult
-                processModelResult(resultData, capturedUnitStr, capturedPredictorCols, capturedHyperparameters);
+                processModelResult(resultData, capturedUnitStr, capturedPredictorCols, run);
                 // Close event source and clean up after processing result
                 if (progressEventSource) {
                     progressEventSource.close();
                     progressEventSource = null;
                     syncRunLock();
                 }
-                
-                // Re-enable appropriate button based on current mode
-                const simpleMode = document.getElementById('simpleMode');
-                const advancedMode = document.getElementById('advancedMode');
-                const automlMode = document.getElementById('automlMode');
-                const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
                 
                 // Hide loading div and stop button when result is processed
                 let loadingDiv;
@@ -7586,9 +8169,10 @@ processForm.addEventListener('submit', async (e) => {
 
         // Synchronous response - process immediately (backward compatibility)
         if (response.ok) {
-            processModelResult(data, unitStr, predictorCols, hyperparameters);
+            processModelResult(data, unitStr, predictorCols, run);
         } else {
             showError(errorDiv, data.error ? `Error: ${data.error}` : 'The request failed. Open the browser console for the details.');
+            if (data.stopped_run) replaceErrorWhenASlotIsFree(errorDiv);
         }
     } catch (error) {
         console.error('Error:', error);
@@ -7600,12 +8184,6 @@ processForm.addEventListener('submit', async (e) => {
             syncRunLock();
         }
         showError(errorDiv, 'The run failed. Open the browser console for the details.');
-        
-        // Determine which loading div and button to use based on current mode
-        const simpleMode = document.getElementById('simpleMode');
-        const advancedMode = document.getElementById('advancedMode');
-        const automlMode = document.getElementById('automlMode');
-        const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
         
         let loadingDiv;
         if (currentMode === 'advanced') {
@@ -7651,22 +8229,21 @@ processForm.addEventListener('submit', async (e) => {
                 syncRunLock();
             }
             // Hide the correct loading region (unified advanced tab uses #advancedLoading, legacy panel uses #advancedOptimizationLegacyLoading)
-            const _smFin = document.getElementById('simpleMode');
-            const _amFin = document.getElementById('advancedMode');
-            const _umFin = document.getElementById('automlMode');
-            const cleanupMode = _smFin?.checked ? 'simple' : (_amFin?.checked ? 'advanced' : (_umFin?.checked ? 'automl' : 'simple'));
-            const loadingDiv = cleanupMode === 'advanced'
+            const loadingDiv = currentMode === 'advanced'
                 ? getAdvancedLoadingDiv()
-                : (cleanupMode === 'automl' ? document.getElementById('automlLoading') : loading);
+                : (currentMode === 'automl' ? document.getElementById('automlLoading') : loading);
             if (loadingDiv) {
                 loadingDiv.classList.add('hidden');
                 loadingDiv.innerHTML = ``;
             }
-            const processButton = getCachedElement('processButton');
-            if (processButton) processButton.disabled = false;
-            const stopButton = document.getElementById('stopSimpleButton');
+            if (runButton) {
+                runButton.disabled = false;
+                if (currentMode === 'automl') runButton.textContent = 'Run AutoML';
+            }
             if (stopButton) stopButton.style.display = 'none';
         }
+        runStarting = false;
+        syncRunLock();
     }
 });
 
@@ -7710,14 +8287,19 @@ document.addEventListener('DOMContentLoaded', function() {
 // The Group Column field of the Train/Test Split card, as a 0-based column index.
 // An empty field gives '' and the split stays random.
 function readGroupSplitColumn() {
-    const el = document.getElementById('groupSplitColumn');
+    return readColumnLetter('groupSplitColumn');
+}
+
+// The 0-based column index for the letter typed in the field with this id, or '' for an empty field.
+function readColumnLetter(id) {
+    const el = document.getElementById(id);
     const letter = el ? el.value.trim().toUpperCase() : '';
     return /^[A-Z]{1,3}$/.test(letter) ? columnToIndex(letter) : '';
 }
 
-// Run notes shown above every result. Problems (blocked or warned data checks, a
+// Run notes shown above every result. Problems (blocked runs or data warnings, a
 // model not kept, a model no better than the baseline) keep their shaded boxes.
-// Everything else is one short line per item in a two-column list: data checks,
+// Everything else is one short line per item in a two-column list: no data warnings,
 // the model AutoML chose, the split, the baseline, and the files for this run.
 function renderRunNotes(data) {
     const boxes = [];
@@ -7730,21 +8312,24 @@ function renderRunNotes(data) {
         const warnings = Array.isArray(checks.warnings) ? checks.warnings : [];
         if (blocking.length > 0) {
             const reason = checks.override_reason ? ` Reason given: ${escapeHtml(checks.override_reason)}` : '';
-            boxes.push(`<p class="run-note run-note-block"><strong>Less valid for conclusion making. Data checks blocked this run and the override trained it anyway.</strong> ${escapeHtml(blocking.map(f => f.message).join(' '))}${reason}</p>`);
+            boxes.push(`<p class="run-note run-note-block"><strong>Less valid for conclusion making. A problem in the data blocked this run and the override trained it anyway.</strong> ${columnNamesHtml(blocking.map(f => f.message).join(' '))}${reason}</p>`);
         }
         if (warnings.length > 0) {
-            boxes.push(`<p class="run-note run-note-warn"><strong>Data checks.</strong> ${escapeHtml(warnings.map(f => f.message).join(' '))}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Data warning${warnings.length > 1 ? 's' : ''}.</strong> ${columnNamesHtml(warnings.map(f => f.message).join(' '))}</p>`);
         }
         const repairs = Array.isArray(checks.repairs) ? checks.repairs : [];
         if (repairs.length > 0) {
-            boxes.push(`<p class="run-note run-note-warn"><strong>Values changed by DiGiTerra.</strong> ${escapeHtml(repairs.join(' '))}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Values changed by DiGiTerra.</strong> ${columnNamesHtml(repairs.join(' '))}</p>`);
         }
         if (blocking.length === 0 && warnings.length === 0) {
-            row('Data checks', `Passed: ${escapeHtml(String(checks.n_rows))} rows, ${escapeHtml(String(checks.n_features))} feature columns`);
+            row('Data warnings', `None for ${escapeHtml(String(checks.n_rows))} rows and ${escapeHtml(String(checks.n_features))} feature columns`);
         }
     }
     const base = data && data.baseline;
     const metric = base && base.metric ? String(base.metric) : 'score';
+    // The values before the 4-decimal rounding of the record, so the line and the table round one number.
+    const baseScore = base ? (base.baseline_exact ?? base.baseline_value) : null;
+    const modelScore = base ? (base.model_exact ?? base.model_value) : null;
     const cmp = data && data.model_comparison;
     if (cmp && cmp.chosen) {
         const name = (r) => String(r.label || r.model).replace('_classifier', '');
@@ -7761,31 +8346,217 @@ function renderRunNotes(data) {
         }
         row('Model chosen', `${text} <span class="run-summary__aside">${escapeHtml(String(summary.length))} candidates, ${escapeHtml(String(cmp.folds))} folds × ${escapeHtml(String(cmp.seeds))} seed${cmp.seeds === 1 ? '' : 's'}, shown under Graphics.</span>`);
     }
+    if (data && data.run_record_note) {
+        boxes.push(`<p class="run-note run-note-warn"><strong>Run record not written.</strong> ${escapeHtml(String(data.run_record_note))}</p>`);
+    }
     if (data && data.capacity_note) {
         boxes.push(`<p class="run-note run-note-warn"><strong>Model not kept.</strong> ${escapeHtml(String(data.capacity_note))}</p>`);
     }
     if (data && data.target_transform === 'log10') {
-        row('Target', 'Fitted on the base 10 logarithm. Metrics, figures and predictions are in data units.');
+        row('Target', 'Fitted on the base 10 logarithm, with metrics, figures and predictions in data units.');
     }
     if (data && data.detection_limits_note) {
-        row('Detection limits', escapeHtml(String(data.detection_limits_note)));
+        row('Detection limits', columnNamesHtml(data.detection_limits_note));
+    }
+    if (data && data.join_note) {
+        row('Joined files', columnNamesHtml(data.join_note));
     }
     if (data && data.split_note) {
-        row('Split', escapeHtml(String(data.split_note)));
+        row('Split', columnNamesHtml(data.split_note));
+    }
+    if (data && data.past_values_note) {
+        row('Past values', columnNamesHtml(data.past_values_note));
+    }
+    if (data && data.last_value && data.last_value.sentence) {
+        const sentence = escapeHtml(String(data.last_value.sentence));
+        if (data.last_value.model_beats_last_value === false) {
+            boxes.push(`<p class="run-note run-note-warn"><strong>Repeating the last value.</strong> ${sentence}</p>`);
+        } else {
+            row('Repeating the last value', sentence);
+        }
     }
     if (base && base.metric) {
         const better = base.model_beats_baseline;
         if (better === false) {
-            boxes.push(`<p class="run-note run-note-warn"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(base.baseline_value))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(base.model_value))} for the model. ${escapeHtml(base.verdict || 'The model scores no better than the baseline, so the score contains no information beyond the target distribution.')}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(baseScore))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(modelScore))} for the model. ${escapeHtml(base.verdict || 'The model scores no better than the baseline, so the score contains no information beyond the target distribution.')}</p>`);
         } else {
             const what = base.kind === 'classification' && base.majority_class !== undefined
                 ? `most common class (${escapeHtml(String(base.majority_class))})`
                 : 'training mean';
-            row('Baseline', `Predicting the ${what} scores ${escapeHtml(metric)} ${escapeHtml(fmt3(base.baseline_value))} on the test set. The model scores ${escapeHtml(fmt3(base.model_value))}.`);
+            row('Baseline', `Predicting the ${what} scores ${escapeHtml(metric)} ${escapeHtml(fmt3(baseScore))} on the test set, and the model scores ${escapeHtml(fmt3(modelScore))}.`);
         }
     }
+    const ranges = data && data.score_ranges;
+    if (ranges) {
+        row('Score ranges', scoreRangesHtml(ranges));
+    }
+    const curve = data && data.learning_curve;
+    if (curve && curve.text) {
+        row('Learning curve', escapeHtml(String(curve.text)));
+    }
     const list = rows.length ? `<dl class="run-summary">${rows.join('')}</dl>` : '';
-    return (boxes.length || list) ? `<div class="run-notes">${boxes.join('')}${list}</div>` : '';
+    const details = learningCurveHtml(curve)
+        + scoresByGroupHtml(data && data.scores_by_group)
+        + largestErrorsHtml(data && data.largest_errors, data && data.test_rows_file)
+        + runHistoryHtml(data && data.run_history, data && data.run_history_file);
+    return (boxes.length || list || details) ? `<div class="run-notes">${boxes.join('')}${list}${details}</div>` : '';
+}
+
+// The learning curve of the run: the figure and the value at each size, in a block that opens on a click.
+function learningCurveHtml(curve) {
+    const points = curve && Array.isArray(curve.points) ? curve.points : [];
+    if (!curve || !curve.file || points.length === 0) return '';
+    const label = escapeHtml(String(curve.score_label || 'score'));
+    const num = (v) => `<td>${escapeHtml(fixedDigits(v, curve.digits))}</td>`;
+    const body = points.map(p => `<tr><td>${escapeHtml(String(p.rows))}</td>${num(p.validation)}${num(p.low)}${num(p.high)}${num(p.training)}</tr>`).join('');
+    const head = ['Training rows', `Validation ${label} (mean of ${escapeHtml(String(curve.folds))} folds)`, 'Lowest fold', 'Highest fold', `Training ${label}`]
+        .map(h => `<th scope="col">${h}</th>`).join('');
+    const grouped = curve.unit === 'groups' ? ` Each group of column ${escapeHtml(String(curve.group_column))} stays in one fold.` : '';
+    const skipped = curve.skipped > 0 ? ` The model did not fit at ${escapeHtml(String(curve.skipped))} of the smaller sizes.` : '';
+    const src = withApiRoot(`/user-visualizations/${encodeURIComponent(curve.file)}?t=${Date.now()}${resultQuery()}`);
+    return `<div class="run-rows learning-curve"><details class="app-details"><summary>Learning curve (figure and values)</summary>`
+        + `<p class="run-rows__note">Computed from the training rows only, and feature selection, outlier handling, and hyperparameter search are not repeated inside the folds.${grouped}${skipped}</p>`
+        + `<img class="learning-curve__figure" src="${src}" alt="Learning curve: ${label} at each number of training rows">`
+        + `<div class="run-rows__scroll"><table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
+        + `<p class="run-rows__file">${sessionFileLink(curve.file, 'Download the figure (PNG)')}</p></details></div>`;
+}
+
+// The test scores of each value of one column, in a table that opens on a click.
+function scoresByGroupHtml(byGroup) {
+    if (!byGroup || !Array.isArray(byGroup.groups) || byGroup.groups.length === 0) return '';
+    const column = escapeHtml(String(byGroup.column || 'group'));
+    if (byGroup.reason) {
+        return `<div class="run-rows"><p class="run-rows__file">${escapeHtml(String(byGroup.reason))}</p></div>`;
+    }
+    // A classification run states the accuracy of each group alone, and the labels list that score.
+    const keys = Object.keys(byGroup.labels || {});
+    const head = `<th scope="col">${column}</th><th scope="col">Test rows</th>`
+        + keys.map(k => `<th scope="col">${escapeHtml(String(byGroup.labels[k]))}</th>`).join('');
+    const body = byGroup.groups.map((g) => {
+        const scores = g.scores
+            ? keys.map(k => `<td>${escapeHtml(fixedDigits(g.scores[k], byGroup.digits))}</td>`).join('')
+            : `<td colspan="${keys.length}">fewer than ${escapeHtml(String(byGroup.min_rows))} test rows</td>`;
+        return `<tr><td>${escapeHtml(String(g.group))}</td><td>${escapeHtml(String(g.rows))}</td>${scores}</tr>`;
+    }).join('');
+    const more = byGroup.groups_total > byGroup.groups.length
+        ? ` The table lists the ${byGroup.groups.length} values with the most test rows, of ${escapeHtml(String(byGroup.groups_total))}.`
+        : '';
+    const blank = byGroup.rows_without_group > 0
+        ? ` ${escapeHtml(String(byGroup.rows_without_group))} test rows have a blank in the column.`
+        : '';
+    const missing = byGroup.groups.some(g => g.scores && keys.some(k => g.scores[k] === null || g.scores[k] === undefined));
+    const r2 = byGroup.kind === 'regression' && missing ? ' R² is not available for a group whose measured values are all equal.' : '';
+    return `<div class="run-rows"><details class="app-details"><summary>Test scores by ${column} (${escapeHtml(String(byGroup.groups_total))} values)</summary>`
+        + `<p class="run-rows__note">A score from few test rows is uncertain.${r2}${more}${blank}</p>`
+        + `<div class="run-rows__scroll"><table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></details></div>`;
+}
+
+// The finished runs of the session in one table, newest first, for a comparison of
+// the models that were tried. The table opens on a click.
+function runHistoryHtml(runs, file) {
+    if (!Array.isArray(runs) || runs.length === 0) return '';
+    const cell = (v) => `<td>${escapeHtml(v === null || v === undefined ? '' : String(v))}</td>`;
+    const newest = runs[runs.length - 1].run;
+    const body = runs.slice().reverse().map((r) => {
+        const scores = Array.isArray(r.scores) ? r.scores : [];
+        // Every score but the training score is a test score, which the column heads state.
+        const short = (s) => `${String(s.label).replace(' (test)', '')} ${s.value}`;
+        const first = scores[0] ? short(scores[0]) : '';
+        const others = scores.slice(1).map(short).join(', ');
+        const settings = [
+            `${r.feature_count} feature${r.feature_count === 1 ? '' : 's'}`,
+            r.train_rows && r.test_rows ? `${r.train_rows} training and ${r.test_rows} test rows` : '',
+            r.scaler ? `scaler ${r.scaler}` : '',
+            r.target_transform ? `target ${r.target_transform}` : '',
+            r.feature_selection ? `feature selection ${r.feature_selection}` : '',
+            r.outliers ? `outliers ${r.outliers}` : '',
+            r.hyperparameter_search ? `search ${r.hyperparameter_search}` : '',
+            r.cross_validation ? `cross-validation ${r.cross_validation}` : '',
+            r.trained_past_blocking_check ? 'trained past a blocking data check' : '',
+        ].filter(Boolean).join('; ');
+        const nowrap = (v) => `<td class="run-rows__nowrap">${escapeHtml(v === null || v === undefined ? '' : String(v))}</td>`;
+        return `<tr${r.run === newest ? ' class="run-rows__current"' : ''}>${cell(r.run)}${cell(`${r.model} (${r.mode})`)}${cell((r.targets || []).join(', '))}${nowrap(first)}${nowrap(r.score_range)}${cell(others)}${cell(r.seed)}${cell(settings)}</tr>`;
+    }).join('');
+    const head = ['Run', 'Model', 'Targets', 'Test score', 'Range', 'Other scores', 'Seed', 'Settings']
+        .map(h => `<th scope="col">${h}</th>`).join('');
+    const link = file ? sessionFileLink(file, 'Download the list with all settings (CSV)') : '';
+    return `<div class="run-rows run-history"><details class="app-details"><summary>Runs of this session (${runs.length})</summary>`
+        + '<p class="run-rows__note">Newest first, and scores are comparable between runs with the same file, targets, seed, and test size.</p>'
+        + `<div class="run-rows__scroll"><table class="run-rows__table run-rows__table--text"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
+        + `<p class="run-rows__file">${link} <button type="button" class="run-history__clear" onclick="clearRunHistory(this)">Clear the list</button></p></details></div>`;
+}
+
+// Empty the list of runs on the server and on the page. The model of the session stays.
+/* eslint-disable-next-line no-unused-vars */
+function clearRunHistory(button) {
+    fetch(withApiRoot('/run-history/clear'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+        .then(response => response.json())
+        .then((answer) => {
+            if (!answer || !answer.cleared) return;
+            document.querySelectorAll('.run-history').forEach((el) => el.remove());
+        })
+        .catch((error) => { console.error('Run history not cleared:', error); if (button) button.disabled = false; });
+    if (button) button.disabled = true;
+}
+
+// A link to a file of the session. The desktop window saves the file through its own
+// dialog, and a browser downloads it. The name is a fixed file name of the application.
+function sessionFileLink(file, text) {
+    const name = String(file).replace(/[^A-Za-z0-9._-]/g, '');
+    return `<a href="/download/${name}?download_name=${name}${resultQuery()}" onclick="return downloadFile('${name}', '${name}')">${escapeHtml(text)}</a>`;
+}
+
+// A number of a result with the decimal places of the run.
+function fixedDigits(value, digits) {
+    const n = Number(value);
+    if (value === null || value === undefined || value === '' || !Number.isFinite(n)) return 'not available';
+    return n.toFixed(Number.isInteger(digits) && digits >= 0 && digits <= 15 ? digits : 3);
+}
+
+// One line that states the range of each test score, or the reason that none is stated.
+function scoreRangesHtml(ranges) {
+    if (ranges.reason) return escapeHtml(String(ranges.reason));
+    const scores = (Array.isArray(ranges.scores) ? ranges.scores : []).filter(s => s.low !== null && s.high !== null);
+    if (scores.length === 0) return 'Not available for this test set.';
+    const parts = scores.map(s => `${escapeHtml(String(s.label))} ${fixedDigits(s.low, ranges.digits)} to ${fixedDigits(s.high, ranges.digits)}`);
+    const drawn = ranges.unit === 'groups'
+        ? `the ${escapeHtml(String(ranges.groups))} groups of ${escapeHtml(String(ranges.group_column))} in the test set`
+        : `the ${escapeHtml(String(ranges.rows))} test rows`;
+    const note = ranges.note ? ` ${escapeHtml(String(ranges.note))}` : '';
+    return `${parts.join('; ')} <span class="run-summary__aside">${escapeHtml(String(Math.round(Number(ranges.level) * 100)))}% range from ${escapeHtml(Number(ranges.resamples).toLocaleString('en-US'))} resamples of ${drawn}.${note}</span>`;
+}
+
+// The test rows with the largest errors, in a table that opens on a click, and the
+// link to the file with every test row.
+function largestErrorsHtml(errors, file) {
+    const items = errors && Array.isArray(errors.items) ? errors.items : [];
+    const link = file
+        ? `<p class="run-rows__file">${sessionFileLink(file, 'Download all test rows with measured and predicted values (CSV)')}</p>`
+        : '';
+    if (!errors || (items.length === 0 && errors.kind !== 'classification')) {
+        return link ? `<div class="run-rows">${link}</div>` : '';
+    }
+    const cell = (v) => `<td>${escapeHtml(String(v))}</td>`;
+    let summary;
+    let head;
+    let body;
+    if (errors.kind === 'classification') {
+        if (errors.wrong === 0) {
+            return `<div class="run-rows"><p class="run-rows__file">The model predicted the class of each of the ${escapeHtml(String(errors.rows))} test rows correctly.</p>${link}</div>`;
+        }
+        const shown = items.length < errors.wrong ? `, the first ${items.length} shown` : '';
+        summary = `Test rows with a wrong class (${escapeHtml(String(errors.wrong))} of ${escapeHtml(String(errors.rows))}${shown})`;
+        head = '<th scope="col">File row</th><th scope="col">Measured class</th><th scope="col">Predicted class</th>';
+        body = items.map(i => `<tr>${cell(i.file_row)}${cell(i.measured)}${cell(i.predicted)}</tr>`).join('');
+    } else {
+        const several = new Set(items.map(i => i.target)).size > 1;
+        summary = `Test rows with the largest errors (${items.length} of ${escapeHtml(String(errors.rows))})`;
+        head = `<th scope="col">File row</th>${several ? '<th scope="col">Target</th>' : ''}<th scope="col">Measured</th><th scope="col">Predicted</th><th scope="col">Error (predicted − measured)</th>`;
+        body = items.map(i => `<tr>${cell(i.file_row)}${several ? cell(i.target) : ''}${cell(fixedDigits(i.measured, errors.digits))}${cell(fixedDigits(i.predicted, errors.digits))}${cell(fixedDigits(i.error, errors.digits))}</tr>`).join('');
+    }
+    return `<div class="run-rows"><details class="app-details"><summary>${summary}</summary>`
+        + '<p class="run-rows__note">File rows are numbered as in a spreadsheet, with the header in row 1.</p>'
+        + `<div class="run-rows__scroll"><table class="run-rows__table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></details>${link}</div>`;
 }
 
 // The model card and model bundle sit with the other downloads, as matching buttons.
@@ -7793,8 +8564,8 @@ function runFileButtons(data) {
     // A run of some models writes no graphics PDF. The button is hidden for such a run.
     document.body.classList.toggle('no-graphics-pdf', !!data && data.graphics_pdf === false);
     if (!data || !data.model_card_url) return '';
-    return `<a href="${escapeHtml(data.model_card_url)}" target="_blank" rel="noopener"><button type="button" class="export-button">Model Card</button></a>`
-        + (data.bundle_url ? `<a href="${escapeHtml(data.bundle_url)}"><button type="button" class="export-button">Model ZIP</button></a>` : '');
+    return `<a href="${escapeHtml(data.model_card_url)}?${resultQuery()}" target="_blank" rel="noopener"><button type="button" class="export-button">Model Card</button></a>`
+        + (data.bundle_url ? `<a href="${escapeHtml(data.bundle_url)}?${resultQuery()}"><button type="button" class="export-button">Model ZIP</button></a><button type="button" class="export-button share-model-button">Share This Model</button>` : '');
 }
 
 const RESULT_PANELS = {
@@ -7802,6 +8573,20 @@ const RESULT_PANELS = {
     advanced: { ids: ['AdvancedNumericResultDiv', 'AdvancedClusterResultDiv', 'AdvancedClassifierResultDiv'], placeholder: 'advancedResultsPlaceholder' },
     automl: { ids: ['AutoMLNumericResultDiv', 'AutoMLClusterResultDiv', 'AutoMLClassifierResultDiv'], placeholder: 'automlResultsPlaceholder' },
 };
+
+/** Remove the choices of graphics that the run does not have. `names` is the list of the server. */
+function offerGraphicsOfTheRun(names, ...selects) {
+    if (!Array.isArray(names)) return;
+    selects.forEach((select) => {
+        [...select.options].forEach((option) => { if (!names.includes(option.value)) option.remove(); });
+    });
+}
+
+/** Give the second panel a graphic that the first panel does not show, when the run has one. */
+function chooseAnother(second, first) {
+    const other = [...second.options].find((option) => option.value !== first.value);
+    if (other) second.value = other.value;
+}
 
 function modeHasResults(mode) {
     const panels = RESULT_PANELS[mode];
@@ -7826,7 +8611,9 @@ function clearModelResults() {
     });
 }
 
-function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperparameters = {}) {
+// `run` has the mode and the target type that the run was started with. The result goes to
+// the panel of that mode and has the layout of that type, whatever the page shows now.
+function processModelResult(data, unitStr, predictorCols, run) {
     // The units are text that a person typed. They go into table HTML below, so the
     // markup characters are escaped here, once, for every use in this function.
     unitStr = escapeHtml(unitStr);
@@ -7835,25 +8622,15 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
     // Queued rather than called: the panel this appends to is revealed by the render
     // that is still running, so a direct call finds every panel hidden.
     if (typeof showInferenceForward === 'function') window.setTimeout(showInferenceForward, 0);
+    // The code of the run, in a closed region at the end of the results.
+    if (typeof showRunCode === 'function') window.setTimeout(showRunCode, 0);
     console.log('processModelResult called with data:', data);
     try {
         const errorDiv = getCachedElement('errorDiv');
         
-        // Determine current modeling mode
-        const simpleMode = document.getElementById('simpleMode');
-        const advancedMode = document.getElementById('advancedMode');
-        const automlMode = document.getElementById('automlMode');
-        
-        let currentMode = 'simple'; // default
-        if (simpleMode && simpleMode.checked) {
-            currentMode = 'simple';
-        } else if (advancedMode && advancedMode.checked) {
-            currentMode = 'advanced';
-        } else if (automlMode && automlMode.checked) {
-            currentMode = 'automl';
-        }
-        
-        // Select result divs based on current mode
+        const currentMode = run.mode;
+
+        // The result panels of the mode of the run
         let NumericResultDiv, ClassifierResultDiv, ClusterResultDiv, resultsContainer, resultsPlaceholder, imageSelector;
         
         if (currentMode === 'simple') {
@@ -7885,6 +8662,8 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
             return;
         }
         clearModelResults();
+        runsOfPage.results = data.run_id || '';
+        pageHasModel(data.run_id);
         
         // Use predictorCols from data if available, otherwise use passed parameter
         const actualPredictorCols = data.predictors && data.predictors.length > 0 ? data.predictors : predictorCols;
@@ -7923,9 +8702,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
         
     ///output type varies by the selected model because different tables and graphics are displayed so check output type first
 
-        // Get output type from DOM element
-        const outputTypeElement = getCachedElement('outputType1');
-        const selectedOutputType = outputTypeElement ? outputTypeElement.value : 'Numeric'; // Default to Numeric if not found
+        const selectedOutputType = run.outputType;
         
         //columnSelection.style.display = 'none';
         // Ensure results container is visible for the current mode
@@ -7960,7 +8737,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                 const isLegacyAdvancedPageVisible = document.getElementById('advancedOptimization') && !document.getElementById('advancedOptimization').classList.contains('hidden');
                 const isSimpleModelingPage = !isLegacyAdvancedPageVisible;
                 const crossValidationButton = isSimpleModelingPage ? '' : (data.cross_validation_file ? `
-                            <a href="/download/${data.cross_validation_file}?download_name=${encodeURIComponent(crossValidationDownloadName)}" onclick="return downloadFile('${data.cross_validation_file}', '${crossValidationDownloadName}')">
+                            <a href="/download/${data.cross_validation_file}?download_name=${encodeURIComponent(crossValidationDownloadName)}${resultQuery()}" onclick="return downloadFile('${data.cross_validation_file}', '${crossValidationDownloadName}')">
                                 <button type="button" class='downloadperformanceButton export-button'>CV XLSX</button>
                             </a>
                         ` : `
@@ -7971,17 +8748,14 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                         { label: 'Predicted vs Actual + Residuals', file: 'target_plot' },
                     ];
                     
-                    // Filter visuals: baseline only for Modeling page (advanced-only entries are for the Advanced Optimization flow)
-                    const baselineVisuals = allRegressionVisuals.filter(v => v.type === 'baseline' || !v.type || v.type === 'default');
-                    
-                    // Use baseline visuals for Modeling page
-                    const regressionVisuals = baselineVisuals.length > 0 ? baselineVisuals : allRegressionVisuals;
+                    // The server lists the graphics of the reported model alone.
+                    const regressionVisuals = allRegressionVisuals;
                     // Remove "Baseline" and any combined-view options for Simple Modeling page
                     const regressionVisualsClean = regressionVisuals
                         .filter(v => !/combined/i.test(v.label || ''))
                         .map(v => ({
                             ...v,
-                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').replace(/\s*-\s*DiGiTerra\s+(AutoML|Advanced Modeling|Advanced)\s*$/i, '').trim()
+                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').replace(/\s*-\s*DiGiTerra(\s+(AutoML|Advanced Modeling|Advanced))?\s*$/i, '').trim()
                         }));
                     // Build hyperparameter table HTML using merged hyperparameters (without wrapper for Simple Modeling page)
                     const hyperparameterTableHtml = Object.keys(allHyperparameters).length > 0 ? `
@@ -8014,6 +8788,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <table class="stats-table model-stats-table">
                                 <tr><th>Property</th><th>Value</th></tr>
                                 <tr><td>Method</td><td>${data.feature_selection_info.method || 'N/A'}</td></tr>
+                                ${data.feature_selection_info.targets ? `<tr><td>Targets</td><td>${escapeHtml(data.feature_selection_info.targets)}</td></tr>` : ''}
                                 <tr><td>K Requested</td><td>${data.feature_selection_info.k_requested || 'N/A'}</td></tr>
                                 <tr><td>Original Features</td><td>${data.feature_selection_info.original_count || 'N/A'}</td></tr>
                                 <tr><td>Selected Features</td><td>${data.feature_selection_info.selected_count || 'N/A'}</td></tr>
@@ -8042,10 +8817,10 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <div style="flex: 1; min-width: 300px;">
                                 <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
                                 <div class="download-buttons download-row">
-                                    <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
+                                    <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}${resultQuery()}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
                                         <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
                                     </a>
-                                    <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
+                                    <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}${resultQuery()}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
                                         <button class="export-button">Graphics PDF</button>
                                     </a>
                                     ${runFileButtons(data)}
@@ -8104,7 +8879,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <label for="${currentMode === 'simple' ? 'imageSelector' : currentMode === 'advanced' ? 'advancedImageSelector' : 'automlImageSelector'}">Select target</label>
                             <select id="${currentMode === 'simple' ? 'imageSelector' : currentMode === 'advanced' ? 'advancedImageSelector' : 'automlImageSelector'}"></select>
                             <br><br>
-                            <img id="${currentMode === 'simple' ? 'targetGraphic' : currentMode === 'advanced' ? 'advancedTargetGraphic' : 'automlTargetGraphic'}" class="result-graphic" src='/user-visualizations/target_plot_1${currentMode === 'advanced' ? '_advanced' : ''}.png?t=${new Date().getTime()}' alt="Model visualization 1">
+                            <img id="${currentMode === 'simple' ? 'targetGraphic' : currentMode === 'advanced' ? 'advancedTargetGraphic' : 'automlTargetGraphic'}" class="result-graphic" src='/user-visualizations/target_plot_1${currentMode === 'advanced' ? '_advanced' : ''}.png?t=${new Date().getTime()}${resultQuery()}' alt="Model visualization 1">
                         </div>
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
@@ -8117,7 +8892,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <label for="${currentMode === 'simple' ? 'imageSelector2' : currentMode === 'advanced' ? 'advancedImageSelector2' : 'automlImageSelector2'}">Select target</label>
                             <select id="${currentMode === 'simple' ? 'imageSelector2' : currentMode === 'advanced' ? 'advancedImageSelector2' : 'automlImageSelector2'}"></select>
                             <br><br>
-                            <img id="${currentMode === 'simple' ? 'targetGraphic2' : currentMode === 'advanced' ? 'advancedTargetGraphic2' : 'automlTargetGraphic2'}" class="result-graphic" src='/user-visualizations/target_plot_1${currentMode === 'advanced' ? '_advanced' : ''}.png?t=${new Date().getTime()}' alt="Model visualization 2">
+                            <img id="${currentMode === 'simple' ? 'targetGraphic2' : currentMode === 'advanced' ? 'advancedTargetGraphic2' : 'automlTargetGraphic2'}" class="result-graphic" src='/user-visualizations/target_plot_1${currentMode === 'advanced' ? '_advanced' : ''}.png?t=${new Date().getTime()}${resultQuery()}' alt="Model visualization 2">
                         </div>
                     </div>
                     <div><br></div>
@@ -8192,13 +8967,13 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                         const base = selectedVisual.replace(/_advanced$/, '');
                         const suffix = selectedVisual.endsWith('_advanced') ? '_advanced' : '';
                         if (perTargetBases.includes(base)) {
-                            return withApiRoot(`/user-visualizations/${base}_${selectedImage}${suffix}.png?t=${Date.now()}`);
+                            return withApiRoot(`/user-visualizations/${base}_${selectedImage}${suffix}.png?t=${Date.now()}${resultQuery()}`);
                         }
                         let filename = selectedVisual;
                         if (!filename.includes('.png')) {
                             filename = filename.endsWith('_advanced') ? `${filename}.png` : `${filename}.png`;
                         }
-                        return withApiRoot(`/user-visualizations/${filename}?t=${Date.now()}`);
+                        return withApiRoot(`/user-visualizations/${filename}?t=${Date.now()}${resultQuery()}`);
                     };
 
                     const updateRegressionGraphic = (panel) => {
@@ -8233,14 +9008,14 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                         { label: 'Predicted vs Actual + Residuals', file: 'target_plot' },
                     ];
                     
-                    // Filter visuals: baseline only for Modeling page
-                    const regressionVisuals = allRegressionVisualsSingle.filter(v => v.type === 'baseline' || !v.type || v.type === 'default');
+                    // The server lists the graphics of the reported model alone.
+                    const regressionVisuals = allRegressionVisualsSingle;
                     // Remove "Baseline" and any combined-view options for Simple Modeling page
                     const regressionVisualsClean = regressionVisuals
                         .filter(v => !/combined/i.test(v.label || ''))
                         .map(v => ({
                             ...v,
-                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').replace(/\s*-\s*DiGiTerra\s+(AutoML|Advanced Modeling|Advanced)\s*$/i, '').trim()
+                            label: (v.label || '').replace(/\s*-\s*Baseline\s*$/i, '').replace(/\s*-\s*DiGiTerra(\s+(AutoML|Advanced Modeling|Advanced))?\s*$/i, '').trim()
                         }));
                     // Build hyperparameter table HTML for single target using merged hyperparameters (without wrapper for Simple Modeling page)
                     const hyperparameterTableHtmlSingle = Object.keys(allHyperparameters).length > 0 ? `
@@ -8273,6 +9048,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <table class="stats-table model-stats-table">
                                 <tr><th>Property</th><th>Value</th></tr>
                                 <tr><td>Method</td><td>${data.feature_selection_info.method || 'N/A'}</td></tr>
+                                ${data.feature_selection_info.targets ? `<tr><td>Targets</td><td>${escapeHtml(data.feature_selection_info.targets)}</td></tr>` : ''}
                                 <tr><td>K Requested</td><td>${data.feature_selection_info.k_requested || 'N/A'}</td></tr>
                                 <tr><td>Original Features</td><td>${data.feature_selection_info.original_count || 'N/A'}</td></tr>
                                 <tr><td>Selected Features</td><td>${data.feature_selection_info.selected_count || 'N/A'}</td></tr>
@@ -8301,10 +9077,10 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                         <div style="flex: 1; min-width: 300px;">
                             <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
                             <div class="download-buttons download-row">
-                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
+                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}${resultQuery()}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
                                     <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
                                 </a>
-                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
+                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}${resultQuery()}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
                                     <button class="export-button">Graphics PDF</button>
                                 </a>
                                 ${runFileButtons(data)}
@@ -8361,7 +9137,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                                     .join('')}
                             </select>
                             <br><br>
-                            <img id="targetGraphic" class="result-graphic" src='/user-visualizations/target_plot_1.png?t=${new Date().getTime()}'>
+                            <img id="targetGraphic" class="result-graphic" src='/user-visualizations/target_plot_1.png?t=${new Date().getTime()}${resultQuery()}'>
                         </div>
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
@@ -8372,7 +9148,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                                     .join('')}
                             </select>
                             <br><br>
-                            <img id="targetGraphic2" class="result-graphic" src='/user-visualizations/target_plot_1.png?t=${new Date().getTime()}'>
+                            <img id="targetGraphic2" class="result-graphic" src='/user-visualizations/target_plot_1.png?t=${new Date().getTime()}${resultQuery()}'>
                         </div>
                     </div>
                     <div><br></div>
@@ -8417,13 +9193,13 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                     const base = selectedVisual.replace(/_advanced$/, '');
                     const suffix = selectedVisual.endsWith('_advanced') ? '_advanced' : '';
                     if (perTargetBases.includes(base)) {
-                        return withApiRoot(`/user-visualizations/${base}_1${suffix}.png?t=${Date.now()}`);
+                        return withApiRoot(`/user-visualizations/${base}_1${suffix}.png?t=${Date.now()}${resultQuery()}`);
                     }
                     let filename = selectedVisual;
                     if (!filename.includes('.png')) {
                         filename = filename.endsWith('_advanced') ? `${filename}.png` : `${filename}.png`;
                     }
-                    return withApiRoot(`/user-visualizations/${filename}?t=${Date.now()}`);
+                    return withApiRoot(`/user-visualizations/${filename}?t=${Date.now()}${resultQuery()}`);
                 };
                 const updateSingleTargetGraphic = (panel) => {
                     const sel = panel === 1 ? regressionVisualSelector : regressionVisualSelector2;
@@ -8480,6 +9256,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                         <table class="stats-table model-stats-table">
                             <tr><th>Property</th><th>Value</th></tr>
                             <tr><td>Method</td><td>${data.feature_selection_info.method || 'N/A'}</td></tr>
+                            ${data.feature_selection_info.targets ? `<tr><td>Targets</td><td>${escapeHtml(data.feature_selection_info.targets)}</td></tr>` : ''}
                             <tr><td>K Requested</td><td>${data.feature_selection_info.k_requested || 'N/A'}</td></tr>
                             <tr><td>Original Features</td><td>${data.feature_selection_info.original_count || 'N/A'}</td></tr>
                             <tr><td>Selected Features</td><td>${data.feature_selection_info.selected_count || 'N/A'}</td></tr>
@@ -8511,10 +9288,10 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                         <div style="flex: 1; min-width: 300px;">
                             <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
                             <div class="download-buttons download-row">
-                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
+                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}${resultQuery()}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
                                     <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
                                 </a>
-                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
+                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}${resultQuery()}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
                                     <button class="export-button">Graphics PDF</button>
                                 </a>
                                 ${runFileButtons(data)}
@@ -8580,7 +9357,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <option value="shap_summary">SHAP Feature Importance</option>
                         </select>
                         <br><br>
-                        <img id="classifierGraphic" class="result-graphic" src="${withApiRoot('/user-visualizations/confusion_matrix.png')}?t=${new Date().getTime()}" alt="Classifier visualization 1">
+                        <img id="classifierGraphic" class="result-graphic" alt="Classifier visualization 1">
                     </div>
                     <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                         <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
@@ -8594,7 +9371,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <option value="shap_summary">SHAP Feature Importance</option>
                         </select>
                         <br><br>
-                        <img id="classifierGraphic2" class="result-graphic" src="${withApiRoot('/user-visualizations/roc_curve.png')}?t=${new Date().getTime()}" alt="Classifier visualization 2">
+                        <img id="classifierGraphic2" class="result-graphic" alt="Classifier visualization 2">
                     </div>
                 </div>
                 <div><br></div>
@@ -8627,6 +9404,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                 
                 const classifierImageSelector = document.getElementById('classifierImageSelector');
                 const classifierImageSelector2 = document.getElementById('classifierImageSelector2');
+                offerGraphicsOfTheRun(data.graphics, classifierImageSelector, classifierImageSelector2);
                 // The candidate comparison exists only for an AutoML run with no model named.
                 if (data.model_comparison && data.model_comparison.figure) {
                     [classifierImageSelector, classifierImageSelector2].forEach((sel, i) => {
@@ -8639,7 +9417,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                 }
                 const classifierGraphic = document.getElementById('classifierGraphic');
                 const classifierGraphic2 = document.getElementById('classifierGraphic2');
-                const classifierGraphicUrl = (value) => withApiRoot(`/user-visualizations/${value}.png?t=${Date.now()}`);
+                const classifierGraphicUrl = (value) => withApiRoot(`/user-visualizations/${value}.png?t=${Date.now()}${resultQuery()}`);
                 const updateClassifierGraphic = (panel) => {
                     const sel = panel === 1 ? classifierImageSelector : classifierImageSelector2;
                     const img = panel === 1 ? classifierGraphic : classifierGraphic2;
@@ -8677,10 +9455,10 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <div style="flex: 1; min-width: 300px;">
                                 <h3 style="margin: 0; margin-bottom: 10px;">Cluster Performance</h3> 
                                 <div class="download-buttons download-row">
-                                    <a href="${withApiRoot('/download/model_performance.xlsx')}?download_name=${encodeURIComponent(performanceDownloadName)}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
+                                    <a href="${withApiRoot('/download/model_performance.xlsx')}?download_name=${encodeURIComponent(performanceDownloadName)}${resultQuery()}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
                                         <button class='downloadperformanceButton export-button'>Performance XLSX</button>
                                     </a>
-                                    <a href="${withApiRoot('/download/visualizations.pdf')}?download_name=${encodeURIComponent(visualizationsDownloadName)}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
+                                    <a href="${withApiRoot('/download/visualizations.pdf')}?download_name=${encodeURIComponent(visualizationsDownloadName)}${resultQuery()}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
                                         <button class="export-button">Graphics PDF</button>
                                     </a>
                                     ${runFileButtons(data)}
@@ -8718,7 +9496,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                                 <option value="cluster_sizes">Cluster sizes (Train)</option>
                             </select>
                             <br><br>
-                            <img id="clusterGraphic" class="result-graphic" src="${withApiRoot('/user-visualizations/cluster_pca_train.png')}?t=${new Date().getTime()}">
+                            <img id="clusterGraphic" class="result-graphic" alt="Cluster visualization 1">
                         </div>
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
@@ -8730,16 +9508,18 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                                 <option value="cluster_sizes">Cluster sizes (Train)</option>
                             </select>
                             <br><br>
-                            <img id="clusterGraphic2" class="result-graphic" src="${withApiRoot('/user-visualizations/cluster_pca_test.png')}?t=${new Date().getTime()}">
+                            <img id="clusterGraphic2" class="result-graphic" alt="Cluster visualization 2">
                         </div>
                     </div>
                     <div><br></div>
                 </div> `
-                const clusterImageSelector = getCachedElement('clusterImageSelector');
-                const clusterImageSelector2 = getCachedElement('clusterImageSelector2');
-                const clusterGraphic = getCachedElement('clusterGraphic');
-                const clusterGraphic2 = getCachedElement('clusterGraphic2');
-                const clusterGraphicUrl = (value) => withApiRoot(`/user-visualizations/${value}.png?t=${Date.now()}`);
+                const clusterImageSelector = document.getElementById('clusterImageSelector');
+                const clusterImageSelector2 = document.getElementById('clusterImageSelector2');
+                const clusterGraphic = document.getElementById('clusterGraphic');
+                const clusterGraphic2 = document.getElementById('clusterGraphic2');
+                offerGraphicsOfTheRun(data.graphics, clusterImageSelector, clusterImageSelector2);
+                if (clusterImageSelector2.value !== 'cluster_pca_test') chooseAnother(clusterImageSelector2, clusterImageSelector);
+                const clusterGraphicUrl = (value) => withApiRoot(`/user-visualizations/${value}.png?t=${Date.now()}${resultQuery()}`);
                 const updateClusterGraphic = (panel) => {
                     const sel = panel === 1 ? clusterImageSelector : clusterImageSelector2;
                     const img = panel === 1 ? clusterGraphic : clusterGraphic2;
@@ -8747,6 +9527,8 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                 };
                 if (clusterImageSelector) clusterImageSelector.addEventListener('change', () => updateClusterGraphic(1));
                 if (clusterImageSelector2) clusterImageSelector2.addEventListener('change', () => updateClusterGraphic(2));
+                updateClusterGraphic(1);
+                updateClusterGraphic(2);
             }
             
 
@@ -8776,7 +9558,8 @@ function showInferenceForward() {
         (mode) => ['NumericResultDiv', 'ClusterResultDiv', 'ClassifierResultDiv'].map((name) => mode + name))
     for (const id of panels) {
         const panel = document.getElementById(id)
-        if (!panel || panel.classList.contains('hidden') || panel.closest('.hidden')) continue
+        // The panel itself, not the page around it: a result can arrive while another tab is open.
+        if (!panel || panel.classList.contains('hidden') || !panel.innerHTML.trim()) continue
         if (panel.querySelector('.results-forward')) return
         // One button on the page: a button of an earlier run in another panel is removed.
         document.querySelectorAll('.results-forward').forEach((old) => old.remove())
@@ -8806,6 +9589,7 @@ const ESTIMATOR_FIELD_MODELS = [
     'ARDRegression', 'BayesianRidge', 'ExtraTrees', 'LassoLars',
     'ExtraTrees_classifier', 'GaussianNB_classifier', 'SGD_classifier',
     'dbscan', 'birch', 'spectral',
+    'LightGBM', 'CatBoost', 'LightGBM_classifier', 'CatBoost_classifier',
 ];
 const ESTIMATOR_FIELD_SKIP = ['random_state', 'n_jobs', 'verbose'];
 let estimatorFieldModel = '';
@@ -8848,7 +9632,16 @@ async function drawEstimatorFields() {
     if (model !== estimatorFieldModel || !info || !info.editable) return;
     const note = document.createElement('p');
     note.className = 'field-note';
-    note.textContent = `${info.estimator} parameters, from scikit-learn. A blank field keeps the default shown.`;
+    const library = info.library || 'scikit-learn';
+    if (info.note) {
+        note.textContent = info.note;
+    } else if (library === 'DiGiTerra') {
+        note.textContent = `${info.estimator} settings. The network trains on the CPU. A blank field keeps the default shown.`;
+    } else if (library === 'scikit-learn') {
+        note.textContent = `${info.estimator} parameters, from scikit-learn. A blank field keeps the default shown.`;
+    } else {
+        note.textContent = `${library} parameters, under the names that ${library} uses. A blank field keeps the default shown.`;
+    }
     host.appendChild(note);
     const grid = document.createElement('div');
     grid.className = 'estimator-field-grid';
@@ -8888,12 +9681,44 @@ async function drawEstimatorFields() {
         grid.appendChild(cell);
         grid.appendChild(input);
         if (window.attachParameterHelp) {
-            window.attachParameterHelp(label, p.name, input, `Parameter ${p.name} of ${info.estimator}. The default is ${shown}.`);
+            window.attachParameterHelp(label, p.help ? '' : p.name, input, p.help ? `${p.help} The default is ${shown}.` : `Parameter ${p.name} of ${info.estimator}. The default is ${shown}.`);
         }
     });
     host.appendChild(grid);
     host.classList.remove('hidden');
 }
+
+// --- Models of the boosting add-on ---------------------------------------------
+// LightGBM and CatBoost are in the Advanced lists only when the library is installed
+// (requirements-boost.txt). The server states which are, and the page adds one group
+// to the regression list and one to the classification list.
+async function addAddonModels() {
+    let listed = [];
+    try {
+        const response = await fetch(`${API_ROOT}/addon-models`);
+        listed = response.ok ? ((await response.json()).models || []) : [];
+    } catch (e) {
+        listed = [];
+    }
+    const selects = { regression: 'advancedNModels', classification: 'advancedClassModels' };
+    Object.entries(selects).forEach(([task, selectId]) => {
+        const select = document.getElementById(selectId);
+        const models = listed.filter((m) => m.installed && m.task === task);
+        if (!select || !models.length || select.querySelector('optgroup[data-addon="boosting"]')) return;
+        const group = document.createElement('optgroup');
+        group.label = 'Boosting Add-on';
+        group.dataset.addon = 'boosting';
+        models.forEach((m) => {
+            const option = document.createElement('option');
+            option.value = m.name;
+            option.textContent = m.label;
+            group.appendChild(option);
+        });
+        select.appendChild(group);
+    });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addAddonModels);
+else addAddonModels();
 
 // A change of the model, the task or the mode can change the selected model, so one
 // listener on the page covers them. The draw returns at once when the model is the same.
@@ -8901,6 +9726,232 @@ document.addEventListener('change', () => { setTimeout(drawEstimatorFields, 0); 
 document.addEventListener('click', (ev) => {
     if (ev.target.closest && ev.target.closest('[data-tab], .tab-button, input[name="modelingMode"], #narrativeNext')) setTimeout(drawEstimatorFields, 50);
 });
+
+
+// --- Optional neural network models -------------------------------------------
+// An installation with PyTorch (requirements-nn.txt) lists its network models at
+// /nn-models. They are added to the Advanced model lists for regression and
+// classification, and their settings are drawn from /model-defaults like the
+// models above. Without PyTorch the lists are unchanged.
+async function loadNetworkModels() {
+    let info = null;
+    try {
+        const response = await fetch(`${API_ROOT}/nn-models`);
+        info = response.ok ? await response.json() : null;
+    } catch (e) {
+        info = null;
+    }
+    if (!info || !info.installed || !Array.isArray(info.models)) return;
+    const selects = { regression: 'advancedNModels', classification: 'advancedClassModels' };
+    Object.keys(selects).forEach((task) => {
+        const select = document.getElementById(selects[task]);
+        const models = info.models.filter((m) => m.task === task);
+        if (!select || !models.length || select.querySelector('optgroup[data-nn-models]')) return;
+        const group = document.createElement('optgroup');
+        group.label = models.some((m) => m.pretrained)
+            ? 'Neural Networks and TabICL (optional install)'
+            : 'Neural Networks (optional install)';
+        group.setAttribute('data-nn-models', 'true');
+        models.forEach((m) => {
+            const option = document.createElement('option');
+            option.value = m.name;
+            option.textContent = m.label;
+            group.appendChild(option);
+            if (!ESTIMATOR_FIELD_MODELS.includes(m.name)) ESTIMATOR_FIELD_MODELS.push(m.name);
+        });
+        select.appendChild(group);
+    });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', loadNetworkModels);
+else loadNetworkModels();
+
+
+// === model_card.js ===
+// The Model Card in the desktop application, for the classic page and the guided page.
+//
+// In a browser the link opens a tab of its own. The desktop window gives such a link to the
+// default browser, which has no session of the application, so the card was not found there.
+// The desktop application shows the card in a dialog of its window.
+(function () {
+    'use strict';
+
+    const CARD = /\/user-visualizations\/model_card\.html$/;
+    let dialog = null;
+
+    function part(tag, style, text) {
+        const element = document.createElement(tag);
+        element.style.cssText = style;
+        if (text) element.textContent = text;
+        return element;
+    }
+
+    function build() {
+        dialog = part('dialog', 'width: min(960px, 94vw); height: 90vh; max-width: none; max-height: none; padding: 0; border: 1px solid #8a8a80; border-radius: 6px; background: #ffffff; overflow: hidden;');
+        dialog.id = 'modelCardDialog';
+        dialog.setAttribute('aria-label', 'Model card');
+        const bar = part('div', 'display: flex; align-items: center; gap: 8px; height: 48px; box-sizing: border-box; padding: 8px 12px; border-bottom: 1px solid #cfcfc6;');
+        const note = part('p', 'flex: 1; margin: 0; font-size: 0.9rem; color: #1c1c1a; overflow-wrap: anywhere;');
+        note.setAttribute('role', 'status');
+        const save = part('button', 'padding: 4px 12px;', 'Save');
+        const close = part('button', 'padding: 4px 12px;', 'Close');
+        save.type = close.type = 'button';
+        const frame = part('iframe', 'display: block; width: 100%; height: calc(100% - 48px); border: 0;');
+        frame.title = 'Model card';
+        bar.append(note, save, close);
+        dialog.append(bar, frame);
+        document.body.appendChild(dialog);
+        close.addEventListener('click', () => dialog.close());
+        dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+        dialog.addEventListener('close', () => { frame.src = 'about:blank'; });
+        save.addEventListener('click', async () => {
+            note.textContent = '';
+            const answer = await window.pywebview.api.save_file('model_card.html', 'model_card.html', { run: dialog.dataset.run })
+                .catch(() => ({ message: 'DiGiTerra could not save the file. Select another folder and save again.' }));
+            if (answer && answer.message) note.textContent = answer.message;
+            else if (answer && answer.saved) note.textContent = `Saved ${answer.path || 'model_card.html'}`;
+        });
+        dialog.parts = { note, save, frame };
+    }
+
+    async function show(url) {
+        if (!dialog) build();
+        const { note, save, frame } = dialog.parts;
+        dialog.dataset.run = url.searchParams.get('run') || '';
+        note.textContent = '';
+        save.disabled = true;
+        if (!dialog.open) dialog.showModal();
+        // The server refuses the card of a model that another tab replaced, and says so.
+        const response = await fetch(url.href, { credentials: 'same-origin' }).catch(() => null);
+        if (!response || !response.ok) {
+            const body = response ? await response.json().catch(() => ({})) : {};
+            note.textContent = body.error || 'DiGiTerra could not open the model card.';
+            return;
+        }
+        frame.src = url.href;
+        save.disabled = false;
+    }
+
+    document.addEventListener('click', (event) => {
+        if (!window.pywebview || !window.pywebview.api || !event.target.closest) return;
+        const link = event.target.closest('a[href]');
+        if (!link) return;
+        const url = new URL(link.href, window.location.origin);
+        if (url.origin !== window.location.origin || !CARD.test(url.pathname)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        show(url);
+    }, true);
+})();
+
+
+// === cite.js ===
+// The Cite dialog and the copy button of a citation, for the classic page and the guided page.
+(function () {
+    'use strict';
+
+    const LABEL = 'Copy citation';
+
+    function copied(button, ok) {
+        if (!ok) {
+            const text = button.parentElement.querySelector('.cite-text');
+            if (text) window.getSelection().selectAllChildren(text);
+        }
+        button.textContent = ok ? 'Copied' : 'Citation selected: press Ctrl+C or Cmd+C';
+        window.setTimeout(() => { button.textContent = LABEL; }, ok ? 2500 : 8000);
+    }
+
+    // For a page without the clipboard of the browser, such as a page served over http.
+    function copyWithSelection(button) {
+        const area = document.createElement('textarea');
+        area.value = button.dataset.citation;
+        area.setAttribute('readonly', '');
+        area.style.cssText = 'position: fixed; opacity: 0;';
+        // Inside the dialog, because the rest of the page takes no focus while the dialog is open.
+        button.parentElement.appendChild(area);
+        area.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (error) { ok = false; }
+        area.remove();
+        button.focus();
+        copied(button, ok);
+    }
+
+    function copy(button) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(button.dataset.citation)
+                .then(() => copied(button, true), () => copyWithSelection(button));
+            return;
+        }
+        copyWithSelection(button);
+    }
+
+    document.addEventListener('click', (event) => {
+        if (!event.target.closest) return;
+        const dialog = document.getElementById('citeDialog');
+        const button = event.target.closest('.cite-copy');
+        if (button) copy(button);
+        else if (event.target.closest('#citeButton')) {
+            dialog.showModal();
+            dialog.querySelector('.cite-copy').focus();
+        }
+        else if (event.target.closest('.cite-close') || event.target === dialog) dialog.close();
+    });
+})();
+
+
+// === keep_together.js ===
+// Keeps a short parenthesis at the end of a label or a heading on one line, as in
+// "Validation R² (mean of 5 folds)". The line can break before the parenthesis, not in it.
+// A short heading of a table column, such as "Lowest fold", also stays on one line.
+(function () {
+    'use strict';
+
+    const NAMES = 'label, th, dt, summary, legend, h2, h3, h4, h5, .narrative-label';
+    const LONGEST = 32;
+    const LONGEST_HEADING = 20;
+
+    function kept(text) {
+        const span = document.createElement('span');
+        span.className = 'keep-together';
+        span.textContent = text;
+        return span;
+    }
+
+    function keep(text) {
+        const element = text.parentElement;
+        if (!element || !element.matches(NAMES)) return;
+        const parts = text.data.match(/^([\s\S]*?)(\([^()]+\))([\s:*]*)$/);
+        const words = parts ? parts[1] : text.data;
+        const nodes = [];
+        if (element.matches('th') && words.trim().includes(' ') && words.trim().length <= LONGEST_HEADING) {
+            nodes.push(kept(words.trim()));
+            if (parts) nodes.push(document.createTextNode(' '));
+        } else if (parts && parts[2].length <= LONGEST) {
+            nodes.push(document.createTextNode(words));
+        }
+        if (nodes.length === 0) return;
+        if (parts) nodes.push(parts[2].length <= LONGEST ? kept(parts[2]) : document.createTextNode(parts[2]), document.createTextNode(parts[3]));
+        text.replaceWith(...nodes);
+    }
+
+    function keepIn(root) {
+        if (root.nodeType === Node.TEXT_NODE) { keep(root); return; }
+        if (root.nodeType !== Node.ELEMENT_NODE) return;
+        const found = [...root.querySelectorAll(NAMES)];
+        if (root.matches(NAMES)) found.push(root);
+        found.forEach((element) => [...element.childNodes]
+            .filter((node) => node.nodeType === Node.TEXT_NODE && node.data.trim())
+            .forEach(keep));
+    }
+
+    function start() {
+        keepIn(document.body);
+        new MutationObserver((changes) => changes.forEach((change) => change.addedNodes.forEach(keepIn)))
+            .observe(document.body, { childList: true, subtree: true });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
+})();
 
 
 // === narrative.js ===
@@ -9041,6 +10092,10 @@ function narrativeBuildShell() {
     rail.setAttribute('aria-label', 'Navigation and data');
     rail.innerHTML = `
         <nav class="narrative-nav" id="narrativeNav" aria-label="Main navigation"></nav>
+        <section class="rail-results hidden" id="railResults">
+            <button type="button" class="export-button" id="railResultsButton">Download Results So Far (ZIP)</button>
+            <p>Includes the most recent settings and results, not everything explored.</p>
+        </section>
         <section class="narrative-panel" id="narrativeDataPanel">
             <h2 class="narrative-rail-title">Selections</h2>
             <div class="narrative-panel-head">
@@ -9060,6 +10115,7 @@ function narrativeBuildShell() {
         if (typeof openResetPopup === 'function') openResetPopup();
     });
     prefillBugReport(rail.querySelector('#railReportBug'));
+    rail.querySelector('#railResultsButton').addEventListener('click', downloadResultsSoFar);
 
     const views = document.createElement('div');
     views.id = 'narrativeViews';
@@ -9088,6 +10144,18 @@ function narrativeBuildShell() {
     page.appendChild(views);
     main.appendChild(page);
     return true;
+}
+
+/** The zip with the report and the files of every step. The link names the run that the page
+    shows, so the server refuses the zip after another tab trained a model. */
+function downloadResultsSoFar() {
+    const run = runsOfPage.results || runsOfPage.model;
+    const link = document.createElement('a');
+    link.href = withApiRoot('/download/results.zip') + (run ? `?run=${encodeURIComponent(run)}` : '');
+    link.hidden = true;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
 }
 
 /**
@@ -9149,6 +10217,11 @@ function narrativeMoveNav() {
         if (source && !source.disabled) source.click();
     });
     nav.appendChild(next);
+
+    // The reason for a refused step goes under the button that was clicked. The settings
+    // panel that had this message is closed when the page opens.
+    const refusal = document.getElementById('stratErrorDiv');
+    if (refusal) nav.appendChild(refusal);
 }
 
 // The in-page button that carries each view forward. The rail's forward button is
@@ -9179,6 +10252,10 @@ function narrativeRefreshNext() {
     const next = document.getElementById('narrativeNext');
     if (!next) return;
     const source = narrativeNextSource();
+    const refusal = document.getElementById('stratErrorDiv');
+    if (refusal && refusal.firstChild && (!source || source.id !== NEXT_SOURCE['model-preprocessing'])) {
+        refusal.innerHTML = '';
+    }
     const show = Boolean(source);
     if (next.classList.contains('hidden') === show) next.classList.toggle('hidden', !show);
     if (!source) return;
@@ -9202,9 +10279,12 @@ function narrativeGateNav() {
     const nav = document.getElementById('narrativeNav');
     if (!nav) return;
     const ready = narrativeHasData();
+    document.getElementById('railResults')?.classList.toggle('hidden', !ready && !narrativeLoadedModel());
     nav.querySelectorAll('.tab-button[data-tab]').forEach((btn) => {
         const tab = btn.dataset.tab;
-        const gated = tab !== 'upload' && tab !== 'documentation' && !ready;
+        // A model opened from a file needs no table, so Inference stays open for it.
+        const gated = tab !== 'upload' && tab !== 'documentation' && !ready
+            && !(tab === 'historic' && narrativeLoadedModel());
         btn.disabled = gated;
         btn.classList.toggle('is-gated', gated);
         if (gated) {
@@ -9313,14 +10393,38 @@ function narrativeColumnLine() {
     return parts.join(', ');
 }
 
+/** The record of a model opened from a file, or null. inference.js sets it. */
+function narrativeLoadedModel() {
+    const summary = window.loadedSharedModel;
+    return summary && typeof summary === 'object' ? summary : null;
+}
+
+/** The rail entry of a model opened from a file. Every value from the file is escaped. */
+function narrativeModelItemHtml(summary, withTable) {
+    const name = String(summary.estimator || summary.name || 'Model');
+    const targets = (summary.targets || []).join(', ');
+    const predicts = summary.problem_type === 'cluster' ? 'Assigns a cluster number' : `Predicts ${targets || 'the target'}`;
+    const count = (summary.inputs || []).length;
+    return `
+        <div class="narrative-item narrative-item-data narrative-item-model">
+            <span class="narrative-tile">ZIP</span>
+            <div>
+                <strong>${escapeHtml(name)}</strong>
+                <p>Model from a file. ${escapeHtml(predicts)}${count ? ` from ${count} feature columns` : ''}.</p>
+                ${withTable ? '<p class="narrative-selection">Make Predictions uses this model until a new run ends.</p>' : ''}
+            </div>
+        </div>`;
+}
+
 function narrativeRefreshData() {
     const body = document.getElementById('narrativeDataBody');
     const count = document.getElementById('narrativeDataCount');
     if (!body) return;
     const name = typeof uploadedFileName === 'string' && uploadedFileName ? uploadedFileName : '';
+    const model = narrativeLoadedModel();
     if (!name) {
-        body.innerHTML = '<p class="narrative-empty">No data loaded.</p>';
-        if (count) count.textContent = '0';
+        body.innerHTML = model ? narrativeModelItemHtml(model, false) : '<p class="narrative-empty">No data loaded.</p>';
+        if (count) count.textContent = model ? '1' : '0';
         return;
     }
     let shape = '';
@@ -9330,19 +10434,23 @@ function narrativeRefreshData() {
     // The sentence the modeling page writes says the same thing at length. The panel
     // states the file, its shape, and which columns the run uses, once they are set.
     const columns = narrativeColumnLine();
+    const joined = typeof uploadedJoinedFiles === 'object' && uploadedJoinedFiles.length
+        ? `Joined with ${uploadedJoinedFiles.join(', ')}` : '';
     body.innerHTML = `
         <div class="narrative-item narrative-item-data">
             <span class="narrative-tile">${escapeHtml(narrativeFileType(name))}</span>
             <div>
-                <strong>${escapeHtml(name)}</strong>
+                <strong class="narrative-file-name" title="${escapeHtml(name)}">${escapeHtml(name)}</strong>
                 <button type="button" class="narrative-replace" id="narrativeReplaceFile">Replace</button>
                 ${shape ? `<p>${escapeHtml(shape)}</p>` : ''}
+                ${joined ? `<p class="narrative-selection narrative-file-name" title="${escapeHtml(joined)}">${escapeHtml(joined)}</p>` : ''}
                 ${columns ? `<p class="narrative-selection">${escapeHtml(columns)}</p>` : ''}
             </div>
         </div>
         ${narrativeChoicesHtml()}
+        ${model ? narrativeModelItemHtml(model, true) : ''}
     `;
-    if (count) count.textContent = '1';
+    if (count) count.textContent = model ? '2' : '1';
 }
 
 /** The scaler name for the rail, with the target transform of a regression. */
@@ -9379,7 +10487,7 @@ const CHOICE_PAGES = [
             const fill = impute && impute.value && impute.value !== 'none' ? (/^[0-9.]+$/.test(impute.value) ? `filled with ${impute.value}` : `filled with the ${impute.value}`) : 'rows removed';
             return `${fill} (${scope})`;
         }, ids: ['dataCleaningMissingWrapper', 'imputeDiv'] },
-        { name: 'Text columns', read: () => {
+        { name: 'Category columns', read: () => {
             const use = document.getElementById('useTransformer');
             const cols = document.getElementById('transformerColumn');
             if (!use) return '';
@@ -9477,9 +10585,10 @@ function narrativeApplyLayout() {
     if (!page) return;
     // narrativeGateNav reads the same answer, so the rail appears exactly when its
     // entries stop refusing.
-    if (narrativeHasData()) page.classList.remove('is-single');
+    const shown = narrativeHasData() || Boolean(narrativeLoadedModel());
+    if (shown) page.classList.remove('is-single');
     else if (!page.dataset.railShown) page.classList.add('is-single');
-    if (narrativeHasData()) page.dataset.railShown = 'true';
+    if (shown) page.dataset.railShown = 'true';
 }
 
 /** Bring the rail's parts up to date with whatever the app now knows. */
@@ -9614,10 +10723,13 @@ predictionForm.addEventListener('submit', async (e) => {
     try{
         const response = await fetch('/predict', {
             method: 'POST',
+            headers: runHeader(runsOfPage.model),
             body: formData,
         });
         let data = await response.json();
         if (response.ok === true) {
+            keepFileMarks(data);
+            const query = (name) => fileQuery(name, data.run_id);
             predictionErrorDiv.classList.add('hidden')
             predictionResults.classList.remove('hidden')
             // The prediction column is named Predicted_<target column> in the CSV. On the
@@ -9636,7 +10748,7 @@ predictionForm.addEventListener('submit', async (e) => {
             let inferenceVizUrl = ''; // server-regenerated plot with train + test + inference points (no overlay)
             if (trainingViz) {
                 const base = withApiRoot('/user-visualizations/' + trainingViz);
-                const cacheQuery = '?v=' + encodeURIComponent(trainingVizVersion) + '&t=' + Date.now();
+                const cacheQuery = '?v=' + encodeURIComponent(trainingVizVersion) + '&t=' + Date.now() + query('');
                 trainingVizUrl = base + cacheQuery;
                 let predActualName = trainingViz;
                 const modelTypeForPerf = data.model_type || 'regression';
@@ -9648,10 +10760,8 @@ predictionForm.addEventListener('submit', async (e) => {
                 trainingPerfUrl = withApiRoot('/user-visualizations/' + predActualName) + cacheQuery;
             }
             if (inferenceViz) {
-                inferenceVizUrl = withApiRoot('/user-visualizations/' + inferenceViz) + '?v=' + encodeURIComponent(inferenceVizVersion) + '&t=' + Date.now();
+                inferenceVizUrl = withApiRoot('/user-visualizations/' + inferenceViz) + '?v=' + encodeURIComponent(inferenceVizVersion) + '&t=' + Date.now() + query(inferenceViz);
             }
-            const modelType = data.model_type || 'regression';
-            const modelTypeLabel = modelType === 'classification' ? 'Classification' : modelType === 'cluster' ? 'Clustering' : 'Regression';
 
             let summaryTableHtml = '';
             if (summary.length > 0) {
@@ -9711,15 +10821,15 @@ predictionForm.addEventListener('submit', async (e) => {
                 <h3>Training target</h3>
                 <div class="model-stats-table-wrapper">${renderSummaryTable(trainingSummaryForPanel, numericKeysForPanels)}</div>
             ` : '';
-            const versioned = (name, version) => withApiRoot('/user-visualizations/' + name) + '?v=' + encodeURIComponent(version || Date.now());
+            const versioned = (name, version) => withApiRoot('/user-visualizations/' + name) + '?v=' + encodeURIComponent(version || Date.now()) + query(name);
             const mapUrl = data.map_visualization ? versioned(data.map_visualization, data.map_visualization_version) : '';
             const spreadUrl = data.spread_visualization ? versioned(data.spread_visualization, data.spread_visualization_version) : '';
             const perfUrl = trainingViz ? (trainingPerfUrl || trainingVizUrl) : '';
             const graphicChoices = [
                 mapUrl ? { key: 'map', label: 'Feature space', url: mapUrl, alt: 'New rows on the first two principal components of the training features', note: data.model_type === 'cluster'
-                    ? 'Training rows are gray and new rows are outlined. New rows outside the training points are extrapolations.'
-                    : 'Training rows are colored by the target and new rows are outlined. New rows outside the training points are extrapolations.' } : null,
-                inferenceVizUrl ? { key: 'measured', label: 'Predicted and measured values', url: inferenceVizUrl, alt: 'Predicted and measured values for the training, test, and new rows', note: 'New rows with a measured value in the file are drawn at that value with the 90% interval. The right panel shows every new row.' } : null,
+                    ? 'Training rows are gray and new rows are outlined, and new rows outside the training points are extrapolations.'
+                    : 'Training rows are colored by the target and new rows are outlined, and new rows outside the training points are extrapolations.' } : null,
+                inferenceVizUrl ? { key: 'measured', label: 'Predicted and measured values', url: inferenceVizUrl, alt: 'Predicted and measured values for the training, test, and new rows', note: 'New rows with a measured value in the file are plotted at that value with the 90% interval, and the right panel shows every new row.' } : null,
                 spreadUrl ? { key: 'spread', label: 'Feature spread', url: spreadUrl, alt: 'Feature spread of training rows and new rows', note: 'Each feature in the training rows (filled) and the new rows (hatched).' } : null,
                 perfUrl ? { key: 'performance', label: 'Model performance', url: perfUrl, alt: 'Training performance', note: 'Training and test performance of the model.' } : null,
             ].filter(Boolean);
@@ -9730,7 +10840,9 @@ predictionForm.addEventListener('submit', async (e) => {
                 </select>
                 <img id="inferenceGraphic" src="${graphicChoices[0].url}" alt="${escapeHtml(graphicChoices[0].alt)}" class="inference-model-graphic-img">
                 <p class="field-note" id="inferenceGraphicNote">${escapeHtml(graphicChoices[0].note)}</p>
-            ` : '<p class="field-note">No graphic for this run.</p>';
+            ` : (document.body.classList.contains('model-from-file')
+                ? '<p class="field-note">No graphic, because the model file does not contain the training rows that the graphics show.</p>'
+                : '<p class="field-note">No graphic for this run.</p>');
             const rowCount = summary.length && summary[0].n != null ? summary[0].n : null;
 
             // The file of this response. A later prediction of the session writes another file.
@@ -9739,7 +10851,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 <div class="model-card inference-card">
                     <h2>Inference Results</h2>
                     <div class="run-notes" id="inferenceNotes">
-                        <p class="run-note field-note" id="inferenceNoteLine"><span>${rowCount != null ? `${rowCount} rows` : 'Rows'} of <strong>${escapeHtml(data.filename || 'file')}</strong> predicted (${escapeHtml(modelTypeLabel.toLowerCase())}).</span></p>
+                        <p class="run-note field-note" id="inferenceNoteLine"><span id="predictedRows">${rowCount != null ? `${rowCount} ${rowCount === 1 ? 'row' : 'rows'}` : 'The rows'} of <strong>${escapeHtml(data.filename || 'file')}</strong> ${rowCount === 1 ? 'was' : 'were'} predicted.</span></p>
                     </div>
                     <div class="inference-actions">
                         <a href="${withApiRoot('/download/' + predictionFile)}?download_name=${encodeURIComponent(predictionDownloadName)}" onclick="return downloadFile('${predictionFile}', '${predictionDownloadName}')">
@@ -9760,9 +10872,9 @@ predictionForm.addEventListener('submit', async (e) => {
                     </div>
                 </div>
             `
-            showApplicabilityLine(data.applicability_summary)
-            showUncertaintyLine(data.uncertainty_summary)
+            showPredictedRowsSentence(data.applicability_summary, data.uncertainty_summary)
             showDetectionLimitLine(data.detection_limits_note)
+            showPastValuesLine(data.past_values_note)
             showCappingLine(data.outlier_capping_note)
             showPredictionNotes(data.prediction_notes)
             if (data.model_type !== 'cluster') showCheckBlock(data.check)
@@ -9787,8 +10899,8 @@ predictionForm.addEventListener('submit', async (e) => {
         }
         else {
             predictionErrorDiv.classList.remove('hidden')
-            // Sanitize error message to prevent XSS
-            const safeError = escapeHtml(String(data.error || 'Unknown error'));
+            // columnNamesHtml escapes the message
+            const safeError = columnNamesHtml(data.error || 'Unknown error');
             predictionErrorDiv.innerHTML = `<p>Error: ${safeError}</p>`
             predictionResults.classList.add('hidden')
         }
@@ -9846,7 +10958,7 @@ if (automlForm) {
                     <p style="font-size: 1.3em; font-weight: 700; margin-bottom: 12px; color: #856404; display: flex; align-items: center; gap: 10px;">
                         <span>AutoML is running...</span>
                     </p>
-                    <p style="color: #856404; margin-bottom: 16px; font-size: 1.05em;">Setting up automated model selection and optimization. This may take several hours for large datasets.</p>
+                    <p style="color: #856404; margin-bottom: 16px; font-size: 1.05em;">Setting up automated model selection and optimization, which may take several hours for large datasets.</p>
                     <div class="spinner" style="margin: 0 auto; border-top-color: #856404;"></div>
                     <p style="color: var(--app-muted); margin-top: 16px; font-size: 0.95em; font-style: italic;">Progress updates will appear here as AutoML evaluates different models and configurations.</p>
                 </div>
@@ -9929,34 +11041,470 @@ wireAdvancedOptimizationFormSubmit(document.getElementById('advancedOptimization
 wireAdvancedOptimizationFormSubmit(document.getElementById('advancedOptimizationLegacyForm'));
 
 
-// Bundle import is available where the server allows it (desktop builds). The
-// form stays hidden until GET /import-bundle says the route accepts uploads.
-(function wireBundleImport() {
-    const form = document.getElementById('importBundleForm');
-    if (!form) return;
-    fetch('/import-bundle')
-        .then(r => r.json())
-        .then(answer => { if (answer && answer.allowed) form.classList.remove('hidden'); })
+/* A model file is opened in two steps where the server allows it (desktop builds).
+   The first step sends the file to POST /inspect-bundle, which reads the run record
+   alone, and the page shows what the record states. The second step, on the click of
+   Open This Model, sends the file to POST /import-bundle, which reads the model. A
+   file from another copy of DiGiTerra is read only when the page sends accept_other. */
+const SHARED_MODEL_TASK = { regression: 'a number', classification: 'a class', cluster: 'a cluster number' };
+
+function sharedModelNumber(value) {
+    if (typeof value !== 'number' || !isFinite(value)) return String(value);
+    return String(Number(value.toPrecision(4)));
+}
+
+function sharedModelColumnRow(input) {
+    let kind = '';
+    let values = '';
+    if (input.kind === 'number') {
+        kind = 'Number';
+        values = `${sharedModelNumber(input.min)} to ${sharedModelNumber(input.max)}`;
+    } else if (input.kind === 'category') {
+        kind = 'Category';
+        const listed = (input.levels || []).join(', ');
+        const more = input.level_count > (input.levels || []).length ? `, and ${input.level_count - input.levels.length} more` : '';
+        values = listed + more;
+    } else {
+        kind = 'Not stated';
+    }
+    return `<tr><th scope="row">${escapeHtml(String(input.name))}</th><td>${escapeHtml(kind)}</td><td>${escapeHtml(values)}</td></tr>`;
+}
+
+/* The sender line of a summary. The state comes from the check of the sender
+   signature on the server; a name from the file is a claim of the file. */
+/* What a signature of the file covers. A file of the current version lists the
+   hash of each file of the zip in the signed run record. A file of an earlier
+   version lists the hash of the model alone. */
+function sharedModelScope(summary) {
+    return summary.members && summary.members.listed
+        ? { are: 'The contents are', tail: '' }
+        : { are: 'The model and the run record are', tail: ' The file is from an earlier version of DiGiTerra, and its signature does not cover the model card page or an added file.' };
+}
+
+function sharedModelSenderHtml(summary, loaded) {
+    const sender = summary.sender || { state: 'none' };
+    const scope = sharedModelScope(summary);
+    if (summary.members && summary.members.problem) {
+        return `${escapeHtml(String(summary.members.problem))} The zip was changed after the file was written.`;
+    }
+    if (summary.origin === 'this_altered') {
+        return 'This copy of DiGiTerra wrote the file, and the run record was changed after the file was written.';
+    }
+    const code = sender.code ? escapeHtml(String(sender.code)) : '';
+    const name = sender.name ? escapeHtml(String(sender.name)) : '';
+    if (sender.state === 'trusted') {
+        return `<strong>${name || 'Trusted sender'}</strong>, on the trusted list (code ${code}). ${scope.are} unchanged since this sender wrote the file.${scope.tail}`;
+    }
+    if (sender.state === 'own') return `This copy of DiGiTerra wrote the file (sender code ${code}). ${scope.are} unchanged.${scope.tail}`;
+    if (sender.state === 'unknown') {
+        const stated = name ? ` Name in the file: ${name}.` : '';
+        const trust = loaded ? '' : `
+            <span class="shared-model-trust">
+                <label for="trustSenderName">Name for the trusted list</label>
+                <input type="text" id="trustSenderName" maxlength="80" value="${name}">
+                <button type="button" id="trustSenderButton">Trust This Sender</button>
+                <span class="field-note">Compare this code with the sender by phone or in person first. The Share This Model dialog of the sender shows the code.</span>
+            </span>`;
+        return `Sender code <strong>${code}</strong>.${stated} ${scope.are} unchanged since the file was signed.${scope.tail} The code is not on the trusted list, so the sender is not confirmed.${trust}`;
+    }
+    if (sender.state === 'invalid') {
+        return 'The sender signature does not verify, so the file was changed after the sender signed the file.';
+    }
+    if (sender.state === 'unavailable') return 'This copy cannot check sender signatures, because the cryptography package is not installed.';
+    return 'No sender signature. DiGiTerra cannot confirm who wrote the file or that the file is unchanged.';
+}
+
+/* The summary of a run record as HTML. Every value from the file is escaped. */
+/** The column names of the record, which is not the record of the uploaded table. */
+function sharedModelNames(summary) {
+    return [...(summary.inputs || []).map((input) => input.name), ...(summary.targets || [])];
+}
+
+function sharedModelSummaryHtml(summary, loaded) {
+    const targets = (summary.targets || []).join(', ');
+    const units = summary.units ? ` (${summary.units})` : '';
+    const task = SHARED_MODEL_TASK[summary.problem_type] || 'a value';
+    // The Sender row states who signed the file, so the line under the table repeats that only without the row.
+    const senderRow = summary.shared || (summary.sender && summary.sender.state !== 'none');
+    const rows = [];
+    const row = (term, text) => rows.push(`<dt>${escapeHtml(term)}</dt><dd>${text}</dd>`);
+    const predicts = summary.problem_type === 'cluster'
+        ? 'A cluster number for each new row'
+        : `${escapeHtml(targets || 'the target')}${escapeHtml(units)}, ${escapeHtml(task)} for each new row`;
+    row('Predicts', predicts);
+    const outputs = (summary.outputs || []).filter((o) => o && o.kind);
+    outputs.forEach((o) => {
+        if (o.kind === 'category') {
+            const more = o.level_count > (o.levels || []).length ? `, and ${o.level_count - o.levels.length} more` : '';
+            row(`Classes of ${o.name}`, escapeHtml((o.levels || []).join(', ') + more));
+        } else if (o.kind === 'number') {
+            row(`Range of ${o.name}`, `${escapeHtml(sharedModelNumber(o.min))} to ${escapeHtml(sharedModelNumber(o.max))}${escapeHtml(units)} in the model development file`);
+        }
+    });
+    row('Model', `${escapeHtml(String(summary.estimator || summary.name || ''))}`);
+    if (senderRow) row('Sender', sharedModelSenderHtml(summary, loaded));
+    const trained = [];
+    if (summary.training_rows) trained.push(`${Number(summary.training_rows).toLocaleString()} training rows`);
+    if (summary.file_name) trained.push(`file ${summary.file_name}`);
+    if (summary.created_at) trained.push(String(summary.created_at).slice(0, 10));
+    if (summary.digiterra) trained.push(`DiGiTerra ${summary.digiterra}`);
+    if (trained.length) row('Trained', escapeHtml(trained.join(', ')));
+    const scores = (summary.metrics || []).filter((m) => m && m.value !== null && m.value !== undefined && !/rows/i.test(m.label));
+    if (scores.length) {
+        // Without a verified sender, no check here covers the scores of the record.
+        const state = summary.sender ? summary.sender.state : 'none';
+        const verified = summary.origin === 'this' || state === 'trusted' || state === 'own';
+        const claim = verified ? '' : ' <strong>The sender is not verified, so these scores are the claim of the file.</strong>';
+        row('Scores of the run', escapeHtml(scores.map((m) => `${m.label} ${m.value}`).join('; ')) + claim);
+    }
+    const base = summary.baseline;
+    if (base && base.metric) {
+        row('Baseline', `${escapeHtml(String(base.description || 'The baseline'))} scores ${escapeHtml(String(base.baseline_value))} ${escapeHtml(String(base.metric))} on the test set, and the model scores ${escapeHtml(String(base.model_value))}.`);
+    }
+    if (summary.target_transform && summary.target_transform !== 'none') {
+        row('Target scale', `The model was fitted to the ${escapeHtml(String(summary.target_transform))} of the target, and the predictions are in the units of the target.`);
+    }
+    const boxes = [];
+    if (summary.note) {
+        boxes.push(`<div class="shared-model-note"><strong>Note from the sender.</strong> ${escapeHtml(summary.note)}</div>`);
+    }
+    if (summary.forced || (summary.blocking || []).length) {
+        boxes.push(`<div class="run-note-box shared-model-block"><strong>Trained past a blocking data check.</strong> ${escapeHtml((summary.blocking || []).join(' '))}</div>`);
+    }
+    if ((summary.warnings || []).length) {
+        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Data warning${summary.warnings.length > 1 ? 's' : ''}.</strong> ${columnNamesHtml(summary.warnings.join(' '), sharedModelNames(summary))}</div>`);
+    }
+    if ((summary.package_drift || []).length) {
+        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Package versions differ from the run.</strong> ${escapeHtml(summary.package_drift.join(', '))}. Predictions can differ in the last digits.</div>`);
+    }
+    const inputs = summary.inputs || [];
+    const fileColumns = Array.isArray(summary.file_columns) ? summary.file_columns.map(String) : [];
+    const stated = inputs.some((i) => i.kind === 'number' || i.kind === 'category');
+    const table = inputs.length ? `
+        ${fileColumns.length ? `<h4>Columns that a prediction file needs (${fileColumns.length})</h4>
+        <p class="field-note">${escapeHtml(fileColumns.join(', '))}. DiGiTerra computes the feature columns below from the earlier readings in the file.</p>
+        <h4>Feature columns of the model (${inputs.length})</h4>` : `<h4>Columns that a prediction file needs (${inputs.length})</h4>`}
+        <div class="shared-model-columns" tabindex="0" role="region" aria-label="Columns that a prediction file needs">
+        <table>
+            <thead><tr><th scope="col">Column name</th><th scope="col">Kind</th><th scope="col">Values in the model development file</th></tr></thead>
+            <tbody>${inputs.map(sharedModelColumnRow).join('')}</tbody>
+        </table></div>
+        <p class="field-note">${stated ? 'The column names must match. A row outside these ranges is predicted and marked.' : 'The column names must match. The file is from a version of DiGiTerra that did not record the ranges.'} Other columns are not used.</p>` : '';
+    const origin = summary.origin === 'other'
+        ? `<p class="shared-model-origin">From another copy of DiGiTerra.${senderRow ? '' : ' DiGiTerra cannot confirm who wrote this file.'} This summary is what the file states. Model types outside the allowed list are refused.</p>`
+        : (summary.origin === 'this' && !(summary.members && summary.members.problem)
+            ? `<p class="shared-model-origin">This copy of DiGiTerra wrote the file. ${sharedModelScope(summary).are} unchanged.${sharedModelScope(summary).tail}</p>`
+            : '');
+    const title = loaded ? 'Model in use' : 'Summary of the file';
+    return `
+        <div class="shared-model-summary">
+            <h4 class="shared-model-title">${title}</h4>
+            ${boxes.join('')}
+            <dl class="run-summary">${rows.join('')}</dl>
+            ${table}
+            ${loaded ? '' : origin}
+        </div>`;
+}
+
+(function wireSharedModel() {
+    const panel = document.getElementById('sharedModelPanel');
+    const details = document.getElementById('sharedModelDetails');
+    const input = document.getElementById('bundleFile');
+    const preview = document.getElementById('sharedModelPreview');
+    const status = document.getElementById('importBundleStatus');
+    const card = document.getElementById('loadedModelCard');
+    const predictForm = document.getElementById('uploadPredictDf');
+    const noModel = document.getElementById('noModelNote');
+    const welcomeAction = document.getElementById('openSharedModelAction');
+    const welcomeButton = document.getElementById('openSharedModelButton');
+    if (!panel || !input) return;
+    let allowed = false;
+    // Set by the welcome button until the Inference view closes.
+    let openRequested = false;
+
+    const post = (url, extra) => {
+        const body = new FormData();
+        body.append('bundle', input.files[0]);
+        Object.keys(extra || {}).forEach((k) => body.append(k, extra[k]));
+        const headers = typeof csrfToken === 'function' ? { 'X-DiGiTerra-CSRF': csrfToken() } : {};
+        return fetch(url, { method: 'POST', body, headers });
+    };
+
+    // The page shows the prediction upload when the session has a model, and the
+    // model file panel alone when it has none.
+    const showState = (state) => {
+        const hasModel = !!(state && state.has_model);
+        const loaded = !!(state && state.loaded);
+        if (predictForm) predictForm.classList.toggle('hidden-no-model', !hasModel);
+        if (noModel) noModel.classList.toggle('hidden', hasModel || allowed);
+        if (card) {
+            card.classList.toggle('hidden', !loaded);
+            card.innerHTML = loaded ? sharedModelSummaryHtml(state.summary, true)
+                + `<p class="shared-model-template"><a href="/model-template.csv?${fileQuery('', runsOfPage.model)}" download>`
+                + 'Download a blank template (CSV)</a> with the column names of this model.</p>' : '';
+        }
+        // A model trained in this session needs no model file, so the part is not on the
+        // page. The welcome button shows the part also with a trained model.
+        panel.classList.toggle('hidden', !allowed || (hasModel && !loaded && !openRequested));
+        if (details && !hasModel) details.open = true;
+        document.body.classList.toggle('model-from-file', loaded);
+        // The rail names the model in use.
+        window.loadedSharedModel = loaded ? state.summary : null;
+        if (typeof window.refreshWhatIf === 'function') window.refreshWhatIf();
+        if (typeof narrativeSync === 'function') narrativeSync();
+    };
+
+    const refresh = () => fetch('/loaded-model')
+        .then((r) => r.json())
+        .then((state) => { pageUsesSessionModel(state); showState(state); })
         .catch(() => {});
-    form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const status = document.getElementById('importBundleStatus');
-        status.textContent = 'Loading bundle...';
+    window.refreshSharedModelState = refresh;
+
+    fetch('/import-bundle')
+        .then((r) => r.json())
+        .then((answer) => {
+            allowed = !!(answer && answer.allowed);
+            if (!allowed) return;
+            if (welcomeAction) welcomeAction.classList.remove('hidden');
+        })
+        .catch(() => {})
+        .finally(refresh);
+
+    // The state is read again each time the Inference view opens, because a run on
+    // the Modeling page gives the session a model.
+    const host = document.getElementById('predictionDiv');
+    if (host) {
+        new MutationObserver(() => {
+            if (host.classList.contains('hidden')) openRequested = false;
+            else refresh();
+        })
+            .observe(host, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    if (welcomeButton) {
+        welcomeButton.addEventListener('click', () => {
+            if (typeof showTab === 'function') showTab('historic');
+            openRequested = true;
+            panel.classList.remove('hidden');
+            if (details) details.open = true;
+            input.focus();
+        });
+    }
+
+    // The summary of the chosen file, with the button that opens the model when
+    // this copy opens such a file.
+    const renderPreview = (data) => {
+        const invalid = data.summary.sender && data.summary.sender.state === 'invalid';
+        const changed = data.summary.origin === 'this_altered' || !!(data.summary.members && data.summary.members.problem);
+        if (invalid || changed || (data.summary.origin === 'other' && !data.other_allowed)) {
+            preview.innerHTML = sharedModelSummaryHtml(data.summary, false);
+            status.textContent = invalid
+                ? 'The sender signature does not verify, so this file is not opened.'
+                : (changed
+                    ? 'The file was changed after it was written, so this file is not opened.'
+                    : 'This installation opens only model files with its own signing key, so this file is not opened.');
+            return;
+        }
+        preview.innerHTML = sharedModelSummaryHtml(data.summary, false)
+            + '<div class="shared-model-actions"><button type="button" class="success-button" id="openSharedModelConfirm">Open This Model</button></div>';
+        const confirm = document.getElementById('openSharedModelConfirm');
+        confirm.dataset.origin = data.summary.origin || '';
+        confirm.focus();
+    };
+
+    const trustedDetails = document.getElementById('trustedSendersDetails');
+    const trustedList = document.getElementById('trustedSendersList');
+    const refreshTrusted = () => {
+        if (!trustedList) return;
+        fetch('/trusted-senders').then((r) => r.json()).then((answer) => {
+            const senders = (answer && answer.senders) || [];
+            trustedList.innerHTML = senders.length
+                ? senders.map((entry) => `<li><strong>${escapeHtml(String(entry.name || 'No name'))}</strong>, code ${escapeHtml(String(entry.code))}, added ${escapeHtml(String(entry.added || '').slice(0, 10))} <button type="button" class="trusted-sender-remove" data-code="${escapeHtml(String(entry.code))}">Remove</button></li>`).join('')
+                : '<li>The trusted list is empty.</li>';
+        }).catch(() => {});
+    };
+    if (trustedDetails) trustedDetails.addEventListener('toggle', () => { if (trustedDetails.open) refreshTrusted(); });
+    if (trustedList) {
+        trustedList.addEventListener('click', async (event) => {
+            const button = event.target.closest('.trusted-sender-remove');
+            if (!button) return;
+            const headers = { 'Content-Type': 'application/json' };
+            if (typeof csrfToken === 'function') headers['X-DiGiTerra-CSRF'] = csrfToken();
+            await fetch('/forget-sender', { method: 'POST', headers, body: JSON.stringify({ code: button.dataset.code }) }).catch(() => {});
+            refreshTrusted();
+        });
+    }
+
+    input.addEventListener('change', async () => {
+        preview.innerHTML = '';
+        status.textContent = '';
+        if (!input.files || !input.files.length) return;
+        status.textContent = 'Reading the run record...';
         try {
-            const response = await fetch('/import-bundle', { method: 'POST', body: new FormData(form) });
+            const response = await post('/inspect-bundle');
             const data = await response.json();
             if (!response.ok) {
-                status.textContent = data.error || 'DiGiTerra cannot load the bundle.';
+                status.textContent = data.error || 'DiGiTerra cannot read the model file.';
+                return;
+            }
+            status.textContent = '';
+            renderPreview(data);
+        } catch (err) {
+            status.textContent = 'DiGiTerra cannot read the model file.';
+        }
+    });
+
+    preview.addEventListener('click', async (event) => {
+        const trustButton = event.target.closest('#trustSenderButton');
+        if (trustButton && input.files && input.files.length) {
+            trustButton.disabled = true;
+            try {
+                const nameField = document.getElementById('trustSenderName');
+                const response = await post('/trust-sender', { name: nameField ? nameField.value : '' });
+                const data = await response.json();
+                if (!response.ok) {
+                    status.textContent = data.error || 'DiGiTerra did not add the sender.';
+                    trustButton.disabled = false;
+                    return;
+                }
+                renderPreview(data);
+                if (trustedDetails && trustedDetails.open) refreshTrusted();
+            } catch (err) {
+                status.textContent = 'DiGiTerra did not add the sender.';
+                trustButton.disabled = false;
+            }
+            return;
+        }
+        const button = event.target.closest('#openSharedModelConfirm');
+        if (!button || !input.files || !input.files.length) return;
+        button.disabled = true;
+        status.textContent = 'Loading the model...';
+        try {
+            const response = await post('/import-bundle', button.dataset.origin === 'other' ? { accept_other: '1' } : {});
+            const data = await response.json();
+            if (!response.ok) {
+                status.textContent = data.error || 'DiGiTerra cannot load the model file.';
+                button.disabled = false;
                 return;
             }
             // The files of the earlier run are removed on the server, so its results go too.
             if (typeof clearModelResults === 'function') clearModelResults();
-            const model = data.model || {};
-            const features = Array.isArray(model.features) ? model.features.join(', ') : '';
-            status.textContent = `Loaded ${model.name || 'model'} (${model.problem_type || ''}) trained ${data.created_at || ''}. Features: ${features}. ${data.note || ''}`;
+            runsOfPage.results = '';
+            pageHasModel(data.run);
+            if (typeof resetInferenceUI === 'function') resetInferenceUI();
+            preview.innerHTML = '';
+            input.value = '';
+            status.textContent = '';
+            if (details) details.open = false;
+            showState({ has_model: true, loaded: true, summary: data.summary });
+            const predictInput = document.getElementById('predictFile');
+            if (predictInput) predictInput.focus();
         } catch (err) {
-            status.textContent = 'DiGiTerra cannot load the bundle.';
+            status.textContent = 'DiGiTerra cannot load the model file.';
+            button.disabled = false;
         }
+    });
+})();
+
+
+/* Share This Model: the dialog lists the contents of the file, takes a note, and
+   links to GET /export-bundle?share=1. */
+(function wireShareModel() {
+    const popup = document.getElementById('sharePopup');
+    if (!popup) return;
+    const link = document.getElementById('shareDownloadLink');
+    const note = document.getElementById('shareNote');
+    const plots = document.getElementById('sharePlots');
+    const plotsLabel = document.getElementById('sharePlotsLabel');
+    const warning = document.getElementById('shareRowsWarning');
+    const reveals = document.getElementById('shareReveals');
+    const senderName = document.getElementById('shareSender');
+    const senderCode = document.getElementById('shareSenderCode');
+    let opener = null;
+    const setLink = () => {
+        const query = new URLSearchParams({ share: '1' });
+        if (runsOfPage.results) query.set('run', runsOfPage.results);
+        if (note.value.trim()) query.set('note', note.value.trim());
+        if (plots.checked) query.set('plots', '1');
+        if (senderName && senderName.value.trim()) query.set('sender', senderName.value.trim());
+        link.setAttribute('href', withApiRoot(`/export-bundle?${query.toString()}`));
+    };
+    const close = () => {
+        popup.style.display = 'none';
+        if (opener && document.contains(opener)) opener.focus();
+    };
+    if (senderName) {
+        try { senderName.value = window.localStorage.getItem('digiterra-sender-name') || ''; } catch (e) { /* storage blocked */ }
+        senderName.addEventListener('input', () => {
+            try { window.localStorage.setItem('digiterra-sender-name', senderName.value.trim()); } catch (e) { /* storage blocked */ }
+            setLink();
+        });
+    }
+    note.addEventListener('input', setLink);
+    plots.addEventListener('change', setLink);
+    document.getElementById('shareCloseButton').addEventListener('click', close);
+    let saving = false;
+    link.addEventListener('click', async (event) => {
+        const api = window.pywebview && window.pywebview.api;
+        if (!api || !api.save_file) return;
+        event.preventDefault();
+        if (saving) return;
+        saving = true;
+        try {
+            const answer = await saveMadeFile(link.getAttribute('href'), 'model_bundle.zip');
+            if (answer && answer.saved) {
+                close();
+                showSaveNotice(answer.message || 'The model file was saved.', false);
+            } else {
+                showSaveAnswer(answer);
+            }
+        } catch (error) {
+            console.error('Error saving the model file:', error);
+            showSaveNotice('DiGiTerra could not save the file. Select another folder and save again.', true);
+        } finally {
+            saving = false;
+        }
+    });
+    popup.addEventListener('click', (event) => { if (event.target === popup) close(); });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && popup.style.display === 'flex') close();
+    });
+    document.addEventListener('click', async (event) => {
+        const button = event.target.closest ? event.target.closest('.share-model-button') : null;
+        if (!button) return;
+        opener = button;
+        warning.classList.add('hidden');
+        warning.textContent = '';
+        reveals.innerHTML = '';
+        plots.checked = false;
+        setLink();
+        try {
+            const response = await fetch('/share-info', { headers: runHeader(runsOfPage.results) });
+            const info = await response.json();
+            if (info.model_changed) {
+                showSaveNotice(info.error, true);
+                return;
+            }
+            if (response.ok) {
+                if (senderCode) {
+                    senderCode.textContent = info.sender_code
+                        ? `Sender code of this copy: ${info.sender_code}. The recipient sees the same code in the summary of the file.`
+                        : 'The file will have no sender signature, because the cryptography package is not installed or the sender key file cannot be written.';
+                }
+                reveals.innerHTML = (info.reveals || []).map((line) => `<li>${escapeHtml(line)}</li>`).join('');
+                plotsLabel.classList.toggle('hidden', !info.plots_available);
+                const held = info.training_rows_in_model;
+                if (held && held.rows) {
+                    warning.textContent = `This model file contains ${Number(held.rows).toLocaleString()} rows of the training data. `
+                        + 'A person who receives the file can read the feature values of those rows.';
+                    warning.classList.remove('hidden');
+                }
+            }
+        } catch (err) {
+            // The dialog still opens; the file is written on the click of the link.
+        }
+        popup.style.display = 'flex';
+        note.focus();
     });
 })();
 
@@ -9984,7 +11532,7 @@ async function showExampleRowAgreement(preview) {
         if (!host) return
         const line = document.createElement('span')
         line.id = 'exampleRowAgreement'
-        line.textContent = `${agree} of ${expected.length} rows match the species each row was drawn from.`
+        line.textContent = `The prediction matches the species used to generate the row in ${agree} of ${expected.length} rows.`
         host.appendChild(line)
     } catch (err) {
         console.error('Could not compare the example rows with the key:', err)
@@ -9997,43 +11545,6 @@ function inferenceNoteHost() {
     return document.getElementById('inferenceNoteLine')
 }
 
-/* One line saying how many of these predictions rest on data the model has seen.
-   A model answers for any row whose columns parse, and nothing else on the page
-   separates a prediction on familiar data from one on a row nothing like it. */
-function showApplicabilityLine(summary) {
-    if (!summary || !summary.rows) return
-    const host = inferenceNoteHost()
-    if (!host) return
-    const line = document.createElement('span')
-    line.id = 'applicabilitySummary'
-    const outOfRange = summary.out_of_range === 1
-        ? '1 row of the inference file has a value outside the range of the model development data.'
-        : `${summary.out_of_range} rows of the inference file have a value outside the range of the model development data.`
-    const unlike = summary.novel === 1
-        ? '1 row of the inference file is unlike the model development data.'
-        : `${summary.novel} of ${summary.rows} rows of the inference file are unlike the model development data.`
-    if (summary.novel === 0 && summary.out_of_range === 0) {
-        line.textContent = 'All values in the inference file are within the range of the model development data.'
-    } else if (summary.novel === 0) {
-        line.textContent = outOfRange
-    } else if (summary.out_of_range === 0) {
-        line.textContent = unlike
-    } else {
-        line.textContent = `${unlike} ${outOfRange}`
-    }
-    // Rows the model has not seen the like of are a true warning: the note says so first.
-    if (summary.novel > 0 || summary.out_of_range > 0) {
-        line.textContent = `Warning: ${line.textContent}`
-        host.classList.add('run-note-warn')
-        host.insertBefore(line, host.firstChild)
-        return
-    }
-    host.appendChild(line)
-}
-
-
-/* One line on how much to trust a single prediction: the interval's half-width for a
-   regression run, or the least confident prediction for a classifier. */
 /** One line when values below a detection limit were replaced in the new rows. */
 function showDetectionLimitLine(note) {
     if (!note) return
@@ -10041,7 +11552,18 @@ function showDetectionLimitLine(note) {
     if (!host) return
     const line = document.createElement('span')
     line.id = 'detectionLimitSummary'
-    line.textContent = String(note)
+    line.innerHTML = columnNamesHtml(note)
+    host.appendChild(line)
+}
+
+/** One line when the past-value columns of the model were made from the rows of the file. */
+function showPastValuesLine(note) {
+    if (!note) return
+    const host = inferenceNoteHost()
+    if (!host) return
+    const line = document.createElement('span')
+    line.id = 'pastValuesSummary'
+    line.innerHTML = columnNamesHtml(note)
     host.appendChild(line)
 }
 
@@ -10052,7 +11574,7 @@ function showCappingLine(note) {
     if (!host) return
     const line = document.createElement('span')
     line.id = 'outlierCappingSummary'
-    line.textContent = String(note)
+    line.innerHTML = columnNamesHtml(note)
     host.appendChild(line)
 }
 
@@ -10063,29 +11585,52 @@ function showPredictionNotes(notes) {
     notes.forEach((note) => {
         const line = document.createElement('span')
         line.className = 'prediction-note'
-        line.textContent = String(note)
+        line.innerHTML = columnNamesHtml(note)
         host.appendChild(line)
     })
 }
 
-function showUncertaintyLine(summary) {
-    if (!summary) return
-    const host = inferenceNoteHost()
-    if (!host) return
-    let text = ''
+/* How much to trust a single prediction, as a part of a sentence: the interval's half-width for a
+   regression run, or the least confident prediction for a classifier. */
+function uncertaintyWords(summary) {
+    if (!summary) return ''
     if (summary.kind === 'interval' && summary.half_width !== null && summary.half_width !== undefined) {
         const units = summary.units ? ` ${summary.units}` : ''
-        text = `The ${summary.coverage}% prediction interval is ±${summary.half_width.toPrecision(3)}${units}.`
+        return `the ${summary.coverage}% prediction interval is ±${summary.half_width.toPrecision(3)}${units}`
     } else if (summary.kind === 'interval_factor' && summary.factor) {
-        text = `The ${summary.coverage}% prediction interval is the prediction divided and multiplied by ${summary.factor.toPrecision(3)}.`
+        return `the ${summary.coverage}% prediction interval is the prediction divided and multiplied by ${summary.factor.toPrecision(3)}`
     } else if (summary.kind === 'probability' && summary.lowest !== null && summary.lowest !== undefined) {
-        text = `Lowest class probability among predictions is ${summary.lowest.toFixed(3)}.`
+        return `the lowest class probability is ${summary.lowest.toFixed(3)}`
     }
-    if (!text) return
-    const line = document.createElement('span')
-    line.id = 'uncertaintySummary'
-    line.textContent = text
-    host.appendChild(line)
+    return ''
+}
+
+/* The first sentence: the rows, how many of them rest on data the model has seen, and the uncertainty.
+   A model answers for any row whose columns parse, and nothing else on the page separates a
+   prediction on familiar data from one on a row nothing like it. */
+function showPredictedRowsSentence(applicability, uncertainty) {
+    const line = document.getElementById('predictedRows')
+    if (!line) return
+    const known = applicability && applicability.rows ? applicability : null
+    const words = uncertaintyWords(uncertainty)
+    if (known && (known.novel > 0 || known.out_of_range > 0)) {
+        // Rows the model has not seen the like of are a true warning.
+        const parts = []
+        if (known.novel > 0) parts.push(`${known.novel} ${known.novel === 1 ? 'is' : 'are'} unlike the model development data`)
+        if (known.out_of_range > 0) {
+            parts.push(`${known.out_of_range} ${known.out_of_range === 1 ? 'has' : 'have'} a value outside the range of the model development data`)
+        }
+        const file = line.querySelector('strong')
+        line.replaceChildren(`Warning: Of the ${known.rows} predicted ${known.rows === 1 ? 'row' : 'rows'} of `, file,
+            `, ${parts.join(', and ')}.${words ? ` ${words[0].toUpperCase()}${words.slice(1)}.` : ''}`)
+        inferenceNoteHost().classList.add('run-note-warn')
+        return
+    }
+    const parts = [known ? 'all values are within the range of the model development data' : '', words].filter(Boolean)
+    if (parts.length === 0) return
+    const last = line.lastChild
+    last.textContent = last.textContent.replace(/\.$/, '')
+    line.append(`${parts.length === 2 ? `, ${parts[0]}` : ''}, and ${parts[parts.length - 1]}.`)
 }
 
 
@@ -10107,7 +11652,7 @@ function showCheckBlock(check) {
         if (!notes) return
         const span = document.createElement('span')
         span.id = 'inferenceCheck'
-        span.innerHTML = `No measured values in the file. To score predictions against measured values, the file needs a column named ${names}.`
+        span.innerHTML = `The file has no measured values, and a column named ${names} is needed to score the predictions.`
         notes.appendChild(span)
         return
     }
@@ -10136,6 +11681,815 @@ function showCheckBlock(check) {
     block.innerHTML = `<h3>Check against measured values</h3><p class="field-note">Column <code>${esc(check.column)}</code>.${dropped}</p>${body}`
     host.appendChild(block)
 }
+
+
+// === run_code.js ===
+// --- Code of the run ---------------------------------------------------------
+// A region at the end of the results that the user opens to read the Python code
+// of the run. The server writes the code from the settings of the run (/run-code).
+// When a setting of the run has no code, the region lists the setting instead.
+
+const RUN_CODE_FILE = 'run_code.py';
+const COPY_CODE_LABEL = 'Copy All Code';
+
+function runCodeCopy(text, button) {
+    const done = (ok) => {
+        button.focus();
+        button.textContent = ok ? 'Copied' : 'Code selected: press Ctrl+C or Cmd+C';
+        announceToScreenReader(ok ? 'The code is copied.' : 'The code is selected. Press Control C or Command C.');
+        // The page could not write to the clipboard, so the code is selected for the copy keys.
+        if (!ok) runCodeSelect(button);
+        window.setTimeout(() => { button.textContent = COPY_CODE_LABEL; }, ok ? 2500 : 8000);
+    };
+    const fallback = () => {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (error) { ok = false; }
+        area.remove();
+        done(ok);
+    };
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(() => done(true), fallback);
+            return;
+        }
+    } catch (error) { /* the fallback below copies the text */ }
+    fallback();
+}
+
+function runCodeSelect(button) {
+    const holder = button.closest('.run-code-holder');
+    const code = holder && holder.querySelector('.run-code-text');
+    if (!code) return;
+    holder.querySelector('.run-code-region').open = true;
+    window.getSelection().selectAllChildren(code);
+}
+
+function runCodeRegion(data) {
+    const region = document.createElement('details');
+    region.className = 'run-code-region';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Code for this run';
+    region.appendChild(summary);
+    const body = document.createElement('div');
+    body.className = 'run-code-body';
+    region.appendChild(body);
+
+    const source = document.createElement('a');
+    source.href = data.source_url;
+    source.target = '_blank';
+    source.rel = 'noopener';
+    source.className = 'run-code-source';
+    source.textContent = 'DiGiTerra source for these steps on GitHub';
+
+    if (!data.available) {
+        const note = document.createElement('div');
+        note.className = 'run-code-none';
+        const lead = document.createElement('strong');
+        lead.textContent = 'No code is shown for this run.';
+        note.appendChild(lead);
+        note.appendChild(document.createTextNode(
+            ' The code export does not cover:'));
+        const list = document.createElement('ul');
+        (data.reasons || []).forEach((reason) => {
+            const item = document.createElement('li');
+            item.textContent = reason;
+            list.appendChild(item);
+        });
+        note.appendChild(list);
+        body.appendChild(note);
+        const where = document.createElement('p');
+        where.textContent = 'The Model Card lists the settings of the run.';
+        body.appendChild(where);
+        body.appendChild(source);
+        return region;
+    }
+
+    const intro = document.createElement('p');
+    intro.textContent = 'Python code for this run, with pandas and scikit-learn. With the same file and package versions, the code reproduces the test scores above.';
+    body.appendChild(intro);
+
+    const actions = document.createElement('div');
+    actions.className = 'run-code-actions';
+    const downloadName = `run_code_${formatDateTimeForFilename()}.py`;
+    const link = document.createElement('a');
+    link.href = `${withApiRoot('/download/' + RUN_CODE_FILE)}?download_name=${encodeURIComponent(downloadName)}${resultQuery()}`;
+    link.addEventListener('click', (event) => {
+        if (!downloadFile(RUN_CODE_FILE, downloadName)) event.preventDefault();
+    });
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'export-button';
+    save.textContent = 'Download Code (.py)';
+    link.appendChild(save);
+    actions.appendChild(link);
+    actions.appendChild(source);
+    body.appendChild(actions);
+
+    const pre = document.createElement('pre');
+    pre.className = 'run-code-text';
+    pre.tabIndex = 0;
+    pre.setAttribute('aria-label', 'Python code of the run');
+    const code = document.createElement('code');
+    data.code.replace(/\n$/, '').split('\n').forEach((text) => {
+        const line = document.createElement('span');
+        line.className = text.startsWith('#') ? 'run-code-line run-code-comment' : 'run-code-line';
+        line.textContent = text + '\n';
+        code.appendChild(line);
+    });
+    pre.appendChild(code);
+    body.appendChild(pre);
+
+    const scope = document.createElement('dl');
+    scope.className = 'run-code-scope';
+    [['In the code', data.included], ['Not in the code', data.not_included]].forEach(([term, text]) => {
+        const dt = document.createElement('dt');
+        dt.textContent = term;
+        const dd = document.createElement('dd');
+        dd.textContent = text;
+        scope.appendChild(dt);
+        scope.appendChild(dd);
+    });
+    body.appendChild(scope);
+    return region;
+}
+
+/* The button is on the title line of the region, so the code can be copied while the region is closed. */
+function runCodeCopyButton(text) {
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'export-button run-code-copy';
+    copy.textContent = COPY_CODE_LABEL;
+    copy.addEventListener('click', () => runCodeCopy(text, copy));
+    return copy;
+}
+
+/* eslint-disable-next-line no-unused-vars */
+function showRunCode() {
+    const panels = ['', 'Advanced', 'AutoML'].flatMap(
+        (mode) => ['NumericResultDiv', 'ClusterResultDiv', 'ClassifierResultDiv'].map((name) => mode + name));
+    const panel = panels.map((id) => document.getElementById(id))
+        .find((el) => el && !el.classList.contains('hidden') && el.innerHTML.trim());
+    document.querySelectorAll('.run-code-holder').forEach((old) => old.remove());
+    if (!panel) return;
+    // The closed region is on the page as soon as the results are, so the text of the results
+    // does not change when the code arrives.
+    const holder = document.createElement('div');
+    holder.className = 'run-code-holder';
+    const shell = document.createElement('details');
+    shell.className = 'run-code-region';
+    const title = document.createElement('summary');
+    title.textContent = 'Code for this run';
+    shell.appendChild(title);
+    holder.appendChild(shell);
+    // The button that leads to Inference stays the last item of the results.
+    const forward = panel.querySelector('.results-forward');
+    if (forward) panel.insertBefore(holder, forward);
+    else panel.appendChild(holder);
+    fetch(withApiRoot('/run-code'), { credentials: 'same-origin', headers: runHeader(runsOfPage.results) })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data) => {
+            if (!document.body.contains(shell)) return;
+            if (!data) { holder.remove(); return; }
+            const region = runCodeRegion(data);
+            region.open = shell.open;
+            shell.replaceWith(region);
+            if (data.available) holder.prepend(runCodeCopyButton(data.code));
+        })
+        .catch((error) => {
+            holder.remove();
+            console.error('Run code not loaded:', error);
+        });
+}
+
+
+// === what_if.js ===
+// The value of a slider. A slider moves in steps, so a position next to the smallest or the
+// largest value of the column gives that value.
+function whatIfSliderValue(slider, field) {
+    const value = Number(slider.value);
+    const near = (Number(slider.step) || 0) * 0.5;
+    if (field.min !== null && Math.abs(value - field.min) <= near) return whatIfRounded(field.min, field, 6);
+    if (field.max !== null && Math.abs(value - field.max) <= near) return whatIfRounded(field.max, field, 6);
+    return whatIfRounded(value, field, 6);
+}
+
+// --- What If: the prediction for one typed row --------------------------------
+// A region of the Inference view. Each feature column of the session's model has a
+// slider and a number field, or a list for a category column. The server predicts
+// the row (/what-if) with the steps of a prediction file. No file is written.
+
+const WHAT_IF_CLASS_COLORS = ['#4878d0', '#ee854a', '#6acc64', '#d65f5f', '#956cb4', '#8c613c', '#dc7ec0', '#797979'];
+const WHAT_IF_CLASS_DASHES = ['', '6 3', '2 3', '8 3 2 3', '4 2', '1 2', '10 4', '3 5'];
+const WHAT_IF_SVG = 'http://www.w3.org/2000/svg';
+
+function whatIfNumber(value) {
+    if (value === null || value === undefined || value === '') return '';
+    const number = Number(value);
+    if (!Number.isFinite(number)) return String(value);
+    if (number === 0) return '0';
+    const size = Math.abs(number);
+    if (size >= 1e7 || size < 1e-4) return number.toExponential(3);
+    return String(Number(number.toPrecision(5)));
+}
+
+// The value with 12 digits, or with the stated count. A value at the edge of the range is not
+// rounded past the edge, because the row would then be marked as outside the range.
+function whatIfRounded(value, field, digits) {
+    const rounded = Number(value.toPrecision(digits || 12));
+    const inside = (v) => (field.min === null || v >= field.min) && (field.max === null || v <= field.max);
+    return String(inside(value) && !inside(rounded) ? value : rounded);
+}
+
+function whatIfElement(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+}
+
+function whatIfSvg(tag, attributes) {
+    const node = document.createElementNS(WHAT_IF_SVG, tag);
+    Object.keys(attributes || {}).forEach((key) => node.setAttribute(key, attributes[key]));
+    return node;
+}
+
+// Round tick values that cover [low, high].
+function whatIfTicks(low, high, count) {
+    if (!(high > low)) return [low];
+    const raw = (high - low) / Math.max(1, count);
+    const power = Math.pow(10, Math.floor(Math.log10(raw)));
+    const unit = [1, 2, 5, 10].map((m) => m * power).find((s) => s >= raw) || raw;
+    const ticks = [];
+    for (let t = Math.ceil(low / unit) * unit; t <= high + unit * 1e-9; t += unit) {
+        ticks.push(Math.abs(t) < unit * 1e-9 ? 0 : t);
+    }
+    return ticks;
+}
+
+// One chart: lines over a number column. series = [{label, y: [...], color, dash}],
+// band = {lower, upper} or null, yLabels = class names for a class axis or null.
+function whatIfChart(options) {
+    const width = 460;
+    const height = 250;
+    const left = options.yLabels ? 96 : 58;
+    const right = 14;
+    const top = 12;
+    const bottom = 40;
+    const xs = options.x;
+    const xLow = xs[0];
+    const xHigh = xs[xs.length - 1];
+    let yLow = Infinity;
+    let yHigh = -Infinity;
+    const take = (v) => { if (v !== null && Number.isFinite(v)) { yLow = Math.min(yLow, v); yHigh = Math.max(yHigh, v); } };
+    options.series.forEach((s) => s.y.forEach(take));
+    if (options.band) { options.band.lower.forEach(take); options.band.upper.forEach(take); }
+    if (options.yFixed) { yLow = options.yFixed[0]; yHigh = options.yFixed[1]; }
+    if (!Number.isFinite(yLow)) { yLow = 0; yHigh = 1; }
+    if (yHigh === yLow) { const pad = Math.abs(yLow) * 0.05 || 1; yLow -= pad; yHigh += pad; }
+    if (!options.yFixed && !options.yLabels) { const pad = (yHigh - yLow) * 0.06; yLow -= pad; yHigh += pad; }
+    const px = (x) => left + ((x - xLow) / (xHigh - xLow || 1)) * (width - left - right);
+    const py = (y) => top + (1 - (y - yLow) / (yHigh - yLow)) * (height - top - bottom);
+
+    const svg = whatIfSvg('svg', { viewBox: `0 0 ${width} ${height}`, class: 'what-if-chart', role: 'img', 'aria-label': options.label });
+    // Outside the range of the model development file.
+    const [rangeLow, rangeHigh] = options.range || [null, null];
+    if (rangeLow !== null && rangeLow > xLow) {
+        svg.appendChild(whatIfSvg('rect', { x: left, y: top, width: Math.max(0, px(rangeLow) - left), height: height - top - bottom, class: 'what-if-chart-outside' }));
+    }
+    if (rangeHigh !== null && rangeHigh < xHigh) {
+        svg.appendChild(whatIfSvg('rect', { x: px(rangeHigh), y: top, width: Math.max(0, width - right - px(rangeHigh)), height: height - top - bottom, class: 'what-if-chart-outside' }));
+    }
+    const yTicks = options.yLabels ? options.yLabels.map((_, i) => i) : whatIfTicks(yLow, yHigh, 5);
+    yTicks.forEach((t) => {
+        svg.appendChild(whatIfSvg('line', { x1: left, x2: width - right, y1: py(t), y2: py(t), class: 'what-if-chart-grid' }));
+        const label = whatIfSvg('text', { x: left - 6, y: py(t) + 4, 'text-anchor': 'end', class: 'what-if-chart-tick' });
+        const text = options.yLabels ? String(options.yLabels[t]) : whatIfNumber(t);
+        label.textContent = text.length > 13 ? `${text.slice(0, 12)}…` : text;
+        svg.appendChild(label);
+    });
+    whatIfTicks(xLow, xHigh, 5).forEach((t) => {
+        svg.appendChild(whatIfSvg('line', { x1: px(t), x2: px(t), y1: height - bottom, y2: height - bottom + 4, class: 'what-if-chart-axis' }));
+        const label = whatIfSvg('text', { x: px(t), y: height - bottom + 16, 'text-anchor': 'middle', class: 'what-if-chart-tick' });
+        label.textContent = whatIfNumber(t);
+        svg.appendChild(label);
+    });
+    svg.appendChild(whatIfSvg('line', { x1: left, x2: width - right, y1: height - bottom, y2: height - bottom, class: 'what-if-chart-axis' }));
+    svg.appendChild(whatIfSvg('line', { x1: left, x2: left, y1: top, y2: height - bottom, class: 'what-if-chart-axis' }));
+    const xTitle = whatIfSvg('text', { x: (left + width - right) / 2, y: height - 6, 'text-anchor': 'middle', class: 'what-if-chart-title' });
+    xTitle.textContent = options.xTitle.length > 48 ? `${options.xTitle.slice(0, 47)}…` : options.xTitle;
+    svg.appendChild(xTitle);
+
+    if (options.band) {
+        const points = [];
+        xs.forEach((x, i) => { if (options.band.upper[i] !== null) points.push(`${px(x)},${py(options.band.upper[i])}`); });
+        for (let i = xs.length - 1; i >= 0; i -= 1) {
+            if (options.band.lower[i] !== null) points.push(`${px(xs[i])},${py(options.band.lower[i])}`);
+        }
+        svg.appendChild(whatIfSvg('polygon', { points: points.join(' '), class: 'what-if-chart-band' }));
+    }
+    options.series.forEach((s) => {
+        let path = '';
+        let pen = false;
+        xs.forEach((x, i) => {
+            const y = s.y[i];
+            if (y === null || !Number.isFinite(y)) { pen = false; return; }
+            if (options.step && pen) path += `L${px(x)},${py(s.y[i - 1])}`;
+            path += `${pen ? 'L' : 'M'}${px(x)},${py(y)}`;
+            pen = true;
+        });
+        const line = whatIfSvg('path', { d: path, class: 'what-if-chart-line' });
+        if (s.color) line.setAttribute('style', `stroke:${s.color}`);
+        if (s.dash) line.setAttribute('stroke-dasharray', s.dash);
+        svg.appendChild(line);
+    });
+    // The value of the row.
+    if (options.at !== null && options.at >= xLow && options.at <= xHigh) {
+        svg.appendChild(whatIfSvg('line', { x1: px(options.at), x2: px(options.at), y1: top, y2: height - bottom, class: 'what-if-chart-at' }));
+        (options.atY || []).forEach((y) => {
+            if (y !== null && Number.isFinite(y)) svg.appendChild(whatIfSvg('circle', { cx: px(options.at), cy: py(y), r: 4, class: 'what-if-chart-dot' }));
+        });
+    }
+    return svg;
+}
+
+(function wireWhatIf() {
+    const panel = document.getElementById('whatIfPanel');
+    const details = document.getElementById('whatIfDetails');
+    const body = document.getElementById('whatIfBody');
+    const host = document.getElementById('predictionDiv');
+    if (!panel || !details || !body) return;
+
+    let fields = null;       // the answer of GET /what-if
+    let signature = '';
+    let startNote = null;
+    let startText = '';
+    let controls = {};       // column name -> {field, slider, box, select, mark}
+    let curveColumn = null;
+    let startOutputs = null; // outputs of the start row
+    let measured = null;     // {file_row, measured} when the row came from the table
+    let waiting = null;
+    let busy = false;
+    let again = false;
+    let resultHost = null;
+    let statusLine = null;
+    let curveSelect = null;
+    // A server profile limits the requests of one address in a minute.
+    const spacing = (typeof csrfToken === 'function' && csrfToken()) ? 600 : 120;
+
+    const values = () => {
+        const out = {};
+        Object.keys(controls).forEach((name) => {
+            const c = controls[name];
+            out[name] = c.field.kind === 'number' ? (c.box.value === '' ? null : Number(c.box.value)) : (c.select || c.box).value;
+        });
+        return out;
+    };
+
+    const markOutside = (name) => {
+        const c = controls[name];
+        if (!c || c.field.kind !== 'number' || c.field.min === null || c.field.max === null) return;
+        const v = Number(c.box.value);
+        const outside = c.box.value !== '' && Number.isFinite(v) && (v < c.field.min || v > c.field.max);
+        c.mark.classList.toggle('hidden', !outside);
+        c.row.classList.toggle('what-if-outside', outside);
+    };
+
+    const setValue = (name, value) => {
+        const c = controls[name];
+        if (!c) return;
+        if (c.field.kind === 'number') {
+            c.box.value = value === null || value === undefined ? '' : whatIfRounded(Number(value), c.field);
+            if (c.slider) c.slider.value = c.box.value;
+            markOutside(name);
+        } else if (c.select) {
+            if (![...c.select.options].some((o) => o.value === String(value))) {
+                c.select.appendChild(new Option(String(value), String(value)));
+            }
+            c.select.value = String(value);
+        } else {
+            c.box.value = String(value ?? '');
+        }
+    };
+
+    const showError = (text) => {
+        if (statusLine) { statusLine.textContent = text; statusLine.classList.toggle('hidden', !text); }
+        // A prediction under an error would read as the prediction of the typed row.
+        if (text && resultHost) resultHost.textContent = '';
+    };
+
+    const outputLabel = (entry, problem) => (problem === 'cluster' ? 'Cluster' : `Predicted ${entry.name}`);
+
+    const drawResult = (data) => {
+        if (!resultHost) return;
+        resultHost.textContent = '';
+        const problem = data.problem_type;
+        const units = fields.units ? ` ${fields.units}` : '';
+        (data.outputs || []).forEach((entry, index) => {
+            const line = whatIfElement('p', 'what-if-value');
+            line.appendChild(document.createTextNode(`${outputLabel(entry, problem)}: `));
+            const strong = whatIfElement('strong', null, problem === 'regression' ? `${whatIfNumber(entry.value)}${units}` : String(entry.value));
+            strong.id = index === 0 ? 'whatIfPrediction' : '';
+            line.appendChild(strong);
+            resultHost.appendChild(line);
+            if (entry.lower !== undefined && entry.lower !== null && entry.upper !== null) {
+                resultHost.appendChild(whatIfElement('p', 'what-if-detail', `90 percent interval: ${whatIfNumber(entry.lower)} to ${whatIfNumber(entry.upper)}${units}`));
+            }
+            const start = (startOutputs || [])[index];
+            if (problem === 'regression' && start && Number.isFinite(start.value) && Number.isFinite(entry.value)) {
+                const difference = entry.value - start.value;
+                const sign = difference > 0 ? '+' : '';
+                if (difference !== 0) resultHost.appendChild(whatIfElement('p', 'what-if-detail', `Start row: ${whatIfNumber(start.value)}${units}. Difference: ${sign}${whatIfNumber(difference)}${units}.`));
+            } else if (problem !== 'regression' && start && String(start.value) !== String(entry.value)) {
+                resultHost.appendChild(whatIfElement('p', 'what-if-detail', `Start row: ${start.value}.`));
+            }
+            if (entry.probabilities && entry.probabilities.length) {
+                const table = whatIfElement('table', 'what-if-probabilities');
+                const head = whatIfElement('thead');
+                head.innerHTML = '<tr><th scope="col">Class</th><th scope="col">Probability</th></tr>';
+                table.appendChild(head);
+                const rows = whatIfElement('tbody');
+                [...entry.probabilities].sort((a, b) => (b.value || 0) - (a.value || 0)).slice(0, 12).forEach((p) => {
+                    const row = whatIfElement('tr');
+                    row.appendChild(whatIfElement('th', null, p.label)).setAttribute('scope', 'row');
+                    row.appendChild(whatIfElement('td', null, p.value === null ? '' : Number(p.value).toFixed(3)));
+                    rows.appendChild(row);
+                });
+                table.appendChild(rows);
+                resultHost.appendChild(table);
+            }
+        });
+        if (measured && measured.measured && measured.measured.length) {
+            const text = measured.measured.map((m) => `${m.name} ${typeof m.value === 'number' ? whatIfNumber(m.value) : m.value}`).join(', ');
+            resultHost.appendChild(whatIfElement('p', 'what-if-detail', `Measured in file row ${measured.file_row}: ${text}.`));
+        }
+        const cautions = [];
+        if ((data.outside || []).length) {
+            cautions.push(`Outside the range of the model development file: ${data.outside.join(', ')}, so the prediction is an extrapolation.`);
+        }
+        if ((data.unseen_categories || []).length) {
+            cautions.push(`Category not in the training rows: ${data.unseen_categories.join(', ')}, so the model reads the value as none of its categories.`);
+        }
+        (data.outside_target || []).forEach((t) => {
+            cautions.push(`The prediction of ${t.name} is outside the range of the model development file (${whatIfNumber(t.min)} to ${whatIfNumber(t.max)}).`);
+        });
+        if (data.novel_row) cautions.push('The novelty detector marks this row as unlike the training rows.');
+        if ((data.capped_columns || []).length) {
+            cautions.push(`Outlier capping limited the value of: ${data.capped_columns.join(', ')}, so the model uses the limit in place of the typed value.`);
+        }
+        (data.notes || []).forEach((note) => cautions.push(note));
+        if (cautions.length) {
+            const box = whatIfElement('div', 'what-if-caution');
+            box.id = 'whatIfCaution';
+            cautions.forEach((text) => box.appendChild(whatIfElement('p', null, text)));
+            resultHost.appendChild(box);
+        }
+        drawCurve(data);
+    };
+
+    const drawCurve = (data) => {
+        const curve = data.curve;
+        if (!curve || !curve.x || curve.x.length < 2) return;
+        const problem = data.problem_type;
+        const at = Number(controls[curve.column].box.value);
+        (curve.outputs || []).forEach((entry, index) => {
+            const figure = whatIfElement('figure', 'what-if-figure');
+            const current = (data.outputs || [])[index] || {};
+            let caption = '';
+            if (problem === 'regression') {
+                figure.appendChild(whatIfChart({
+                    x: curve.x, range: curve.range, at, atY: [current.value],
+                    series: [{ label: entry.name, y: entry.values }],
+                    band: entry.lower ? { lower: entry.lower, upper: entry.upper } : null,
+                    xTitle: curve.column,
+                    label: `Predicted ${entry.name} across the range of ${curve.column}`,
+                }));
+                caption = `Predicted ${entry.name} across ${curve.column}, with the other columns unchanged.${entry.lower ? ' The band is the 90 percent interval.' : ''}`;
+            } else if (entry.probabilities && entry.probabilities.length) {
+                const series = entry.probabilities.map((p, i) => ({
+                    label: p.label, y: p.values,
+                    color: WHAT_IF_CLASS_COLORS[i % WHAT_IF_CLASS_COLORS.length],
+                    dash: WHAT_IF_CLASS_DASHES[i % WHAT_IF_CLASS_DASHES.length],
+                }));
+                const here = (current.probabilities || []).filter((p) => series.some((s) => s.label === p.label)).map((p) => p.value);
+                figure.appendChild(whatIfChart({
+                    x: curve.x, range: curve.range, at, atY: here, series, band: null, yFixed: [0, 1],
+                    xTitle: curve.column,
+                    label: `Probability of each class across the range of ${curve.column}`,
+                }));
+                const legend = whatIfElement('ul', 'what-if-legend');
+                series.forEach((s) => {
+                    const item = whatIfElement('li');
+                    const swatch = whatIfSvg('svg', { viewBox: '0 0 28 8', class: 'what-if-swatch', 'aria-hidden': 'true' });
+                    const stroke = whatIfSvg('line', { x1: 0, x2: 28, y1: 4, y2: 4, style: `stroke:${s.color}`, 'stroke-width': 2.5 });
+                    if (s.dash) stroke.setAttribute('stroke-dasharray', s.dash);
+                    swatch.appendChild(stroke);
+                    item.appendChild(swatch);
+                    item.appendChild(document.createTextNode(s.label));
+                    legend.appendChild(item);
+                });
+                figure.appendChild(legend);
+                caption = `Probability of each class across ${curve.column}, with the other columns unchanged.`;
+                if (entry.classes_left_out) caption += ` ${entry.classes_left_out} classes with lower probabilities are not plotted.`;
+            } else {
+                const labels = [];
+                entry.values.forEach((v) => { if (!labels.includes(v)) labels.push(v); });
+                if (labels.length > 12) return;
+                figure.appendChild(whatIfChart({
+                    x: curve.x, range: curve.range, at, atY: [labels.indexOf(String(current.value))],
+                    series: [{ label: entry.name, y: entry.values.map((v) => labels.indexOf(v)) }],
+                    band: null, yLabels: labels, yFixed: [-0.5, labels.length - 0.5], step: true,
+                    xTitle: curve.column,
+                    label: `${outputLabel(entry, problem)} across the range of ${curve.column}`,
+                }));
+                caption = `${outputLabel(entry, problem)} across ${curve.column}, with the other columns unchanged.`;
+            }
+            caption += ' The shaded sides are outside the range of the model development file.';
+            figure.appendChild(whatIfElement('figcaption', 'field-note', caption));
+            resultHost.appendChild(figure);
+        });
+    };
+
+    const send = async (asStart) => {
+        if (!fields || !fields.available) return;
+        if (busy) { again = true; return; }
+        const row = values();
+        if (Object.keys(row).some((k) => row[k] === null || row[k] === '' || (typeof row[k] === 'number' && !Number.isFinite(row[k])))) {
+            showError('Each column needs a value.');
+            return;
+        }
+        busy = true;
+        let changed = false;
+        try {
+            const response = await fetch('/what-if', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...runHeader(runsOfPage.model) },
+                body: JSON.stringify({ values: row, curve: curveColumn, token: fields.token }),
+            });
+            const data = await response.json();
+            if (response.status === 429) {
+                showError('The server limits the requests of one minute, so the prediction updates in a few seconds.');
+                window.setTimeout(() => send(asStart), 3000);
+            } else if (data.model_changed) {
+                // Another tab trained or opened a model. The fields are read again.
+                changed = true;
+            } else if (!response.ok) {
+                showError(data.error || 'The prediction failed.');
+            } else {
+                showError('');
+                if (asStart) startOutputs = data.outputs;
+                drawResult(data);
+            }
+        } catch (error) {
+            showError('DiGiTerra did not answer. Check that the application is open.');
+        } finally {
+            busy = false;
+            if (changed) { again = false; signature = ''; sync(); } else if (again) { again = false; schedule(); }
+        }
+    };
+
+    const schedule = () => {
+        window.clearTimeout(waiting);
+        waiting = window.setTimeout(() => send(false), spacing);
+    };
+
+    const touched = (name) => {
+        const c = controls[name];
+        if (c && c.field.kind === 'number' && c.field.slider_min !== null && curveSelect && curveSelect.dataset.follow !== 'no') {
+            curveColumn = name;
+            curveSelect.value = name;
+        }
+        markOutside(name);
+        schedule();
+    };
+
+    const rangeText = (field) => {
+        if (field.kind === 'number') {
+            return field.min === null ? 'The run record states no range.' : `${whatIfNumber(field.min)} to ${whatIfNumber(field.max)}`;
+        }
+        if (field.kind === 'category') {
+            const more = field.level_count > field.levels.length ? ` of ${field.level_count}` : '';
+            return `${field.levels.length}${more} categories`;
+        }
+        return 'The run record states no kind.';
+    };
+
+    const inputRow = (field, index) => {
+        const row = whatIfElement('div', 'what-if-row');
+        const id = `whatIfValue${index}`;
+        const label = whatIfElement('label', 'what-if-name', field.name);
+        label.htmlFor = id;
+        row.appendChild(label);
+        const c = { field, row };
+        if (field.kind === 'number') {
+            if (field.slider_min !== null) {
+                c.slider = whatIfElement('input', 'what-if-slider');
+                c.slider.type = 'range';
+                c.slider.min = field.slider_min;
+                c.slider.max = field.slider_max;
+                c.slider.step = field.step || 'any';
+                c.slider.setAttribute('aria-label', `${field.name}, slider`);
+                c.slider.addEventListener('input', () => {
+                    c.box.value = whatIfSliderValue(c.slider, field);
+                    touched(field.name);
+                });
+                row.appendChild(c.slider);
+            } else {
+                row.appendChild(whatIfElement('span', 'what-if-slider'));
+            }
+            c.box = whatIfElement('input', 'what-if-box');
+            c.box.type = 'number';
+            c.box.step = 'any';
+            c.box.id = id;
+            c.box.addEventListener('input', () => {
+                if (c.slider && c.box.value !== '') c.slider.value = c.box.value;
+                touched(field.name);
+            });
+            row.appendChild(c.box);
+        } else if (field.kind === 'category' && field.levels.length && field.level_count <= field.levels.length) {
+            c.select = whatIfElement('select', 'what-if-select');
+            c.select.id = id;
+            field.levels.forEach((level) => c.select.appendChild(new Option(level, level)));
+            c.select.addEventListener('change', () => touched(field.name));
+            row.appendChild(c.select);
+        } else {
+            c.box = whatIfElement('input', 'what-if-select');
+            c.box.type = 'text';
+            c.box.id = id;
+            c.box.maxLength = 200;
+            c.box.addEventListener('input', () => touched(field.name));
+            row.appendChild(c.box);
+        }
+        const range = whatIfElement('span', 'what-if-range', rangeText(field));
+        row.appendChild(range);
+        c.mark = whatIfElement('span', 'what-if-mark hidden', 'Outside the range');
+        row.appendChild(c.mark);
+        controls[field.name] = c;
+        return row;
+    };
+
+    const toStart = () => {
+        measured = null;
+        if (startNote) startNote.textContent = startText;
+        fields.inputs.forEach((f) => setValue(f.name, f.start));
+        send(true);
+    };
+
+    const useFileRow = async (input) => {
+        const number = Number(input.value);
+        if (!Number.isInteger(number)) { showError('The row is a whole number, as in 12.'); return; }
+        try {
+            const response = await fetch(`/what-if?row=${encodeURIComponent(number)}`, { headers: runHeader(runsOfPage.model) });
+            const data = await response.json();
+            if (!response.ok) { showError(data.error || 'The row was not read.'); return; }
+            measured = data.row;
+            if (startNote) startNote.textContent = `The sliders start at the values of file row ${number}, and the prediction updates after each change.`;
+            Object.keys(data.row.values).forEach((name) => setValue(name, data.row.values[name]));
+            if ((data.row.blank_columns || []).length) {
+                showError(`File row ${number} has a blank in: ${data.row.blank_columns.join(', ')}, so these columns keep the start value.`);
+            }
+            await send(true);
+        } catch (error) {
+            showError('DiGiTerra did not answer. Check that the application is open.');
+        }
+    };
+
+    const build = () => {
+        body.textContent = '';
+        controls = {};
+        startOutputs = null;
+        measured = null;
+        if (!fields.available) {
+            body.appendChild(whatIfElement('p', 'field-note', fields.reason || 'This model cannot predict a typed row.'));
+            return;
+        }
+        const start = whatIfElement('div', 'what-if-start');
+        const startTexts = {
+            median: fields.inputs.some((f) => f.kind === 'category')
+                ? 'The sliders start at the column medians and the most frequent categories, and the prediction updates after each change.'
+                : 'The sliders start at the column medians, and the prediction updates after each change.',
+            middle: 'The sliders start at the middle of each range, and the prediction updates after each change.',
+            middle_table_changed: 'The sliders start at the middle of each range, because the table has changed since the run.',
+        };
+        startText = startTexts[fields.start_from] || startTexts.middle;
+        startNote = whatIfElement('p', 'field-note', startText);
+        start.appendChild(startNote);
+        const actions = whatIfElement('div', 'what-if-actions');
+        const reset = whatIfElement('button', 'export-button', 'Reset to the Start Values');
+        reset.type = 'button';
+        reset.id = 'whatIfReset';
+        reset.addEventListener('click', toStart);
+        actions.appendChild(reset);
+        if (fields.table_rows > 0) {
+            const label = whatIfElement('label', 'what-if-file-row', 'File row ');
+            const input = whatIfElement('input');
+            input.type = 'number';
+            input.id = 'whatIfFileRow';
+            input.min = fields.first_file_row;
+            input.max = fields.last_file_row;
+            input.step = 1;
+            input.placeholder = `${fields.first_file_row} to ${fields.last_file_row}`;
+            label.appendChild(input);
+            actions.appendChild(label);
+            const use = whatIfElement('button', 'export-button', 'Start From This Row');
+            use.type = 'button';
+            use.id = 'whatIfUseRow';
+            use.addEventListener('click', () => useFileRow(input));
+            input.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); useFileRow(input); } });
+            actions.appendChild(use);
+        }
+        start.appendChild(actions);
+        body.appendChild(start);
+
+        const grid = whatIfElement('div', 'what-if-grid');
+        const inputs = whatIfElement('div', 'what-if-inputs');
+        inputs.setAttribute('role', 'group');
+        inputs.setAttribute('aria-label', 'Values of the row');
+        const head = whatIfElement('div', 'what-if-row what-if-head');
+        ['Column', 'Value', '', 'Range', ''].forEach((t) => head.appendChild(whatIfElement('span', null, t)));
+        inputs.appendChild(head);
+        fields.inputs.forEach((field, index) => inputs.appendChild(inputRow(field, index)));
+        grid.appendChild(inputs);
+
+        const side = whatIfElement('div', 'what-if-side');
+        side.appendChild(whatIfElement('h4', null, 'Prediction for This Row'));
+        statusLine = whatIfElement('p', 'what-if-error hidden');
+        statusLine.setAttribute('role', 'alert');
+        side.appendChild(statusLine);
+        const sweepable = fields.inputs.filter((f) => f.kind === 'number' && f.slider_min !== null);
+        resultHost = whatIfElement('div', 'what-if-result');
+        resultHost.setAttribute('aria-live', 'polite');
+        side.appendChild(resultHost);
+        if (sweepable.length) {
+            const label = whatIfElement('label', 'what-if-curve-choice', 'Curve for ');
+            curveSelect = whatIfElement('select');
+            curveSelect.id = 'whatIfCurveColumn';
+            sweepable.forEach((f) => curveSelect.appendChild(new Option(f.name, f.name)));
+            curveColumn = sweepable.some((f) => f.name === curveColumn) ? curveColumn : sweepable[0].name;
+            curveSelect.value = curveColumn;
+            curveSelect.addEventListener('change', () => {
+                curveColumn = curveSelect.value;
+                curveSelect.dataset.follow = 'no';
+                schedule();
+            });
+            label.appendChild(curveSelect);
+            side.appendChild(label);
+        } else {
+            curveSelect = null;
+            curveColumn = null;
+        }
+        grid.appendChild(side);
+        body.appendChild(grid);
+        toStart();
+    };
+
+    const load = async () => {
+        try {
+            const response = await fetch('/what-if', { headers: runHeader(runsOfPage.model) });
+            const data = await response.json();
+            if (data.model_changed) {
+                // Another tab trained or opened a model. This page shows an earlier one.
+                signature = '';
+                fields = null;
+                body.textContent = '';
+                body.appendChild(whatIfElement('p', 'what-if-error', data.error));
+                return;
+            }
+            const next = JSON.stringify([data.available, data.token, data.model, data.problem_type, data.targets, data.inputs, data.reason]);
+            if (next === signature) return;
+            signature = next;
+            fields = data;
+            build();
+        } catch (error) {
+            body.textContent = '';
+            body.appendChild(whatIfElement('p', 'field-note', 'DiGiTerra did not answer. Check that the application is open.'));
+        }
+    };
+
+    // The region is shown when the session has a model, and the fields are read
+    // when the region is opened.
+    const sync = () => fetch('/loaded-model')
+        .then((r) => r.json())
+        .then((state) => {
+            pageUsesSessionModel(state);
+            panel.classList.toggle('hidden', !(state && state.has_model));
+            if (state && state.has_model && details.open) load();
+        })
+        .catch(() => {});
+    details.addEventListener('toggle', () => { if (details.open) load(); });
+    if (host) {
+        new MutationObserver(() => { if (!host.classList.contains('hidden')) sync(); })
+            .observe(host, { attributes: true, attributeFilter: ['class'] });
+    }
+    window.refreshWhatIf = sync;
+    sync();
+}());
 
 
 // === system_check.js ===
@@ -10358,10 +12712,13 @@ function resetToWelcomeScreen() {
     if (explorationOutput) explorationOutput.innerHTML = '';
     const columnList = document.getElementById('columnList');
     if (columnList) columnList.innerHTML = '<!-- Column headers will be displayed here -->';
+    const uploadNotes = document.getElementById('uploadNotes');
+    if (uploadNotes) { uploadNotes.innerHTML = ''; uploadNotes.classList.add('hidden'); }
     const dataExploration = document.getElementById('dataExploration');
     if (dataExploration) dataExploration.innerHTML = '';
     // Clear client-side state so the app behaves like a fresh start
     uploadedFileName = '';
+    uploadedJoinedFiles = [];
     
     // Scroll to top
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -10499,43 +12856,7 @@ function differentColumns(){
     columnSelection.style.display = 'none';
     showTab('model-preprocessing');
 
-    //hide hyperparameters
-    let lassoFields = document.getElementById("lassoFields");
-    let logisticFields = document.getElementById("logisticFields");
-    let polynomialFields = document.getElementById("polynomialFields");
-    let elasticNetFields = document.getElementById("elasticNetFields");
-    let SVMFields = document.getElementById("SVMFields");
-    let RFFields = document.getElementById("RFFields");
-    let PerceptronFields = document.getElementById("PerceptronFields");
-    let MLPFields = document.getElementById("MLPFields");
-    let KNearestFields = document.getElementById("K-NearestFields");
-    let GradientBoostingFields = document.getElementById("GradientBoostingFields");
-    let Logistic_classifierFields = document.getElementById('Logistic_classifierFields');
-    let MLP_classifierFields = document.getElementById('MLP_classifierFields');
-    let RF_classifierFields = document.getElementById('RF_classifierFields');
-    let SVC_classifierFields = document.getElementById('SVC_classifierFields');
-    let ridgeFields = document.getElementById("ridgeFields");
-        
-
-
-    ridgeFields.classList.add("hidden");
-    lassoFields.classList.add("hidden");
-    logisticFields.classList.add("hidden");
-    polynomialFields.classList.add("hidden");
-    elasticNetFields.classList.add("hidden");
-    SVMFields.classList.add("hidden");
-    RFFields.classList.add("hidden");
-    PerceptronFields.classList.add("hidden");
-    MLPFields.classList.add("hidden");
-    KNearestFields.classList.add("hidden");
-    GradientBoostingFields.classList.add("hidden");
-    Logistic_classifierFields.classList.add("hidden");
-    MLP_classifierFields.classList.add("hidden");
-    RF_classifierFields.classList.add("hidden");
-    SVC_classifierFields.classList.add("hidden");
-
-
-
+    showModelSettings();
 }
     // when user clicks 'restart' 
 /* Called from HTML (onclick) */
@@ -10618,6 +12939,9 @@ function copyHyperparametersToAdvanced(selectedModel, _outputType) {
         } else if (selectedModel === 'Lasso') {
             fieldMappings['LassoAlpha'] = 'advancedLassoAlpha';
             fieldMappings['nonreqLassoSlider'] = 'advancedNonreqLassoSlider';
+        } else if (selectedModel === 'ElasticNet') {
+            fieldMappings['ENAlpha'] = 'advancedENAlpha';
+            fieldMappings['l1_ratio'] = 'advancedL1_ratio';
         } else if (selectedModel === 'SVM') {
             fieldMappings['C'] = 'advancedC';
             fieldMappings['kernel'] = 'advancedKernel';
@@ -10807,6 +13131,10 @@ function navigateToAdvancedWithModel(){
 
 // Global variables for progress tracking (set/read by modeling.js)
 let progressEventSource = null;
+// The run that this page started last: { mode, outputType }, as they were at the start.
+let runOnPage = null;
+// True from the request of a run until the answer of the server.
+let runStarting = false;
 /* eslint-disable-next-line no-unused-vars */
 let sessionId = null;
 /* eslint-disable-next-line no-unused-vars */
@@ -10815,7 +13143,7 @@ let processResultData = null;
 // The mode cannot change while a run is in progress: the Stop button and the
 // progress display belong to the mode that started the run.
 function syncRunLock() {
-    const running = Boolean(progressEventSource);
+    const running = runStarting || Boolean(progressEventSource);
     document.querySelectorAll('input[name="modelingMode"]').forEach((radio) => {
         radio.disabled = running;
         const label = radio.closest('.modeling-mode-option');
@@ -10845,10 +13173,7 @@ function showRunStopped() {
     }
     syncRunLock();
 
-    const simpleMode = document.getElementById('simpleMode');
-    const advancedMode = document.getElementById('advancedMode');
-    const automlMode = document.getElementById('automlMode');
-    const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
+    const currentMode = runOnPage ? runOnPage.mode : 'simple';
 
     let stopButton, runButton, loadingDiv;
     if (currentMode === 'automl') {
@@ -10881,7 +13206,7 @@ function showRunStopped() {
         loadingDiv.classList.remove('hidden');
         loadingDiv.innerHTML = `
             <p style="color: #d32f2f; font-weight: 600; margin-bottom: 8px;">Model run stopped</p>
-            <p style="color: #666;">The run was stopped. The session keeps the model of the last finished run.</p>
+            <p style="color: #666;">The run was stopped. A model of an earlier finished run stays in the session.</p>
         `;
     }
 }
@@ -10893,7 +13218,7 @@ function stopRunOnLeave() {
     // A beacon is sent even while the page unloads. A beacon has no headers, so the token goes in the form.
     const form = new FormData();
     form.append('csrf_token', csrfToken());
-    navigator.sendBeacon('/stop-run', form);
+    navigator.sendBeacon(withApiRoot('/stop-run'), form);
     progressEventSource.close();
     progressEventSource = null;
 }
@@ -10930,6 +13255,7 @@ window.addEventListener('beforeunload', () => {
    max_depth), so one sentence serves every model that has the parameter.
    ========================================================================== */
 (function classicHelp() {
+    const GAMMA_HELP = 'Kernel coefficient for rbf, poly and sigmoid kernels. A larger value for rbf limits the influence of a training row to nearer rows. Accepts: scale, auto or a number.';
     const HELP = {
         file: 'A table with one header row. CSV, TSV, delimited TXT, Excel (.xlsx, .xlsm) and Parquet are read. The file goes to this server only.',
         corrCols: 'Columns used for the statistics, correlation matrix, and pairplot, as letters: "C-F" or "B,D,F". Text columns are skipped by the correlation.',
@@ -10938,11 +13264,11 @@ window.addEventListener('beforeunload', () => {
         outputType1: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The example sets this choice. Change it if the proposal does not fit the data.',
         indicators: 'Columns used as model inputs, as spreadsheet letters: "B-G" or "B,C,E". Identifier columns and anything that leaks the target should be left out.',
         predictors: 'The target column, as a spreadsheet letter. Regression takes several columns for most models, as in "C-D". The selected task sets regression or classification.',
-        useTransformer: 'Text columns cannot enter an estimator as they are. One-hot encoding turns each text value into its own 0/1 column. The page detects text columns itself. This setting overrides the detection.',
+        useTransformer: 'Text columns cannot enter an estimator as they are. One-hot encoding turns each text value into its own 0/1 column. The page detects text columns itself. The page also reads whole numbers of 0 or more as categories when a column has at most 50 different values. This setting overrides the detection.',
         transformerColumn: 'The text columns to one-hot encode, as letters.',
         imputeStrategy: 'What to do with a blank in a modeling column. The row is removed, or the blank is filled with the column mean or median of the training rows, with 0, or with 0.01.',
         zeroHandle: 'What to do with zeros in the modeling columns, for data where zero means not measured: keep them, remove the rows, or fill them.',
-        scalingYesNo: 'Keeps the mix of one column the same in both halves of the split. A rare class or a site is then not left out of the test rows by chance.',
+        scalingYesNo: 'Gives the training and test sets about the same proportions of one column. A rare class or a site is then not left out of the test rows by chance.',
         specificVariableSelect: 'The column whose mix the split preserves.',
         quantileBins: 'A numeric column is stratified by binning it first: equal-count quantiles, or thresholds typed in the box.',
         scaler: 'Rescales the features before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, quantile maps the values to a uniform distribution, and robust uses the median and quartiles.',
@@ -10954,6 +13280,34 @@ window.addEventListener('beforeunload', () => {
         simpleClModels: 'The clustering method. Some methods take the number of groups as a setting, and other methods find the number.',
         unitName: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
         sigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
+        quantiles: 'Number of equal-count groups that the numeric column is cut into. Every group keeps its share of rows in the training and test sets.',
+        bins: 'Edges of the groups of the numeric column, from low to high. "0,0.5,10,inf" gives three groups. Every value of the column lies between the first and the last edge.',
+        binsLabel: 'One name for each group, in the order of the thresholds. There is one name fewer than there are thresholds.',
+        exploreImputeStrategy: 'What to do with a blank in an explored column. The row is removed, or the blank is filled with the column mean or median, with 0, or with 0.01.',
+        exploreDrop0: 'The columns in which zeros take the action below: the selected columns, or all columns of the file.',
+        headerNModels: 'The estimator to fit, from scikit-learn or from an optional install. The settings of the model are below.',
+        headerClassModels: 'The estimator to fit, from scikit-learn or from an optional install. The settings of the model are below.',
+        headerClModels: 'The clustering method. Some methods take the number of groups as a setting, and other methods find the number.',
+        headerAdvancedNModels: 'The estimator to fit, from scikit-learn or from an optional install. The settings of the model are below.',
+        headerAdvancedClassModels: 'The estimator to fit, from scikit-learn or from an optional install. The settings of the model are below.',
+        headerAdvancedClModels: 'The clustering method. Some methods take the number of groups as a setting, and other methods find the number.',
+        advancedNModels: 'The estimator to fit, from scikit-learn or from an optional install. The settings of the model are below.',
+        advancedClassModels: 'The estimator to fit, from scikit-learn or from an optional install. The settings of the model are below.',
+        advancedClModels: 'The clustering method. Some methods take the number of groups as a setting, and other methods find the number.',
+        advancedUnitName: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
+        automlUnitName: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
+        advancedSigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
+        automlSigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
+        featureSelectionK: 'Number of feature columns that the selection keeps. An empty field keeps 10. Select From Model does not use this number.',
+        outlierAction: 'Remove takes the outlier rows out of the training data. Cap moves the outlying values to the limit and keeps the rows.',
+        searchCVFolds: 'Number of parts that the training rows are cut into to score each combination of settings. More folds take longer.',
+        searchNIter: 'Number of combinations of settings that a randomized or Bayesian search tries. A grid search tries every combination and does not use this number.',
+        advancedCrossValidationFolds: 'Number of parts that the rows are cut into. The model is fitted once for each part and scored on the part that was left out.',
+        Gamma: GAMMA_HELP,
+        SVCGamma: GAMMA_HELP,
+        shareSender: 'Shown beside the sender code in the summary that the recipient reads. The signature confirms the code and not the name.',
+        bundleFile: 'A model file (.zip) saved with Share This Model or Model ZIP. A summary of the file is shown before the model is opened.',
+        shareNote: 'Up to 600 characters. The note is saved in the file and shown to the recipient before the model is opened.',
         predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
     };
     const PARAM_HELP = {
@@ -11005,9 +13359,9 @@ window.addEventListener('beforeunload', () => {
         power_t: 'Exponent of the inverse-scaling learning rate schedule.',
         n_clusters: 'Number of groups to form.',
         n_init: 'How many times the clustering is started from new centers. The best run is kept.',
-        init: 'How the starting centres of a clustering model are chosen. For gradient boosting, the estimator of the first prediction.',
-        eps: 'Neighbourhood radius of DBSCAN. For a LARS model, the machine precision of the computation.',
-        min_samples: 'Rows a neighbourhood needs to form a core point.',
+        init: 'How the starting centers of a clustering model are chosen. For gradient boosting, the estimator of the first prediction.',
+        eps: 'Neighborhood radius of DBSCAN. For a LARS model, the machine precision of the computation.',
+        min_samples: 'Rows a neighborhood needs to form a core point.',
         loss: 'The loss the model minimizes.',
         n_components: 'Number of components kept.',
         fit_intercept: 'Whether an intercept is fitted.',
@@ -11020,6 +13374,129 @@ window.addEventListener('beforeunload', () => {
         quantile: 'Quantile the estimator targets or uses for its bandwidth.',
         nu: 'Upper bound on the fraction of margin errors and lower bound on the fraction of support vectors.',
         cv: 'Number of cross-validation folds the estimator uses internally.',
+        num_leaves: 'Most leaves one LightGBM tree may have. Smaller values fit less closely to the training rows.',
+        min_child_samples: 'Fewest training rows in a LightGBM leaf. With fewer than about twice this number of training rows, LightGBM does not split and predicts one value.',
+        subsample_freq: 'How often LightGBM draws a new part of the rows, in rounds. With 0, subsample is not used.',
+        colsample_bytree: 'Fraction of the feature columns that each LightGBM tree may use.',
+        reg_alpha: 'L1 penalty on the leaf values. Larger values make the leaf values smaller.',
+        reg_lambda: 'L2 penalty on the leaf values. Larger values make the leaf values smaller.',
+        min_split_gain: 'Smallest loss reduction at which LightGBM splits a leaf.',
+        objective: 'The loss that LightGBM minimizes: regression (squared error), regression_l1 (absolute error) or huber.',
+        iterations: 'Number of CatBoost trees. More trees take longer.',
+        depth: 'Depth of every CatBoost tree, from 1 to 16. Smaller values fit less closely to the training rows.',
+        l2_leaf_reg: 'L2 penalty on the leaf values. Blank is 3. A typed value turns off the automatic learning rate, and a blank learning_rate is then 0.03.',
+        random_strength: 'Amount of randomness that CatBoost adds to the scores of candidate splits.',
+        border_count: 'Number of thresholds that CatBoost tries for each feature column.',
+        loss_function: 'The measure of the error that the model minimizes on the training rows.',
+        // Names that several models share.
+        tol_float: 'Stopping tolerance for the solver.',
+        copy_x: 'Whether the estimator works on a copy of the data. DiGiTerra passes a table of its own to every fit, so the setting changes no result.',
+        copy: 'Whether the estimator works on a copy of the data. DiGiTerra passes a table of its own to every fit, so the setting changes no result.',
+        algorithm: 'How the estimator computes its result. For the neighbor models, HDBSCAN and OPTICS, the choice is the search method. For k-means, the choice is the update rule. The choice changes the time more than the result.',
+        precompute: 'Whether products of the feature columns are computed once before the fit. The setting changes the time and not the model.',
+        selection: 'The order in which the coefficients are updated: cyclic goes through the columns in turn, and random picks a column by chance.',
+        dual: 'Whether the solver works on the dual form of the problem. The dual form suits a table with more feature columns than rows, and only some solvers have the form.',
+        intercept_scaling: 'Size of the constant column that the liblinear solver adds for the intercept. Larger values regularize the intercept less.',
+        shrinking: 'Whether the solver leaves out rows that are unlikely to become support vectors. The setting changes mostly the time.',
+        probability: 'Whether the classifier also gives a probability for each class. The fit then takes longer, and a probability can disagree with the predicted class.',
+        break_ties: 'Whether a tie between classes goes to the class with the higher confidence. False gives the first of the tied classes. True needs the ovr shape and more than two classes.',
+        decision_function_shape: 'The form of the class scores: ovr gives one score for each class, and ovo gives one score for each pair of classes.',
+        average: 'Whether the model uses the mean of the coefficients over the training steps in place of the last coefficients.',
+        learning_rate_schedule: 'How the step size changes during training: constant, smaller at each step (inverse scaling or optimal), or smaller when training stops improving (adaptive).',
+        scoring: 'The score that early stopping reads. "loss" uses the training loss. A scikit-learn scorer name also works.',
+        bootstrap_features: 'Whether the feature columns of each estimator are drawn with replacement.',
+        fit_path: 'Whether the coefficients of every step are stored. The final model is the same.',
+        fit_prior: 'Whether the class shares of the training rows are used. False gives every class the same share.',
+        norm: 'Whether the feature weights of each class are normalized a second time.',
+        multi_class: 'How more than two classes are handled: one model for each class (ovr), or one joint model (crammer_singer).',
+        alpha_per_target: 'Whether each target column gets its own regularization strength.',
+        gcv_mode: 'How the leave-one-out scores are computed. The choice changes the time and not the scores.',
+        store_cv_results: 'Whether the cross-validation values of every alpha are stored with the model. The coefficients are the same.',
+        store_covariance: 'Whether the covariance matrix of the classes is stored with the model. The predictions are the same.',
+        // Names of the clustering models.
+        number_of_clusters: 'Number of groups to form.',
+        number_of_components: 'Number of groups to form. Each group is one Gaussian distribution.',
+        compute_distances: 'Whether the distances between merged groups are stored with the model. The groups are the same.',
+        compute_full_tree: 'Whether merging goes on to one single group. False stops at the number of groups and takes less time.',
+        memory: 'A folder of the computer that runs DiGiTerra, in which the merge steps are stored for a later fit. A blank field stores nothing.',
+        connectivity: 'Which rows may merge, as a matrix with one row and one column for each training row. A blank field lets every row merge.',
+        covariance_type: 'The shape of the groups. Full gives every group its own shape, and tied gives one shape to all groups. Diag follows the axes, and spherical gives round groups.',
+        init_params: 'How the starting groups are chosen.',
+        reg_covar: 'A small number added to the variances, so that a group of nearly equal rows still has a width.',
+        weights_init: 'Starting share of each group, such as "0.5, 0.5" for two groups. The shares add up to 1. A blank field uses the method of Init Params.',
+        means_init: 'Starting center of each group, such as "[[0, 1], [2, 3]]" for two groups and two feature columns. A blank field uses the method of Init Params.',
+        precisions_init: 'Starting inverse covariance of each group, as a list in brackets. A blank field uses the method of Init Params.',
+        verbose_interval: 'Number of iterations between two lines of solver progress in the server log. The result is unchanged.',
+        affinity: 'How the similarity of two rows is measured.',
+        bin_seeding: 'Whether the starting points come from a grid in place of every row. True takes less time.',
+        cluster_all: 'Whether a row far from every group joins the nearest group. False marks the row as noise.',
+        compute_labels: 'Whether the group of every training row is computed after the fit.',
+        bisecting_strategy: 'Which group is split next: the group with the largest spread, or the group with the most rows.',
+        allow_single_cluster: 'Whether the result may be one single group.',
+        cluster_selection_method: 'How the groups are taken from the tree: eom keeps the most stable groups, and leaf keeps the smallest groups.',
+        cluster_method: 'How the groups are taken from the ordering of the rows: xi looks for steep changes, and dbscan cuts at one distance.',
+        predecessor_correction: 'Whether the xi method corrects the groups with the row that came before in the ordering.',
+        // Names that had only the accepted values.
+        degree_specificity: 'Highest power of the features in the polynomial.',
+        degree_of_poly_kernel_function: 'Degree of the poly kernel. Other kernels do not use the value.',
+        coef0: 'Constant term of the poly and sigmoid kernels. Other kernels do not use the value.',
+        cache_size: 'Memory for kernel values during the fit, in MB. The setting changes the time and not the model.',
+        min_weight_fraction_leaf: 'Smallest share of the total row weight that a leaf may contain. Larger values smooth the tree.',
+        eta0: 'The starting step size of the training.',
+        number_iterations_no_change: 'Number of passes without an improvement after which training stops.',
+        n_iter_no_change: 'Number of rounds or passes without an improvement after which training stops.',
+        leaf_size: 'Number of rows in a leaf of the search tree. The setting changes the time and the memory, not the neighbors.',
+        metric_params: 'Extra settings of the distance measure, as a dictionary. A blank field adds none.',
+        distance_threshold: 'Distance above which groups do not merge. A value takes the place of the number of clusters, which is then left blank.',
+        max_samples: 'Number or share of the training rows that each estimator is fitted on.',
+        l2_regularization: 'L2 penalty on the leaf values. Larger values fit less closely to the training rows.',
+        max_bins: 'Number of groups that the values of each feature are put into before the fit. The largest value is 255.',
+        max_trials: 'Largest number of random row samples that RANSAC tries.',
+        residual_threshold: 'Largest error of a row that counts as an inlier. A blank field uses the median absolute deviation of the target.',
+        stop_n_inliers: 'The search stops when a sample has this number of inliers.',
+        stop_score: 'The search stops when a sample has this score.',
+        stop_probability: 'The search stops when the chance of at least one sample without outliers has this value.',
+        max_subpopulation: 'Largest number of row subsets that Theil-Sen fits. A table with more possible subsets uses a random part of them.',
+        n_subsamples: 'Number of rows in each subset that Theil-Sen fits. A blank field uses the smallest number, which resists outliers best.',
+        radius: 'Training rows within this distance are the neighbors of a prediction. The distance is in scaled units when a scaler is set.',
+        n_nonzero_coefs: 'Largest number of features with a coefficient that is not zero.',
+        max_n_alphas: 'Largest number of points on the path at which the cross-validated error is computed.',
+        n_alphas: 'Number of regularization strengths that the cross-validation tries.',
+        alphas: 'The regularization strengths that the cross-validation tries.',
+        shrinkage: 'Pulls the covariance matrix toward a simple one, from 0 (none) to 1 (full). The svd solver does not take a value.',
+        priors: 'Share of each class before the features are read. A blank field uses the shares of the training rows.',
+        class_prior: 'Share of each class before the features are read. A blank field uses the shares of the training rows.',
+        reg_param: 'Pulls the covariance of each class toward a round shape. Larger values regularize more.',
+        binarize: 'Feature values above this number are read as 1, and the others as 0. A blank field expects features of 0 and 1.',
+        min_categories: 'Smallest number of categories that each feature is given. A blank field takes the number from the training rows.',
+        min_category_count: 'Smallest number of categories that each feature is given.',
+        convergence_iter: 'Number of iterations with the same number of groups after which the fit stops.',
+        preference: 'How readily a row becomes the center of a group. Larger values give more groups. A blank field uses the median similarity.',
+        min_cluster_size: 'Fewest rows that form a group. Smaller groups are marked as noise.',
+        cluster_selection_epsilon: 'Groups that are nearer to each other than this distance are merged.',
+        max_cluster_size: 'Largest number of rows in one group. A blank field sets no limit.',
+        bandwidth: 'Radius in which rows are averaged. Larger values give fewer groups. A blank field estimates the radius from the data.',
+        seeds: 'Starting points of the search, as a list in brackets. A blank field uses the rows of the table.',
+        min_bin_freq: 'Fewest rows in a grid cell that is used as a starting point. The value has an effect only with Bin Seeding.',
+        max_no_improvement: 'Number of batches without an improvement after which the fit stops.',
+        reassignment_ratio: 'How readily centers with few rows are moved. Larger values take longer and can give better groups.',
+        max_eps: 'Largest distance between two rows of one neighborhood. Smaller values take less time.',
+        alpha_1: 'First parameter of the gamma prior on the noise. Larger values assume that the noise is known better.',
+        alpha_2: 'Second parameter of the gamma prior on the noise. Larger values assume more noise.',
+        lambda_1: 'First parameter of the gamma prior on the size of the coefficients. Larger values keep the coefficients nearer to 0.',
+        lambda_2: 'Second parameter of the gamma prior on the size of the coefficients. Larger values allow larger coefficients.',
+        compute_score: 'Whether the fit stores its log marginal likelihood at each iteration. The model is the same.',
+        threshold_lambda: 'Limit above which a feature is taken out of the model. Smaller values take out more features.',
+        alpha_init: 'Starting value of the noise precision. A blank field uses 1 divided by the variance of the target.',
+        lambda_init: 'Starting value of the precision of the coefficients. A blank field uses 1.',
+        monotonic_cst: 'For each feature, 1 for a prediction that only rises, -1 for one that only falls, and 0 for no limit. A blank field sets no limit.',
+        jitter: 'Largest random amount that is added to the target before the fit, which can make the result more stable. A blank field adds none.',
+        var_smoothing: 'Share of the largest feature variance that is added to every variance, so that no variance is 0.',
+        eigen_solver: 'The method that computes the eigenvectors. A blank field lets scikit-learn choose, and the choice changes mostly the time.',
+        eigen_tol: 'Stopping tolerance of the method that computes the eigenvectors.',
+        assign_labels: 'How the rows are put into groups at the end: kmeans, discretize, or cluster_qr.',
+        kernel_params: 'Extra settings of the similarity measure, as a dictionary. A blank field adds none.',
+        xi: 'Smallest steepness in the ordering that marks the edge of a group. The value has an effect only with the xi method.',
     };
     let tipCounter = 0;
     // Chrome marks a text field :focus-visible after a mouse click too, so the
@@ -11062,6 +13539,16 @@ window.addEventListener('beforeunload', () => {
             fit();
         };
         const close = () => wrap.classList.remove('open');
+        // An open explanation can lie over a button or a field. A click on the explanation
+        // closes it and goes to the control under it.
+        tip.addEventListener('click', (ev) => {
+            close();
+            const under = document.elementFromPoint(ev.clientX, ev.clientY);
+            if (!under || wrap.contains(under)) return;
+            ev.stopPropagation();
+            if (typeof under.focus === 'function') under.focus();
+            under.click();
+        });
         target.addEventListener('mouseenter', open);
         target.addEventListener('mouseleave', (ev) => { if (!wrap.contains(ev.relatedTarget)) close(); });
         wrap.addEventListener('mouseleave', (ev) => { if (ev.relatedTarget !== target && !target.contains(ev.relatedTarget)) close(); });
@@ -11117,7 +13604,8 @@ window.addEventListener('beforeunload', () => {
         });
     }
     // A parameter field that the page draws after the load takes its explanation here.
-    window.attachParameterHelp = (label, name, control, fallback) => attachHelp(label, PARAM_HELP[name] || fallback || '', control);
+    const DRAWN_HELP = { loss_function: 'The loss that CatBoost minimizes: RMSE (squared error) or MAE (absolute error).' };
+    window.attachParameterHelp = (label, name, control, fallback) => attachHelp(label, DRAWN_HELP[name] || PARAM_HELP[name.toLowerCase()] || fallback || '', control);
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 })();

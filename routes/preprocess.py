@@ -1,45 +1,26 @@
 """Model preprocessing route."""
 
 import logging
+import uuid
 
 import numpy as np
 import pandas as pd
 from flask import Blueprint, jsonify, request
 
 from core.constants import COLUMN_NAME_DISPLAY_LENGTH, HTTP_BAD_REQUEST
-from core.state import get_session_storage
+from core.state import TABLE_ID_KEY, get_session_storage
+from core.table_change import column_letter, names_columns_of_the_page, refusal_of_columns, replaces_table
 from python_scripts.preprocessing.detection_limits import PENDING_KEY, apply_pending_rule, describe
+from python_scripts.preprocessing.past_values import STORE_KEY as PAST_VALUES_KEY
+from python_scripts.preprocessing.past_values import PastValuesSpec, add_past_values, remove_past_columns
 
 bp = Blueprint("preprocess", __name__)
 logger = logging.getLogger(__name__)
 
 
-def _column_letter(index: int) -> str:
-    """0 -> A, 25 -> Z, 26 -> AA."""
-    letters = ""
-    while index >= 0:
-        letters = chr(index % 26 + 65) + letters
-        index = index // 26 - 1
-    return letters
-
-
-def _bad_column_indices(value, n_cols: int):
-    """Return the first unusable column selection, or None when every one is usable.
-
-    A selection is a whole number from 0 to n_cols - 1, alone or in a list. A string,
-    a bool, a fraction or a negative number is refused: a negative index would
-    silently count from the right-hand end of the file.
-    """
-    items = value if isinstance(value, (list, tuple)) else [value]
-    for item in items:
-        if isinstance(item, bool) or not isinstance(item, (int, np.integer)):
-            return item
-        if not 0 <= int(item) < n_cols:
-            return item
-    return None
-
-
 @bp.route("/preprocess", methods=["POST"])
+@replaces_table
+@names_columns_of_the_page
 def preprocess():
     """Preprocess data and return selected column names."""
     data = request.json
@@ -79,23 +60,35 @@ def preprocess():
             replaced, summary = apply_pending_rule(store, sent_rule)
         except ValueError as e:
             return jsonify({"error": str(e)}), HTTP_BAD_REQUEST
+        # Past-value columns are made again from the replaced cells, so a past value
+        # is the value that its source column now has.
+        earlier = store.get(PAST_VALUES_KEY)
+        if earlier and isinstance(earlier.get("spec"), dict):
+            try:
+                replaced, past_summary = add_past_values(
+                    remove_past_columns(replaced, earlier), PastValuesSpec.from_dict(earlier["spec"])
+                )
+            except (ValueError, TypeError) as e:
+                return jsonify(
+                    {
+                        "error": (
+                            f"The past-value columns cannot be made with this rule. {e} "
+                            "Select another rule, or remove the past-value columns on Data Exploration."
+                        )
+                    }
+                ), HTTP_BAD_REQUEST
+            store[PAST_VALUES_KEY] = past_summary
         store["data"] = replaced
+        store[TABLE_ID_KEY] = uuid.uuid4().hex
         store["detection_limits"] = summary
         detection_note = describe(summary)
 
     df = store["data"]
     n_cols = len(df.columns)
     for field in ("indicators", "predictors"):
-        bad = _bad_column_indices(data[field], n_cols)
-        if bad is not None:
-            return jsonify(
-                {
-                    "error": (
-                        f"{field} has a column selection DiGiTerra cannot use: {bad!r}. The file has {n_cols} "
-                        f"columns (A to {_column_letter(n_cols - 1)}). Column letters are written like A-D or A-D,F,H."
-                    )
-                }
-            ), HTTP_BAD_REQUEST
+        refusal = refusal_of_columns(field, data[field], n_cols)
+        if refusal:
+            return jsonify({"error": refusal}), HTTP_BAD_REQUEST
     try:
         selected_indicators = data["indicators"]
         selected_predictors = data["predictors"]
@@ -117,7 +110,7 @@ def preprocess():
                 {
                     "error": (
                         f"A selected column is outside the file, which has {n_cols} columns "
-                        f"(A to {_column_letter(n_cols - 1)}). Column letters are written like A-D or A-D,F,H."
+                        f"(A to {column_letter(n_cols - 1)}). Column letters are written like A-D or A-D,F,H."
                     )
                 }
             ), HTTP_BAD_REQUEST
@@ -133,8 +126,11 @@ def preprocess():
                 stratify_name = str(stratify_name)
     except (KeyError, IndexError, TypeError, ValueError):
         # A stratify value that names no column is a client error, not a server fault.
+        first = stratify[0] if isinstance(stratify, (list, tuple)) and stratify else stratify
+        whole = isinstance(first, (int, np.integer)) and not isinstance(first, bool) and first >= 0
+        named = column_letter(int(first)) if whole else repr(stratify)
         return jsonify(
-            {"error": f"Stratify selection {stratify!r} does not match a column in this file."}
+            {"error": f"The stratify column {named} is not in the file, which has {n_cols} columns."}
         ), HTTP_BAD_REQUEST
 
     output_type = (data.get("outputType") or "").strip()

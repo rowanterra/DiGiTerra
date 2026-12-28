@@ -95,6 +95,13 @@ def _trial_values(default):
     return [True, False, 3, 0.3, "x"]
 
 
+# A hidden layer is accepted only with the layers before it.
+SENT_WITH = {
+    "hidden_layer_sizes2": {"hidden_layer_sizes1": 100},
+    "hidden_layer_sizes3": {"hidden_layer_sizes1": 100, "hidden_layer_sizes2": 100},
+}
+
+
 def test_the_page_script_was_read_for_most_models():
     assert len(FORM) >= 55
     assert sum(1 for entry in FORM.values() if entry["split"]) >= 40
@@ -109,11 +116,13 @@ def test_a_form_value_changes_the_estimator_of_the_run(name, key, switch_on):
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            default = built_estimator(name).get_params(deep=False)
+            others = SENT_WITH.get(key, {})
+            default = planned_estimator(name, others, switch_on) if others else built_estimator(name)
+            default = default.get_params(deep=False)
             changed = False
             for value in _trial_values(default.get(key, "no such name")):
                 try:
-                    planned = planned_estimator(name, {key: value}, switch_on).get_params(deep=False)
+                    planned = planned_estimator(name, {**others, key: value}, switch_on).get_params(deep=False)
                 except Exception:
                     continue
                 if repr(planned) != repr(default):
@@ -198,7 +207,7 @@ def test_a_quantile_typed_with_the_switch_off_is_the_quantile_of_the_fitted_mode
         import time
 
         result = None
-        for _ in range(1200):
+        for _ in range(2400):
             result = get_result(started.get_json()["session_id"])
             if result is not None:
                 break

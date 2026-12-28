@@ -7,15 +7,18 @@ Invoked by app.py predict route. Receives store, request, and helpers to avoid c
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import threading
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from core.constants import MAX_CELLS, MAX_FRAME_MB
 from core.helpers import (
+    ZEROS_IN_FRONT,
     FrameTooLarge,
     clean_upload_name,
     estimate_decoded_bytes,
@@ -24,9 +27,16 @@ from core.helpers import (
 )
 from core.state import MemoryBudgetExceeded, get_session_id, reserve_transient
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
-from python_scripts.helpers import prediction, preprocess_data
+from python_scripts.helpers import (
+    _model_for_inference_attrs,
+    prediction,
+    preprocess_data,
+    text_category_columns,
+    true_false_category_columns,
+)
 from python_scripts.plotting.plot_feature_map import MAP_FILE, plot_feature_map
 from python_scripts.plotting.plot_predictor_spread import SPREAD_FILE, plot_predictor_spread
+from python_scripts.preprocessing.utilities import sort_class_labels_numeric_bins
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +44,28 @@ logger = logging.getLogger(__name__)
 _PREDICT_LOCKS: dict = {}
 _PREDICT_LOCKS_GUARD = threading.Lock()
 KEPT_PREDICTION_FILES = 5
+PREDICTION_SOURCES_KEY = "prediction_sources"
+
+
+def _joined_columns_hint(store, missing) -> str:
+    """A sentence for missing columns that a join added to the table of the run, or an empty text."""
+    try:
+        joins = (store.get("data_fingerprint") or {}).get("joins") or []
+        for record in reversed(joins):
+            added = {str(c) for c in record.get("added_columns") or []}
+            added |= {str(c) for c in (record.get("renamed_columns") or {}).values()}
+            from_join = [str(c) for c in missing if str(c) in added]
+            if from_join:
+                second = (record.get("second_file") or {}).get("filename") or "the second file"
+                one = len(from_join) == 1
+                return (
+                    f" The {'column' if one else 'columns'} {', '.join(from_join)} came from the join with {second}. "
+                    "Joined Table CSV on Data Exploration has the columns of both files. A prediction file "
+                    f"needs {'this column' if one else 'these columns'} for each of its rows."
+                )
+    except Exception:
+        pass
+    return ""
 
 
 def _session_predict_lock(session_id) -> threading.Lock:
@@ -78,6 +110,15 @@ def run_predict(store: dict, request, upload_folder: str, user_vis_dir: Path, *a
                 name = _own_predictions_file(Path(user_vis_dir))
                 result["results_file"] = name
                 result["results"] = result["results"].replace("predictions.csv", name)
+                # The workbook of these rows states the file and the model on its first sheet.
+                # The newest prediction is last, and as many entries stay as there are copies.
+                sources = dict(store.get(PREDICTION_SOURCES_KEY) or {})
+                sources.pop(name, None)
+                sources[name] = {
+                    "file": clean_upload_name(request.files["predictFile"].filename),
+                    "model": store.get("model_name"),
+                }
+                store[PREDICTION_SOURCES_KEY] = dict(list(sources.items())[-KEPT_PREDICTION_FILES:])
             except OSError as e:
                 logger.warning("No copy of the predictions file was written: %s", e)
         return result, status
@@ -195,36 +236,28 @@ def _run_predict(
         refusal = no_predict_step_message(store["model"])
         if refusal:
             return ({"error": refusal}, 400)
-    infer_cfg = store.get("inference_config", {})
-    indicator_names = infer_cfg.get("indicator_names")
-    drop_missing = normalize_preprocess_mode_fn(infer_cfg.get("drop_missing", "none"))
-    impute_strategy = infer_cfg.get("impute_strategy", "none")
-    drop_zero = normalize_preprocess_mode_fn(infer_cfg.get("drop_zero", "none"))
-    zero_handle = infer_cfg.get("zero_handle")
-    if zero_handle is None:
-        zero_handle = "drop" if drop_zero != "none" else "none"
-    elif isinstance(zero_handle, str) and zero_handle in {"0", "0.01"}:
-        zero_handle = float(zero_handle)
-    if drop_zero == "none":
-        zero_handle = "none"
-    if impute_strategy in {"0", "0.01"}:
-        impute_strategy = float(impute_strategy)
-    preprocess_indicator_cols = None
-    if indicator_names:
-        preprocess_indicator_cols = [c for c in indicator_names if c in data.columns]
-    if not preprocess_indicator_cols:
-        preprocess_indicator_cols = data.columns.tolist()
-    df = preprocess_data(
-        data,
-        target_cols=None,
-        indicator_cols=preprocess_indicator_cols,
-        drop_missing=drop_missing,
-        impute_strategy=impute_strategy,
-        drop_zero=drop_zero,
-        zero_handle=zero_handle,
-        fill_values=store.get("impute_fill_values") or None,
-        zero_fill_values=store.get("zero_fill_values") or None,
-    )
+    # A model with past-value features: the file gets the same columns from its own
+    # earlier rows, by the time column and the site column of the training table.
+    past_values_note = None
+    past_cfg = (store.get("inference_config") or {}).get("past_values") or None
+    file_columns = data.columns.tolist()
+    if past_cfg:
+        from python_scripts.preprocessing.past_values import prepare_prediction_table
+
+        try:
+            data, past_values_note = prepare_prediction_table(data, past_cfg, list(store["feature_order"]))
+        except ValueError as e:
+            return ({"error": str(e)}, 400)
+        except (KeyError, TypeError, AttributeError):
+            # The record of a model file from another copy can state settings that are not past-value settings.
+            return (
+                {
+                    "error": "The past-value settings in the record of this model cannot be read, so DiGiTerra "
+                    "cannot make the past-value columns. Train the model again, or ask the sender for a new file."
+                },
+                400,
+            )
+    df = prepare_new_rows(store, data, normalize_preprocess_mode_fn, file_columns)
     if len(df) == 0:
         return (
             {
@@ -241,11 +274,16 @@ def _run_predict(
             return (
                 {
                     "error": f"The prediction file has no column for these features. {missing}. "
-                    "Add the columns, then upload the file again."
+                    "Add the columns, then upload the file again." + _joined_columns_hint(store, missing)
                 },
                 400,
             )
-        problem = _feature_value_problem(df, required_features, store.get("data"))
+        # A model loaded from a file was trained on a table that this session does not
+        # have, so the kinds of its columns come from the record in the file.
+        loaded = store.get("imported_manifest") is not None
+        problem = _feature_value_problem(
+            df, required_features, None if loaded else store.get("data"), kinds=recorded_kinds(store)
+        )
         if problem:
             return ({"error": problem}, 400)
         y_scaler = store.get("y_scaler", None)
@@ -282,7 +320,7 @@ def _run_predict(
             )
         if fallback_count(store.get("model")):
             prediction_notes.append(
-                f"{fallback_count(store.get('model'))} rows had no training row inside the radius. The prediction "
+                f"{fallback_count(store.get('model'))} rows had no training row inside the radius, so the prediction "
                 "for such a row is the value of the nearest training row."
             )
 
@@ -306,7 +344,26 @@ def _run_predict(
         pred_cols = []
         if pred_path.exists():
             try:
-                pred_df = pd.read_csv(pred_path)
+                pred_df = _read_predictions(pred_path, store)
+                if "unseen_category_columns" in pred_df.columns:
+                    unseen = pred_df["unseen_category_columns"].fillna("").astype(str)
+                    count = int(unseen.str.len().gt(0).sum())
+                    names = sorted({n for cell in unseen for n in cell.split(", ") if n})
+                    if count:
+                        unseen_note = (
+                            f"{count} {'row has' if count == 1 else 'rows have'} a category that the training rows "
+                            f"do not have, in: {', '.join(names)}. The model reads such a value as none of its "
+                            "categories. The column unseen_category_columns of the file names the columns of each row."
+                        )
+                        prediction_notes.append(unseen_note)
+                from python_scripts.what_if import outside_target_range, target_ranges
+
+                for entry in outside_target_range(pred_df, target_ranges(store, user_vis_dir)):
+                    prediction_notes.append(
+                        f"{entry['rows']} of {len(pred_df)} predictions of {entry['name']} "
+                        f"{'is' if entry['rows'] == 1 else 'are'} outside the range of "
+                        f"the model development file ({entry['min']:.6g} to {entry['max']:.6g})."
+                    )
                 # How many of these predictions rest on data the model has seen.
                 if "novel_row" in pred_df.columns:
                     out_of_range = pred_df.get("out_of_range_columns")
@@ -381,7 +438,9 @@ def _run_predict(
         # decides: a file with the target column, or the target name followed by
         # _measured, _true or _actual, is scored; a file without one is scored
         # blind, and the reply names the column that would have made the check.
-        check = _score_against_measured(pred_df, target_names, store.get("model_type", "regression"))
+        check = _score_against_measured(
+            pred_df, target_names, store.get("model_type", "regression"), class_names_of(store.get("model"))
+        )
         training_visualization = store.get("training_visualization")
         if training_visualization and not (user_vis_dir / training_visualization).exists():
             training_visualization = None
@@ -479,6 +538,7 @@ def _run_predict(
                 "applicability_summary": applicability_summary,
                 "uncertainty_summary": uncertainty_summary,
                 "detection_limits_note": detection_limits_note,
+                "past_values_note": past_values_note,
                 "outlier_capping_note": outlier_capping_note,
                 "prediction_notes": prediction_notes,
                 "predictions_preview": predictions_preview,
@@ -491,6 +551,22 @@ def _run_predict(
             },
             200,
         )
+    except IndexError as e:
+        # Categorical Naive Bayes with no scaling looks each value up as a category code.
+        # A code above the codes of the training file has no place in the table of counts.
+        model = store.get("model")
+        inner = getattr(model, "estimator", model)
+        if type(inner).__name__ == "CategoricalNB":
+            return (
+                {
+                    "error": "The prediction file has a category code above the largest code of the training "
+                    "file in a feature column. Categorical Naive Bayes with scaling set to None predicts only "
+                    "for the codes that the training file has. Fix the value, or train the model with a scaler."
+                },
+                400,
+            )
+        logger.error("Error in prediction: %s", e, exc_info=True)
+        return ({"error": "The prediction failed. The log has the detail."}, 500)
     except ValueError as e:
         # The estimator refuses blank or infinite input with a ValueError; that is the
         # file's fault, so it is a 400 that names the columns, not a server error.
@@ -505,6 +581,16 @@ def _run_predict(
                 },
                 400,
             )
+        if "could not convert string to float" in str(e):
+            # A record from before 0.4 does not state which columns are numbers.
+            cell = str(e).split("float:", 1)[-1].strip()[:40]
+            return (
+                {
+                    "error": f"The prediction file has text where the model expects a number: {cell}. "
+                    "Fix the cell, then upload the file again."
+                },
+                400,
+            )
         logger.error("Error in predict: %s", e, exc_info=True)
         return ({"error": str(e) or "An error occurred during prediction."}, 500)
     except Exception as e:
@@ -513,7 +599,183 @@ def _run_predict(
         return ({"error": err_msg}, 500)
 
 
-def _feature_value_problem(df, required_features, training_frame) -> str | None:
+def prepare_new_rows(
+    store: dict, data: pd.DataFrame, normalize_preprocess_mode_fn, file_columns: list | None = None
+) -> pd.DataFrame:
+    """Apply the blank and zero settings of the training run to new rows.
+
+    The prediction of a file and the prediction of one typed row both read the rows
+    through this step, so a setting of the run has one effect in both. file_columns
+    has the columns of the file before past-value columns were added. The settings
+    apply to the feature columns in that list and to the past-value feature columns.
+    """
+    if file_columns is None:
+        file_columns = data.columns.tolist()
+    data = numbers_where_the_model_expects_numbers(store, data)
+    infer_cfg = store.get("inference_config", {})
+    indicator_names = infer_cfg.get("indicator_names")
+    drop_missing = normalize_preprocess_mode_fn(infer_cfg.get("drop_missing", "none"))
+    impute_strategy = infer_cfg.get("impute_strategy", "none")
+    drop_zero = normalize_preprocess_mode_fn(infer_cfg.get("drop_zero", "none"))
+    zero_handle = infer_cfg.get("zero_handle")
+    if zero_handle is None:
+        zero_handle = "drop" if drop_zero != "none" else "none"
+    elif isinstance(zero_handle, str) and zero_handle in {"0", "0.01"}:
+        zero_handle = float(zero_handle)
+    if drop_zero == "none":
+        zero_handle = "none"
+    if impute_strategy in {"0", "0.01"}:
+        impute_strategy = float(impute_strategy)
+    preprocess_indicator_cols = None
+    data, set_aside = _without_measured_targets(store, data)
+    file_columns = [c for c in file_columns if c not in set_aside]
+    if indicator_names:
+        # The past-value columns are features of the run, so the blank and zero settings
+        # apply to them as they did in training, although the file does not have them.
+        made = set((infer_cfg.get("past_values") or {}).get("new_columns") or [])
+        preprocess_indicator_cols = [
+            c for c in indicator_names if c in file_columns or (c in made and c in data.columns)
+        ]
+    if not preprocess_indicator_cols:
+        preprocess_indicator_cols = list(file_columns)
+    df = preprocess_data(
+        data,
+        target_cols=None,
+        indicator_cols=preprocess_indicator_cols,
+        drop_missing=drop_missing,
+        impute_strategy=impute_strategy,
+        drop_zero=drop_zero,
+        zero_handle=zero_handle,
+        fill_values=store.get("impute_fill_values") or None,
+        zero_fill_values=store.get("zero_fill_values") or None,
+        class_cols=infer_cfg.get("encoded_columns"),
+    )
+    for name, (position, values) in set_aside.items():
+        df.insert(min(position, df.shape[1]), name, values.loc[df.index])
+    return df
+
+
+def _without_measured_targets(store: dict, data: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """The rows without the columns of measured target values, and those columns with their positions.
+
+    The blank and zero settings with the scope "all columns" would fill a blank measurement
+    with a value that is then scored as a measurement, or leave a row without a prediction
+    because its target is not measured yet. The columns go back as the file has them.
+    """
+    targets = store.get("predictor_names")
+    measured = set(_measured_names([] if targets is None else list(targets)))
+    measured -= {str(c) for c in store.get("feature_order") or []}
+    if data.columns.has_duplicates or not data.index.is_unique:
+        return data, {}
+    found = {c: (i, data[c]) for i, c in enumerate(data.columns) if c in measured}
+    return (data.drop(columns=list(found)), found) if found else (data, {})
+
+
+def _cell_as_text(value):
+    """A number as the cell of a file shows it: 123 for 123 and for 123.0. A blank stays a blank."""
+    if value is None or (isinstance(value, float) and value != value):
+        return value
+    number = float(value)
+    if number.is_integer():
+        return str(int(number))
+    return repr(number)
+
+
+def recorded_kinds(store: dict) -> dict | None:
+    """The column kinds of the record, with the kind category for encoded text and encoded True/False with blanks."""
+    kinds = dict(store.get("input_kinds") or {})
+    model = store.get("model")
+    for name in text_category_columns(model) | true_false_category_columns(model):
+        kinds[name] = "category"
+    return kinds or None
+
+
+def _text_in_the_model(name: str, table, text_levels: dict) -> bool:
+    """True when the column of the model development table, or of the record of a model file, has text."""
+    if table is not None and hasattr(table, "columns") and name in table.columns:
+        column = table[name]
+        if isinstance(column, pd.DataFrame) or column.dtype != object:
+            return False
+        cells = column.dropna()
+        return bool(len(cells)) and all(isinstance(c, str) for c in cells.iloc[:200])
+    return bool(text_levels.get(name))
+
+
+def _cell_as_true_false(value):
+    """True or False for a cell that states one of them, as a word or as 1 and 0, or else the cell as it is."""
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    if isinstance(value, str):
+        return {"true": True, "false": False}.get(value.strip().lower(), value)
+    if isinstance(value, (int, float, np.number)) and value in (0, 1):
+        return bool(value)
+    return value
+
+
+def numbers_where_the_model_expects_numbers(store: dict, data: pd.DataFrame) -> pd.DataFrame:
+    """Read a text column of new rows as numbers when the model had numbers in that column.
+
+    The reader keeps a column with a cell such as 007 as text. A model of an earlier
+    version, or a model whose development file had no such cell, has numbers in the
+    column. The column is changed only when each of its cells is a number, so 007
+    is 7 for that model. A column with other text stays, and the check of the
+    values then names its cells.
+    """
+    features = [str(c) for c in store.get("feature_order") or []]
+    loaded = store.get("imported_manifest") is not None
+    table = None if loaded else store.get("data")
+    kinds = recorded_kinds(store) or {}
+    encoded_text = text_category_columns(store.get("model"))
+    encoded_true_false = true_false_category_columns(store.get("model"))
+    text_levels = {}
+    if loaded:
+        for record in (store.get("imported_manifest") or {}).get("inputs") or []:
+            if isinstance(record, dict) and record.get("kind") == "category":
+                levels = record.get("levels") or []
+                text_levels[str(record.get("name"))] = bool(levels) and all(isinstance(v, str) for v in levels)
+    out = data
+    for name in features:
+        if name not in data.columns or isinstance(data[name], pd.DataFrame):
+            continue
+        if name in encoded_true_false:
+            if out is data:
+                out = data.copy()
+            out[name] = data[name].map(_cell_as_true_false).astype(object)
+            continue
+        if pd.api.types.is_numeric_dtype(data[name]):
+            # The reverse case. The model has text in the column, such as the IDs 007 and 123, and
+            # the new file has no cell with a zero in front, so its column is numbers. 123 is then
+            # the text 123, as the cell of the file reads.
+            if not pd.api.types.is_bool_dtype(data[name]) and (
+                name in encoded_text or _text_in_the_model(name, table, text_levels)
+            ):
+                if out is data:
+                    out = data.copy()
+                out[name] = data[name].map(_cell_as_text).astype(object)
+            continue
+        numeric = name not in encoded_text and (
+            kinds.get(name) == "number"
+            or (
+                table is not None
+                and hasattr(table, "columns")
+                and name in table.columns
+                and pd.api.types.is_numeric_dtype(table[name])
+            )
+        )
+        if not numeric:
+            continue
+        values = data[name]
+        if isinstance(values, pd.DataFrame):
+            continue
+        coerced = pd.to_numeric(values, errors="coerce")
+        if not (coerced.isna() & values.notna()).any():
+            if out is data:
+                out = data.copy()
+            out[name] = coerced
+    return out
+
+
+def _feature_value_problem(df, required_features, training_frame, kinds: dict | None = None) -> str | None:
     """Describe values in the prediction file the model cannot take, or return None.
 
     A column that was numeric in the training file must be numeric here, and a
@@ -527,6 +789,8 @@ def _feature_value_problem(df, required_features, training_frame) -> str | None:
             for c in required_features
             if c in training_frame.columns and pd.api.types.is_numeric_dtype(training_frame[c])
         }
+    if kinds:
+        numeric_in_training |= {c for c in required_features if kinds.get(str(c)) == "number"}
     text_cells = []
     for col in required_features:
         if col not in numeric_in_training or col not in df.columns:
@@ -560,7 +824,57 @@ def _blank_cells_message(df, required_features) -> str | None:
     )
 
 
-def _score_against_measured(pred_df, target_names, model_type):
+def _measured_names(targets: list) -> list[str]:
+    """The names under which a prediction file can have the measured values of the targets."""
+    return [name for t in targets or ["Target"] for name in (t, f"{t}_measured", f"{t}_true", f"{t}_actual")]
+
+
+def _read_predictions(path, store: dict) -> pd.DataFrame:
+    """The prediction file as a table. The classes of a classification run stay text.
+
+    Read as numbers, the classes 001 and 010 become 1 and 10, and a column with a blank gives 1.0.
+    """
+    table = pd.read_csv(path)
+    if store.get("model_type") != "classification":
+        return table
+    targets = store.get("predictor_names")
+    measured = set(_measured_names([] if targets is None else [str(t) for t in targets]))
+    classes = [i for i, c in enumerate(table.columns) if c.startswith("Predicted_") or c in measured]
+    if classes:
+        text = pd.read_csv(path, usecols=classes, dtype=str)
+        for place, position in enumerate(classes):
+            table.isetitem(position, text.iloc[:, place].astype(object))
+    return table
+
+
+def class_names_of(model) -> list[str]:
+    """The names that the run gave to the classes, or an empty list for a model without such a record."""
+    names = getattr(_model_for_inference_attrs(model), "_digiterra_int_to_label", None) if model is not None else None
+    return [str(name) for name in names.values()] if isinstance(names, dict) else []
+
+
+def _as_the_model_names_it(text: str, names: list[str]) -> str:
+    """The class name of the model for a measured cell, or the cell as it is.
+
+    A column with a blank reads the class 1 as 1.0, in the training file or in the new file.
+    A name with a zero in front, such as 001, is a text and is equal to the text 001 only.
+    """
+    if text in names or re.match(ZEROS_IN_FRONT, text):
+        return text
+    try:
+        number = float(text)
+    except ValueError:
+        return text
+    for name in names:
+        try:
+            if not re.match(ZEROS_IN_FRONT, name) and float(name) == number:
+                return name
+        except ValueError:
+            continue
+    return text
+
+
+def _score_against_measured(pred_df, target_names, model_type, class_names=()):
     """Score Predicted_* columns against a measured column in the scored file, if any.
 
     Returns a dict for the page: found=False with the column names that would be
@@ -569,9 +883,7 @@ def _score_against_measured(pred_df, target_names, model_type):
     labels. Rows with a blank on either side are left out and counted.
     """
     names = list(target_names) if target_names else []
-    candidates = []
-    for t in names or ["Target"]:
-        candidates += [t, f"{t}_measured", f"{t}_true", f"{t}_actual"]
+    candidates = _measured_names(names)
     if pred_df is None:
         return {"found": False, "accepted": candidates}
     pred_cols = [c for c in pred_df.columns if c.startswith("Predicted_")]
@@ -618,7 +930,9 @@ def _score_against_measured(pred_df, target_names, model_type):
         return out
     yt = y_true.astype(str).str.strip()
     yp = y_pred.astype(str).str.strip()
-    labels = sorted(set(yt) | set(yp))
+    names = list(dict.fromkeys([*class_names, *yp]))
+    yt = yt.map({cell: _as_the_model_names_it(cell, names) for cell in yt.unique()})
+    labels = sort_class_labels_numeric_bins(sorted(set(yt) | set(yp)))
     matrix = [[int(((yt == a) & (yp == b)).sum()) for b in labels] for a in labels]
     per_class_f1 = []
     for i, _ in enumerate(labels):

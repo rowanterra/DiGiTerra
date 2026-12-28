@@ -1,0 +1,102 @@
+E10 PLAN. One-at-a-time test of the optional neural network models (requirements-nn.txt).
+Written 2026-12-23 (UTC), before the first run. Changes after the first run go to NOTEBOOK.txt.
+
+Question
+  Does every setting of a network that the Advanced form sends change the result of a run?
+  Do two runs with one seed give the same values? Does a setting outside its range stop the
+  run with its name? Does the small-table warning appear below 1,000 training rows and not at
+  or above them, and not for another model? Does the model file of a network name no type
+  outside DiGiTerra and predict the same values after it is read again?
+
+Data
+  Program: DiGiTerra working tree (env.json records the commit). Engine: PyTorch,
+  scikit-learn and Python versions in env.json.
+  Base file E10_base.csv, numpy seed 20261223, 240 rows. Columns a, b, c (standard normal),
+  y = 2a + sin(2b) + 0.3 e, e standard normal, and cls, three classes cut from y at its
+  terciles. New rows E10_new_rows.csv: the first 10 rows of a, b, c. md5 values in env.json.
+
+Method
+  The program runs through its routes with the Flask test client, one session per case.
+  Base case: Advanced mode, model TorchMLP, features a b c, target y, random split, test size
+  0.20, seed 33, standard scaler, every network setting at its default. Each case changes one
+  item. A numeric setting takes its default x 1.10; a whole-number setting takes the next
+  whole number at or above that value. The settings reach the route as estimatorParams, the
+  field that the Advanced form sends.
+
+  c010_n_layers            3 to 4
+  c020_layer_width         128 to 141
+  c021_layer_width_140.8   128 to 140.8, which is not a whole number
+  c030_dropout             0.1 to 0.11
+  c040_learning_rate       0.001 to 0.0011
+  c050_weight_decay        0.0001 to 0.00011
+  c060_batch_size_18       auto to 18. With 163 fitting rows auto is 16.
+  c061_batch_size_16       auto to 16, the value that auto gives
+  c070_max_epochs_330      300 to 330
+  c071_max_epochs_5        300 to 5
+  c080_patience            30 to 33
+  c090_validation_fraction 0.15 to 0.165
+  c100_seed                33 to 37 (seedValue of the run)
+  c110_model_resnet        model TorchResNet
+  c120_rows_1300           1,300 rows from the same generator (1,040 training rows)
+  c130_model_rf            model RF
+  c140_classifier          target cls, model TorchMLP_classifier
+
+Controls
+  c000_base_a, c001_base_b at the start and c999_base_c at the end. Pass rule: every compared
+  value is equal in the three. Negative control: c040_learning_rate must differ from the base
+  case in the test score or a prediction. If the comparison reports no difference, the run is
+  void. A void run is kept as results_void_runN with VOID_README.txt.
+
+Measure
+  Compared values of a case: the scores, the row counts, the data-check codes, the cells of
+  the performance workbook and the predictions for the new rows.
+  c010 c020 c030 c040 c050 c060 c080 c090 c100 c110  a prediction for the new rows differs
+        from the base case.
+  c021  the run stops, and the message names layer_width.
+  c061  every compared value equals the base case, except workbook cells that state the setting.
+  c070  no pass rule on a difference. The fit stops early when the validation loss stops
+        improving, so a higher limit can leave every value equal. The count is recorded.
+  c071  a prediction differs from the base case.
+  base  data-check code network_small_table is present (192 training rows).
+  c120  network_small_table is absent.
+  c130  network_small_table is absent.
+  c140  the run finishes, the test accuracy is above 0.5, and network_small_table is present.
+  Model file of the base case: model.skops in bundle.zip asks for one type outside
+  scikit-learn, NumPy and SciPy, python_scripts.nn.estimators.TorchMLPRegressor, and no name
+  that begins with torch. The file read again in a new session predicts the 10 new rows
+  to the values of the base case.
+
+Checkpoint
+  Each case is written to <out>/cases/<case>/ when it finishes, with done.txt last. A restart
+  skips a case that has done.txt.
+
+Saved outputs
+  Per case: input.csv, request.json, every route response, result.json, predictions.csv,
+  model_performance.xlsx, bundle.zip, model_card.md. Per run: design.csv, values.csv,
+  comparison.csv, env.json, NOTEBOOK.txt, RESULT_<date>.txt. Size limit 50 MB per file.
+
+Correction of 2026-12-23 (UTC), after run 1. Run 1 is kept as run1 with its records.
+  Run 1: controls passed, 19 of 23 checks passed. Four checks did not pass.
+  c050  weight_decay 0.0001 to 0.00011 changed no compared value. Established: with a learning
+        rate of 0.001 the two values multiply a weight by 1 - 1.0e-7 and 1 - 1.1e-7 in each step,
+        and the difference is below the resolution of a 32-bit number (6e-8). The default
+        0.0001 itself was at that resolution, so the setting had almost no effect. The default
+        is now 0.01, the default of AdamW in PyTorch. From run 2 the case is 0.01 to 0.011.
+  c080  patience 30 to 33 changed no value other than the cell that states the setting. The fit
+        keeps the weights of the best pass, so three more passes change the result only when a
+        better pass is among them. From run 2 the case has no pass rule and the count is
+        recorded, and c081_patience_3 (30 to 3) must change a prediction.
+  c140  the result of a classification run states the test score as accuracy, not valscore.
+        The check reads accuracy. The run of case c140 had finished (accuracy 0.833333).
+  Model file: the plan expected one type outside scikit-learn, NumPy and SciPy. A model file of
+        every model also names DiGiTerra types of the preprocessing (Applicability, Conformal,
+        apply_group_map). The check is now: every type is on the allowed list, the one type of
+        python_scripts.nn is TorchMLPRegressor, and no name begins with torch.
+
+Correction of 2026-12-23 (UTC), after run 2. Run 2 is kept as run2 with its records.
+  Run 2: controls passed, 23 of 24 checks passed.
+  c081  patience 30 to 3 changed no compared value. Established by a fit outside the routes on
+        the same rows: the best pass is pass 11 with either value; the fit ran 41 passes with
+        patience 30 and 14 passes with patience 3, and kept the weights of pass 11 both times.
+        The setting is read, and the kept weights are the same. From run 3 the case is
+        c081_patience_1 (30 to 1), where the fit stops at the first pass without an improvement.

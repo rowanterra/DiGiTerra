@@ -1,0 +1,152 @@
+Comparison of the boosting add-on models with the boosting models of the base install
+
+Versions: python 3.12.3, machine x86_64, numpy 1.26.4, scikit-learn 1.9.0, lightgbm 4.7.0, catboost 1.2.10
+Protocol: empty-form settings for every model. Tables without a group column: 5 folds, repeated with the seeds 0, 1, 2 (15 test folds). Split by site: 5 group folds. Split by study: each study with 40 or more rows is held out once.
+Score: R2 for regression, accuracy for classification.
+Error: RMSE for regression, log loss for classification.
+Base models: Gradient Boosting, Histogram Gradient Boosting and AdaBoost, with Random Forest as a reference.
+Difference: mean over the folds of (score of the model - score of the best base model on the same fold).
+A difference is called higher or lower when it is larger than two standard errors over the folds. The folds
+share training rows, so the standard error is too small and this rule calls a difference real too readily.
+
+diabetes (regression, 442 rows, 10 features)
+  AdaBoost                     score 0.4137 (sd 0.0801)  error 58.4252  fit 0.05 s  best base model
+  Gradient Boosting            score 0.4008 (sd 0.1150)  error 58.8591  fit 0.08 s
+  CatBoost                     score 0.4008 (sd 0.1008)  error 58.9549  fit 0.66 s  difference -0.0128 (6 of 15 folds above): within the spread of the folds
+  Random Forest                score 0.3964 (sd 0.1060)  error 59.1623  fit 0.13 s
+  LightGBM                     score 0.3889 (sd 0.1222)  error 59.4348  fit 0.03 s  difference -0.0248 (5 of 15 folds above): within the spread of the folds
+  Histogram Gradient Boosting  score 0.3851 (sd 0.1179)  error 59.6466  fit 0.08 s
+
+diabetes, 60 rows (regression, 60 rows, 10 features)
+  Random Forest                score 0.3761 (sd 0.2392)  error 61.5939  fit 0.06 s  best base model
+  CatBoost                     score 0.3743 (sd 0.2331)  error 62.1703  fit 0.28 s  difference -0.0018 (7 of 15 folds above): within the spread of the folds
+  AdaBoost                     score 0.3354 (sd 0.3172)  error 62.9607  fit 0.04 s
+  Histogram Gradient Boosting  score 0.3197 (sd 0.2487)  error 64.7654  fit 0.03 s
+  LightGBM                     score 0.3086 (sd 0.2710)  error 65.2392  fit 0.01 s  difference -0.0675 (4 of 15 folds above): within the spread of the folds
+  Gradient Boosting            score 0.2144 (sd 0.3569)  error 68.7583  fit 0.03 s
+
+synthetic regression (regression, 200 rows, 10 features)
+  CatBoost                     score 0.8698 (sd 0.0414)  error 61.4570  fit 0.90 s  difference +0.0181 (10 of 15 folds above): higher
+  LightGBM                     score 0.8559 (sd 0.0502)  error 64.1283  fit 0.02 s  difference +0.0041 (11 of 15 folds above): within the spread of the folds
+  Histogram Gradient Boosting  score 0.8517 (sd 0.0479)  error 65.1222  fit 0.05 s  best base model
+  Gradient Boosting            score 0.8376 (sd 0.0460)  error 68.5641  fit 0.05 s
+  Random Forest                score 0.7415 (sd 0.0782)  error 86.7196  fit 0.08 s
+  AdaBoost                     score 0.7205 (sd 0.0765)  error 90.0355  fit 0.05 s
+
+breast cancer (classification, 569 rows, 30 features)
+  AdaBoost                     score 0.9701 (sd 0.0123)  error 0.3907  fit 0.09 s  best base model
+  CatBoost                     score 0.9690 (sd 0.0093)  error 0.0868  fit 3.93 s  difference -0.0012 (6 of 15 folds above): within the spread of the folds
+  LightGBM                     score 0.9660 (sd 0.0114)  error 0.1294  fit 0.09 s  difference -0.0041 (4 of 15 folds above): within the spread of the folds
+  Histogram Gradient Boosting  score 0.9654 (sd 0.0139)  error 0.1215  fit 0.14 s
+  Random Forest                score 0.9590 (sd 0.0192)  error 0.1166  fit 0.11 s
+  Gradient Boosting            score 0.9560 (sd 0.0197)  error 0.1289  fit 0.23 s
+
+wine (classification, 178 rows, 13 features)
+  Random Forest                score 0.9776 (sd 0.0189)  error 0.1338  fit 0.07 s  best base model
+  CatBoost                     score 0.9739 (sd 0.0196)  error 0.0975  fit 1.48 s  difference -0.0037 (0 of 15 folds above): within the spread of the folds
+  LightGBM                     score 0.9701 (sd 0.0325)  error 0.0974  fit 0.05 s  difference -0.0075 (2 of 15 folds above): within the spread of the folds
+  AdaBoost                     score 0.9608 (sd 0.0314)  error 0.9334  fit 0.05 s
+  Histogram Gradient Boosting  score 0.9606 (sd 0.0398)  error 0.1111  fit 0.08 s
+  Gradient Boosting            score 0.9439 (sd 0.0447)  error 0.3473  fit 0.19 s
+
+iris (classification, 150 rows, 4 features)
+  CatBoost                     score 0.9533 (sd 0.0329)  error 0.1679  fit 0.31 s  difference +0.0044 (1 of 15 folds above): within the spread of the folds
+  Gradient Boosting            score 0.9489 (sd 0.0396)  error 0.3961  fit 0.13 s  best base model
+  Random Forest                score 0.9489 (sd 0.0353)  error 0.1255  fit 0.07 s
+  Histogram Gradient Boosting  score 0.9467 (sd 0.0352)  error 0.3152  fit 0.08 s
+  AdaBoost                     score 0.9467 (sd 0.0276)  error 0.9368  fit 0.05 s
+  LightGBM                     score 0.9444 (sd 0.0349)  error 0.2631  fit 0.04 s  difference -0.0044 (3 of 15 folds above): within the spread of the folds
+
+AMD REE (regression, 838 rows, 5 features)
+  CatBoost                     score 0.9166 (sd 0.0214)  error 0.3088  fit 0.75 s  difference +0.0053 (12 of 15 folds above): higher
+  Gradient Boosting            score 0.9114 (sd 0.0239)  error 0.3180  fit 0.08 s  best base model
+  Random Forest                score 0.9084 (sd 0.0194)  error 0.3237  fit 0.15 s
+  LightGBM                     score 0.9064 (sd 0.0204)  error 0.3276  fit 0.06 s  difference -0.0050 (3 of 15 folds above): within the spread of the folds
+  Histogram Gradient Boosting  score 0.9053 (sd 0.0203)  error 0.3294  fit 0.11 s
+  AdaBoost                     score 0.8709 (sd 0.0175)  error 0.3857  fit 0.06 s
+
+AMD REE, split by site (regression, 838 rows, 5 features)
+  CatBoost                     score 0.8872 (sd 0.0536)  error 0.3502  fit 0.76 s  difference +0.0036 (3 of 5 folds above): within the spread of the folds
+  Random Forest                score 0.8837 (sd 0.0536)  error 0.3552  fit 0.17 s  best base model
+  LightGBM                     score 0.8833 (sd 0.0463)  error 0.3600  fit 0.07 s  difference -0.0003 (3 of 5 folds above): within the spread of the folds
+  Histogram Gradient Boosting  score 0.8831 (sd 0.0483)  error 0.3597  fit 0.13 s
+  Gradient Boosting            score 0.8780 (sd 0.0571)  error 0.3637  fit 0.08 s
+  AdaBoost                     score 0.8440 (sd 0.0585)  error 0.4180  fit 0.06 s
+
+AMD REE, split by study (regression, 838 rows, 5 features)
+  Random Forest                score 0.8224 (sd 0.0664)  error 0.4209  fit 0.16 s  best base model
+  Gradient Boosting            score 0.8087 (sd 0.0653)  error 0.4396  fit 0.12 s
+  Histogram Gradient Boosting  score 0.8033 (sd 0.0776)  error 0.4429  fit 0.12 s
+  LightGBM                     score 0.7932 (sd 0.0952)  error 0.4530  fit 0.07 s  difference -0.0292 (0 of 4 folds above): within the spread of the folds
+  CatBoost                     score 0.7929 (sd 0.0723)  error 0.4588  fit 0.77 s  difference -0.0295 (0 of 4 folds above): lower
+  AdaBoost                     score 0.7446 (sd 0.1212)  error 0.5012  fit 0.06 s
+
+AMD REE classes (classification, 838 rows, 5 features)
+  CatBoost                     score 0.8138 (sd 0.0245)  error 0.4925  fit 2.73 s  difference +0.0084 (11 of 15 folds above): higher
+  LightGBM                     score 0.8063 (sd 0.0263)  error 0.7509  fit 0.32 s  difference +0.0008 (8 of 15 folds above): within the spread of the folds
+  Random Forest                score 0.8055 (sd 0.0298)  error 0.5187  fit 0.11 s  best base model
+  Histogram Gradient Boosting  score 0.8039 (sd 0.0274)  error 0.8206  fit 0.48 s
+  Gradient Boosting            score 0.7963 (sd 0.0378)  error 0.5667  fit 0.49 s
+  AdaBoost                     score 0.6639 (sd 0.0420)  error 1.5685  fit 0.07 s
+
+AMD REE classes, split by site (classification, 838 rows, 5 features)
+  LightGBM                     score 0.7924 (sd 0.0668)  error 0.8678  fit 0.34 s  difference +0.0022 (1 of 5 folds above): within the spread of the folds
+  Random Forest                score 0.7902 (sd 0.0725)  error 0.5386  fit 0.12 s  best base model
+  CatBoost                     score 0.7870 (sd 0.0802)  error 0.5821  fit 2.69 s  difference -0.0032 (1 of 5 folds above): within the spread of the folds
+  Gradient Boosting            score 0.7736 (sd 0.0776)  error 0.7557  fit 0.53 s
+  Histogram Gradient Boosting  score 0.7694 (sd 0.0750)  error 0.9161  fit 0.55 s
+  AdaBoost                     score 0.7081 (sd 0.1109)  error 1.5696  fit 0.08 s
+
+AMD REE classes, split by study (classification, 838 rows, 5 features)
+  Random Forest                score 0.7391 (sd 0.0783)  error 0.6836  fit 0.11 s  best base model
+  CatBoost                     score 0.7291 (sd 0.0808)  error 0.6878  fit 2.80 s  difference -0.0100 (2 of 4 folds above): within the spread of the folds
+  Histogram Gradient Boosting  score 0.7132 (sd 0.1264)  error 1.0945  fit 0.52 s
+  LightGBM                     score 0.6974 (sd 0.1350)  error 1.0702  fit 0.33 s  difference -0.0417 (1 of 4 folds above): within the spread of the folds
+  AdaBoost                     score 0.6775 (sd 0.2624)  error 1.5703  fit 0.07 s
+  Gradient Boosting            score 0.6668 (sd 0.0869)  error 1.0752  fit 0.51 s
+
+California housing (regression, 20640 rows, 8 features)
+  CatBoost                     score 0.8511 (sd 0.0052)  error 0.4451  fit 2.36 s  difference +0.0150 (15 of 15 folds above): higher
+  LightGBM                     score 0.8373 (sd 0.0060)  error 0.4654  fit 0.32 s  difference +0.0011 (12 of 15 folds above): higher
+  Histogram Gradient Boosting  score 0.8361 (sd 0.0052)  error 0.4670  fit 0.20 s  best base model
+  Random Forest                score 0.8094 (sd 0.0079)  error 0.5036  fit 6.35 s
+  Gradient Boosting            score 0.7867 (sd 0.0074)  error 0.5328  fit 2.35 s
+  AdaBoost                     score 0.4209 (sd 0.0677)  error 0.8766  fit 0.74 s
+
+forest cover type, 10,000 rows (classification, 10000 rows, 54 features)
+  CatBoost                     score 0.8039 (sd 0.0090)  error 0.4761  fit 10.18 s  difference +0.0007 (8 of 15 folds above): within the spread of the folds
+  Random Forest                score 0.8032 (sd 0.0102)  error 0.5286  fit 0.85 s  best base model
+  LightGBM                     score 0.8008 (sd 0.0099)  error 0.5231  fit 1.48 s  difference -0.0023 (4 of 15 folds above): within the spread of the folds
+  Gradient Boosting            score 0.7578 (sd 0.0096)  error 0.6484  fit 9.77 s
+  Histogram Gradient Boosting  score 0.7402 (sd 0.0345)  error 2.5542  fit 1.73 s
+  AdaBoost                     score 0.6367 (sd 0.0185)  error 1.9206  fit 0.34 s
+
+Count of tables by result, compared with the best base model (empty-form settings)
+  LightGBM: higher on 1, within the spread on 13, lower on 0
+  CatBoost: higher on 4, within the spread on 9, lower on 1
+
+Tuned pass (tables of 1000 rows or fewer, no group column): randomized search of the application, 10 draws, 3 inner folds, 5 outer folds with seed 0
+  diabetes: CatBoost 0.4660 (sd 0.1154, 19 s), Gradient Boosting 0.4335 (sd 0.1023, 3 s), LightGBM 0.4562 (sd 0.1317, 2 s)
+  diabetes, 60 rows: CatBoost 0.3602 (sd 0.1686, 7 s), Gradient Boosting 0.2022 (sd 0.3706, 1 s), LightGBM 0.2457 (sd 0.3537, 0 s)
+  synthetic regression: CatBoost 0.9179 (sd 0.0194, 21 s), Gradient Boosting 0.8335 (sd 0.0311, 2 s), LightGBM 0.8618 (sd 0.0389, 2 s)
+  breast cancer: CatBoost 0.9754 (sd 0.0130, 161 s), Gradient Boosting 0.9684 (sd 0.0202, 8 s), LightGBM 0.9719 (sd 0.0114, 3 s)
+  wine: CatBoost 0.9721 (sd 0.0196, 39 s), Gradient Boosting 0.9494 (sd 0.0460, 5 s), LightGBM 0.9719 (sd 0.0196, 3 s)
+  iris: CatBoost 0.9467 (sd 0.0183, 10 s), Gradient Boosting 0.9267 (sd 0.0435, 4 s), LightGBM 0.9533 (sd 0.0183, 3 s)
+  AMD REE: CatBoost 0.9128 (sd 0.0189, 24 s), Gradient Boosting 0.9024 (sd 0.0212, 4 s), LightGBM 0.9041 (sd 0.0209, 3 s)
+  AMD REE classes: CatBoost 0.8150 (sd 0.0433, 99 s), Gradient Boosting 0.7995 (sd 0.0401, 26 s), LightGBM 0.8079 (sd 0.0394, 15 s)
+
+Tables
+  diabetes: examples/diabetes.csv
+  diabetes, 60 rows: 60 rows of examples/diabetes.csv drawn with seed 0
+  synthetic regression: examples/synthetic_regression.csv
+  breast cancer: examples/breast_cancer.csv
+  wine: examples/wine.csv
+  iris: examples/iris.csv
+  AMD REE: AMD_REE_regression_2026-09-27.csv
+  AMD REE, split by site: AMD_REE_regression_2026-09-27.csv
+  AMD REE, split by study: AMD_REE_regression_2026-09-27.csv
+  AMD REE classes: AMD_REE_classes_2026-09-27.csv
+  AMD REE classes, split by site: AMD_REE_classes_2026-09-27.csv
+  AMD REE classes, split by study: AMD_REE_classes_2026-09-27.csv
+  California housing: sklearn fetch_california_housing
+  forest cover type, 10,000 rows: 10,000 rows of sklearn fetch_covtype drawn with seed 0

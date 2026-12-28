@@ -18,6 +18,7 @@ import pytest
 
 from python_scripts import config
 from python_scripts.preprocessing.progress_tracker import get_tracker, remove_tracker
+from tests.traced_memory import traced
 from tests.unit.test_pipelines import _train
 
 warnings.filterwarnings("ignore")
@@ -136,23 +137,16 @@ def test_stale_session_directories_are_swept(monkeypatch):
 
 def test_bounded_reader_stops_at_the_budget(tmp_path):
     """The reader must not parse the whole file before deciding it is too large."""
-    import tracemalloc
-
-    from core.helpers import FrameTooLarge, read_csv_bounded
+    from core.helpers import read_csv_bounded
 
     path = tmp_path / "wide.csv"
     pd.DataFrame({f"c{i}": range(60_000) for i in range(10)}).to_csv(path, index=False)
 
-    tracemalloc.start()
-    with pytest.raises(FrameTooLarge):
-        read_csv_bounded(str(path), max_cells=10_000)
-    bounded_peak = tracemalloc.get_traced_memory()[1]
-    tracemalloc.stop()
-
-    tracemalloc.start()
-    pd.read_csv(path)
-    full_peak = tracemalloc.get_traced_memory()[1]
-    tracemalloc.stop()
+    reader = "from core.helpers import read_csv_bounded"
+    bounded_peak, error = traced(reader, "read_csv_bounded(path, max_cells=10_000)", path)
+    assert error.startswith("FrameTooLarge")
+    full_peak, error = traced("import pandas as pd", "pd.read_csv(path)", path)
+    assert not error
 
     assert bounded_peak < full_peak / 4
     assert read_csv_bounded(str(path), max_cells=10_000_000).shape == (60_000, 10)

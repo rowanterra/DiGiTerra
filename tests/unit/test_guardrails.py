@@ -159,19 +159,19 @@ def test_the_block_message_offers_the_override_only_where_it_exists(monkeypatch)
 
     monkeypatch.setattr(constants, "ALLOW_UNSAFE_OVERRIDE", True)
     with_override = report.block_message()
-    assert "Data Checks" in with_override, with_override
-    assert "Ask the operator" not in with_override, with_override
+    assert "Data Warnings" in with_override, with_override
+    assert "the operator can turn that on" not in with_override, with_override
 
     monkeypatch.setattr(constants, "ALLOW_UNSAFE_OVERRIDE", False)
     without = report.block_message()
-    assert "Data Checks" not in without, without
-    assert "Ask the operator" in without, without
+    assert "Data Warnings" not in without, without
+    assert "the operator can turn that on" in without, without
 
     # Either way the finding comes before anything said about the override.
     for message in (with_override, without):
-        assert message.startswith("DiGiTerra stopped the run."), message
+        assert message.startswith("DiGiTerra stopped the run, because "), message
         finding = message.index("'leak' is identical to the target 'y'.")
-        tail = max(message.find("Data Checks"), message.find("Ask the operator"))
+        tail = max(message.find("Data Warnings"), message.find("the operator can turn that on"))
         assert tail > finding, message
 
 

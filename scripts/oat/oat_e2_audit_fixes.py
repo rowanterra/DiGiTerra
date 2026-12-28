@@ -363,7 +363,7 @@ def main():
 
     note40 = values["c040_group"].get("note|split_note", "")
     t40, tr40 = e1.number(values["c040_group"], "metric|test_n"), e1.number(values["c040_group"], "metric|train_n")
-    check("c040: no site in both halves", "no group is in both halves" in note40, note40)
+    check("c040: no site in both halves", "no group is in both sets" in note40, note40)
     check(
         "c040: share of test rows within 0.05 of 0.20",
         t40 is not None and tr40 is not None and abs(t40 / (t40 + tr40) - 0.2) <= 0.05,
@@ -388,7 +388,7 @@ def main():
         )
     check(
         "c060: response names column a",
-        "Column a has 1 value below a detection limit."
+        "The column 'a' has 1 value below a detection limit."
         in str(predict_body("c060_limit_new_column").get("detection_limits_note")),
     )
     p60, p61 = predicted(cases_dir / "c060_limit_new_column"), predicted(cases_dir / "c061_limit_x110")

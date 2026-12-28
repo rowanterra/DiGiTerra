@@ -11,12 +11,20 @@ const STATIC_JS = path.join(ROOT, 'static', 'js');
 
 const FILES = [
   'init.js',
+  'column_names.js',
   'core.js',
   'upload.js',
+  'sample_map.js',
+  'join.js',
   'preprocess.js',
   'modeling.js',
+  'model_card.js',
+  'cite.js',
+  'keep_together.js',
   'narrative.js',
   'inference.js',
+  'run_code.js',
+  'what_if.js',
   'system_check.js',
   'app.js',
 ];

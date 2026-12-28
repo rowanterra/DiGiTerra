@@ -21,7 +21,7 @@ The page loads `static/js/init.js`, `core.js`, `upload.js`, `preprocess.js`, `mo
 
 ## Prerequisites
 
-The build needs Python 3.11 or 3.12, pip, and the packages in `requirements.txt` (`docs/DEPENDENCIES.md` lists the pins). Support for Python 3.13 is planned.
+The build needs Python 3.11, 3.12, or 3.13, pip, and the packages in `requirements.txt` (`docs/DEPENDENCIES.md` lists the pins).
 
 The build scripts use the Python of the project environment that the README install steps make, `.venv/bin/python` on macOS and Linux and `.venv\Scripts\python.exe` on Windows. `DIGITERRA_PYTHON` names another Python. Without a `.venv` folder, the macOS and Linux scripts use the `python` of the active environment. The scripts stop when the selected Python is not version 3.11 or 3.12 or does not have the DiGiTerra packages.
 
@@ -37,6 +37,10 @@ sudo apt-get install build-essential pkg-config libcairo2-dev libgirepository-2.
 ```
 
 Running the built app on Ubuntu needs `gir1.2-webkit2-4.1`. The browser tests (`tests/integration/test_browser_*.py`) need `libnss3`, `libnspr4`, and `libasound2t64`, or `playwright install --with-deps chromium`, which installs them.
+
+### Optional installs
+
+The three build files exclude PyTorch, LightGBM, and CatBoost (`excludes` in `build/*.spec`). A desktop application therefore has the 69 base models, also when the build environment has `requirements-nn.txt` or `requirements-boost.txt` installed. A build of 2026-12-24 on Windows without the exclusion contained PyTorch (1,168 MB in `dist`) and CatBoost and did not contain the LightGBM library. The optional models run from a source install (`python app.py` or `python desktop_app.py`).
 
 ## macOS
 
@@ -124,7 +128,7 @@ Linux: library requirements differ between distributions, so a build is tested o
 2. Windows: double-click `dist/DiGiTerra/DiGiTerra.exe`.
 3. Linux: run `dist/DiGiTerra/DiGiTerra`.
 
-A working build starts without an error, displays the page, accepts a CSV upload, draws a figure, and writes files to the platform directories listed in README.md.
+A working build starts without an error, displays the page, accepts a CSV upload, plots a figure, and writes files to the platform directories listed in README.md.
 
 ## Distribution
 

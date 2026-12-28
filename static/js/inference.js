@@ -16,10 +16,13 @@ predictionForm.addEventListener('submit', async (e) => {
     try{
         const response = await fetch('/predict', {
             method: 'POST',
+            headers: runHeader(runsOfPage.model),
             body: formData,
         });
         let data = await response.json();
         if (response.ok === true) {
+            keepFileMarks(data);
+            const query = (name) => fileQuery(name, data.run_id);
             predictionErrorDiv.classList.add('hidden')
             predictionResults.classList.remove('hidden')
             // The prediction column is named Predicted_<target column> in the CSV. On the
@@ -38,7 +41,7 @@ predictionForm.addEventListener('submit', async (e) => {
             let inferenceVizUrl = ''; // server-regenerated plot with train + test + inference points (no overlay)
             if (trainingViz) {
                 const base = withApiRoot('/user-visualizations/' + trainingViz);
-                const cacheQuery = '?v=' + encodeURIComponent(trainingVizVersion) + '&t=' + Date.now();
+                const cacheQuery = '?v=' + encodeURIComponent(trainingVizVersion) + '&t=' + Date.now() + query('');
                 trainingVizUrl = base + cacheQuery;
                 let predActualName = trainingViz;
                 const modelTypeForPerf = data.model_type || 'regression';
@@ -50,10 +53,8 @@ predictionForm.addEventListener('submit', async (e) => {
                 trainingPerfUrl = withApiRoot('/user-visualizations/' + predActualName) + cacheQuery;
             }
             if (inferenceViz) {
-                inferenceVizUrl = withApiRoot('/user-visualizations/' + inferenceViz) + '?v=' + encodeURIComponent(inferenceVizVersion) + '&t=' + Date.now();
+                inferenceVizUrl = withApiRoot('/user-visualizations/' + inferenceViz) + '?v=' + encodeURIComponent(inferenceVizVersion) + '&t=' + Date.now() + query(inferenceViz);
             }
-            const modelType = data.model_type || 'regression';
-            const modelTypeLabel = modelType === 'classification' ? 'Classification' : modelType === 'cluster' ? 'Clustering' : 'Regression';
 
             let summaryTableHtml = '';
             if (summary.length > 0) {
@@ -113,15 +114,15 @@ predictionForm.addEventListener('submit', async (e) => {
                 <h3>Training target</h3>
                 <div class="model-stats-table-wrapper">${renderSummaryTable(trainingSummaryForPanel, numericKeysForPanels)}</div>
             ` : '';
-            const versioned = (name, version) => withApiRoot('/user-visualizations/' + name) + '?v=' + encodeURIComponent(version || Date.now());
+            const versioned = (name, version) => withApiRoot('/user-visualizations/' + name) + '?v=' + encodeURIComponent(version || Date.now()) + query(name);
             const mapUrl = data.map_visualization ? versioned(data.map_visualization, data.map_visualization_version) : '';
             const spreadUrl = data.spread_visualization ? versioned(data.spread_visualization, data.spread_visualization_version) : '';
             const perfUrl = trainingViz ? (trainingPerfUrl || trainingVizUrl) : '';
             const graphicChoices = [
                 mapUrl ? { key: 'map', label: 'Feature space', url: mapUrl, alt: 'New rows on the first two principal components of the training features', note: data.model_type === 'cluster'
-                    ? 'Training rows are gray and new rows are outlined. New rows outside the training points are extrapolations.'
-                    : 'Training rows are colored by the target and new rows are outlined. New rows outside the training points are extrapolations.' } : null,
-                inferenceVizUrl ? { key: 'measured', label: 'Predicted and measured values', url: inferenceVizUrl, alt: 'Predicted and measured values for the training, test, and new rows', note: 'New rows with a measured value in the file are drawn at that value with the 90% interval. The right panel shows every new row.' } : null,
+                    ? 'Training rows are gray and new rows are outlined, and new rows outside the training points are extrapolations.'
+                    : 'Training rows are colored by the target and new rows are outlined, and new rows outside the training points are extrapolations.' } : null,
+                inferenceVizUrl ? { key: 'measured', label: 'Predicted and measured values', url: inferenceVizUrl, alt: 'Predicted and measured values for the training, test, and new rows', note: 'New rows with a measured value in the file are plotted at that value with the 90% interval, and the right panel shows every new row.' } : null,
                 spreadUrl ? { key: 'spread', label: 'Feature spread', url: spreadUrl, alt: 'Feature spread of training rows and new rows', note: 'Each feature in the training rows (filled) and the new rows (hatched).' } : null,
                 perfUrl ? { key: 'performance', label: 'Model performance', url: perfUrl, alt: 'Training performance', note: 'Training and test performance of the model.' } : null,
             ].filter(Boolean);
@@ -132,7 +133,9 @@ predictionForm.addEventListener('submit', async (e) => {
                 </select>
                 <img id="inferenceGraphic" src="${graphicChoices[0].url}" alt="${escapeHtml(graphicChoices[0].alt)}" class="inference-model-graphic-img">
                 <p class="field-note" id="inferenceGraphicNote">${escapeHtml(graphicChoices[0].note)}</p>
-            ` : '<p class="field-note">No graphic for this run.</p>';
+            ` : (document.body.classList.contains('model-from-file')
+                ? '<p class="field-note">No graphic, because the model file does not contain the training rows that the graphics show.</p>'
+                : '<p class="field-note">No graphic for this run.</p>');
             const rowCount = summary.length && summary[0].n != null ? summary[0].n : null;
 
             // The file of this response. A later prediction of the session writes another file.
@@ -141,7 +144,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 <div class="model-card inference-card">
                     <h2>Inference Results</h2>
                     <div class="run-notes" id="inferenceNotes">
-                        <p class="run-note field-note" id="inferenceNoteLine"><span>${rowCount != null ? `${rowCount} rows` : 'Rows'} of <strong>${escapeHtml(data.filename || 'file')}</strong> predicted (${escapeHtml(modelTypeLabel.toLowerCase())}).</span></p>
+                        <p class="run-note field-note" id="inferenceNoteLine"><span id="predictedRows">${rowCount != null ? `${rowCount} ${rowCount === 1 ? 'row' : 'rows'}` : 'The rows'} of <strong>${escapeHtml(data.filename || 'file')}</strong> ${rowCount === 1 ? 'was' : 'were'} predicted.</span></p>
                     </div>
                     <div class="inference-actions">
                         <a href="${withApiRoot('/download/' + predictionFile)}?download_name=${encodeURIComponent(predictionDownloadName)}" onclick="return downloadFile('${predictionFile}', '${predictionDownloadName}')">
@@ -162,9 +165,9 @@ predictionForm.addEventListener('submit', async (e) => {
                     </div>
                 </div>
             `
-            showApplicabilityLine(data.applicability_summary)
-            showUncertaintyLine(data.uncertainty_summary)
+            showPredictedRowsSentence(data.applicability_summary, data.uncertainty_summary)
             showDetectionLimitLine(data.detection_limits_note)
+            showPastValuesLine(data.past_values_note)
             showCappingLine(data.outlier_capping_note)
             showPredictionNotes(data.prediction_notes)
             if (data.model_type !== 'cluster') showCheckBlock(data.check)
@@ -189,8 +192,8 @@ predictionForm.addEventListener('submit', async (e) => {
         }
         else {
             predictionErrorDiv.classList.remove('hidden')
-            // Sanitize error message to prevent XSS
-            const safeError = escapeHtml(String(data.error || 'Unknown error'));
+            // columnNamesHtml escapes the message
+            const safeError = columnNamesHtml(data.error || 'Unknown error');
             predictionErrorDiv.innerHTML = `<p>Error: ${safeError}</p>`
             predictionResults.classList.add('hidden')
         }
@@ -248,7 +251,7 @@ if (automlForm) {
                     <p style="font-size: 1.3em; font-weight: 700; margin-bottom: 12px; color: #856404; display: flex; align-items: center; gap: 10px;">
                         <span>AutoML is running...</span>
                     </p>
-                    <p style="color: #856404; margin-bottom: 16px; font-size: 1.05em;">Setting up automated model selection and optimization. This may take several hours for large datasets.</p>
+                    <p style="color: #856404; margin-bottom: 16px; font-size: 1.05em;">Setting up automated model selection and optimization, which may take several hours for large datasets.</p>
                     <div class="spinner" style="margin: 0 auto; border-top-color: #856404;"></div>
                     <p style="color: var(--app-muted); margin-top: 16px; font-size: 0.95em; font-style: italic;">Progress updates will appear here as AutoML evaluates different models and configurations.</p>
                 </div>
@@ -331,34 +334,470 @@ wireAdvancedOptimizationFormSubmit(document.getElementById('advancedOptimization
 wireAdvancedOptimizationFormSubmit(document.getElementById('advancedOptimizationLegacyForm'));
 
 
-// Bundle import is available where the server allows it (desktop builds). The
-// form stays hidden until GET /import-bundle says the route accepts uploads.
-(function wireBundleImport() {
-    const form = document.getElementById('importBundleForm');
-    if (!form) return;
-    fetch('/import-bundle')
-        .then(r => r.json())
-        .then(answer => { if (answer && answer.allowed) form.classList.remove('hidden'); })
+/* A model file is opened in two steps where the server allows it (desktop builds).
+   The first step sends the file to POST /inspect-bundle, which reads the run record
+   alone, and the page shows what the record states. The second step, on the click of
+   Open This Model, sends the file to POST /import-bundle, which reads the model. A
+   file from another copy of DiGiTerra is read only when the page sends accept_other. */
+const SHARED_MODEL_TASK = { regression: 'a number', classification: 'a class', cluster: 'a cluster number' };
+
+function sharedModelNumber(value) {
+    if (typeof value !== 'number' || !isFinite(value)) return String(value);
+    return String(Number(value.toPrecision(4)));
+}
+
+function sharedModelColumnRow(input) {
+    let kind = '';
+    let values = '';
+    if (input.kind === 'number') {
+        kind = 'Number';
+        values = `${sharedModelNumber(input.min)} to ${sharedModelNumber(input.max)}`;
+    } else if (input.kind === 'category') {
+        kind = 'Category';
+        const listed = (input.levels || []).join(', ');
+        const more = input.level_count > (input.levels || []).length ? `, and ${input.level_count - input.levels.length} more` : '';
+        values = listed + more;
+    } else {
+        kind = 'Not stated';
+    }
+    return `<tr><th scope="row">${escapeHtml(String(input.name))}</th><td>${escapeHtml(kind)}</td><td>${escapeHtml(values)}</td></tr>`;
+}
+
+/* The sender line of a summary. The state comes from the check of the sender
+   signature on the server; a name from the file is a claim of the file. */
+/* What a signature of the file covers. A file of the current version lists the
+   hash of each file of the zip in the signed run record. A file of an earlier
+   version lists the hash of the model alone. */
+function sharedModelScope(summary) {
+    return summary.members && summary.members.listed
+        ? { are: 'The contents are', tail: '' }
+        : { are: 'The model and the run record are', tail: ' The file is from an earlier version of DiGiTerra, and its signature does not cover the model card page or an added file.' };
+}
+
+function sharedModelSenderHtml(summary, loaded) {
+    const sender = summary.sender || { state: 'none' };
+    const scope = sharedModelScope(summary);
+    if (summary.members && summary.members.problem) {
+        return `${escapeHtml(String(summary.members.problem))} The zip was changed after the file was written.`;
+    }
+    if (summary.origin === 'this_altered') {
+        return 'This copy of DiGiTerra wrote the file, and the run record was changed after the file was written.';
+    }
+    const code = sender.code ? escapeHtml(String(sender.code)) : '';
+    const name = sender.name ? escapeHtml(String(sender.name)) : '';
+    if (sender.state === 'trusted') {
+        return `<strong>${name || 'Trusted sender'}</strong>, on the trusted list (code ${code}). ${scope.are} unchanged since this sender wrote the file.${scope.tail}`;
+    }
+    if (sender.state === 'own') return `This copy of DiGiTerra wrote the file (sender code ${code}). ${scope.are} unchanged.${scope.tail}`;
+    if (sender.state === 'unknown') {
+        const stated = name ? ` Name in the file: ${name}.` : '';
+        const trust = loaded ? '' : `
+            <span class="shared-model-trust">
+                <label for="trustSenderName">Name for the trusted list</label>
+                <input type="text" id="trustSenderName" maxlength="80" value="${name}">
+                <button type="button" id="trustSenderButton">Trust This Sender</button>
+                <span class="field-note">Compare this code with the sender by phone or in person first. The Share This Model dialog of the sender shows the code.</span>
+            </span>`;
+        return `Sender code <strong>${code}</strong>.${stated} ${scope.are} unchanged since the file was signed.${scope.tail} The code is not on the trusted list, so the sender is not confirmed.${trust}`;
+    }
+    if (sender.state === 'invalid') {
+        return 'The sender signature does not verify, so the file was changed after the sender signed the file.';
+    }
+    if (sender.state === 'unavailable') return 'This copy cannot check sender signatures, because the cryptography package is not installed.';
+    return 'No sender signature. DiGiTerra cannot confirm who wrote the file or that the file is unchanged.';
+}
+
+/* The summary of a run record as HTML. Every value from the file is escaped. */
+/** The column names of the record, which is not the record of the uploaded table. */
+function sharedModelNames(summary) {
+    return [...(summary.inputs || []).map((input) => input.name), ...(summary.targets || [])];
+}
+
+function sharedModelSummaryHtml(summary, loaded) {
+    const targets = (summary.targets || []).join(', ');
+    const units = summary.units ? ` (${summary.units})` : '';
+    const task = SHARED_MODEL_TASK[summary.problem_type] || 'a value';
+    // The Sender row states who signed the file, so the line under the table repeats that only without the row.
+    const senderRow = summary.shared || (summary.sender && summary.sender.state !== 'none');
+    const rows = [];
+    const row = (term, text) => rows.push(`<dt>${escapeHtml(term)}</dt><dd>${text}</dd>`);
+    const predicts = summary.problem_type === 'cluster'
+        ? 'A cluster number for each new row'
+        : `${escapeHtml(targets || 'the target')}${escapeHtml(units)}, ${escapeHtml(task)} for each new row`;
+    row('Predicts', predicts);
+    const outputs = (summary.outputs || []).filter((o) => o && o.kind);
+    outputs.forEach((o) => {
+        if (o.kind === 'category') {
+            const more = o.level_count > (o.levels || []).length ? `, and ${o.level_count - o.levels.length} more` : '';
+            row(`Classes of ${o.name}`, escapeHtml((o.levels || []).join(', ') + more));
+        } else if (o.kind === 'number') {
+            row(`Range of ${o.name}`, `${escapeHtml(sharedModelNumber(o.min))} to ${escapeHtml(sharedModelNumber(o.max))}${escapeHtml(units)} in the model development file`);
+        }
+    });
+    row('Model', `${escapeHtml(String(summary.estimator || summary.name || ''))}`);
+    if (senderRow) row('Sender', sharedModelSenderHtml(summary, loaded));
+    const trained = [];
+    if (summary.training_rows) trained.push(`${Number(summary.training_rows).toLocaleString()} training rows`);
+    if (summary.file_name) trained.push(`file ${summary.file_name}`);
+    if (summary.created_at) trained.push(String(summary.created_at).slice(0, 10));
+    if (summary.digiterra) trained.push(`DiGiTerra ${summary.digiterra}`);
+    if (trained.length) row('Trained', escapeHtml(trained.join(', ')));
+    const scores = (summary.metrics || []).filter((m) => m && m.value !== null && m.value !== undefined && !/rows/i.test(m.label));
+    if (scores.length) {
+        // Without a verified sender, no check here covers the scores of the record.
+        const state = summary.sender ? summary.sender.state : 'none';
+        const verified = summary.origin === 'this' || state === 'trusted' || state === 'own';
+        const claim = verified ? '' : ' <strong>The sender is not verified, so these scores are the claim of the file.</strong>';
+        row('Scores of the run', escapeHtml(scores.map((m) => `${m.label} ${m.value}`).join('; ')) + claim);
+    }
+    const base = summary.baseline;
+    if (base && base.metric) {
+        row('Baseline', `${escapeHtml(String(base.description || 'The baseline'))} scores ${escapeHtml(String(base.baseline_value))} ${escapeHtml(String(base.metric))} on the test set, and the model scores ${escapeHtml(String(base.model_value))}.`);
+    }
+    if (summary.target_transform && summary.target_transform !== 'none') {
+        row('Target scale', `The model was fitted to the ${escapeHtml(String(summary.target_transform))} of the target, and the predictions are in the units of the target.`);
+    }
+    const boxes = [];
+    if (summary.note) {
+        boxes.push(`<div class="shared-model-note"><strong>Note from the sender.</strong> ${escapeHtml(summary.note)}</div>`);
+    }
+    if (summary.forced || (summary.blocking || []).length) {
+        boxes.push(`<div class="run-note-box shared-model-block"><strong>Trained past a blocking data check.</strong> ${escapeHtml((summary.blocking || []).join(' '))}</div>`);
+    }
+    if ((summary.warnings || []).length) {
+        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Data warning${summary.warnings.length > 1 ? 's' : ''}.</strong> ${columnNamesHtml(summary.warnings.join(' '), sharedModelNames(summary))}</div>`);
+    }
+    if ((summary.package_drift || []).length) {
+        boxes.push(`<div class="run-note-box shared-model-warn"><strong>Package versions differ from the run.</strong> ${escapeHtml(summary.package_drift.join(', '))}. Predictions can differ in the last digits.</div>`);
+    }
+    const inputs = summary.inputs || [];
+    const fileColumns = Array.isArray(summary.file_columns) ? summary.file_columns.map(String) : [];
+    const stated = inputs.some((i) => i.kind === 'number' || i.kind === 'category');
+    const table = inputs.length ? `
+        ${fileColumns.length ? `<h4>Columns that a prediction file needs (${fileColumns.length})</h4>
+        <p class="field-note">${escapeHtml(fileColumns.join(', '))}. DiGiTerra computes the feature columns below from the earlier readings in the file.</p>
+        <h4>Feature columns of the model (${inputs.length})</h4>` : `<h4>Columns that a prediction file needs (${inputs.length})</h4>`}
+        <div class="shared-model-columns" tabindex="0" role="region" aria-label="Columns that a prediction file needs">
+        <table>
+            <thead><tr><th scope="col">Column name</th><th scope="col">Kind</th><th scope="col">Values in the model development file</th></tr></thead>
+            <tbody>${inputs.map(sharedModelColumnRow).join('')}</tbody>
+        </table></div>
+        <p class="field-note">${stated ? 'The column names must match. A row outside these ranges is predicted and marked.' : 'The column names must match. The file is from a version of DiGiTerra that did not record the ranges.'} Other columns are not used.</p>` : '';
+    const origin = summary.origin === 'other'
+        ? `<p class="shared-model-origin">From another copy of DiGiTerra.${senderRow ? '' : ' DiGiTerra cannot confirm who wrote this file.'} This summary is what the file states. Model types outside the allowed list are refused.</p>`
+        : (summary.origin === 'this' && !(summary.members && summary.members.problem)
+            ? `<p class="shared-model-origin">This copy of DiGiTerra wrote the file. ${sharedModelScope(summary).are} unchanged.${sharedModelScope(summary).tail}</p>`
+            : '');
+    const title = loaded ? 'Model in use' : 'Summary of the file';
+    return `
+        <div class="shared-model-summary">
+            <h4 class="shared-model-title">${title}</h4>
+            ${boxes.join('')}
+            <dl class="run-summary">${rows.join('')}</dl>
+            ${table}
+            ${loaded ? '' : origin}
+        </div>`;
+}
+
+(function wireSharedModel() {
+    const panel = document.getElementById('sharedModelPanel');
+    const details = document.getElementById('sharedModelDetails');
+    const input = document.getElementById('bundleFile');
+    const preview = document.getElementById('sharedModelPreview');
+    const status = document.getElementById('importBundleStatus');
+    const card = document.getElementById('loadedModelCard');
+    const predictForm = document.getElementById('uploadPredictDf');
+    const noModel = document.getElementById('noModelNote');
+    const welcomeAction = document.getElementById('openSharedModelAction');
+    const welcomeButton = document.getElementById('openSharedModelButton');
+    if (!panel || !input) return;
+    let allowed = false;
+    // Set by the welcome button until the Inference view closes.
+    let openRequested = false;
+
+    const post = (url, extra) => {
+        const body = new FormData();
+        body.append('bundle', input.files[0]);
+        Object.keys(extra || {}).forEach((k) => body.append(k, extra[k]));
+        const headers = typeof csrfToken === 'function' ? { 'X-DiGiTerra-CSRF': csrfToken() } : {};
+        return fetch(url, { method: 'POST', body, headers });
+    };
+
+    // The page shows the prediction upload when the session has a model, and the
+    // model file panel alone when it has none.
+    const showState = (state) => {
+        const hasModel = !!(state && state.has_model);
+        const loaded = !!(state && state.loaded);
+        if (predictForm) predictForm.classList.toggle('hidden-no-model', !hasModel);
+        if (noModel) noModel.classList.toggle('hidden', hasModel || allowed);
+        if (card) {
+            card.classList.toggle('hidden', !loaded);
+            card.innerHTML = loaded ? sharedModelSummaryHtml(state.summary, true)
+                + `<p class="shared-model-template"><a href="/model-template.csv?${fileQuery('', runsOfPage.model)}" download>`
+                + 'Download a blank template (CSV)</a> with the column names of this model.</p>' : '';
+        }
+        // A model trained in this session needs no model file, so the part is not on the
+        // page. The welcome button shows the part also with a trained model.
+        panel.classList.toggle('hidden', !allowed || (hasModel && !loaded && !openRequested));
+        if (details && !hasModel) details.open = true;
+        document.body.classList.toggle('model-from-file', loaded);
+        // The rail names the model in use.
+        window.loadedSharedModel = loaded ? state.summary : null;
+        if (typeof window.refreshWhatIf === 'function') window.refreshWhatIf();
+        if (typeof narrativeSync === 'function') narrativeSync();
+    };
+
+    const refresh = () => fetch('/loaded-model')
+        .then((r) => r.json())
+        .then((state) => { pageUsesSessionModel(state); showState(state); })
         .catch(() => {});
-    form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const status = document.getElementById('importBundleStatus');
-        status.textContent = 'Loading bundle...';
+    window.refreshSharedModelState = refresh;
+
+    fetch('/import-bundle')
+        .then((r) => r.json())
+        .then((answer) => {
+            allowed = !!(answer && answer.allowed);
+            if (!allowed) return;
+            if (welcomeAction) welcomeAction.classList.remove('hidden');
+        })
+        .catch(() => {})
+        .finally(refresh);
+
+    // The state is read again each time the Inference view opens, because a run on
+    // the Modeling page gives the session a model.
+    const host = document.getElementById('predictionDiv');
+    if (host) {
+        new MutationObserver(() => {
+            if (host.classList.contains('hidden')) openRequested = false;
+            else refresh();
+        })
+            .observe(host, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    if (welcomeButton) {
+        welcomeButton.addEventListener('click', () => {
+            if (typeof showTab === 'function') showTab('historic');
+            openRequested = true;
+            panel.classList.remove('hidden');
+            if (details) details.open = true;
+            input.focus();
+        });
+    }
+
+    // The summary of the chosen file, with the button that opens the model when
+    // this copy opens such a file.
+    const renderPreview = (data) => {
+        const invalid = data.summary.sender && data.summary.sender.state === 'invalid';
+        const changed = data.summary.origin === 'this_altered' || !!(data.summary.members && data.summary.members.problem);
+        if (invalid || changed || (data.summary.origin === 'other' && !data.other_allowed)) {
+            preview.innerHTML = sharedModelSummaryHtml(data.summary, false);
+            status.textContent = invalid
+                ? 'The sender signature does not verify, so this file is not opened.'
+                : (changed
+                    ? 'The file was changed after it was written, so this file is not opened.'
+                    : 'This installation opens only model files with its own signing key, so this file is not opened.');
+            return;
+        }
+        preview.innerHTML = sharedModelSummaryHtml(data.summary, false)
+            + '<div class="shared-model-actions"><button type="button" class="success-button" id="openSharedModelConfirm">Open This Model</button></div>';
+        const confirm = document.getElementById('openSharedModelConfirm');
+        confirm.dataset.origin = data.summary.origin || '';
+        confirm.focus();
+    };
+
+    const trustedDetails = document.getElementById('trustedSendersDetails');
+    const trustedList = document.getElementById('trustedSendersList');
+    const refreshTrusted = () => {
+        if (!trustedList) return;
+        fetch('/trusted-senders').then((r) => r.json()).then((answer) => {
+            const senders = (answer && answer.senders) || [];
+            trustedList.innerHTML = senders.length
+                ? senders.map((entry) => `<li><strong>${escapeHtml(String(entry.name || 'No name'))}</strong>, code ${escapeHtml(String(entry.code))}, added ${escapeHtml(String(entry.added || '').slice(0, 10))} <button type="button" class="trusted-sender-remove" data-code="${escapeHtml(String(entry.code))}">Remove</button></li>`).join('')
+                : '<li>The trusted list is empty.</li>';
+        }).catch(() => {});
+    };
+    if (trustedDetails) trustedDetails.addEventListener('toggle', () => { if (trustedDetails.open) refreshTrusted(); });
+    if (trustedList) {
+        trustedList.addEventListener('click', async (event) => {
+            const button = event.target.closest('.trusted-sender-remove');
+            if (!button) return;
+            const headers = { 'Content-Type': 'application/json' };
+            if (typeof csrfToken === 'function') headers['X-DiGiTerra-CSRF'] = csrfToken();
+            await fetch('/forget-sender', { method: 'POST', headers, body: JSON.stringify({ code: button.dataset.code }) }).catch(() => {});
+            refreshTrusted();
+        });
+    }
+
+    input.addEventListener('change', async () => {
+        preview.innerHTML = '';
+        status.textContent = '';
+        if (!input.files || !input.files.length) return;
+        status.textContent = 'Reading the run record...';
         try {
-            const response = await fetch('/import-bundle', { method: 'POST', body: new FormData(form) });
+            const response = await post('/inspect-bundle');
             const data = await response.json();
             if (!response.ok) {
-                status.textContent = data.error || 'DiGiTerra cannot load the bundle.';
+                status.textContent = data.error || 'DiGiTerra cannot read the model file.';
+                return;
+            }
+            status.textContent = '';
+            renderPreview(data);
+        } catch (err) {
+            status.textContent = 'DiGiTerra cannot read the model file.';
+        }
+    });
+
+    preview.addEventListener('click', async (event) => {
+        const trustButton = event.target.closest('#trustSenderButton');
+        if (trustButton && input.files && input.files.length) {
+            trustButton.disabled = true;
+            try {
+                const nameField = document.getElementById('trustSenderName');
+                const response = await post('/trust-sender', { name: nameField ? nameField.value : '' });
+                const data = await response.json();
+                if (!response.ok) {
+                    status.textContent = data.error || 'DiGiTerra did not add the sender.';
+                    trustButton.disabled = false;
+                    return;
+                }
+                renderPreview(data);
+                if (trustedDetails && trustedDetails.open) refreshTrusted();
+            } catch (err) {
+                status.textContent = 'DiGiTerra did not add the sender.';
+                trustButton.disabled = false;
+            }
+            return;
+        }
+        const button = event.target.closest('#openSharedModelConfirm');
+        if (!button || !input.files || !input.files.length) return;
+        button.disabled = true;
+        status.textContent = 'Loading the model...';
+        try {
+            const response = await post('/import-bundle', button.dataset.origin === 'other' ? { accept_other: '1' } : {});
+            const data = await response.json();
+            if (!response.ok) {
+                status.textContent = data.error || 'DiGiTerra cannot load the model file.';
+                button.disabled = false;
                 return;
             }
             // The files of the earlier run are removed on the server, so its results go too.
             if (typeof clearModelResults === 'function') clearModelResults();
-            const model = data.model || {};
-            const features = Array.isArray(model.features) ? model.features.join(', ') : '';
-            status.textContent = `Loaded ${model.name || 'model'} (${model.problem_type || ''}) trained ${data.created_at || ''}. Features: ${features}. ${data.note || ''}`;
+            runsOfPage.results = '';
+            pageHasModel(data.run);
+            if (typeof resetInferenceUI === 'function') resetInferenceUI();
+            preview.innerHTML = '';
+            input.value = '';
+            status.textContent = '';
+            if (details) details.open = false;
+            showState({ has_model: true, loaded: true, summary: data.summary });
+            const predictInput = document.getElementById('predictFile');
+            if (predictInput) predictInput.focus();
         } catch (err) {
-            status.textContent = 'DiGiTerra cannot load the bundle.';
+            status.textContent = 'DiGiTerra cannot load the model file.';
+            button.disabled = false;
         }
+    });
+})();
+
+
+/* Share This Model: the dialog lists the contents of the file, takes a note, and
+   links to GET /export-bundle?share=1. */
+(function wireShareModel() {
+    const popup = document.getElementById('sharePopup');
+    if (!popup) return;
+    const link = document.getElementById('shareDownloadLink');
+    const note = document.getElementById('shareNote');
+    const plots = document.getElementById('sharePlots');
+    const plotsLabel = document.getElementById('sharePlotsLabel');
+    const warning = document.getElementById('shareRowsWarning');
+    const reveals = document.getElementById('shareReveals');
+    const senderName = document.getElementById('shareSender');
+    const senderCode = document.getElementById('shareSenderCode');
+    let opener = null;
+    const setLink = () => {
+        const query = new URLSearchParams({ share: '1' });
+        if (runsOfPage.results) query.set('run', runsOfPage.results);
+        if (note.value.trim()) query.set('note', note.value.trim());
+        if (plots.checked) query.set('plots', '1');
+        if (senderName && senderName.value.trim()) query.set('sender', senderName.value.trim());
+        link.setAttribute('href', withApiRoot(`/export-bundle?${query.toString()}`));
+    };
+    const close = () => {
+        popup.style.display = 'none';
+        if (opener && document.contains(opener)) opener.focus();
+    };
+    if (senderName) {
+        try { senderName.value = window.localStorage.getItem('digiterra-sender-name') || ''; } catch (e) { /* storage blocked */ }
+        senderName.addEventListener('input', () => {
+            try { window.localStorage.setItem('digiterra-sender-name', senderName.value.trim()); } catch (e) { /* storage blocked */ }
+            setLink();
+        });
+    }
+    note.addEventListener('input', setLink);
+    plots.addEventListener('change', setLink);
+    document.getElementById('shareCloseButton').addEventListener('click', close);
+    let saving = false;
+    link.addEventListener('click', async (event) => {
+        const api = window.pywebview && window.pywebview.api;
+        if (!api || !api.save_file) return;
+        event.preventDefault();
+        if (saving) return;
+        saving = true;
+        try {
+            const answer = await saveMadeFile(link.getAttribute('href'), 'model_bundle.zip');
+            if (answer && answer.saved) {
+                close();
+                showSaveNotice(answer.message || 'The model file was saved.', false);
+            } else {
+                showSaveAnswer(answer);
+            }
+        } catch (error) {
+            console.error('Error saving the model file:', error);
+            showSaveNotice('DiGiTerra could not save the file. Select another folder and save again.', true);
+        } finally {
+            saving = false;
+        }
+    });
+    popup.addEventListener('click', (event) => { if (event.target === popup) close(); });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && popup.style.display === 'flex') close();
+    });
+    document.addEventListener('click', async (event) => {
+        const button = event.target.closest ? event.target.closest('.share-model-button') : null;
+        if (!button) return;
+        opener = button;
+        warning.classList.add('hidden');
+        warning.textContent = '';
+        reveals.innerHTML = '';
+        plots.checked = false;
+        setLink();
+        try {
+            const response = await fetch('/share-info', { headers: runHeader(runsOfPage.results) });
+            const info = await response.json();
+            if (info.model_changed) {
+                showSaveNotice(info.error, true);
+                return;
+            }
+            if (response.ok) {
+                if (senderCode) {
+                    senderCode.textContent = info.sender_code
+                        ? `Sender code of this copy: ${info.sender_code}. The recipient sees the same code in the summary of the file.`
+                        : 'The file will have no sender signature, because the cryptography package is not installed or the sender key file cannot be written.';
+                }
+                reveals.innerHTML = (info.reveals || []).map((line) => `<li>${escapeHtml(line)}</li>`).join('');
+                plotsLabel.classList.toggle('hidden', !info.plots_available);
+                const held = info.training_rows_in_model;
+                if (held && held.rows) {
+                    warning.textContent = `This model file contains ${Number(held.rows).toLocaleString()} rows of the training data. `
+                        + 'A person who receives the file can read the feature values of those rows.';
+                    warning.classList.remove('hidden');
+                }
+            }
+        } catch (err) {
+            // The dialog still opens; the file is written on the click of the link.
+        }
+        popup.style.display = 'flex';
+        note.focus();
     });
 })();
 
@@ -386,7 +825,7 @@ async function showExampleRowAgreement(preview) {
         if (!host) return
         const line = document.createElement('span')
         line.id = 'exampleRowAgreement'
-        line.textContent = `${agree} of ${expected.length} rows match the species each row was drawn from.`
+        line.textContent = `The prediction matches the species used to generate the row in ${agree} of ${expected.length} rows.`
         host.appendChild(line)
     } catch (err) {
         console.error('Could not compare the example rows with the key:', err)
@@ -399,43 +838,6 @@ function inferenceNoteHost() {
     return document.getElementById('inferenceNoteLine')
 }
 
-/* One line saying how many of these predictions rest on data the model has seen.
-   A model answers for any row whose columns parse, and nothing else on the page
-   separates a prediction on familiar data from one on a row nothing like it. */
-function showApplicabilityLine(summary) {
-    if (!summary || !summary.rows) return
-    const host = inferenceNoteHost()
-    if (!host) return
-    const line = document.createElement('span')
-    line.id = 'applicabilitySummary'
-    const outOfRange = summary.out_of_range === 1
-        ? '1 row of the inference file has a value outside the range of the model development data.'
-        : `${summary.out_of_range} rows of the inference file have a value outside the range of the model development data.`
-    const unlike = summary.novel === 1
-        ? '1 row of the inference file is unlike the model development data.'
-        : `${summary.novel} of ${summary.rows} rows of the inference file are unlike the model development data.`
-    if (summary.novel === 0 && summary.out_of_range === 0) {
-        line.textContent = 'All values in the inference file are within the range of the model development data.'
-    } else if (summary.novel === 0) {
-        line.textContent = outOfRange
-    } else if (summary.out_of_range === 0) {
-        line.textContent = unlike
-    } else {
-        line.textContent = `${unlike} ${outOfRange}`
-    }
-    // Rows the model has not seen the like of are a true warning: the note says so first.
-    if (summary.novel > 0 || summary.out_of_range > 0) {
-        line.textContent = `Warning: ${line.textContent}`
-        host.classList.add('run-note-warn')
-        host.insertBefore(line, host.firstChild)
-        return
-    }
-    host.appendChild(line)
-}
-
-
-/* One line on how much to trust a single prediction: the interval's half-width for a
-   regression run, or the least confident prediction for a classifier. */
 /** One line when values below a detection limit were replaced in the new rows. */
 function showDetectionLimitLine(note) {
     if (!note) return
@@ -443,7 +845,18 @@ function showDetectionLimitLine(note) {
     if (!host) return
     const line = document.createElement('span')
     line.id = 'detectionLimitSummary'
-    line.textContent = String(note)
+    line.innerHTML = columnNamesHtml(note)
+    host.appendChild(line)
+}
+
+/** One line when the past-value columns of the model were made from the rows of the file. */
+function showPastValuesLine(note) {
+    if (!note) return
+    const host = inferenceNoteHost()
+    if (!host) return
+    const line = document.createElement('span')
+    line.id = 'pastValuesSummary'
+    line.innerHTML = columnNamesHtml(note)
     host.appendChild(line)
 }
 
@@ -454,7 +867,7 @@ function showCappingLine(note) {
     if (!host) return
     const line = document.createElement('span')
     line.id = 'outlierCappingSummary'
-    line.textContent = String(note)
+    line.innerHTML = columnNamesHtml(note)
     host.appendChild(line)
 }
 
@@ -465,29 +878,52 @@ function showPredictionNotes(notes) {
     notes.forEach((note) => {
         const line = document.createElement('span')
         line.className = 'prediction-note'
-        line.textContent = String(note)
+        line.innerHTML = columnNamesHtml(note)
         host.appendChild(line)
     })
 }
 
-function showUncertaintyLine(summary) {
-    if (!summary) return
-    const host = inferenceNoteHost()
-    if (!host) return
-    let text = ''
+/* How much to trust a single prediction, as a part of a sentence: the interval's half-width for a
+   regression run, or the least confident prediction for a classifier. */
+function uncertaintyWords(summary) {
+    if (!summary) return ''
     if (summary.kind === 'interval' && summary.half_width !== null && summary.half_width !== undefined) {
         const units = summary.units ? ` ${summary.units}` : ''
-        text = `The ${summary.coverage}% prediction interval is ±${summary.half_width.toPrecision(3)}${units}.`
+        return `the ${summary.coverage}% prediction interval is ±${summary.half_width.toPrecision(3)}${units}`
     } else if (summary.kind === 'interval_factor' && summary.factor) {
-        text = `The ${summary.coverage}% prediction interval is the prediction divided and multiplied by ${summary.factor.toPrecision(3)}.`
+        return `the ${summary.coverage}% prediction interval is the prediction divided and multiplied by ${summary.factor.toPrecision(3)}`
     } else if (summary.kind === 'probability' && summary.lowest !== null && summary.lowest !== undefined) {
-        text = `Lowest class probability among predictions is ${summary.lowest.toFixed(3)}.`
+        return `the lowest class probability is ${summary.lowest.toFixed(3)}`
     }
-    if (!text) return
-    const line = document.createElement('span')
-    line.id = 'uncertaintySummary'
-    line.textContent = text
-    host.appendChild(line)
+    return ''
+}
+
+/* The first sentence: the rows, how many of them rest on data the model has seen, and the uncertainty.
+   A model answers for any row whose columns parse, and nothing else on the page separates a
+   prediction on familiar data from one on a row nothing like it. */
+function showPredictedRowsSentence(applicability, uncertainty) {
+    const line = document.getElementById('predictedRows')
+    if (!line) return
+    const known = applicability && applicability.rows ? applicability : null
+    const words = uncertaintyWords(uncertainty)
+    if (known && (known.novel > 0 || known.out_of_range > 0)) {
+        // Rows the model has not seen the like of are a true warning.
+        const parts = []
+        if (known.novel > 0) parts.push(`${known.novel} ${known.novel === 1 ? 'is' : 'are'} unlike the model development data`)
+        if (known.out_of_range > 0) {
+            parts.push(`${known.out_of_range} ${known.out_of_range === 1 ? 'has' : 'have'} a value outside the range of the model development data`)
+        }
+        const file = line.querySelector('strong')
+        line.replaceChildren(`Warning: Of the ${known.rows} predicted ${known.rows === 1 ? 'row' : 'rows'} of `, file,
+            `, ${parts.join(', and ')}.${words ? ` ${words[0].toUpperCase()}${words.slice(1)}.` : ''}`)
+        inferenceNoteHost().classList.add('run-note-warn')
+        return
+    }
+    const parts = [known ? 'all values are within the range of the model development data' : '', words].filter(Boolean)
+    if (parts.length === 0) return
+    const last = line.lastChild
+    last.textContent = last.textContent.replace(/\.$/, '')
+    line.append(`${parts.length === 2 ? `, ${parts[0]}` : ''}, and ${parts[parts.length - 1]}.`)
 }
 
 
@@ -509,7 +945,7 @@ function showCheckBlock(check) {
         if (!notes) return
         const span = document.createElement('span')
         span.id = 'inferenceCheck'
-        span.innerHTML = `No measured values in the file. To score predictions against measured values, the file needs a column named ${names}.`
+        span.innerHTML = `The file has no measured values, and a column named ${names} is needed to score the predictions.`
         notes.appendChild(span)
         return
     }

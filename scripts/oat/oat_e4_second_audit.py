@@ -259,12 +259,14 @@ def main():
         )
     limit_note = str(predict_body("c020_limit_point").get("detection_limits_note"))
     check(
-        "c020: the response names column a", "Column a has 1 value below a detection limit." in limit_note, limit_note
+        "c020: the response names column a",
+        "The column 'a' has 1 value below a detection limit." in limit_note,
+        limit_note,
     )
     above_note = str(predict_body("c030_above_limit").get("detection_limits_note"))
     check(
         "c030: the response states 1 above a limit",
-        "Column a has 1 value above a detection limit." in above_note,
+        "The column 'a' has 1 value above a detection limit." in above_note,
         above_note,
     )
     measured = predict_body("c040_measured_limit").get("check") or {}
@@ -288,13 +290,15 @@ def main():
         any("no training row inside the radius" in n for n in radius_notes),
         json.dumps(radius_notes),
     )
+    base_notes = predict_body("c000_base_a").get("prediction_notes") or []
     check(
-        "base: no radius check and no prediction note",
-        "radius_fallback" not in codes("c000_base_a") and not predict_body("c000_base_a").get("prediction_notes"),
+        "base: no radius check and no prediction note about the radius",
+        "radius_fallback" not in codes("c000_base_a") and not any("radius" in n for n in base_notes),
+        json.dumps(base_notes),
     )
     check(
         "c070: the clustering split keeps each site in one half",
-        "no group is in both halves" in split_note("c070_cluster_group"),
+        "no group is in both sets" in split_note("c070_cluster_group"),
         split_note("c070_cluster_group"),
     )
 

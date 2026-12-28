@@ -253,6 +253,10 @@ BOOSTING_MODELS = {
     "AdaBoost_classifier",
     "HistGradientBoosting",
     "HistGradientBoosting_classifier",
+    "LightGBM",
+    "LightGBM_classifier",
+    "CatBoost",
+    "CatBoost_classifier",
 }
 SLOW_RUN_SECONDS = 30 * 60
 

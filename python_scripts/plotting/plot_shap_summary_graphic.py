@@ -2,6 +2,7 @@
 
 import logging
 import os
+import threading
 import time
 
 import matplotlib
@@ -10,11 +11,29 @@ import numpy as np
 matplotlib.use("Agg")  # Use non-interactive backend
 import matplotlib.pyplot as plt
 import shap
+import shap.explainers._kernel as _shap_kernel
 
-import python_scripts.plotting.plot_style  # noqa: F401 - apply soft seaborn-like style
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.plot_style import drawing
 
 logger = logging.getLogger(__name__)
+
+# The kernel method draws its feature subsets with np.random, one generator for the whole
+# process, so two runs at the same time would change the SHAP values of each other. In
+# the module of the kernel method, np.random is the generator of the calling thread.
+_own_random = threading.local()
+
+
+class _NumpyWithOwnRandom:
+    @property
+    def random(self):
+        return getattr(_own_random, "generator", None) or np.random
+
+    def __getattr__(self, name):
+        return getattr(np, name)
+
+
+_shap_kernel.np = _NumpyWithOwnRandom()
 
 
 # Most features for which the SHAP summary is computed. DIGITERRA_SHAP_MAX_FEATURES changes it; 0 removes the limit.
@@ -46,18 +65,67 @@ def shap_time_limit() -> float:
 def _estimated_seconds(explainer, rows) -> float:
     """Time of the SHAP values for one row, multiplied by the row count.
 
-    The trial row restores the state of the NumPy random generator, so the values
-    of a run that computes the plot are the values without the trial.
+    The trial row restores the state of the random generator, so the values of a run
+    that computes the plot are the values without the trial.
     """
-    state = np.random.get_state()
+    generator = getattr(_own_random, "generator", None) or np.random
+    state = generator.get_state()
     try:
         started = time.perf_counter()
         explainer.shap_values(rows[:1], silent=True)
         return (time.perf_counter() - started) * len(rows)
     finally:
-        np.random.set_state(state)
+        generator.set_state(state)
 
 
+def _seconds_of_the_trial_row(model, rows, n_background: int, n_features: int) -> float:
+    """Estimated time of the model calls for the SHAP values of one row, from two short calls.
+
+    The kernel method asks the model for the background rows times the number of feature
+    subsets, in one call. With 10 features and 100 background rows that is 102,200 rows.
+    A model with a slow prediction, such as TabICL, takes minutes for that call, and the
+    trial row of _estimated_seconds would take that time before the limit is read. The time
+    of each added row is measured here on 16 and on 64 rows, which takes two short calls.
+    """
+    if len(rows) < 2:
+        return 0.0
+    few, more = rows[: min(16, len(rows) // 2)], rows[: min(64, len(rows))]
+    if len(more) <= len(few):
+        return 0.0
+
+    def seconds(batch) -> float:
+        best = float("inf")
+        for _ in range(2):
+            started = time.perf_counter()
+            model.predict(batch)
+            best = min(best, time.perf_counter() - started)
+        return best
+
+    each_row = max(0.0, seconds(more) - seconds(few)) / (len(more) - len(few))
+    subsets = min(2 * n_features + 2048, 2**n_features - 2) if n_features < 30 else 2 * n_features + 2048
+    return each_row * n_background * max(1, subsets)
+
+
+def _count_rows(explainer, n_rows: int, on_row) -> None:
+    """Call on_row(done, n_rows) after each row that the explainer explains.
+
+    shap_values() calls explain() once for each row. The wrapper returns the answer of
+    explain() as it is, so the SHAP values do not change.
+    """
+    explain = explainer.explain
+    done = 0
+
+    def explain_and_count(*args, **kwargs):
+        nonlocal done
+        values = explain(*args, **kwargs)
+        done += 1
+        on_row(done, n_rows)
+        return values
+
+    explainer.explain = explain_and_count
+
+
+@drawing()
 def _save_note_figure(text: str, title: str, file_suffix: str, pdf_pages) -> None:
     """Save a figure that holds a sentence in place of the plot."""
     fig, ax = plt.subplots(figsize=(8, 3))
@@ -71,7 +139,16 @@ def _save_note_figure(text: str, title: str, file_suffix: str, pdf_pages) -> Non
 
 
 def plot_shap_summary(
-    model, X_train, feature_names, model_name, pdf_pages, file_suffix="", label_suffix="", seed=42, output_scale=""
+    model,
+    X_train,
+    feature_names,
+    model_name,
+    pdf_pages,
+    file_suffix="",
+    label_suffix="",
+    seed=42,
+    output_scale="",
+    on_row=None,
 ):
     """
     Generate SHAP summary plot with optimized background sampling.
@@ -86,6 +163,7 @@ def plot_shap_summary(
         feature_names: List of feature names
         model_name: Name of the model
         pdf_pages: PdfPages object for saving to PDF
+        on_row: called with (rows done, rows) after the SHAP values of each row
     """
     # Convert to numpy array if needed
     if hasattr(X_train, "values"):
@@ -114,11 +192,11 @@ def plot_shap_summary(
     # Background and subset sampling both draw at random; an explicit generator
     # keeps the plot the same across two runs with the same seed.
     rng = np.random.RandomState(seed)
+    _own_random.generator = np.random.RandomState(seed)
     n_samples = min(100, len(X_train_array))
     if len(X_train_array) > n_samples:
         # Use k-means to summarize background data
         try:
-            np.random.seed(seed)
             background_data = shap.kmeans(X_train_array, n_samples)
             logger.debug(f"Using {n_samples} background samples (k-means summary) for SHAP computation")
         except Exception:
@@ -149,7 +227,10 @@ def plot_shap_summary(
     # of the plot.
     seconds_limit = shap_time_limit()
     if seconds_limit:
-        estimate = _estimated_seconds(explainer, X_shap)
+        # When the model calls of the trial row alone would pass the limit, the trial is not run.
+        estimate = _seconds_of_the_trial_row(model, X_shap, n_samples, n_features) * len(X_shap)
+        if estimate <= seconds_limit * len(X_shap):
+            estimate = _estimated_seconds(explainer, X_shap)
         if estimate > seconds_limit:
             logger.warning("SHAP summary not computed: estimated %.0f s, limit %.0f s", estimate, seconds_limit)
             _save_note_figure(
@@ -162,6 +243,8 @@ def plot_shap_summary(
             )
             return None, None
 
+    if on_row is not None:
+        _count_rows(explainer, len(X_shap), on_row)
     shap_values = explainer.shap_values(X_shap)
 
     # Validate SHAP values
@@ -176,6 +259,18 @@ def plot_shap_summary(
     if shap_values.shape[0] != X_shap.shape[0]:
         raise ValueError(f"SHAP values shape {shap_values.shape} doesn't match X_shap shape {X_shap.shape}")
 
+    with drawing():
+        _draw_summary(
+            shap_values, X_shap, feature_names, model_name, pdf_pages, file_suffix, label_suffix, seed, output_scale
+        )
+
+    return shap_values, explainer  # Return both shap_values and explainer
+
+
+def _draw_summary(
+    shap_values, X_shap, feature_names, model_name, pdf_pages, file_suffix, label_suffix, seed, output_scale
+):
+    """Draw the summary of computed SHAP values and save it. Called inside drawing()."""
     # Create the summary plot
     # shap.summary_plot creates its own figure internally, so don't create one beforehand
     plot_created = False
@@ -276,5 +371,3 @@ def plot_shap_summary(
     current_fig_nums = set(plt.get_fignums())
     for fig_num in current_fig_nums - initial_fig_nums:
         plt.close(fig_num)
-
-    return shap_values, explainer  # Return both shap_values and explainer

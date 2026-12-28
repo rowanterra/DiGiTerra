@@ -64,6 +64,7 @@ def test_the_save_dialog_opens_in_downloads_or_home(tmp_path, monkeypatch):
     from core.desktop import default_save_directory
 
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.setattr("core.desktop._downloads_folder_of_the_system", lambda: None)
     assert default_save_directory() == str(tmp_path)
     (tmp_path / "Downloads").mkdir()
     assert default_save_directory() == str(tmp_path / "Downloads")
@@ -162,6 +163,19 @@ def test_a_save_that_fails_answers_with_a_sentence_for_the_page(tmp_path):
     assert result["saved"] is False and "did not find the file" in result["message"]
 
 
+@pytest.mark.parametrize("name", ["CON.pdf", "aux.pdf", "graphics.pdf:hidden"])
+def test_a_name_that_windows_reserves_is_refused_on_windows(tmp_path, monkeypatch, name):
+    from types import SimpleNamespace
+
+    from core import desktop
+
+    api = _api(tmp_path, str(tmp_path / name))
+    monkeypatch.setattr(desktop, "os", SimpleNamespace(name="nt"))
+    result = api.save_file("graphics.pdf")
+    assert result["saved"] is False and "Windows" in result["message"]
+    assert [p.name for p in tmp_path.iterdir()] == ["out"]
+
+
 def test_the_page_shows_the_message_of_a_save():
     from pathlib import Path
 
@@ -197,8 +211,8 @@ def test_the_close_question_reaches_the_window_library_and_names_the_run():
 
     from core import desktop
 
-    source = inspect.getsource(desktop.main)
-    assert '"global.quitConfirmation": CLOSE_DURING_RUN_QUESTION' in source
+    source = inspect.getsource(desktop._open_window)
+    assert "localization=CLOSE_QUESTION_WORDS" in source
     assert "window.events.closing +=" in source
     assert "run is in progress" in desktop.CLOSE_DURING_RUN_QUESTION
 
@@ -244,4 +258,39 @@ def test_the_close_question_is_replaced_on_macos_only(monkeypatch):
 
     monkeypatch.setattr(desktop.sys, "platform", "linux")
     assert desktop.install_macos_close_question() is False
-    assert "install_macos_close_question()" in inspect.getsource(desktop.main)
+    assert "install_macos_close_question()" in inspect.getsource(desktop._open_window)
+
+
+def test_a_file_that_is_written_again_while_the_dialog_is_open_is_saved_as_it_was(tmp_path, monkeypatch):
+    from python_scripts import config
+
+    monkeypatch.setattr(config, "APP_SUPPORT_DIR", tmp_path / "support")
+    source = tmp_path / "out" / "predictions.csv"
+    source.parent.mkdir(exist_ok=True)
+    source.write_text("the file that the person saved")
+    target = tmp_path / "chosen.csv"
+    api = _api(tmp_path, str(target))
+    answer = api._window.create_file_dialog
+
+    def dialog(*args, **kwargs):
+        source.write_text("the file of a later prediction")
+        return answer(*args, **kwargs)
+
+    api._window.create_file_dialog = dialog
+    assert api.save_file("predictions.csv")["saved"] is True
+    assert target.read_text() == "the file that the person saved"
+    # The copy for the dialog and its record are gone.
+    assert [p for p in (tmp_path / "support").rglob("*") if p.is_file()] == []
+
+
+def test_a_save_works_when_no_copy_for_the_dialog_can_be_made(tmp_path, monkeypatch):
+    from python_scripts import config
+
+    (tmp_path / "support").write_text("a file where the folder would be")
+    monkeypatch.setattr(config, "APP_SUPPORT_DIR", tmp_path / "support")
+    source = tmp_path / "out" / "predictions.csv"
+    source.parent.mkdir(exist_ok=True)
+    source.write_text("content")
+    target = tmp_path / "chosen.csv"
+    assert _api(tmp_path, str(target)).save_file("predictions.csv")["saved"] is True
+    assert target.read_text() == "content"

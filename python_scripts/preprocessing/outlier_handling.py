@@ -43,6 +43,11 @@ def _is_binary(col: pd.Series) -> bool:
     return len(vals) <= 2 and all(v in (0, 1, 0.0, 1.0, True, False) for v in vals)
 
 
+def binary_columns(frame: pd.DataFrame) -> list:
+    """The columns of 0 and 1, such as the encoded categories. Read before scaling: a scaled 0 is not 0."""
+    return [c for c in frame.columns if _is_binary(frame[c])]
+
+
 def apply_outlier_handling(
     X_train: pd.DataFrame,
     X_test: pd.DataFrame,
@@ -50,6 +55,7 @@ def apply_outlier_handling(
     method: str = "none",
     action: str = "remove",
     seed: int = 42,
+    binary: list | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, np.ndarray]:
     """
     Apply outlier detection and handling to training and test data.
@@ -60,6 +66,8 @@ def apply_outlier_handling(
         y_train: Training target (optional, not used for detection)
         method: Detection method ('IQR', 'IsolationForest', 'LocalOutlierFactor', 'ZScore', or 'none')
         action: Action to take ('remove' or 'cap')
+        binary: The columns that binary_columns found before scaling. Without it, X_train is read,
+            which is right for features that are not scaled.
 
     Returns:
         Tuple of (X_train_processed, X_test_processed, outlier_mask)
@@ -76,7 +84,8 @@ def apply_outlier_handling(
     # the IQR rule called every row of that category an outlier and removed the
     # category from training (pipeline review of 2026-09-24). Binary columns are
     # skipped by the IQR and z-score rules; the model-based rules see every column.
-    spread = [c for c in X_train.columns if not _is_binary(X_train[c])]
+    skipped = set(binary_columns(X_train) if binary is None else binary)
+    spread = [c for c in X_train.columns if c not in skipped]
     X_spread = X_train[spread]
 
     if method == "IQR":

@@ -4,10 +4,11 @@ import matplotlib.pyplot as plt
 import pandas as pd
 from matplotlib.backends.backend_pdf import PdfPages
 
-import python_scripts.plotting.plot_style  # noqa: F401
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.plot_style import drawing, legend_name
 
 
+@drawing()
 def quantile_boundary_graphic(train_data, stratifyColumn, quantileNum, pdf_pages=None):
     """
     Create a histogram with quantile boundaries.
@@ -27,7 +28,12 @@ def quantile_boundary_graphic(train_data, stratifyColumn, quantileNum, pdf_pages
         quantiles = pd.qcut(train_data[stratifyColumn], q=quantileNum)
         plt.figure(figsize=(10, 6))
         plt.hist(
-            train_data[stratifyColumn], bins=20, color="lightblue", edgecolor="black", alpha=0.7, label=stratifyColumn
+            train_data[stratifyColumn],
+            bins=20,
+            color="lightblue",
+            edgecolor="black",
+            alpha=0.7,
+            label=legend_name(stratifyColumn),
         )
 
         for boundary in quantiles.unique():

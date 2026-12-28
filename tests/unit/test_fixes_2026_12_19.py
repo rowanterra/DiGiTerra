@@ -153,9 +153,13 @@ def test_partial_dependence_names_every_panel_in_data_units(tmp_path, monkeypatc
     axes = [a for a in np.ravel(disp.axes_) if a is not None]
     assert [a.get_xlabel() for a in axes] == names
     assert all(a.xaxis.label.get_visible() for a in axes)
-    # A scaled value of 0 is the training mean, so the tick text is the mean bmi, not "0".
-    text = axes[0].xaxis.get_major_formatter()(0.0, 0)
-    assert float(text) == pytest.approx(float(X["bmi"].mean()), rel=0.01)
+    # The label of each tick is the bmi at that place, and the bmi values are round.
+    places, texts = axes[0].get_xticks(), [t.get_text() for t in axes[0].get_xticklabels()]
+    j = list(X.columns).index("bmi")
+    in_units = places * scaler.scale_[j] + scaler.mean_[j]
+    assert [float(t) for t in texts] == pytest.approx(list(in_units), rel=1e-3) and len(texts) >= 2
+    steps = np.diff([float(t) for t in texts])
+    assert steps == pytest.approx([steps[0]] * len(steps))
     assert (tmp_path / "partial_dependence.png").stat().st_size > 0
 
 
@@ -177,7 +181,7 @@ def test_partial_dependence_y_axis_is_in_target_units():
     module = importlib.import_module("python_scripts.plotting.plot_partial_dependence")
     y = pd.DataFrame({"progression": [25.0, 100.0, 346.0]})
     scaler = StandardScaler().fit(y)
-    formatter = module._target_units_formatter(scaler)
-    assert float(formatter(0.0, 0)) == pytest.approx(157.0)
-    assert module._target_units_formatter(None) is None
-    assert module._target_units_formatter(StandardScaler().fit(np.ones((3, 2)) * [[1], [2], [3]])) is None
+    in_units = module._target_in_data_units(scaler)
+    assert in_units([0.0])[0] == pytest.approx(157.0)
+    assert module._target_in_data_units(None) is None
+    assert module._target_in_data_units(StandardScaler().fit(np.ones((3, 2)) * [[1], [2], [3]])) is None

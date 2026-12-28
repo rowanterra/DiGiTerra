@@ -151,7 +151,8 @@ class Session:
         p.evaluate("() => { if (window.moveToModelPreprocess) moveToModelPreprocess(); }")
         p.select_option("#outputType1", task)
         p.fill("#indicators", indicators)
-        p.fill("#predictors", predictors)
+        if predictors:
+            p.fill("#predictors", predictors)
         with p.expect_response(lambda r: r.url.endswith("/preprocess")) as pre:
             p.click("#narrativeNext")
         assert pre.value.status == 200, f"preprocess failed: {pre.value.status} {pre.value.text()[:300]}"
@@ -655,7 +656,7 @@ def test_the_page_states_what_the_detection_found(session):
     p.wait_for_selector("#preprocessFindings .preprocess-finding", timeout=30000)
     text = p.inner_text("#preprocessFindings")
     assert "11 rows have a blank" in text, text
-    assert "island and sex are text" in text, text
+    assert "The columns island and sex are in text format" in text, text
     # The controls stay behind the sentence until a reader asks for them.
     # Each sentence opens its own panel (pass 4); the wrapper itself is not toggled.
     panel_hidden = (
@@ -719,8 +720,17 @@ def test_the_example_path_runs_from_the_welcome_screen_to_a_prediction(live_sess
     _figures_in_view(p, ".inference-model-graphic-img")
     p.wait_for_selector("#exampleRowAgreement", timeout=60000)
 
+    heights = p.eval_on_selector_all(
+        ".inference-actions button", "(all) => all.map((b) => b.getBoundingClientRect().height)"
+    )
+    assert len(heights) == 2 and heights[0] == heights[1], heights
+    summary = p.inner_text("#predictedRows")
+    assert (
+        "were predicted, all values are within the range" in summary
+        and "and the lowest class probability is" in summary
+    )
     line = p.inner_text("#exampleRowAgreement")
-    match = re.search(r"(\d+) of (\d+) rows match", line)
+    match = re.search(r"in (\d+) of (\d+) rows", line)
     assert match, line
     agreed, total = int(match.group(1)), int(match.group(2))
     assert total == 22, line

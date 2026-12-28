@@ -86,10 +86,13 @@ function resetToWelcomeScreen() {
     if (explorationOutput) explorationOutput.innerHTML = '';
     const columnList = document.getElementById('columnList');
     if (columnList) columnList.innerHTML = '<!-- Column headers will be displayed here -->';
+    const uploadNotes = document.getElementById('uploadNotes');
+    if (uploadNotes) { uploadNotes.innerHTML = ''; uploadNotes.classList.add('hidden'); }
     const dataExploration = document.getElementById('dataExploration');
     if (dataExploration) dataExploration.innerHTML = '';
     // Clear client-side state so the app behaves like a fresh start
     uploadedFileName = '';
+    uploadedJoinedFiles = [];
     
     // Scroll to top
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -227,43 +230,7 @@ function differentColumns(){
     columnSelection.style.display = 'none';
     showTab('model-preprocessing');
 
-    //hide hyperparameters
-    let lassoFields = document.getElementById("lassoFields");
-    let logisticFields = document.getElementById("logisticFields");
-    let polynomialFields = document.getElementById("polynomialFields");
-    let elasticNetFields = document.getElementById("elasticNetFields");
-    let SVMFields = document.getElementById("SVMFields");
-    let RFFields = document.getElementById("RFFields");
-    let PerceptronFields = document.getElementById("PerceptronFields");
-    let MLPFields = document.getElementById("MLPFields");
-    let KNearestFields = document.getElementById("K-NearestFields");
-    let GradientBoostingFields = document.getElementById("GradientBoostingFields");
-    let Logistic_classifierFields = document.getElementById('Logistic_classifierFields');
-    let MLP_classifierFields = document.getElementById('MLP_classifierFields');
-    let RF_classifierFields = document.getElementById('RF_classifierFields');
-    let SVC_classifierFields = document.getElementById('SVC_classifierFields');
-    let ridgeFields = document.getElementById("ridgeFields");
-        
-
-
-    ridgeFields.classList.add("hidden");
-    lassoFields.classList.add("hidden");
-    logisticFields.classList.add("hidden");
-    polynomialFields.classList.add("hidden");
-    elasticNetFields.classList.add("hidden");
-    SVMFields.classList.add("hidden");
-    RFFields.classList.add("hidden");
-    PerceptronFields.classList.add("hidden");
-    MLPFields.classList.add("hidden");
-    KNearestFields.classList.add("hidden");
-    GradientBoostingFields.classList.add("hidden");
-    Logistic_classifierFields.classList.add("hidden");
-    MLP_classifierFields.classList.add("hidden");
-    RF_classifierFields.classList.add("hidden");
-    SVC_classifierFields.classList.add("hidden");
-
-
-
+    showModelSettings();
 }
     // when user clicks 'restart' 
 /* Called from HTML (onclick) */
@@ -346,6 +313,9 @@ function copyHyperparametersToAdvanced(selectedModel, _outputType) {
         } else if (selectedModel === 'Lasso') {
             fieldMappings['LassoAlpha'] = 'advancedLassoAlpha';
             fieldMappings['nonreqLassoSlider'] = 'advancedNonreqLassoSlider';
+        } else if (selectedModel === 'ElasticNet') {
+            fieldMappings['ENAlpha'] = 'advancedENAlpha';
+            fieldMappings['l1_ratio'] = 'advancedL1_ratio';
         } else if (selectedModel === 'SVM') {
             fieldMappings['C'] = 'advancedC';
             fieldMappings['kernel'] = 'advancedKernel';
@@ -535,6 +505,10 @@ function navigateToAdvancedWithModel(){
 
 // Global variables for progress tracking (set/read by modeling.js)
 let progressEventSource = null;
+// The run that this page started last: { mode, outputType }, as they were at the start.
+let runOnPage = null;
+// True from the request of a run until the answer of the server.
+let runStarting = false;
 /* eslint-disable-next-line no-unused-vars */
 let sessionId = null;
 /* eslint-disable-next-line no-unused-vars */
@@ -543,7 +517,7 @@ let processResultData = null;
 // The mode cannot change while a run is in progress: the Stop button and the
 // progress display belong to the mode that started the run.
 function syncRunLock() {
-    const running = Boolean(progressEventSource);
+    const running = runStarting || Boolean(progressEventSource);
     document.querySelectorAll('input[name="modelingMode"]').forEach((radio) => {
         radio.disabled = running;
         const label = radio.closest('.modeling-mode-option');
@@ -573,10 +547,7 @@ function showRunStopped() {
     }
     syncRunLock();
 
-    const simpleMode = document.getElementById('simpleMode');
-    const advancedMode = document.getElementById('advancedMode');
-    const automlMode = document.getElementById('automlMode');
-    const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
+    const currentMode = runOnPage ? runOnPage.mode : 'simple';
 
     let stopButton, runButton, loadingDiv;
     if (currentMode === 'automl') {
@@ -609,7 +580,7 @@ function showRunStopped() {
         loadingDiv.classList.remove('hidden');
         loadingDiv.innerHTML = `
             <p style="color: #d32f2f; font-weight: 600; margin-bottom: 8px;">Model run stopped</p>
-            <p style="color: #666;">The run was stopped. The session keeps the model of the last finished run.</p>
+            <p style="color: #666;">The run was stopped. A model of an earlier finished run stays in the session.</p>
         `;
     }
 }
@@ -621,7 +592,7 @@ function stopRunOnLeave() {
     // A beacon is sent even while the page unloads. A beacon has no headers, so the token goes in the form.
     const form = new FormData();
     form.append('csrf_token', csrfToken());
-    navigator.sendBeacon('/stop-run', form);
+    navigator.sendBeacon(withApiRoot('/stop-run'), form);
     progressEventSource.close();
     progressEventSource = null;
 }
@@ -658,6 +629,7 @@ window.addEventListener('beforeunload', () => {
    max_depth), so one sentence serves every model that has the parameter.
    ========================================================================== */
 (function classicHelp() {
+    const GAMMA_HELP = 'Kernel coefficient for rbf, poly and sigmoid kernels. A larger value for rbf limits the influence of a training row to nearer rows. Accepts: scale, auto or a number.';
     const HELP = {
         file: 'A table with one header row. CSV, TSV, delimited TXT, Excel (.xlsx, .xlsm) and Parquet are read. The file goes to this server only.',
         corrCols: 'Columns used for the statistics, correlation matrix, and pairplot, as letters: "C-F" or "B,D,F". Text columns are skipped by the correlation.',
@@ -666,11 +638,11 @@ window.addEventListener('beforeunload', () => {
         outputType1: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The example sets this choice. Change it if the proposal does not fit the data.',
         indicators: 'Columns used as model inputs, as spreadsheet letters: "B-G" or "B,C,E". Identifier columns and anything that leaks the target should be left out.',
         predictors: 'The target column, as a spreadsheet letter. Regression takes several columns for most models, as in "C-D". The selected task sets regression or classification.',
-        useTransformer: 'Text columns cannot enter an estimator as they are. One-hot encoding turns each text value into its own 0/1 column. The page detects text columns itself. This setting overrides the detection.',
+        useTransformer: 'Text columns cannot enter an estimator as they are. One-hot encoding turns each text value into its own 0/1 column. The page detects text columns itself. The page also reads whole numbers of 0 or more as categories when a column has at most 50 different values. This setting overrides the detection.',
         transformerColumn: 'The text columns to one-hot encode, as letters.',
         imputeStrategy: 'What to do with a blank in a modeling column. The row is removed, or the blank is filled with the column mean or median of the training rows, with 0, or with 0.01.',
         zeroHandle: 'What to do with zeros in the modeling columns, for data where zero means not measured: keep them, remove the rows, or fill them.',
-        scalingYesNo: 'Keeps the mix of one column the same in both halves of the split. A rare class or a site is then not left out of the test rows by chance.',
+        scalingYesNo: 'Gives the training and test sets about the same proportions of one column. A rare class or a site is then not left out of the test rows by chance.',
         specificVariableSelect: 'The column whose mix the split preserves.',
         quantileBins: 'A numeric column is stratified by binning it first: equal-count quantiles, or thresholds typed in the box.',
         scaler: 'Rescales the features before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, quantile maps the values to a uniform distribution, and robust uses the median and quartiles.',
@@ -682,6 +654,34 @@ window.addEventListener('beforeunload', () => {
         simpleClModels: 'The clustering method. Some methods take the number of groups as a setting, and other methods find the number.',
         unitName: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
         sigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
+        quantiles: 'Number of equal-count groups that the numeric column is cut into. Every group keeps its share of rows in the training and test sets.',
+        bins: 'Edges of the groups of the numeric column, from low to high. "0,0.5,10,inf" gives three groups. Every value of the column lies between the first and the last edge.',
+        binsLabel: 'One name for each group, in the order of the thresholds. There is one name fewer than there are thresholds.',
+        exploreImputeStrategy: 'What to do with a blank in an explored column. The row is removed, or the blank is filled with the column mean or median, with 0, or with 0.01.',
+        exploreDrop0: 'The columns in which zeros take the action below: the selected columns, or all columns of the file.',
+        headerNModels: 'The estimator to fit, from scikit-learn or from an optional install. The settings of the model are below.',
+        headerClassModels: 'The estimator to fit, from scikit-learn or from an optional install. The settings of the model are below.',
+        headerClModels: 'The clustering method. Some methods take the number of groups as a setting, and other methods find the number.',
+        headerAdvancedNModels: 'The estimator to fit, from scikit-learn or from an optional install. The settings of the model are below.',
+        headerAdvancedClassModels: 'The estimator to fit, from scikit-learn or from an optional install. The settings of the model are below.',
+        headerAdvancedClModels: 'The clustering method. Some methods take the number of groups as a setting, and other methods find the number.',
+        advancedNModels: 'The estimator to fit, from scikit-learn or from an optional install. The settings of the model are below.',
+        advancedClassModels: 'The estimator to fit, from scikit-learn or from an optional install. The settings of the model are below.',
+        advancedClModels: 'The clustering method. Some methods take the number of groups as a setting, and other methods find the number.',
+        advancedUnitName: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
+        automlUnitName: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
+        advancedSigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
+        automlSigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
+        featureSelectionK: 'Number of feature columns that the selection keeps. An empty field keeps 10. Select From Model does not use this number.',
+        outlierAction: 'Remove takes the outlier rows out of the training data. Cap moves the outlying values to the limit and keeps the rows.',
+        searchCVFolds: 'Number of parts that the training rows are cut into to score each combination of settings. More folds take longer.',
+        searchNIter: 'Number of combinations of settings that a randomized or Bayesian search tries. A grid search tries every combination and does not use this number.',
+        advancedCrossValidationFolds: 'Number of parts that the rows are cut into. The model is fitted once for each part and scored on the part that was left out.',
+        Gamma: GAMMA_HELP,
+        SVCGamma: GAMMA_HELP,
+        shareSender: 'Shown beside the sender code in the summary that the recipient reads. The signature confirms the code and not the name.',
+        bundleFile: 'A model file (.zip) saved with Share This Model or Model ZIP. A summary of the file is shown before the model is opened.',
+        shareNote: 'Up to 600 characters. The note is saved in the file and shown to the recipient before the model is opened.',
         predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
     };
     const PARAM_HELP = {
@@ -733,9 +733,9 @@ window.addEventListener('beforeunload', () => {
         power_t: 'Exponent of the inverse-scaling learning rate schedule.',
         n_clusters: 'Number of groups to form.',
         n_init: 'How many times the clustering is started from new centers. The best run is kept.',
-        init: 'How the starting centres of a clustering model are chosen. For gradient boosting, the estimator of the first prediction.',
-        eps: 'Neighbourhood radius of DBSCAN. For a LARS model, the machine precision of the computation.',
-        min_samples: 'Rows a neighbourhood needs to form a core point.',
+        init: 'How the starting centers of a clustering model are chosen. For gradient boosting, the estimator of the first prediction.',
+        eps: 'Neighborhood radius of DBSCAN. For a LARS model, the machine precision of the computation.',
+        min_samples: 'Rows a neighborhood needs to form a core point.',
         loss: 'The loss the model minimizes.',
         n_components: 'Number of components kept.',
         fit_intercept: 'Whether an intercept is fitted.',
@@ -748,6 +748,129 @@ window.addEventListener('beforeunload', () => {
         quantile: 'Quantile the estimator targets or uses for its bandwidth.',
         nu: 'Upper bound on the fraction of margin errors and lower bound on the fraction of support vectors.',
         cv: 'Number of cross-validation folds the estimator uses internally.',
+        num_leaves: 'Most leaves one LightGBM tree may have. Smaller values fit less closely to the training rows.',
+        min_child_samples: 'Fewest training rows in a LightGBM leaf. With fewer than about twice this number of training rows, LightGBM does not split and predicts one value.',
+        subsample_freq: 'How often LightGBM draws a new part of the rows, in rounds. With 0, subsample is not used.',
+        colsample_bytree: 'Fraction of the feature columns that each LightGBM tree may use.',
+        reg_alpha: 'L1 penalty on the leaf values. Larger values make the leaf values smaller.',
+        reg_lambda: 'L2 penalty on the leaf values. Larger values make the leaf values smaller.',
+        min_split_gain: 'Smallest loss reduction at which LightGBM splits a leaf.',
+        objective: 'The loss that LightGBM minimizes: regression (squared error), regression_l1 (absolute error) or huber.',
+        iterations: 'Number of CatBoost trees. More trees take longer.',
+        depth: 'Depth of every CatBoost tree, from 1 to 16. Smaller values fit less closely to the training rows.',
+        l2_leaf_reg: 'L2 penalty on the leaf values. Blank is 3. A typed value turns off the automatic learning rate, and a blank learning_rate is then 0.03.',
+        random_strength: 'Amount of randomness that CatBoost adds to the scores of candidate splits.',
+        border_count: 'Number of thresholds that CatBoost tries for each feature column.',
+        loss_function: 'The measure of the error that the model minimizes on the training rows.',
+        // Names that several models share.
+        tol_float: 'Stopping tolerance for the solver.',
+        copy_x: 'Whether the estimator works on a copy of the data. DiGiTerra passes a table of its own to every fit, so the setting changes no result.',
+        copy: 'Whether the estimator works on a copy of the data. DiGiTerra passes a table of its own to every fit, so the setting changes no result.',
+        algorithm: 'How the estimator computes its result. For the neighbor models, HDBSCAN and OPTICS, the choice is the search method. For k-means, the choice is the update rule. The choice changes the time more than the result.',
+        precompute: 'Whether products of the feature columns are computed once before the fit. The setting changes the time and not the model.',
+        selection: 'The order in which the coefficients are updated: cyclic goes through the columns in turn, and random picks a column by chance.',
+        dual: 'Whether the solver works on the dual form of the problem. The dual form suits a table with more feature columns than rows, and only some solvers have the form.',
+        intercept_scaling: 'Size of the constant column that the liblinear solver adds for the intercept. Larger values regularize the intercept less.',
+        shrinking: 'Whether the solver leaves out rows that are unlikely to become support vectors. The setting changes mostly the time.',
+        probability: 'Whether the classifier also gives a probability for each class. The fit then takes longer, and a probability can disagree with the predicted class.',
+        break_ties: 'Whether a tie between classes goes to the class with the higher confidence. False gives the first of the tied classes. True needs the ovr shape and more than two classes.',
+        decision_function_shape: 'The form of the class scores: ovr gives one score for each class, and ovo gives one score for each pair of classes.',
+        average: 'Whether the model uses the mean of the coefficients over the training steps in place of the last coefficients.',
+        learning_rate_schedule: 'How the step size changes during training: constant, smaller at each step (inverse scaling or optimal), or smaller when training stops improving (adaptive).',
+        scoring: 'The score that early stopping reads. "loss" uses the training loss. A scikit-learn scorer name also works.',
+        bootstrap_features: 'Whether the feature columns of each estimator are drawn with replacement.',
+        fit_path: 'Whether the coefficients of every step are stored. The final model is the same.',
+        fit_prior: 'Whether the class shares of the training rows are used. False gives every class the same share.',
+        norm: 'Whether the feature weights of each class are normalized a second time.',
+        multi_class: 'How more than two classes are handled: one model for each class (ovr), or one joint model (crammer_singer).',
+        alpha_per_target: 'Whether each target column gets its own regularization strength.',
+        gcv_mode: 'How the leave-one-out scores are computed. The choice changes the time and not the scores.',
+        store_cv_results: 'Whether the cross-validation values of every alpha are stored with the model. The coefficients are the same.',
+        store_covariance: 'Whether the covariance matrix of the classes is stored with the model. The predictions are the same.',
+        // Names of the clustering models.
+        number_of_clusters: 'Number of groups to form.',
+        number_of_components: 'Number of groups to form. Each group is one Gaussian distribution.',
+        compute_distances: 'Whether the distances between merged groups are stored with the model. The groups are the same.',
+        compute_full_tree: 'Whether merging goes on to one single group. False stops at the number of groups and takes less time.',
+        memory: 'A folder of the computer that runs DiGiTerra, in which the merge steps are stored for a later fit. A blank field stores nothing.',
+        connectivity: 'Which rows may merge, as a matrix with one row and one column for each training row. A blank field lets every row merge.',
+        covariance_type: 'The shape of the groups. Full gives every group its own shape, and tied gives one shape to all groups. Diag follows the axes, and spherical gives round groups.',
+        init_params: 'How the starting groups are chosen.',
+        reg_covar: 'A small number added to the variances, so that a group of nearly equal rows still has a width.',
+        weights_init: 'Starting share of each group, such as "0.5, 0.5" for two groups. The shares add up to 1. A blank field uses the method of Init Params.',
+        means_init: 'Starting center of each group, such as "[[0, 1], [2, 3]]" for two groups and two feature columns. A blank field uses the method of Init Params.',
+        precisions_init: 'Starting inverse covariance of each group, as a list in brackets. A blank field uses the method of Init Params.',
+        verbose_interval: 'Number of iterations between two lines of solver progress in the server log. The result is unchanged.',
+        affinity: 'How the similarity of two rows is measured.',
+        bin_seeding: 'Whether the starting points come from a grid in place of every row. True takes less time.',
+        cluster_all: 'Whether a row far from every group joins the nearest group. False marks the row as noise.',
+        compute_labels: 'Whether the group of every training row is computed after the fit.',
+        bisecting_strategy: 'Which group is split next: the group with the largest spread, or the group with the most rows.',
+        allow_single_cluster: 'Whether the result may be one single group.',
+        cluster_selection_method: 'How the groups are taken from the tree: eom keeps the most stable groups, and leaf keeps the smallest groups.',
+        cluster_method: 'How the groups are taken from the ordering of the rows: xi looks for steep changes, and dbscan cuts at one distance.',
+        predecessor_correction: 'Whether the xi method corrects the groups with the row that came before in the ordering.',
+        // Names that had only the accepted values.
+        degree_specificity: 'Highest power of the features in the polynomial.',
+        degree_of_poly_kernel_function: 'Degree of the poly kernel. Other kernels do not use the value.',
+        coef0: 'Constant term of the poly and sigmoid kernels. Other kernels do not use the value.',
+        cache_size: 'Memory for kernel values during the fit, in MB. The setting changes the time and not the model.',
+        min_weight_fraction_leaf: 'Smallest share of the total row weight that a leaf may contain. Larger values smooth the tree.',
+        eta0: 'The starting step size of the training.',
+        number_iterations_no_change: 'Number of passes without an improvement after which training stops.',
+        n_iter_no_change: 'Number of rounds or passes without an improvement after which training stops.',
+        leaf_size: 'Number of rows in a leaf of the search tree. The setting changes the time and the memory, not the neighbors.',
+        metric_params: 'Extra settings of the distance measure, as a dictionary. A blank field adds none.',
+        distance_threshold: 'Distance above which groups do not merge. A value takes the place of the number of clusters, which is then left blank.',
+        max_samples: 'Number or share of the training rows that each estimator is fitted on.',
+        l2_regularization: 'L2 penalty on the leaf values. Larger values fit less closely to the training rows.',
+        max_bins: 'Number of groups that the values of each feature are put into before the fit. The largest value is 255.',
+        max_trials: 'Largest number of random row samples that RANSAC tries.',
+        residual_threshold: 'Largest error of a row that counts as an inlier. A blank field uses the median absolute deviation of the target.',
+        stop_n_inliers: 'The search stops when a sample has this number of inliers.',
+        stop_score: 'The search stops when a sample has this score.',
+        stop_probability: 'The search stops when the chance of at least one sample without outliers has this value.',
+        max_subpopulation: 'Largest number of row subsets that Theil-Sen fits. A table with more possible subsets uses a random part of them.',
+        n_subsamples: 'Number of rows in each subset that Theil-Sen fits. A blank field uses the smallest number, which resists outliers best.',
+        radius: 'Training rows within this distance are the neighbors of a prediction. The distance is in scaled units when a scaler is set.',
+        n_nonzero_coefs: 'Largest number of features with a coefficient that is not zero.',
+        max_n_alphas: 'Largest number of points on the path at which the cross-validated error is computed.',
+        n_alphas: 'Number of regularization strengths that the cross-validation tries.',
+        alphas: 'The regularization strengths that the cross-validation tries.',
+        shrinkage: 'Pulls the covariance matrix toward a simple one, from 0 (none) to 1 (full). The svd solver does not take a value.',
+        priors: 'Share of each class before the features are read. A blank field uses the shares of the training rows.',
+        class_prior: 'Share of each class before the features are read. A blank field uses the shares of the training rows.',
+        reg_param: 'Pulls the covariance of each class toward a round shape. Larger values regularize more.',
+        binarize: 'Feature values above this number are read as 1, and the others as 0. A blank field expects features of 0 and 1.',
+        min_categories: 'Smallest number of categories that each feature is given. A blank field takes the number from the training rows.',
+        min_category_count: 'Smallest number of categories that each feature is given.',
+        convergence_iter: 'Number of iterations with the same number of groups after which the fit stops.',
+        preference: 'How readily a row becomes the center of a group. Larger values give more groups. A blank field uses the median similarity.',
+        min_cluster_size: 'Fewest rows that form a group. Smaller groups are marked as noise.',
+        cluster_selection_epsilon: 'Groups that are nearer to each other than this distance are merged.',
+        max_cluster_size: 'Largest number of rows in one group. A blank field sets no limit.',
+        bandwidth: 'Radius in which rows are averaged. Larger values give fewer groups. A blank field estimates the radius from the data.',
+        seeds: 'Starting points of the search, as a list in brackets. A blank field uses the rows of the table.',
+        min_bin_freq: 'Fewest rows in a grid cell that is used as a starting point. The value has an effect only with Bin Seeding.',
+        max_no_improvement: 'Number of batches without an improvement after which the fit stops.',
+        reassignment_ratio: 'How readily centers with few rows are moved. Larger values take longer and can give better groups.',
+        max_eps: 'Largest distance between two rows of one neighborhood. Smaller values take less time.',
+        alpha_1: 'First parameter of the gamma prior on the noise. Larger values assume that the noise is known better.',
+        alpha_2: 'Second parameter of the gamma prior on the noise. Larger values assume more noise.',
+        lambda_1: 'First parameter of the gamma prior on the size of the coefficients. Larger values keep the coefficients nearer to 0.',
+        lambda_2: 'Second parameter of the gamma prior on the size of the coefficients. Larger values allow larger coefficients.',
+        compute_score: 'Whether the fit stores its log marginal likelihood at each iteration. The model is the same.',
+        threshold_lambda: 'Limit above which a feature is taken out of the model. Smaller values take out more features.',
+        alpha_init: 'Starting value of the noise precision. A blank field uses 1 divided by the variance of the target.',
+        lambda_init: 'Starting value of the precision of the coefficients. A blank field uses 1.',
+        monotonic_cst: 'For each feature, 1 for a prediction that only rises, -1 for one that only falls, and 0 for no limit. A blank field sets no limit.',
+        jitter: 'Largest random amount that is added to the target before the fit, which can make the result more stable. A blank field adds none.',
+        var_smoothing: 'Share of the largest feature variance that is added to every variance, so that no variance is 0.',
+        eigen_solver: 'The method that computes the eigenvectors. A blank field lets scikit-learn choose, and the choice changes mostly the time.',
+        eigen_tol: 'Stopping tolerance of the method that computes the eigenvectors.',
+        assign_labels: 'How the rows are put into groups at the end: kmeans, discretize, or cluster_qr.',
+        kernel_params: 'Extra settings of the similarity measure, as a dictionary. A blank field adds none.',
+        xi: 'Smallest steepness in the ordering that marks the edge of a group. The value has an effect only with the xi method.',
     };
     let tipCounter = 0;
     // Chrome marks a text field :focus-visible after a mouse click too, so the
@@ -790,6 +913,16 @@ window.addEventListener('beforeunload', () => {
             fit();
         };
         const close = () => wrap.classList.remove('open');
+        // An open explanation can lie over a button or a field. A click on the explanation
+        // closes it and goes to the control under it.
+        tip.addEventListener('click', (ev) => {
+            close();
+            const under = document.elementFromPoint(ev.clientX, ev.clientY);
+            if (!under || wrap.contains(under)) return;
+            ev.stopPropagation();
+            if (typeof under.focus === 'function') under.focus();
+            under.click();
+        });
         target.addEventListener('mouseenter', open);
         target.addEventListener('mouseleave', (ev) => { if (!wrap.contains(ev.relatedTarget)) close(); });
         wrap.addEventListener('mouseleave', (ev) => { if (ev.relatedTarget !== target && !target.contains(ev.relatedTarget)) close(); });
@@ -845,7 +978,8 @@ window.addEventListener('beforeunload', () => {
         });
     }
     // A parameter field that the page draws after the load takes its explanation here.
-    window.attachParameterHelp = (label, name, control, fallback) => attachHelp(label, PARAM_HELP[name] || fallback || '', control);
+    const DRAWN_HELP = { loss_function: 'The loss that CatBoost minimizes: RMSE (squared error) or MAE (absolute error).' };
+    window.attachParameterHelp = (label, name, control, fallback) => attachHelp(label, DRAWN_HELP[name] || PARAM_HELP[name.toLowerCase()] || fallback || '', control);
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 })();

@@ -23,6 +23,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from python_scripts.plotting.plot_style import drawing
+
 logger = logging.getLogger(__name__)
 
 SPREAD_FILE = "training_predictor_spread.json"
@@ -49,6 +51,7 @@ def _box_stats(label: str, q: list[float]) -> dict:
     return {"label": label, "whislo": q[0], "q1": q[1], "med": q[2], "q3": q[3], "whishi": q[4], "fliers": []}
 
 
+@drawing()
 def plot_predictor_spread(
     spread_path: Path,
     new_rows: pd.DataFrame,

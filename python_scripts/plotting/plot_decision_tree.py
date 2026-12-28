@@ -10,10 +10,11 @@ matplotlib.use("Agg")  # Use non-interactive backend
 import matplotlib.pyplot as plt
 from sklearn.tree import plot_tree
 
-import python_scripts.plotting.plot_style  # noqa: F401
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.plot_style import drawing
 
 
+@drawing()
 def plot_decision_tree(
     decision_tree,
     model_name,

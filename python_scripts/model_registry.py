@@ -8,9 +8,12 @@ import ast
 from collections.abc import Callable
 from typing import Any
 
+from python_scripts.estimator_params import coerce_value
+from python_scripts.models.addon_boosting import ADDON_MODELS, installed_addon_models
 from python_scripts.models.classify_models.train_adaboost_classifier import train_adaboost_classifier
 from python_scripts.models.classify_models.train_bagging_classifier import train_bagging_classifier
 from python_scripts.models.classify_models.train_bernoulli_nb import train_bernoulli_nb
+from python_scripts.models.classify_models.train_catboost_classifier import train_catboost_classifier
 from python_scripts.models.classify_models.train_categorical_nb import train_categorical_nb
 from python_scripts.models.classify_models.train_complement_nb import train_complement_nb
 from python_scripts.models.classify_models.train_decision_tree_classifier import train_decision_tree_classifier
@@ -21,6 +24,7 @@ from python_scripts.models.classify_models.train_hist_gradient_boosting_classifi
     train_hist_gradient_boosting_classifier,
 )
 from python_scripts.models.classify_models.train_kneighbors_classifier import train_kneighbors_classifier
+from python_scripts.models.classify_models.train_lightgbm_classifier import train_lightgbm_classifier
 from python_scripts.models.classify_models.train_linear_discriminant_analysis import train_linear_discriminant_analysis
 from python_scripts.models.classify_models.train_linearsvc import train_linearsvc
 
@@ -58,6 +62,7 @@ from python_scripts.models.regression_models.train_adaboost_regressor import tra
 from python_scripts.models.regression_models.train_ard_regression import train_ard_regression
 from python_scripts.models.regression_models.train_bagging_regressor import train_bagging_regressor
 from python_scripts.models.regression_models.train_bayesian_ridge import train_bayesian_ridge
+from python_scripts.models.regression_models.train_catboost_regressor import train_catboost_regressor
 from python_scripts.models.regression_models.train_decision_tree_regressor import train_decision_tree_regressor
 from python_scripts.models.regression_models.train_elasticnet import train_elasticnet
 from python_scripts.models.regression_models.train_elasticnet_cv import train_elasticnet_cv
@@ -73,6 +78,7 @@ from python_scripts.models.regression_models.train_lars_cv import train_lars_cv
 from python_scripts.models.regression_models.train_lasso import train_lasso
 from python_scripts.models.regression_models.train_lasso_cv import train_lasso_cv
 from python_scripts.models.regression_models.train_lassolars import train_lassolars
+from python_scripts.models.regression_models.train_lightgbm_regressor import train_lightgbm_regressor
 
 # Regression
 from python_scripts.models.regression_models.train_linear import train_linear
@@ -93,6 +99,7 @@ from python_scripts.models.regression_models.train_ridge_cv import train_ridge_c
 from python_scripts.models.regression_models.train_sgd_regressor import train_sgd_regressor
 from python_scripts.models.regression_models.train_svr import train_svr
 from python_scripts.models.regression_models.train_theilsen_regressor import train_theilsen_regressor
+from python_scripts.nn.trainers import registry_entries as _nn_registry_entries
 
 
 def _b(h: dict, k: str, default: bool | None = None) -> bool | None:
@@ -123,10 +130,15 @@ def _n(h: dict, k: str, default: Any = None) -> Any:
 
 
 def _o(h: dict, k: str) -> Any | None:
-    """h[k] or None if missing/empty."""
+    """h[k] or None if missing/empty. A dictionary or a list typed as text is read as one."""
     v = h.get(k)
     if v is None or v == "":
         return None
+    if isinstance(v, str) and v.strip()[:1] in ("{", "[", "("):
+        try:
+            return ast.literal_eval(v.strip())
+        except (ValueError, SyntaxError):
+            return v
     return v
 
 
@@ -162,7 +174,8 @@ def check_target_count(problem_type: str, model_name: str, n_targets: int) -> No
             f"Classification takes one target column, and the request has {n_targets}. "
             "Select one target column, then train again."
         )
-    if problem_type == "regression" and model_name in ONE_TARGET_REGRESSION:
+    one_target = model_name in ONE_TARGET_REGRESSION or model_name in ADDON_MODELS
+    if problem_type == "regression" and one_target:
         raise ValueError(
             f"{model_name} takes one target column, and the request has {n_targets}. Select one target "
             "column, or select a model that takes several, such as Linear or Random Forest, then train again."
@@ -244,20 +257,48 @@ MODEL_REGISTRY: dict[str, tuple[Callable | None, str]] = {
     "optics": (train_optics, "cluster"),
 }
 
+# The optional neural networks (requirements-nn.txt). Without PyTorch the set is empty
+# and the registry has the 69 scikit-learn models.
+_NN_ENTRIES = _nn_registry_entries()
+NN_MODELS: frozenset = frozenset(_NN_ENTRIES)
+MODEL_REGISTRY.update(_NN_ENTRIES)
+
 CLUSTER_MODELS: frozenset = frozenset(name for name, (_, pt) in MODEL_REGISTRY.items() if pt == "cluster")
+
+# The names above are the base install. A model of the boosting add-on
+# (requirements-boost.txt) is added when its library is present, so an installation
+# without the add-on has the same registry as before the add-on existed.
+BASE_MODELS: frozenset = frozenset(MODEL_REGISTRY) - NN_MODELS
+_ADDON_TRAINERS = {
+    "LightGBM": train_lightgbm_regressor,
+    "CatBoost": train_catboost_regressor,
+    "LightGBM_classifier": train_lightgbm_classifier,
+    "CatBoost_classifier": train_catboost_classifier,
+}
+for _name, (_label, _task, _library) in installed_addon_models().items():
+    MODEL_REGISTRY[_name] = (_ADDON_TRAINERS[_name], _task)
+ADDON_MODELS_INSTALLED: frozenset = frozenset(MODEL_REGISTRY) - BASE_MODELS - NN_MODELS
 
 
 def _hidden_layer_sizes_tuple(h: dict[str, Any]) -> str:
     """Build the tuple literal for MLP hidden_layer_sizes from the three form fields.
 
     Empty fields are dropped; with no sizes at all the sklearn default (100,) is used,
-    so an empty form does not produce the unparsable literal "(,)".
+    so an empty form does not produce the unparsable literal "(,)". A blank field before a
+    filled one is refused, because the filled one would become an earlier layer.
     """
     sizes = []
+    blank = False
     for key in ("hidden_layer_sizes1", "hidden_layer_sizes2", "hidden_layer_sizes3"):
         v = h.get(key)
         if v is None or str(v).strip() == "":
+            blank = True
             continue
+        if blank:
+            raise ValueError(
+                "A hidden layer is blank and a later one has a value. Fill in the layers from the first one on, "
+                "then train again."
+            )
         sizes.append(str(int(float(v))))
     if not sizes:
         sizes = ["100"]
@@ -269,9 +310,7 @@ def _hidden_layer_sizes_tuple(h: dict[str, Any]) -> str:
 # the Advanced form never reached the estimator while the manifest still
 # recorded the request (E1 finding F3). The form and trainer key names were
 # checked against each other model by model; the form sends nothing for
-# ExtraTrees, GaussianNB and SGD, and sends a few keys no trainer reads
-# (MultinomialNB affinity-propagation fields, CategoricalNB min_category_count,
-# NuSVC C), which pass through unread as before.
+# ExtraTrees, GaussianNB and SGD.
 _PASSTHROUGH_CLASSIFIERS = frozenset(
     [
         "AdaBoost_classifier",
@@ -338,8 +377,14 @@ def _model_kwargs(
     """Return model-specific kwargs (no feature_selection_method/outlier_method/progress_tracker/modeling_mode)."""
     h, n = hyperparameters, nonreq
 
+    if modelName in ADDON_MODELS:
+        # The settings go to the estimator by its own parameter names (estimator_params).
+        return {}
     if modelName in _PASSTHROUGH_CLASSIFIERS:
         return _passthrough(h or {})
+    if modelName in NN_MODELS:
+        # The settings of a network reach the estimator by their own names (estimatorParams).
+        return {"random_state": seed}
     if modelName == "Linear":
         # Both settings are on the Advanced page with no More options switch.
         return {"fit_intercept": _b(h, "fit_intercept"), "positive": _b(h, "positive")}
@@ -488,7 +533,7 @@ def _model_kwargs(
     if modelName == "gradient_boosting":
         if n:
             init = _o(h, "GBInit")
-            max_features = _o(h, "GBMaxFeatrues")
+            max_features = coerce_value(_o(h, "GBMaxFeatrues"))
             return {
                 "n_estimators": h.get("n_estimators"),
                 "learning_rate": h.get("learning_rate"),
@@ -567,7 +612,7 @@ def _model_kwargs(
                 "early_stopping": _b(h, "PerceptronEarlyStopping"),
                 "validation_fraction": h.get("PerceptronValidationFraction"),
                 "n_iter_no_change": h.get("PerceptronNIterNoChange"),
-                "class_weight": h.get("PerceptronClassWeight"),
+                "class_weight": _o(h, "PerceptronClassWeight"),
                 "warm_start": _b(h, "PerceptronWarmStart"),
             }
         return {"max_iter": h.get("max_iter"), "eta0": h.get("eta0")}

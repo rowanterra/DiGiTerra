@@ -18,7 +18,7 @@
 
   // ---- explanations, one per control (plain language, one or two sentences)
   const HELP = {
-    modeGroup: 'Guided uses default settings. Full shows additional model and preprocessing options in the same four steps. The choice is stored in this browser.',
+    modeGroup: 'Guided uses default settings, and Full shows additional model and preprocessing options in the same four steps. The choice is stored in this browser.',
     file: 'A table with one header row. CSV, tab-separated text (.tsv), delimited text (.txt), Excel (.xlsx, .xlsm) and Parquet are read. Nothing is sent anywhere except this server.',
     detectionLimitRule: 'A laboratory reports a value below its detection limit as text, such as <0.5. The rule replaces these values with a number, so the column stays numeric. With Do not replace, the column is read as text. New rows at prediction follow the same rule.',
     target: 'The column to predict. The page proposes classification for a text column or a number with few distinct values, and regression for other numbers.',
@@ -29,7 +29,7 @@
     splitMethod: 'How rows are divided into training and test halves. Random is the usual choice. Time-ordered keeps the latest rows for the test. Grouped keeps every row of a group on one side, for data where several rows come from one site or sample.',
     splitColumn: 'The column used for a time-ordered or grouped split. Not used by the random split.',
     testSize: 'The fraction of rows held out as the test set. 0.20 keeps one row in five for testing.',
-    stratify: 'Keeps the class mix of the chosen column the same in both halves of a random split. Off unless a column is chosen.',
+    stratify: 'Gives the training and test sets of a random split about the same proportions of the chosen column. Off unless a column is chosen.',
     targetTransform: 'Log fits the base 10 logarithm of the target, for a positive target that covers several orders of magnitude, such as a concentration. The metrics, figures, and predictions are reported in the units of the data. Regression only.',
     scaler: 'Rescales the features before fitting. Tree models do not need scaling, and distance and linear models often do. Standard centers to mean zero and unit variance, and min-max maps to 0 to 1. Robust uses the median and quartiles, and quantile maps to a uniform distribution.',
     dropMissing: 'Rows with a blank in a modeling column are removed, or the blank is filled with the column mean, median, or mode. Fill values are computed on the training rows only.',
@@ -39,11 +39,11 @@
     featureSelection: 'Keeps a subset of features before fitting: the k with the strongest univariate score, recursive elimination, or the ones a model weights. The chosen columns are named in the result.',
     featureK: 'How many features to keep when feature selection is on.',
     outlierMethod: 'Finds and removes outlying training rows before fitting, by interquartile range, z-score, an isolation forest or the local outlier factor. The count removed is reported.',
-    cvType: 'Cross-validation on all rows of the cleaned file, reported separately from the test score. The folds refit the missing-value fill, scaler, and target transform, but not feature selection, outlier removal, or zero replacement. Stratified K-fold keeps the class mix in each fold.',
+    cvType: 'Cross-validation on all rows of the cleaned file, reported separately from the test score. The folds refit the missing-value fill, scaler, target transform, and replacement of zeros, but not feature selection or outlier removal. Stratified K-fold keeps the class mix in each fold.',
     cvFolds: 'How many folds the cross-validation uses.',
     search: 'Searches over hyperparameter values with cross-validation and keeps the best set. Randomized search tries a sample of combinations, and grid search tries all of them. The chosen values are written to the run record.',
-    runBtn: 'Fits the model with the settings on this page. A blocking data check stops the run and reports the reason.',
-    result: 'The metrics on the held-out test rows, the baseline on the same rows, the data checks, and the parameters as fitted. The bundle link downloads the run record and the model.',
+    runBtn: 'Fits the model with the settings on this page. A blocking problem in the data stops the run, and the message states the reason.',
+    result: 'The metrics on the held-out test rows, the baseline on the same rows, the data warnings, and the parameters as fitted. The bundle link downloads the run record and the model.',
     predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
     stepsNav: 'The four steps. A step opens when the step before it is done. Any opened step can be revisited.',
   };
@@ -77,16 +77,25 @@
   };
 
   // ---- helpers
+  // The name of the table that this page read. The server refuses a column selection that
+  // was made from an earlier table, for example after another tab opened another file.
+  let tableOfPage = '';
+  // The run that this page shows. The server refuses its files and predictions after another
+  // tab gave the session another model.
+  let runOfPage = '';
+  const runQuery = () => (runOfPage ? '?run=' + encodeURIComponent(runOfPage) : '');
+  function keepTable(r) { tableOfPage = r.headers.get('X-DiGiTerra-Table') || tableOfPage; }
   function csrfHeaders() {
     const own = location.port ? `digiterra_csrf_${location.port}` : 'digiterra_csrf';
     const m = document.cookie.match(new RegExp(`(?:^|;\\s*)${own}=([^;]*)`))
       || document.cookie.match(/(?:^|;\s*)digiterra_csrf=([^;]*)/);
-    return m ? { 'X-DiGiTerra-CSRF': decodeURIComponent(m[1]) } : {};
+    return Object.assign(m ? { 'X-DiGiTerra-CSRF': decodeURIComponent(m[1]) } : {}, tableOfPage ? { 'X-DiGiTerra-Table': tableOfPage } : {});
   }
   async function postJSON(path, body) {
     const r = await fetch(API + path, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, csrfHeaders()), body: JSON.stringify(body) });
+    keepTable(r);
     const j = await r.json().catch(() => ({ error: 'The server answered with something that is not JSON.' }));
-    if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
+    if (!r.ok || j.error) throw Object.assign(new Error(j.error || ('HTTP ' + r.status)), { stoppedRun: Boolean(j.stopped_run), tableChanged: Boolean(j.table_changed) });
     return j;
   }
   async function getJSON(path) {
@@ -95,7 +104,9 @@
     if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
     return j;
   }
-  function showError(msg) { const e = $('errors'); e.textContent = msg; e.classList.remove('hidden'); e.focus(); }
+  // columnNamesHtml escapes the text and draws the column names as badges.
+  function named(t) { return columnNamesHtml(t, state.columns); }
+  function showError(msg) { const e = $('errors'); e.innerHTML = named(msg); e.classList.remove('hidden'); e.focus(); }
   function clearError() { const e = $('errors'); e.textContent = ''; e.classList.add('hidden'); }
   function esc(t) { return String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
@@ -219,6 +230,7 @@
     if (limitRule && limitRule.value) fd.append('detectionLimitRule', limitRule.value);
     try {
       const r = await fetch(API + '/upload', { method: 'POST', headers: csrfHeaders(), body: fd });
+      keepTable(r);
       const j = await r.json();
       if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
       if (j.detection_limit_count > 0) {
@@ -231,7 +243,7 @@
       let t;
       try { t = await getJSON('/column-types'); } catch (e2) { throw new Error('The file was received, but its columns could not be read. ' + e2.message); }
       state.types = t.columns;
-      $('uploadStatus').textContent = j.filename + ': ' + j.rows + ' rows, ' + j.numcols + ' columns.' + (j.warnings ? ' ' + j.warnings.join(' ') : '');
+      $('uploadStatus').innerHTML = esc(j.filename + ': ' + j.rows + ' rows, ' + j.numcols + ' columns.') + (j.warnings ? ' ' + named(j.warnings.join(' ')) : '');
       fillColumns();
       openStep(3);   // target and model are filled with proposals, so both open at once
       showStep(2, true);
@@ -367,7 +379,7 @@
       filename: ($('file').files[0] || {}).name || 'upload', modelingMode: full ? 'advanced' : 'simple',
       crossValidationType: full ? $('cvType').value : 'None', crossValidationFolds: full ? numOrNull($('cvFolds').value) : 5,
       hyperparameterSearch: full ? $('search').value : 'none',
-      featureSelectionMethod: full ? $('featureSelection').value : 'none', featureSelectionK: full ? Number($('featureK').value) : null,
+      featureSelectionMethod: full ? $('featureSelection').value : 'none', featureSelectionK: full ? numOrNull($('featureK').value) ?? 5 : null,
       outlierMethod: full ? $('outlierMethod').value : 'none', outlierAction: 'remove',
       splitMethod: full ? $('splitMethod').value : 'random', splitColumn: full && $('splitColumn').value !== '' ? Number($('splitColumn').value) : '',
     };
@@ -385,6 +397,7 @@
       await postJSON('/preprocess', { indicators: state.predictors, predictors: state.task === 'cluster' ? [] : [state.target], stratify: state.predictors[0] });
       let j;
       try { j = await postJSON('/process', buildRequest()); } catch (first) {
+        if (first.tableChanged) throw first;
         // A run left by a reload of the page holds the session. The run is stopped and the request is sent once more.
         const stop = await postJSON('/stop-run', {}).catch(() => ({}));
         if (!stop.stopped) throw first;
@@ -392,8 +405,24 @@
       }
       if (j.status === 'queued') $('progressText').textContent = j.message || 'Queued.';
       listen(j.session_id);
-    } catch (e) { showError('The run did not start. ' + e.message); $('runBtn').disabled = false; }
+    } catch (e) {
+      showError('The run did not start. ' + e.message);
+      $('runBtn').disabled = false;
+      if (e.stoppedRun) replaceErrorWhenASlotIsFree();
+    }
   });
+  // A run was refused because a stopped run had not ended. When it has ended, say so.
+  function replaceErrorWhenASlotIsFree() {
+    const shown = $('errors').textContent;
+    const ask = async () => {
+      if ($('errors').textContent !== shown) return;
+      const answer = await getJSON('/run-slot').catch(() => ({}));
+      if ($('errors').textContent !== shown) return;
+      if (answer.free) $('errors').textContent = 'The stopped run has ended, and a new run can start now.';
+      else setTimeout(ask, 3000);
+    };
+    setTimeout(ask, 3000);
+  }
   let runStream = null;
   function stopRunOnLeave() {
     if (!runStream) return;
@@ -418,12 +447,13 @@
   window.addEventListener('beforeunload', () => {
       if (Date.now() - lastDownloadClickGuided > 3000) stopRunOnLeave();
   });
-  function listen(sid) {
+  function listen(sid, failures = 0) {
     const es = new EventSource(API + '/progress/' + sid);
     runStream = es;
-    es.addEventListener('error', () => { if (es.readyState === 2) runStream = null; });
     let finished = false;
+    let dropped = failures;
     es.onmessage = (ev) => {
+      dropped = 0;
       let d;
       try { d = JSON.parse(ev.data); } catch (e) { es.close(); showError('The progress stream sent something that is not JSON: ' + e.message); $('runBtn').disabled = false; return; }
       if (d.error) { finished = true; runStream = null; es.close(); showError(d.error); $('runBtn').disabled = false; return; }
@@ -442,13 +472,16 @@
         : '';
       $('progressText').textContent = pct + '%' + (stage ? ', ' + stage.replace(/_/g, ' ') : '') + (msg ? ': ' + msg : '') + stepTime;
     };
-    let dropped = 0;
     es.onerror = () => {
-      if (finished) { es.close(); return; }
-      // EventSource reconnects on its own and the run continues on the server; after
-      // several failures in a row the page says so rather than showing "Starting." forever.
+      es.close();
+      if (finished || runStream !== es) return;
+      // The server ends a stream after a time limit and the run goes on, so the page
+      // connects again. After several failures in a row the page says so.
       dropped += 1;
-      if (dropped >= 5) { es.close(); showError('The progress stream stopped. The run may still be going on the server. Reload the page and run again if no result appears.'); $('runBtn').disabled = false; }
+      if (dropped < 8) { setTimeout(() => { if (runStream === es) listen(sid, dropped); }, 2000); return; }
+      runStream = null;
+      showError('The progress stream stopped. The run may still be going on the server. Reload the page and run again if no result appears.');
+      $('runBtn').disabled = false;
     };
   }
 
@@ -474,6 +507,7 @@
     test_calinski_harabasz: 'Ratio of between-cluster to within-cluster dispersion. Higher is better.',
   };
   function showResult(res) {
+    runOfPage = res.run_id || '';
     $('runBtn').disabled = false;
     const out = [];
     const rows = Object.keys(METRIC_LABELS).filter((k) => res[k] !== undefined && res[k] !== null && res[k] !== 'N/A');
@@ -482,34 +516,101 @@
       rows.forEach((k) => out.push('<tr><th scope="row" data-metric="' + k + '">' + METRIC_LABELS[k] + '</th><td class="num">' + esc(res[k]) + '</td></tr>'));
       out.push('</tbody></table>');
     }
-    if (res.train_n !== undefined) out.push('<p>' + esc(res.train_n) + ' training rows, ' + esc(res.test_n) + ' test rows.' + (res.split_note ? ' ' + esc(res.split_note) : '') + '</p>');
-    if (res.target_transform === 'log10') out.push('<p>The model fitted the base 10 logarithm of the target. The metrics and figures are in the units of the data.</p>');
-    if (res.detection_limits_note) out.push('<p>' + esc(res.detection_limits_note) + '</p>');
+    if (res.train_n !== undefined) out.push('<p>' + esc(res.train_n) + ' training rows, ' + esc(res.test_n) + ' test rows.' + (res.split_note ? ' ' + named(res.split_note) : '') + '</p>');
+    if (res.target_transform === 'log10') out.push('<p>The model fitted the base 10 logarithm of the target, and the metrics and figures are in the units of the data.</p>');
+    if (res.detection_limits_note) out.push('<p>' + named(res.detection_limits_note) + '</p>');
     if (res.baseline) {
       const b = res.baseline;
       out.push('<p>Baseline (' + esc(b.description || 'baseline') + '): ' + esc(b.metric || '') + ' ' + esc(b.baseline_value) + ' compared with the model’s ' + esc(b.model_value) + '. ' + (b.model_beats_baseline ? 'The model scores higher than the baseline.' : esc(b.verdict || 'The model does not score higher than the baseline.')) + '</p>');
     }
+    if (res.score_ranges && res.score_ranges.text) out.push('<p>' + esc(res.score_ranges.text) + '</p>');
+    if (res.test_rows_file) out.push('<p><a href="' + API + '/download/' + encodeURIComponent(res.test_rows_file) + runQuery() + '" download>Download all test rows with measured and predicted values (CSV)</a></p>');
     const dc = res.data_checks;
     if (dc && ((dc.blocking && dc.blocking.length) || (dc.warnings && dc.warnings.length))) {
-      out.push('<h3>Data checks</h3><ul class="checks">');
-      (dc.blocking || []).forEach((c) => out.push('<li><span class="block-sev">blocking</span>: ' + esc(c.message) + '</li>'));
-      (dc.warnings || []).forEach((c) => out.push('<li><span class="warn-sev">warning</span>: ' + esc(c.message) + '</li>'));
+      const found = (dc.blocking || []).length + (dc.warnings || []).length;
+      out.push('<h3>Data warning' + (found > 1 ? 's' : '') + '</h3><ul class="checks">');
+      (dc.blocking || []).forEach((c) => out.push('<li><span class="block-sev">blocking</span>: ' + named(c.message) + '</li>'));
+      (dc.warnings || []).forEach((c) => out.push('<li><span class="warn-sev">warning</span>: ' + named(c.message) + '</li>'));
       out.push('</ul>');
     } else if (dc) {
-      out.push('<p>Data checks: no findings on ' + esc(dc.n_rows) + ' rows and ' + esc(dc.n_features) + ' features.</p>');
+      out.push('<p>Data warnings: none for ' + esc(dc.n_rows) + ' rows and ' + esc(dc.n_features) + ' features.</p>');
     }
     if (res.model_params) {
       out.push('<details><summary>Estimator parameters as fitted</summary><table><thead><tr><th scope="col">Parameter</th><th scope="col">Value</th></tr></thead><tbody>');
       Object.keys(res.model_params).forEach((k) => out.push('<tr><th scope="row">' + esc(k) + '</th><td>' + esc(res.model_params[k] === null ? 'None' : res.model_params[k]) + '</td></tr>'));
       out.push('</tbody></table></details>');
     }
-    out.push('<p><a href="' + API + '/export-bundle">Download the run record and model (bundle)</a>' + (res.model_card_url ? ' &middot; <a href="' + esc(res.model_card_url) + '">Model card</a>' : '') + '</p>');
+    out.push('<p><a href="' + API + '/export-bundle' + runQuery() + '">Download the run record and model (bundle)</a>' + (res.model_card_url ? ' &middot; <a href="' + API + esc(res.model_card_url) + runQuery() + '" target="_blank" rel="noopener">Model card</a>' : '') + '</p>');
+    out.push('<p><a href="' + API + '/download/results.zip' + runQuery() + '">Download results so far (ZIP)</a>. Includes the most recent settings and results, not everything explored.</p>');
     $('result').innerHTML = out.join('');
     $('result').querySelectorAll('th[data-metric]').forEach((th) => attachHelp(th, METRIC_HELP[th.dataset.metric], th.textContent.trim()));
     $('resultRaw').textContent = JSON.stringify(res, null, 1);
     $('predictFile').disabled = false; $('predictBtn').disabled = false;
     openStep(4); showStep(4, true);
   }
+
+  // ---- downloads in the desktop app
+  // The desktop window does not tell the page how a download ended, so a file is saved with
+  // the Save dialog of the app, which answers whether the file was saved.
+  async function saveInTheApp(href) {
+    const url = new URL(href, location.origin);
+    let name = decodeURIComponent(url.pathname.replace(/^.*\//, ''));
+    let as = url.searchParams.get('download_name') || name;
+    if (name === 'export-bundle' || name === 'results.zip') {
+      // The server writes the file into the session folder when the link is opened.
+      const r = await fetch(href);
+      if (!r.ok) {
+        const body = await r.json().catch(() => ({}));
+        return { saved: false, message: body.error || 'The file could not be written.' };
+      }
+      const sent = /filename="?([^";]+)/.exec(r.headers.get('Content-Disposition') || '');
+      if (name === 'export-bundle') name = 'model_bundle.zip';
+      as = sent ? sent[1] : name;
+    }
+    return window.pywebview.api.save_file(name, as, { run: url.searchParams.get('run') || '' });
+  }
+  // The sentence of the server for a file that it does not give, or '' when it gives the file.
+  async function refusalOfFile(href) {
+    const asked = await fetch(href, { method: 'HEAD' }).catch(() => ({ ok: true }));
+    if (asked.ok) return '';
+    const r = await fetch(href);
+    if (r.ok) return '';
+    const body = await r.json().catch(() => ({}));
+    return body.error || 'DiGiTerra could not give the file.';
+  }
+  // In a browser a link to a refused file would replace the page with the answer of the server.
+  let linkIsChecked = false;
+  document.addEventListener('click', (event) => {
+    const api = window.pywebview && window.pywebview.api;
+    if (linkIsChecked || (api && api.save_file) || event.button || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const link = event.target.closest ? event.target.closest('a[href]') : null;
+    if (!link || !/\/(download\/[^/]+|export-bundle)$/.test(link.getAttribute('href').split('?')[0])) return;
+    event.preventDefault();
+    clearError();
+    refusalOfFile(link.getAttribute('href')).then((refusal) => {
+      if (refusal) { showError(refusal); return; }
+      linkIsChecked = true;
+      try { link.click(); } finally { linkIsChecked = false; }
+    });
+  });
+  document.addEventListener('click', (event) => {
+    const api = window.pywebview && window.pywebview.api;
+    const link = event.target.closest ? event.target.closest('a[href]') : null;
+    if (!api || !api.save_file || !link) return;
+    const href = link.getAttribute('href');
+    if (!/\/(download\/[^/]+|export-bundle)$/.test(href.split('?')[0])) return;
+    event.preventDefault();
+    clearError();
+    refusalOfFile(href).then((refusal) => (refusal ? { message: refusal } : saveInTheApp(href)))
+      .then((answer) => {
+        if (answer.message) showError(answer.message);
+        else if (!answer.saved && !answer.cancelled) throw new Error('no answer');
+      })
+      .catch((error) => {
+        console.error('Error saving the file:', error);
+        showError('DiGiTerra could not save the file. Select another folder and save again.');
+      });
+  });
 
   // ---- predict
   $('predictForm').addEventListener('submit', async (ev) => {
@@ -519,7 +620,7 @@
     const fd = new FormData(); fd.append('predictFile', f); fd.append('preprocessMode', 'none');
     $('predictStatus').textContent = 'Predicting.';
     try {
-      const r = await fetch(API + '/predict', { method: 'POST', headers: csrfHeaders(), body: fd });
+      const r = await fetch(API + '/predict', { method: 'POST', headers: Object.assign(csrfHeaders(), runOfPage ? { 'X-DiGiTerra-Run': runOfPage } : {}), body: fd });
       const j = await r.json();
       if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
       const a = j.applicability_summary || {};

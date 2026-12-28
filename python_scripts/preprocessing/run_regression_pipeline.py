@@ -13,23 +13,30 @@ from matplotlib.backends.backend_pdf import PdfPages
 
 from python_scripts.config import VIS_DIR
 from python_scripts.estimator_params import apply_estimator_params
-from python_scripts.plotting.bundles import export_plots
+from python_scripts.plotting.bundles import REGRESSION_PARTS, SHAP_PART, export_plots
+from python_scripts.plotting.graphics_pdf import open_run_pdf
 from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.plotting.plot_shap_summary_graphic import plot_shap_summary
-from python_scripts.plotting.plot_style import apply_plot_style
+from python_scripts.plotting.plot_style import leave_graphic_out
 from python_scripts.plotting.visualize_predictions import visualize_predictions
 from python_scripts.preprocessing.applicability import record_applicability, set_applicability
 from python_scripts.preprocessing.baseline import regression_baseline
 from python_scripts.preprocessing.evaluate_by_quantile import evaluate_by_quantile
-from python_scripts.preprocessing.feature_selection import apply_feature_selection
+from python_scripts.preprocessing.feature_selection import (
+    apply_feature_selection,
+    describe_selection_targets,
+    get_selection_targets,
+)
+from python_scripts.preprocessing.holdout_rows import record_holdout_rows, set_holdout_rows
 from python_scripts.preprocessing.hyperparameter_search import (
     _estimate_param_combinations,
     apply_hyperparameter_search,
     fit_with_plan_folds,
 )
-from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, get_cap_bounds
-from python_scripts.preprocessing.repairs import note_repair
+from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, binary_columns, get_cap_bounds
+from python_scripts.preprocessing.progress_tracker import GraphicsProgress
+from python_scripts.preprocessing.repairs import note_repair, note_split_without_strata
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
 from python_scripts.preprocessing.splitting import get_split_plan, keep_train_groups, split_indices
 from python_scripts.preprocessing.target_transform import LogTarget, shap_output_scale
@@ -39,10 +46,33 @@ from python_scripts.preprocessing.utilities import (
     get_feature_names,
     make_preprocessor,
     make_strat_labels_robust,
+    read_bin_thresholds,
     regression_report,
 )
 
 logger = logging.getLogger(__name__)
+
+# A run with feature selection or outlier handling also draws the target plots and the SHAP
+# summary of the model without them. This is their share of the visualization stage.
+BASELINE_GRAPHICS_SHARE = 0.4
+# Added to the name of a graphic of the comparison model in the list of graphics that were not drawn.
+COMPARISON_NAME = " (model without feature selection and outlier removal)"
+
+
+def refuse_one_feature_for_pursuit(model, n_features: int, n_targets: int) -> None:
+    """Stop with a clear message where scikit-learn's Orthogonal Matching Pursuit cannot predict.
+
+    With one feature and several targets it stores the coefficients as one row, and its
+    predict step then fails on the shape of the arrays.
+    """
+    from sklearn.linear_model import OrthogonalMatchingPursuit
+
+    if isinstance(model, OrthogonalMatchingPursuit) and n_features == 1 and n_targets > 1:
+        raise ValueError(
+            "Orthogonal Matching Pursuit needs two or more features for a run with several targets, and this run "
+            "has one feature. Select more features, raise the number of features to keep in feature selection, "
+            "or train one target at a time."
+        )
 
 
 def run_regression(
@@ -82,6 +112,7 @@ def run_regression(
     # to inherit its interval.
     set_applicability(None)
     set_conformal(None)
+    set_holdout_rows(None)
     # Extract modeling_mode from kwargs if provided there (for backward compatibility with train functions)
     if "modeling_mode" in kwargs:
         modeling_mode = kwargs["modeling_mode"]
@@ -146,13 +177,7 @@ def run_regression(
     elif not quantileBinDict["bin"] == 0:
         logger.debug("Using bins for stratification")
 
-        def parseIntString(s):
-            if s.strip() == "inf":
-                return np.inf
-            else:
-                return int(s)
-
-        bins = list(map(parseIntString, quantileBinDict["bin"].split(",")))
+        bins = read_bin_thresholds(quantileBinDict["bin"])
         bin_labels = [b.strip() for b in str(quantileBinDict.get("binsLabel", "")).split(",") if b.strip()]
         train_data, use_strat, counts = make_strat_labels_robust(ddf, stratifyColumn, "regression", testSize, bins)
         # The bin labels the user typed name the rows of the per-bin evaluation table.
@@ -182,6 +207,8 @@ def run_regression(
                 strat = s
                 strat_col_used = cand
                 break
+    if stratifyColumn and strat is None:
+        note_split_without_strata(stratifyColumn)
 
     X = ddf[nump + catp + textp].copy()
     # Rowan 10/13
@@ -235,7 +262,10 @@ def run_regression(
     # What the training rows looked like, for measuring a new row against them later.
     record_applicability(X_train_s, seed)
 
+    refuse_one_feature_for_pursuit(model, X_train_s.shape[1], len(target_variables))
+
     # Save baseline state (before advanced options) for baseline graphics
+    graphics_end = progress_tracker.graphics_end if progress_tracker else 100.0
     has_advanced_options = (feature_selection_method != "none" and feature_selection_k) or outlier_method != "none"
 
     # Generate baseline graphics if advanced options will be applied
@@ -283,6 +313,8 @@ def run_regression(
                 model_name=model_name,
                 progress_tracker=None,  # Don't track baseline training
                 seed=seed,
+                x_scaler=X_scaler_type,
+                y_scaler=y_scaler_type,
             )
         else:
             baseline_model.fit(baseline_X_train_array, baseline_y_train_fit)
@@ -317,17 +349,25 @@ def run_regression(
             baseline_y_te_pred = pd.DataFrame(baseline_y_te_pred_s, columns=y.columns, index=y_test.index)
 
         # Generate baseline graphics
-        if progress_tracker:
-            progress_tracker.update_stage("visualization", "running", 10, "Generating baseline visualizations...")
         baseline_pdf_pages = PdfPages(VIS_DIR / "visualizations_baseline.pdf")
+        one_target = np.asarray(target_variables).size == 1
+        baseline_progress = GraphicsProgress(
+            progress_tracker,
+            [("Target plots without feature selection and outlier removal", 12)]
+            + ([("SHAP summary without feature selection and outlier removal", SHAP_PART[1])] if one_target else []),
+            baseline_pdf_pages,
+            end=BASELINE_GRAPHICS_SHARE * graphics_end,
+        )
+        baseline_progress.begin("Target plots without feature selection and outlier removal")
 
         # Determine mode label for baseline graphics
         mode_label = (
-            "DiGiTerra Simple Modeling"
+            "DiGiTerra"
             if modeling_mode == "simple"
             else ("DiGiTerra Advanced Modeling" if modeling_mode == "advanced" else "DiGiTerra AutoML")
         )
-        apply_plot_style()
+        # The files of these graphics stay in the session folder, so each title names the difference.
+        comparison_label = f"({mode_label})\nwithout feature selection and outlier removal"
         visualize_predictions(
             model_name,
             y_train,
@@ -339,7 +379,9 @@ def run_regression(
             sigfig,
             baseline_pdf_pages,
             file_suffix="",
-            label_suffix=f"({mode_label})",
+            label_suffix=comparison_label,
+            on_target=baseline_progress.within,
+            name_suffix=COMPARISON_NAME,
         )
 
         # Generate baseline SHAP if single target
@@ -368,6 +410,7 @@ def run_regression(
                 if np.isinf(baseline_shap_array).any():
                     baseline_shap_array = np.nan_to_num(baseline_shap_array, nan=0.0, posinf=0.0, neginf=0.0)
 
+                baseline_progress.begin("SHAP summary without feature selection and outlier removal")
                 plot_shap_summary(
                     baseline_model,
                     baseline_shap_array,
@@ -375,12 +418,13 @@ def run_regression(
                     model_name,
                     baseline_pdf_pages,
                     file_suffix="",
-                    label_suffix=f"({mode_label})",
+                    label_suffix=comparison_label,
                     seed=seed,
                     output_scale=shap_output_scale(y_scaler_type),
+                    on_row=lambda done, rows: baseline_progress.within(done, rows, "row"),
                 )
             except Exception as error:
-                logger.warning(f"Baseline SHAP summary failed: {error}", exc_info=True)
+                leave_graphic_out(f"SHAP summary{COMPARISON_NAME}", error, VIS_DIR / "shap_summary.png")
 
         baseline_pdf_pages.close()
 
@@ -410,7 +454,7 @@ def run_regression(
         # outlier detection does not use y_train; None is passed
         # (y_train is not used in apply_outlier_handling for detection)
         X_train_s, X_test_s, outlier_mask = apply_outlier_handling(
-            X_train_s, X_test_s, None, outlier_method, outlier_action, seed=seed
+            X_train_s, X_test_s, None, outlier_method, outlier_action, seed=seed, binary=binary_columns(X_train_t)
         )
         # Update y_train if outliers were removed
         if outlier_action == "remove":
@@ -480,14 +524,13 @@ def run_regression(
                 0,
                 f"Selecting {feature_selection_k} features using {feature_selection_method}...",
             )
-        # For feature selection, y_train needs to be a Series
-        # Handle both 1D and 2D y_train_fit cases
-        if y_train_fit.ndim == 1:
-            y_train_for_selection = pd.Series(y_train_fit, index=X_train_s.index)
-        else:
-            # For multi-target, use first target for feature selection (or could use all targets)
-            # Most feature selection methods expect 1D target
-            y_train_for_selection = pd.Series(y_train_fit[:, 0], index=X_train_s.index)
+        # One target gives a Series. Several targets give a table, and each one counts equally,
+        # unless the run selects on the first target only.
+        y_for_selection = y_train_fit
+        if y_for_selection.ndim > 1 and get_selection_targets() == "first":
+            y_for_selection = y_for_selection[:, 0]
+        make = pd.Series if y_for_selection.ndim == 1 else pd.DataFrame
+        y_train_for_selection = make(y_for_selection, index=X_train_s.index)
 
         X_train_s, X_test_s, feature_selector = apply_feature_selection(
             X_train_s,
@@ -525,6 +568,7 @@ def run_regression(
                 100,
                 f"Feature selection complete ({X_train_s.shape[1]} features selected)",
             )
+        refuse_one_feature_for_pursuit(model, X_train_s.shape[1], len(target_variables))
 
     # Validate data before training - check for NaN values
     # First, try to handle NaN values gracefully before raising an error
@@ -663,6 +707,8 @@ def run_regression(
             model_name=model_name,
             progress_tracker=progress_tracker,
             seed=seed,
+            x_scaler=X_scaler_type,
+            y_scaler=y_scaler_type,
         )
         if progress_tracker:
             progress_tracker.update_stage("hyperparameter_search", "completed", 100, "Hyperparameter search complete")
@@ -723,6 +769,8 @@ def run_regression(
     # validation rows and in the same units a reader sees.
     # A model fitted to the logarithm of the target gets its interval on the log scale.
     record_conformal(y_test, y_te_pred, scale="log10" if isinstance(y_scaler, LogTarget) else "linear")
+    # The test rows themselves, for the score ranges, the largest errors and the scores by group.
+    record_holdout_rows("regression", y_test, y_te_pred)
 
     # Metrics
     # The request's decimal setting reaches the metric table here. Without it the
@@ -739,13 +787,34 @@ def run_regression(
     except Exception as e:  # a baseline failure must not stop a run
         logger.debug("Could not score the mean baseline: %s", e)
         baseline_info = None
+    # With past-value columns, the forecast that repeats the newest past value of the
+    # target is scored on the same test rows.
+    try:
+        from python_scripts.preprocessing.past_values import get_last_value, last_value_score
+
+        _last = get_last_value()
+        if _last is not None and baseline_info is not None and y_test.shape[1] == 1:
+            baseline_info["last_value"] = last_value_score(y_test.iloc[:, 0], y_te_pred.iloc[:, 0], _last)
+    except Exception as e:  # this score must not stop a run
+        logger.debug("Could not score the last-value forecast: %s", e)
 
     if progress_tracker:
         progress_tracker.update_stage("model_training", "completed", 100, "Model training complete")
-        progress_tracker.update_stage("visualization", "running", 0, "Generating visualizations...")
-    pdf_pages = PdfPages(VIS_DIR / "visualizations.pdf")
+    pdf_pages = open_run_pdf()
     quantileBin_results = ""
-    if use_strat and strat_col_used and strat_col_used in train_data.columns:
+    scores_by_group = bool(use_strat and strat_col_used and strat_col_used in train_data.columns)
+    progress = GraphicsProgress(
+        progress_tracker,
+        ([("Scores by group", 4)] if scores_by_group else [])
+        + [("Target plots", 12), *REGRESSION_PARTS]
+        + ([SHAP_PART] if np.asarray(target_variables).size == 1 else []),
+        pdf_pages,
+        # With advanced settings the graphics of the model without them came first.
+        start=BASELINE_GRAPHICS_SHARE * graphics_end if has_advanced_options else 0,
+        end=graphics_end,
+    )
+    if scores_by_group:
+        progress.begin("Scores by group")
         # Bin stratification writes BIN_LABEL, quantile stratification writes
         # QUANTILE_STRATIFY, and a user column keeps its own name.
         test_metadata = train_data.loc[X_test.index][[strat_col_used]]
@@ -770,7 +839,7 @@ def run_regression(
     elif modeling_mode == "advanced":
         mode_label = "DiGiTerra Advanced Modeling"
     else:
-        mode_label = "DiGiTerra Simple Modeling"
+        mode_label = "DiGiTerra"
 
     art = {
         "type": "regression",
@@ -790,7 +859,7 @@ def run_regression(
 
     graphics_suffix = "_advanced" if has_advanced_options else ""
     plot_run_id = int(time.time() * 1000)
-    apply_plot_style()
+    progress.begin("Target plots")
     # Use y_train_actual instead of y_train to match the filtered predictions after outlier removal
     visualize_predictions(
         model_name,
@@ -805,14 +874,16 @@ def run_regression(
         file_suffix=graphics_suffix,
         label_suffix=f"({mode_label})",
         plot_run_id=plot_run_id,
+        on_target=progress.within,
     )
     inference_plot_filename = f"target_plot_1{graphics_suffix}_{plot_run_id}.png"
-    # Copy to standard name so Modeling page dropdown can display it
-    standard_name = f"target_plot_1{graphics_suffix}.png"
-    try:
-        shutil.copy(VIS_DIR / inference_plot_filename, VIS_DIR / standard_name)
-    except Exception as e:
-        logger.debug("Could not copy inference plot to standard name: %s", e)
+    # The list of graphics on the Modeling page reads each target by its name without the run number.
+    for number in range(1, len(target_variables) + 1):
+        drawn = VIS_DIR / f"target_plot_{number}{graphics_suffix}_{plot_run_id}.png"
+        try:
+            shutil.copy(drawn, VIS_DIR / f"target_plot_{number}{graphics_suffix}.png")
+        except Exception as e:
+            logger.debug("Could not copy the graphic of target %s to its standard name: %s", number, e)
 
     # Save first-target train/test actual+pred for inference page regeneration (downsample if large)
     try:
@@ -851,7 +922,7 @@ def run_regression(
     except Exception as e:
         logger.debug("Could not write training_plot_data.json for inference: %s", e)
 
-    export_plots(art, pdf_pages, units=units)
+    export_plots(art, pdf_pages, units=units, progress=progress)
 
     # Construct shap_path using graphics_suffix to match what plot_shap_summary actually creates
     shap_filename = f"shap_summary{graphics_suffix}.png"
@@ -930,6 +1001,7 @@ def run_regression(
             if np.isnan(shap_array).any():
                 raise ValueError("NaN values still present in SHAP input array after all processing")
 
+            progress.begin(SHAP_PART[0])
             plot_shap_summary(
                 model,
                 shap_array,
@@ -940,26 +1012,23 @@ def run_regression(
                 label_suffix=f"({mode_label})",
                 seed=seed,
                 output_scale=shap_output_scale(y_scaler_type),
+                on_row=lambda done, rows: progress.within(done, rows, "row"),
             )
         except Exception as error:
-            logger.error(f"SHAP summary failed: {error}", exc_info=True)
-            if shap_path.exists():
-                shap_path.unlink()
+            leave_graphic_out("SHAP summary", error, shap_path)
     else:
         if shap_path.exists():
             shap_path.unlink()
 
     pdf_pages.close()
     if progress_tracker:
-        progress_tracker.update_stage("visualization", "completed", 100, "Visualizations generated")
+        progress_tracker.finish_graphics()
     # evaluate_by_quantile above filled this in when the split was stratified;
-    # returning it is what puts the "quantile Bin Results" sheet in the workbook.
+    # returning it is what puts the "Quantile Bin Results" sheet in the workbook.
     quantileBinResults = quantileBin_results
 
     # Extract parameters - use best_estimator params from search if available
-    from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
-
-    if isinstance(model, (GridSearchCV, RandomizedSearchCV)):
+    if hasattr(model, "best_estimator_"):
         # Use best_estimator's params which includes all parameters with best values from search
         params_to_return = model.best_estimator_.get_params()
         logger.info(f"Using best parameters from hyperparameter search: {model.best_params_}")
@@ -976,6 +1045,9 @@ def run_regression(
             "selected_count": len(selected_features),
             "selected_features": selected_features,
         }
+        read_targets = describe_selection_targets(get_selection_targets(), target_variables)
+        if read_targets:
+            feature_selection_info["targets"] = read_targets
 
     # Use processed data shapes (after outlier removal and feature selection) for accurate sample counts
     # X_train_s and X_test_s are the final processed data used for training

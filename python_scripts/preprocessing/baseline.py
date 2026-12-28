@@ -15,7 +15,7 @@ from collections import Counter
 
 import numpy as np
 import pandas as pd
-from scipy.stats import binomtest, combine_pvalues, pearsonr
+from scipy.stats import binomtest, pearsonr
 from sklearn.metrics import accuracy_score, balanced_accuracy_score, mean_squared_error, r2_score
 
 # The report states that the model scores higher than the baseline when chance gives the
@@ -35,9 +35,12 @@ def _relation_p_value(yte: np.ndarray, y_pred) -> float | None:
     """One-sided p value that the predictions rise with the measured values on the test rows.
 
     The test is the Pearson correlation of each target with its predictions, with the
-    alternative that the correlation is above 0. Several targets are combined with
-    Fisher's method. None when there are fewer than 3 test rows, or a target or its
-    predictions have one value only.
+    alternative that the correlation is above 0. With several targets, the smallest p value
+    is multiplied by the number of targets (Bonferroni). That holds for targets that move
+    together, as measurements of one sample do. Fisher's method, used before, takes the
+    targets as independent and gave 15 percent of the models on noise a gain with 4 related
+    targets (2026-12-27). A target with one measured value has nothing to predict and is
+    left out. None when there are fewer than 3 test rows, or no target is left.
 
     A paired t test of the squared errors was used first (2026-12-22). With 8 test rows
     and a strong relation (median R2 of 0.68) that test called 54 percent of the models
@@ -52,12 +55,14 @@ def _relation_p_value(yte: np.ndarray, y_pred) -> float | None:
         measured, predicted = yte[:, column], pred[:, column]
         keep = np.isfinite(measured) & np.isfinite(predicted)
         measured, predicted = measured[keep], predicted[keep]
-        if measured.size < 3 or np.ptp(measured) == 0 or np.ptp(predicted) == 0:
-            return None
-        values.append(float(pearsonr(measured, predicted, alternative="greater").pvalue))
-    if len(values) == 1:
-        return values[0]
-    return float(combine_pvalues(values, method="fisher").pvalue)
+        if measured.size < 3 or np.ptp(measured) == 0:
+            continue
+        # One predicted value for every row states nothing about the target.
+        flat = np.ptp(predicted) == 0
+        values.append(1.0 if flat else float(pearsonr(measured, predicted, alternative="greater").pvalue))
+    if not values:
+        return None
+    return min(1.0, min(values) * len(values))
 
 
 def regression_baseline(y_train, y_test, model_r2: float | None, y_pred=None) -> dict:
@@ -111,6 +116,9 @@ def regression_baseline(y_train, y_test, model_r2: float | None, y_pred=None) ->
         "metric": "R²",
         "baseline_value": round(r2, 4) if np.isfinite(r2) else None,
         "model_value": round(float(model_r2), 4) if model_r2 is not None and np.isfinite(model_r2) else None,
+        # The page rounds these once. Rounding the 4-decimal values again gave 0.934 beside 0.933 of the table.
+        "baseline_exact": float(r2) if np.isfinite(r2) else None,
+        "model_exact": float(model_r2) if model_r2 is not None and np.isfinite(model_r2) else None,
         "baseline_rmse": round(rmse, 6),
         "training_mean": [float(m) for m in means],
         "model_beats_baseline": beats,
@@ -166,6 +174,8 @@ def classification_baseline(y_train, y_test, model_accuracy: float | None) -> di
         "metric": "accuracy",
         "baseline_value": round(acc, 4),
         "model_value": round(float(model_accuracy), 4) if model_accuracy is not None else None,
+        "baseline_exact": acc,
+        "model_exact": float(model_accuracy) if model_accuracy is not None and np.isfinite(model_accuracy) else None,
         "baseline_balanced_accuracy": round(bal, 4),
         "majority_class": majority,
         "model_beats_baseline": beats,

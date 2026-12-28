@@ -47,6 +47,9 @@ class ProgressTracker:
         # When the stage, its progress, or its message last changed. One long fit sends
         # no update until it returns, and the page shows the time since this moment.
         self.last_change_time = None
+        # Progress of the visualization stage when the graphics of the pipeline are done.
+        # Below 100 when a learning curve follows them.
+        self.graphics_end = 100.0
 
     def start(self):
         """Mark the start of processing."""
@@ -77,6 +80,13 @@ class ProgressTracker:
             if self.cancelled:
                 raise RunCancelled(STOPPED_MESSAGE)
             self.committed = True
+
+    def finish_graphics(self) -> None:
+        """State that the graphics of the pipeline are done."""
+        if self.graphics_end >= 100:
+            self.update_stage("visualization", "completed", 100, "Visualizations generated")
+        else:
+            self.update_stage("visualization", "running", self.graphics_end, "Waiting for the learning curve...")
 
     def update_stage(self, stage: str, status: str, progress: float, message: str = None):
         """Update a specific stage's progress."""
@@ -194,6 +204,50 @@ class ProgressTracker:
             self.estimated_time_remaining = 0
 
 
+class GraphicsProgress:
+    """Progress of the visualization stage, from the graphics that are finished.
+
+    parts: (name, weight) for each graphic, in drawing order. A weight is the share of the
+    drawing time that the graphic takes in an ordinary run. begin(name) states that every
+    earlier part is finished or was not needed. within(done, total) counts the steps of the
+    current part. The value rises with finished work alone; no clock changes it.
+
+    Each update can end a stopped run. The PDF file is closed first, because Windows does
+    not remove an open file. The figures are closed by drawing() of plot_style.
+    """
+
+    def __init__(self, tracker, parts, pdf_pages=None, start: float = 0.0, end: float = 100.0):
+        self._tracker = tracker
+        self._parts = list(parts)
+        self._names = [name for name, _weight in self._parts]
+        self._total = sum(weight for _name, weight in self._parts) or 1
+        self._pdf_pages = pdf_pages
+        self._start = start
+        self._end = end
+        self._current = 0
+
+    def begin(self, name: str) -> None:
+        self._current = self._names.index(name)
+        self._report(0.0, "")
+
+    def within(self, done: int, total: int, unit: str = "") -> None:
+        if total > 0:
+            self._report(min(1.0, done / total), f": {unit} {done} of {total}" if unit else "")
+
+    def _report(self, share: float, detail: str) -> None:
+        if self._tracker is None:
+            return
+        name, weight = self._parts[self._current]
+        before = sum(w for _n, w in self._parts[: self._current])
+        value = self._start + (self._end - self._start) * (before + weight * share) / self._total
+        try:
+            self._tracker.update_stage("visualization", "running", round(value, 1), f"{name}{detail}")
+        except RunCancelled:
+            if self._pdf_pages is not None:
+                getattr(self._pdf_pages, "close_file", self._pdf_pages.close)()
+            raise
+
+
 # Global progress trackers (session_id -> ProgressTracker)
 _progress_trackers: dict[str, ProgressTracker] = {}
 _tracker_lock = threading.Lock()
@@ -241,6 +295,18 @@ def remove_tracker(session_id: str):
     with _results_lock:
         if session_id in _results:
             del _results[session_id]
+
+
+# How long a delivered result stays. A page whose connection dropped with the last message
+# connects again within this time and gets the result.
+KEEP_DELIVERED_RESULT_SECONDS = 120
+
+
+def remove_tracker_later(session_id: str) -> None:
+    """Remove a tracker and its result some time after the result was sent to the page."""
+    timer = threading.Timer(KEEP_DELIVERED_RESULT_SECONDS, remove_tracker, args=(session_id,))
+    timer.daemon = True
+    timer.start()
 
 
 def active_owner_sessions() -> set:

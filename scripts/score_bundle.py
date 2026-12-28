@@ -40,7 +40,8 @@ import pandas as pd  # noqa: E402
 
 from core.helpers import normalize_predict_preprocess_mode, read_table_bounded  # noqa: E402
 from python_scripts import config  # noqa: E402
-from python_scripts.helpers import prediction, preprocess_data, text_cells_as_text  # noqa: E402
+from python_scripts.app_prediction import prepare_new_rows  # noqa: E402
+from python_scripts.helpers import prediction, text_cells_as_text  # noqa: E402
 from python_scripts.reporting.bundle import load_bundle, package_drift, read_manifest  # noqa: E402
 
 
@@ -64,30 +65,8 @@ def score(bundle_path: str, rows_path: str, trust_unsigned: bool = False) -> pd.
 
         features = {str(c) for c in (cfg.get("indicator_names") or objects["feature_order"])}
         data, _limits = apply_detection_limits(data, limit_rule, columns=features)
-    indicator_names = cfg.get("indicator_names") or list(objects["feature_order"])
-    drop_zero = normalize_predict_preprocess_mode(cfg.get("drop_zero", "none"))
-    zero_handle = cfg.get("zero_handle")
-    if zero_handle is None:
-        zero_handle = "drop" if drop_zero != "none" else "none"
-    elif isinstance(zero_handle, str) and zero_handle in {"0", "0.01"}:
-        zero_handle = float(zero_handle)
-    if drop_zero == "none":
-        zero_handle = "none"
-    impute_strategy = cfg.get("impute_strategy", "none")
-    if impute_strategy in {"0", "0.01"}:
-        impute_strategy = float(impute_strategy)
-    cols = [c for c in indicator_names if c in data.columns] or data.columns.tolist()
-    df = preprocess_data(
-        data,
-        target_cols=None,
-        indicator_cols=cols,
-        drop_missing=normalize_predict_preprocess_mode(cfg.get("drop_missing", "none")),
-        impute_strategy=impute_strategy,
-        drop_zero=drop_zero,
-        zero_handle=zero_handle,
-        fill_values=objects.get("impute_fill_values") or None,
-        zero_fill_values=objects.get("zero_fill_values") or None,
-    )
+    # The blank and zero settings of the training run, as the app applies them to a prediction file.
+    df = prepare_new_rows({**objects, "imported_manifest": manifest}, data, normalize_predict_preprocess_mode)
     missing = sorted(set(objects["feature_order"]) - set(df.columns))
     if missing:
         raise SystemExit(f"Missing features in {rows_path}: {missing}")

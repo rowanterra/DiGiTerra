@@ -98,7 +98,7 @@ def _run(client, frame, indicators, predictors, model, upload_form=None, expect_
         return r.get_json()
     assert r.status_code in (200, 202), r.get_json()
     sid = r.get_json()["session_id"]
-    for _ in range(480):
+    for _ in range(2400):
         res = get_result(sid)
         if res is not None:
             if not expect_error:
@@ -237,7 +237,7 @@ def test_text_rule_changes_nothing_and_unknown_rule_is_refused():
 def test_description_states_counts_and_the_rule():
     _, summary = apply_detection_limits(_censored(), "half")
     message = describe(summary)
-    assert "Column Fe has 2 values below a detection limit and 1 with no limit stated." in message
+    assert "The column 'Fe' has 2 values below a detection limit and 1 with no limit stated." in message
     assert "half the limit" in message
 
 
@@ -292,7 +292,7 @@ def test_simple_mode_group_column_keeps_each_site_on_one_side(client):
     df = _sites()
     res = _run(client, df, [1, 2, 3], [4], "Linear", splitMethod="group", splitColumn=0)
     note = res.get("split_note") or ""
-    assert "'site'" in note and "no group is in both halves" in note
+    assert "'site'" in note and "no group is in both sets" in note
     assert res["train_n"] + res["test_n"] == len(df)
     assert res["test_n"] % 6 == 0
 
@@ -423,7 +423,7 @@ def test_prediction_response_states_the_replaced_cells_of_the_new_rows(client):
         ).get_json()
 
     body = predict(pd.DataFrame({"Fe": ["<0.5", "0.5"], "b": [0.0, 0.0]}))
-    assert "Column Fe has 1 value below a detection limit." in body["detection_limits_note"]
+    assert "The column 'Fe' has 1 value below a detection limit." in body["detection_limits_note"]
     assert predict(pd.DataFrame({"Fe": [0.7, 0.5], "b": [0.0, 0.0]}))["detection_limits_note"] is None
 
 

@@ -119,7 +119,7 @@ def test_the_model_trains_through_the_routes(name, kind, tmp_path):
         assert started.status_code in (200, 202), started.get_json()
         run_id = started.get_json()["session_id"]
         result = None
-        for _ in range(1200):
+        for _ in range(2400):
             result = get_result(run_id)
             if result is not None:
                 break

@@ -5,7 +5,6 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from matplotlib.backends.backend_pdf import PdfPages
 from sklearn.cluster import AgglomerativeClustering, KMeans
 from sklearn.metrics import (
     calinski_harabasz_score,
@@ -14,14 +13,15 @@ from sklearn.metrics import (
 )
 from sklearn.mixture import GaussianMixture
 
-import python_scripts.plotting.plot_style  # noqa: F401
 from python_scripts.config import VIS_DIR
 from python_scripts.estimator_params import apply_estimator_params
-from python_scripts.plotting.bundles import export_plots
+from python_scripts.plotting.bundles import CLUSTER_PARTS, export_plots
+from python_scripts.plotting.graphics_pdf import open_run_pdf
 from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.preprocessing.applicability import record_applicability, set_applicability
-from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, get_cap_bounds
+from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, binary_columns, get_cap_bounds
+from python_scripts.preprocessing.progress_tracker import GraphicsProgress
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
 from python_scripts.preprocessing.uncertainty import set_conformal
 from python_scripts.preprocessing.utilities import _scale_pairs, get_feature_names, make_preprocessor
@@ -295,7 +295,7 @@ def run_clustering(
             )
         train_index_before = X_train_s.index
         X_train_s, X_test_s, outlier_mask = apply_outlier_handling(
-            X_train_s, X_test_s, None, outlier_method, outlier_action, seed=seed
+            X_train_s, X_test_s, None, outlier_method, outlier_action, seed=seed, binary=binary_columns(X_train_t)
         )
         outlier_mask = np.asarray(outlier_mask, dtype=bool)
         n_outliers = int((~outlier_mask).sum())
@@ -424,7 +424,9 @@ def run_clustering(
 
     # Scores
     def _cluster_scores(Xa, labels):
-        if Xa is None or len(labels) == 0 or len(np.unique(labels)) < 2:
+        # The scores compare rows inside a cluster with rows of other clusters, so they need two
+        # clusters or more, and a cluster with two rows or more.
+        if Xa is None or not 2 <= len(np.unique(labels)) < len(labels):
             return {}
         return {
             "silhouette": silhouette_score(Xa, labels),
@@ -476,11 +478,12 @@ def run_clustering(
 
     if progress_tracker:
         progress_tracker.update_stage("model_training", "completed", 100, "Model training complete")
-        progress_tracker.update_stage("visualization", "running", 10, "Generating visualizations...")
-    pdf_pages = PdfPages(VIS_DIR / "visualizations.pdf")
-    export_plots(art, pdf_pages)
+    pdf_pages = open_run_pdf()
+    export_plots(art, pdf_pages, progress=GraphicsProgress(progress_tracker, CLUSTER_PARTS, pdf_pages))
 
     pdf_pages.close()
+    if progress_tracker:
+        progress_tracker.finish_graphics()
     logger.info("Clustering pipeline completed")
     logger.debug(f"Train scores: {train_scores}")
     logger.debug(f"Test scores: {test_scores}")

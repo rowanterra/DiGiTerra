@@ -1,0 +1,7 @@
+<dialog id="citeDialog" class="cite-dialog" aria-labelledby="citeDialogTitle">
+    <h2 id="citeDialogTitle">Cite DiGiTerra</h2>
+    {% include "_cite.html" %}
+    <p class="cite-note">The DOI is for all versions and opens the newest release.</p>
+    <button type="button" class="cite-copy" data-citation="{{ citation.text }}">Copy citation</button>
+    <button type="button" class="cite-close">Close</button>
+</dialog>

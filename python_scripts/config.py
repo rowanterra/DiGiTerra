@@ -31,7 +31,8 @@ else:
     _default_app_support = Path.home() / "Library" / "Application Support" / "DiGiTerra"
     LOG_DIR = Path.home() / "Library" / "Logs" / "DiGiTerra"
 
-APP_SUPPORT_DIR = Path(os.environ.get("DIGITERRA_APP_SUPPORT_DIR", str(_default_app_support)))
+# The desktop launcher changes the working folder, so a relative path is completed here.
+APP_SUPPORT_DIR = Path(os.path.abspath(os.environ.get("DIGITERRA_APP_SUPPORT_DIR", str(_default_app_support))))
 UPLOAD_DIR = APP_SUPPORT_DIR / "uploads"
 
 # URL prefix for deployment (e.g. /digiterra). Set env URL_PREFIX=digiterra.
@@ -48,7 +49,7 @@ URL_PREFIX = ("/" + _url_prefix_raw) if _url_prefix_raw else ""
 # routes hand back whichever file is current. Each session therefore gets its own
 # subdirectory, selected through a context variable that the request handler and
 # the training thread both set.
-_VIS_BASE = Path(os.environ.get("DIGITERRA_OUTPUT_DIR", str(APP_SUPPORT_DIR / "user_visualizations")))
+_VIS_BASE = Path(os.path.abspath(os.environ.get("DIGITERRA_OUTPUT_DIR", str(APP_SUPPORT_DIR / "user_visualizations"))))
 
 _session_scope: ContextVar = ContextVar("digiterra_vis_scope", default=None)
 
@@ -311,7 +312,13 @@ def commit_output_staging(run_id: str | None = None) -> int:
         # A move that fails puts the earlier files back, and the name of the earlier run with them.
         earlier_run_id = read_run_id(session_dir)
         if run_id:
-            write_run_id(session_dir, run_id)
+            try:
+                write_run_id(session_dir, run_id)
+            except PermissionError as failed:
+                # Another program has the file of the run name open. The run moved no file yet,
+                # so the earlier results stay as they are (Windows, 2026-12-24).
+                shutil.rmtree(staging, ignore_errors=True)
+                raise OutputFileHeld(held_file_message(RUN_ID_FILE)) from failed
         written = []
         # The earlier copy of each file waits in this folder until every file is moved.
         # A move that fails puts the earlier copies back, so the folder has the whole

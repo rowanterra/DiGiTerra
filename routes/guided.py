@@ -16,12 +16,17 @@ import numpy as np
 import pandas as pd
 from flask import Blueprint, jsonify, render_template
 
+from core.citation import citation
 from core.constants import HTTP_BAD_REQUEST, HTTP_NOT_FOUND
 from core.helpers import with_prefix
 from core.state import get_session_storage
 from python_scripts import config
 from python_scripts.estimator_params import RUN_SEED, built_estimator
-from python_scripts.model_registry import _PASSTHROUGH_CLASSIFIERS, MODEL_REGISTRY
+from python_scripts.model_registry import _PASSTHROUGH_CLASSIFIERS, MODEL_REGISTRY, NN_MODELS
+from python_scripts.models.addon_boosting import ADDON_MODELS, addon_status
+from python_scripts.models.addon_boosting import INSTALL_COMMAND as BOOST_INSTALL_COMMAND
+from python_scripts.nn import INSTALL_COMMAND
+from python_scripts.nn.trainers import NN_MODEL_INFO, SMALL_TABLE_ROWS, TABICL_MODELS, estimator_module
 
 bp = Blueprint("guided", __name__)
 
@@ -99,7 +104,41 @@ _SKLEARN_CLASS = {
     "optics": ("sklearn.cluster", "OPTICS"),
     "Polynomial": ("python_scripts.models.regression_models.train_polynomial", "PolynomialRegression"),
     "Perceptron": ("sklearn.linear_model", "Perceptron"),
+    # Models of the boosting add-on. The classes are DiGiTerra's, with the parameter names of the library.
+    "LightGBM": ("python_scripts.models.addon_boosting", "LightGBMRegressorModel"),
+    "CatBoost": ("python_scripts.models.addon_boosting", "CatBoostRegressorModel"),
+    "LightGBM_classifier": ("python_scripts.models.addon_boosting", "LightGBMClassifierModel"),
+    "CatBoost_classifier": ("python_scripts.models.addon_boosting", "CatBoostClassifierModel"),
 }
+# The optional networks are DiGiTerra classes with the scikit-learn interface.
+_SKLEARN_CLASS.update({name: (estimator_module(name), info[1]) for name, info in NN_MODEL_INFO.items()})
+
+# Explanations of the network settings for the Advanced form.
+_NN_PARAM_HELP = {
+    "n_layers": "Number of hidden layers of the dense network, or of residual blocks of the residual network.",
+    "layer_width": "Number of units in each hidden layer.",
+    "dropout": "Share of units set to zero at random in each training step, from 0 to below 1. "
+    "A larger value reduces overfitting.",
+    "learning_rate": "Step size of the AdamW optimizer.",
+    "weight_decay": "Penalty on large weights in the AdamW optimizer. A larger value reduces overfitting.",
+    "batch_size": "Rows in one training step. With auto the size is one tenth of the fitting rows, "
+    "at least 16 and at most 256.",
+    "max_epochs": "Largest number of passes over the fitting rows.",
+    "patience": "The fit stops when the validation loss has not improved for this number of passes, "
+    "and keeps the weights of the best pass.",
+    "validation_fraction": "Share of the training rows set aside and used to choose the stopping pass. "
+    "The test rows are not used for this.",
+    "n_estimators": "Number of passes over the table, each with another order of the columns and another "
+    "scaling. The prediction is the mean of the passes. A larger number takes more time. From 1 to 32. "
+    "A table with few feature columns has few distinct passes: with 3 columns, 6 or more passes "
+    "give the same predictions.",
+}
+
+_TABICL_NOTE = (
+    "TabICL 2 is a pretrained model. DiGiTerra does not train its weights on the table. "
+    "The first run downloads the weights file, about 110 MB, from huggingface.co. "
+    "The model file of a run contains the training rows. A blank field keeps the default shown."
+)
 
 
 @bp.route("/guided")
@@ -110,6 +149,7 @@ def guided():
         api_root=config.URL_PREFIX,
         static_root=with_prefix("/static"),
         full_page=with_prefix("/"),
+        citation=citation(),
     )
 
 
@@ -118,10 +158,52 @@ def models():
     """Every trainable model, grouped by task, in registry order."""
     out = {"regression": [], "classification": [], "cluster": []}
     for name, (train_fn, task) in MODEL_REGISTRY.items():
-        if train_fn is None:
+        # The networks are offered on the Advanced form of the full page only.
+        if train_fn is None or name in NN_MODELS:
             continue
         out[task].append({"name": name, "editable": name in _SKLEARN_CLASS})
     return jsonify(out)
+
+
+@bp.route("/nn-models")
+def nn_models():
+    """The optional network models that this installation offers, for the Advanced model lists."""
+    models = [
+        {
+            "name": name,
+            "task": NN_MODEL_INFO[name][0],
+            "label": NN_MODEL_INFO[name][2],
+            "pretrained": name in TABICL_MODELS,
+        }
+        for name in NN_MODEL_INFO
+        if name in NN_MODELS
+    ]
+    return jsonify(
+        {
+            "installed": bool(models),
+            "install_command": INSTALL_COMMAND,
+            "small_table_rows": SMALL_TABLE_ROWS,
+            "models": models,
+        }
+    )
+
+
+@bp.route("/addon-models")
+def addon_models():
+    """Models of the boosting add-on, and whether the library of each is installed."""
+    status = addon_status()
+    listed = [
+        {
+            "name": name,
+            "label": label,
+            "task": task,
+            "library": package,
+            "installed": name in MODEL_REGISTRY,
+            "version": status[package]["version"],
+        }
+        for name, (package, label, task, _) in ADDON_MODELS.items()
+    ]
+    return jsonify({"models": listed, "install": BOOST_INSTALL_COMMAND})
 
 
 @bp.route("/column-types")
@@ -205,13 +287,24 @@ def model_defaults(name: str):
             kind = "int"
         elif isinstance(probe, (float, np.floating)):
             kind = "float"
-        params.append({"name": p.name, "default": _display(p.name, value), "kind": kind})
+        entry = {"name": p.name, "default": _display(p.name, value), "kind": kind}
+        if name in NN_MODELS and p.name in _NN_PARAM_HELP:
+            entry["help"] = _NN_PARAM_HELP[p.name]
+        params.append(entry)
     return jsonify(
         {
             "name": name,
             "editable": True,
             "estimator": cls,
+            # The package that defines the parameters, for the note above the fields.
+            "library": ADDON_MODELS[name][1]
+            if name in ADDON_MODELS
+            else "DiGiTerra"
+            if name in NN_MODELS
+            else "scikit-learn",
             "params": params,
+            # A sentence for the note above the fields, in place of the sentence of the library.
+            "note": _TABICL_NOTE if name in TABICL_MODELS else None,
             # The Advanced-form path reads these names for the pass-through classifiers;
             # every model also takes them by scikit-learn name as estimatorParams.
             "passthrough": name in _PASSTHROUGH_CLASSIFIERS,

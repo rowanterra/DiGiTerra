@@ -126,7 +126,7 @@ RULE_PHRASE = {"half": "half the limit", "limit": "the limit", "zero": "0"}
 
 
 def _column_sentences(columns: dict) -> str:
-    """One sentence per column, such as "Column a has 3 values below a detection limit."."""
+    """One sentence per column, such as "The column 'a' has 3 values below a detection limit."."""
     out = []
     for name, info in columns.items():
         bits = []
@@ -146,7 +146,7 @@ def _column_sentences(columns: dict) -> str:
             text = ", ".join(bits[:-1]) + ", and " + bits[-1]
         else:
             text = " and ".join(bits)
-        out.append(f"Column {name} has {text}.")
+        out.append(f"The column '{name}' has {text}.")
     return " ".join(out)
 
 

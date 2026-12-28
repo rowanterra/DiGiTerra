@@ -279,7 +279,8 @@ def workbook_cells(path: Path):
             for cell in row:
                 if cell.value is None:
                     continue
-                cells[f"xlsx|{sheet.title}!{cell.coordinate}"] = fmt(cell.value)
+                if sheet.title != "About This File":  # It has the time of the run, which differs in every case.
+                    cells[f"xlsx|{sheet.title}!{cell.coordinate}"] = fmt(cell.value)
                 text = f"{cell.value:.6g}" if isinstance(cell.value, float) else str(cell.value)
                 longest[cell.column_letter] = max(
                     longest.get(cell.column_letter, 0), max(len(t) for t in text.splitlines() or [""])

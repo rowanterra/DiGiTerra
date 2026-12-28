@@ -3414,6 +3414,16 @@ body.dark-mode .documentation .doc-warning-content p {
     font-size: 0.92em;
     word-break: break-word;
 }
+/* A long file name takes three lines at most, so the settings under it stay in view.
+   The whole name is in the title of the element. */
+.narrative-item-data .narrative-file-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
 .narrative-item-data p {
     margin: 3px 0 0;
     font-size: 0.82em;
@@ -4870,6 +4880,8 @@ label:has(input[type="radio"][name="modelingMode"]:checked) { background: none; 
     margin-bottom: 0;
 }
 .preprocess-change {
+    -webkit-user-select: none;
+    user-select: none;
     padding: 0;
     font-size: 0.85em;
     font-weight: 600;
@@ -5268,6 +5280,12 @@ label:has(input[type="radio"][name="modelingMode"]:checked) { background: none; 
     row-gap: 6px;
     margin: 8px 0;
 }
+/* The grid rule above has more weight than .hidden, so a hidden form row stayed on the page. */
+.exploration-card .selectcolumns.hidden,
+.exploration-card .scaling-container.hidden,
+.preprocess-card .scaling-container.hidden,
+.preprocess-setting .scaling-container.hidden { display: none; }
+
 .exploration-card .selectcolumns > label,
 .exploration-card .scaling-container > label,
 .preprocess-card .scaling-container > label {
@@ -6016,6 +6034,7 @@ body.dark-mode .link-button { color: var(--app-accent-text); }
 /* The two landing actions share one center line. */
 .welcome .welcome-actions { align-items: center; }
 .welcome .welcome-action { display: flex; align-items: center; }
+.welcome .welcome-action.hidden { display: none; }
 .welcome #tryExampleButton { margin: 0; }
 
 /* Inference results in the layout of the Modeling results: one panel with a head,
@@ -6105,6 +6124,28 @@ body.dark-mode .run-note.check-fail { border-left-color: #e07a68; }
 }
 .run-summary__aside {
     color: var(--app-muted);
+}
+/* Test rows of a run: the table of the largest errors and the link to the file. */
+.run-rows { margin: 10px 0 0 0; font-size: 0.92rem; }
+.run-rows__file, .run-rows__note { margin: 6px 0; color: var(--app-muted); }
+.run-rows__file a { color: var(--app-export); }
+.run-rows__table { border-collapse: collapse; margin: 6px 0 10px 0; }
+.run-rows__table th,
+.run-rows__table td { padding: 4px 14px 4px 0; text-align: right; border-bottom: 1px solid var(--app-border); }
+.run-rows__table th { font-weight: 600; color: var(--app-muted); }
+.run-rows__table th:first-child,
+.run-rows__table td:first-child { text-align: left; }
+.run-rows__scroll { overflow-x: auto; }
+.run-rows__table--text th,
+.run-rows__table--text td { text-align: left; vertical-align: top; }
+.run-rows__current td:nth-child(-n+2) { font-weight: 600; }
+.run-rows__nowrap { white-space: nowrap; }
+.run-history .run-rows__table td:last-child { min-width: 220px; }
+.learning-curve__figure { display: block; max-width: min(100%, 640px); height: auto; margin: 6px 0; }
+.learning-curve-check { margin: 0; font-weight: 400; }
+.run-history__clear {
+    margin-left: 12px; padding: 2px 10px; font-size: 0.9em; cursor: pointer;
+    background: transparent; color: var(--app-muted); border: 1px solid var(--app-border); border-radius: 4px;
 }
 .run-summary a[href*="bundle"],
 .run-summary a[href*="model_card"],
@@ -6540,7 +6581,8 @@ body.dark-mode #computerCheckLine.check-pass { background: none; }
 }
 .graphic-expand svg { width: 14px !important; height: 14px !important; flex: none; }
 .narrative-views .inference-actions > button.secondary-button {
-    padding: 4px 10px;
+    /* 24px on the left is the room of the arrow of a secondary button. */
+    padding: 4px 10px 4px 24px;
     font-size: 0.85rem;
     height: auto;
 }
@@ -6620,6 +6662,25 @@ body.dark-mode #computerCheckLine.check-pass { background: none; }
 .detection-limit-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .detection-limit-line select { width: auto; max-width: 240px; }
 
+/* The zip of the results so far, under the list of pages, where a low window shows it too.
+   A rail that is higher than the window scrolls. */
+.rail-results {
+    flex: none;
+    padding-top: 12px;
+    border-top: 1px solid var(--app-hairline);
+}
+@media (min-width: 901px) {
+    .narrative-page:not(.is-single) > .narrative-rail { overflow-y: auto; }
+}
+.rail-results.hidden { display: none; }
+.rail-results .export-button { width: 100%; }
+.rail-results p {
+    margin: 6px 0 0;
+    color: var(--app-rail-ink);
+    font-size: 0.8rem;
+    line-height: 1.35;
+}
+
 /* Rail foot: restart and bug report, quiet text buttons under the selections. */
 .narrative-rail-foot {
     display: flex;
@@ -6692,7 +6753,7 @@ body.dark-mode #computerCheckLine.check-pass { background: none; }
     left: 50%;
     bottom: 24px;
     transform: translateX(-50%);
-    z-index: 3000;
+    z-index: 10000; /* above an open dialog */
     max-width: min(640px, 90vw);
     display: flex;
     align-items: center;
@@ -6724,3 +6785,302 @@ body.dark-mode .save-notice {
 .no-graphics-pdf a[href*="visualizations.pdf"] {
     display: none;
 }
+
+/* Open a Shared Model (Inference view) and Share This Model (results page). */
+.shared-model {
+    background: var(--app-panel);
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius);
+    padding: 14px 18px;
+    margin: 0 0 16px;
+}
+.shared-model summary { cursor: pointer; }
+.shared-model summary h3 { display: inline; margin: 0; }
+.shared-model-label { display: block; margin: 12px 0 4px; font-weight: 600; }
+.shared-model-summary { margin-top: 12px; }
+.shared-model-summary h4 { margin: 14px 0 6px; color: var(--app-heading); }
+.shared-model-title { margin-top: 0; }
+.shared-model-columns { max-height: 260px; overflow: auto; border: 1px solid var(--app-hairline); border-radius: 6px; }
+.shared-model-columns table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.shared-model-columns th, .shared-model-columns td { text-align: left; padding: 5px 10px; border-bottom: 1px solid var(--app-hairline); vertical-align: top; }
+.shared-model-columns thead th { position: sticky; top: 0; background: var(--app-panel-head); }
+.shared-model-columns tbody th { font-weight: 600; }
+.shared-model-note { margin: 8px 0; }
+.shared-model-origin { margin: 8px 0; color: var(--app-muted); font-size: 0.92rem; }
+.shared-model .run-note-box, .share-warning {
+    border: 1px solid var(--app-caution-rule);
+    background: var(--app-caution-bg);
+    color: var(--app-caution-ink);
+    padding: 8px 12px;
+    margin: 8px 0;
+    border-radius: var(--app-radius);
+    font-size: 0.92rem;
+}
+.shared-model .shared-model-block { border-color: #8a2a2a; background: #f8ecec; color: #5c1c1c; }
+.shared-model #importBundleForm { border: 0; padding: 0; margin: 0; background: none; box-shadow: none; }
+.shared-model-actions { margin: 12px 0 4px; }
+.shared-model-template { margin: 10px 0 0; font-size: 0.92rem; }
+.shared-model-template a { color: var(--app-plum); }
+#uploadPredictDf.hidden-no-model { display: none; }
+.share-box { width: min(560px, 92vw); text-align: left; max-height: 90vh; overflow: auto; }
+.share-box label { display: block; margin: 10px 0 4px; font-weight: 600; }
+.share-box textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 6px 8px; }
+.share-box .share-check { font-weight: 400; }
+.share-contents summary { cursor: pointer; font-weight: 600; }
+.share-actions #shareCloseButton { background: none; color: var(--app-ink); border: 1px solid var(--app-border); }
+.share-reveals { margin: 6px 0 8px; padding-left: 20px; font-size: 0.92rem; }
+.share-actions { display: flex; gap: 12px; align-items: center; margin-top: 14px; }
+body.dark-mode .shared-model { background: #2d2d2d; border-color: #4a4a4a; }
+body.dark-mode .shared-model-columns thead th { background: #3a3a3a; }
+body.dark-mode .shared-model .shared-model-warn, body.dark-mode .share-warning { background: #3d3520; color: #ecd9a0; }
+body.dark-mode .shared-model .shared-model-block { background: #452525; color: #f0c8c8; }
+/* Code of the run: a closed region at the end of the results. */
+.run-code-region { margin: 16px 0; border: 1px solid var(--app-border); border-radius: var(--app-radius); background: var(--app-panel); text-align: left; }
+.run-code-region > summary { cursor: pointer; padding: 12px 14px; font-weight: 700; color: var(--app-heading); background: var(--app-panel-head); border-radius: var(--app-radius); }
+.run-code-region > summary:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+.run-code-body { padding: 14px; border-top: 1px solid var(--app-border); }
+.run-code-body > p { margin: 0 0 12px; line-height: 1.5; }
+.run-code-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.run-code-source { color: var(--app-plum); font-size: 0.93em; }
+.run-code-actions .run-code-source { margin-left: auto; }
+.run-code-text { margin: 0 0 12px; padding: 12px 14px; background: var(--app-sunken); border: 1px solid var(--app-hairline); border-radius: var(--app-radius); overflow-x: auto; font-family: var(--doc-mono, Consolas, "Liberation Mono", Menlo, Courier, monospace); font-size: 13px; line-height: 20px; color: var(--app-ink); white-space: pre; text-align: left; }
+.run-code-text code { font-family: inherit; background: none; padding: 0; }
+.run-code-comment { color: var(--app-heading); font-weight: 700; }
+.run-code-scope { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 0.93em; color: var(--app-soft); }
+.run-code-scope dt { font-weight: 700; color: var(--app-ink); }
+.run-code-scope dd { margin: 0; }
+.run-code-none { background: var(--app-caution-bg); border: 1px solid var(--app-caution-rule); border-radius: var(--app-radius); padding: 12px 14px; color: var(--app-caution-ink); line-height: 1.5; margin-bottom: 12px; }
+.run-code-none ul { margin: 8px 0 0; padding-left: 20px; }
+.dark-mode .run-code-source { color: var(--app-plum-light); }
+
+
+/* Sender line of a shared model summary, and the trusted list. */
+.shared-model-trust { display: block; margin-top: 6px; }
+.shared-model-trust label { display: inline-block; margin-right: 6px; font-size: 0.9em; }
+.shared-model-trust input { width: 14em; margin-right: 6px; }
+.shared-model-trust .field-note { display: block; margin-top: 4px; }
+.trusted-senders { margin-top: 12px; }
+.trusted-senders summary { cursor: pointer; font-weight: 600; }
+.trusted-senders li { margin: 4px 0; }
+.trusted-sender-remove { margin-left: 8px; font-size: 0.85em; }
+#shareSender { width: 100%; box-sizing: border-box; margin-bottom: 4px; }
+/* A long line of the code continues on the next line of the page, indented, so that no text is cut at the edge of the region. */
+.run-code-line { display: block; white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 4ch; text-indent: -4ch; }
+.run-code-region { scroll-margin-top: 110px; }
+
+
+/* Sample map of Data Exploration: the figure on the left, its sentences, the table
+   of column weights and the downloads on the right. One column in a narrow window. */
+.sample-map-graphic { margin-top: 20px; }
+.sample-map-body { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: flex-start; }
+.sample-map-body img { flex: 1 1 380px; width: auto; max-width: min(100%, 620px); min-width: 0; margin: 0; display: block; border-radius: 8px; border: 1px solid #e5e5e5; }
+.sample-map-notes { flex: 1 1 280px; min-width: 0; }
+.sample-map-summary { margin: 0 0 10px; font-size: 0.92rem; }
+.sample-map-graphic .app-details { margin-top: 12px; }
+.sample-map-text { margin: 8px 0 12px; padding-left: 18px; font-size: 0.92rem; line-height: 1.45; }
+.sample-map-text li { margin-bottom: 4px; }
+.sample-map-weights { width: 100%; margin-top: 0; }
+.sample-map-weights caption { text-align: left; font-weight: 600; font-size: 0.9rem; padding-bottom: 4px; }
+.sample-map-graphic .matrix-control input { width: 84px; margin: 0; }
+.sample-map-graphic .matrix-heading select { min-width: 0; }
+.sample-map-graphic .matrix-control.hidden { display: none; }
+.sample-map-graphic .corr-downloads { display: flex; flex-wrap: wrap; gap: 8px; }
+/* --- Join a second file (Data Exploration) -------------------------------- */
+.join-card #joinDetails, #pastValuesDetails { border-top: 0; padding-top: 0; margin: 0; }
+.join-card #joinDetails > summary { font-size: 1.02em; font-weight: 600; color: var(--app-heading); }
+.join-card .selectcolumns { margin: 8px 0; }
+.join-label { margin: 10px 0 4px; font-weight: 600; color: var(--app-ink); }
+.join-pair { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+/* A long column name in a select does not widen the card past the window. */
+.exploration-panel > .join-card { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.join-pair select { flex: 1 1 120px; width: 0; min-width: 0; max-width: 100%; }
+.join-equals { color: var(--app-muted); }
+.join-add, .join-remove { background: none; border: 0; padding: 0; color: var(--app-plum); text-decoration: underline; cursor: pointer; font-size: 0.93em; }
+.join-add:focus-visible, .join-remove:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+.join-case { display: block; margin: 10px 0; }
+.join-check-table { margin: 10px 0 6px; }
+.narrative-views .join-check-table th { width: 72%; }
+.join-check-table td { text-align: right; }
+.join-notes { margin: 6px 0 10px; padding-left: 20px; line-height: 1.45; font-size: 0.93em; color: var(--app-soft); overflow-wrap: anywhere; }
+.join-error { background: var(--app-caution-bg); border: 1px solid var(--app-caution-rule); border-radius: var(--app-radius); padding: 10px 12px; color: var(--app-caution-ink); margin-top: 10px; line-height: 1.45; }
+.join-download { margin-top: 8px; }
+.join-done { margin: 8px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
+.dark-mode .join-add, .dark-mode .join-remove { color: var(--app-plum-light); }
+/* What If: the prediction for one typed row (Inference view). */
+.what-if {
+    background: var(--app-panel);
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius);
+    padding: 14px 18px;
+    margin: 0 0 16px;
+    text-align: left;
+}
+.what-if summary { cursor: pointer; }
+.what-if summary h3 { display: inline; margin: 0; }
+.what-if-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 8px 0 14px; }
+.what-if-file-row { margin-left: 12px; font-weight: 600; }
+.what-if-file-row input { width: 9em; margin-left: 4px; }
+.what-if-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: 20px; align-items: start; }
+.what-if-inputs { max-height: 560px; overflow: auto; border: 1px solid var(--app-hairline); border-radius: 6px; }
+.what-if-row {
+    display: grid;
+    grid-template-columns: minmax(5em, 1fr) minmax(90px, 1.4fr) 7.5em minmax(10em, 1.3fr);
+    gap: 4px 10px;
+    align-items: center;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--app-hairline);
+    font-size: 0.93rem;
+}
+.what-if-row:last-child { border-bottom: 0; }
+.what-if-head { position: sticky; top: 0; z-index: 1; background: var(--app-panel-head); font-weight: 700; color: var(--app-heading); }
+.what-if-head span:nth-child(2) { grid-column: 2 / 4; }
+.what-if-head span:nth-child(3), .what-if-head span:nth-child(5) { display: none; }
+.what-if-name { font-weight: 600; overflow-wrap: anywhere; }
+.what-if-slider { width: 100%; margin: 0; accent-color: var(--app-accent); }
+.what-if-box { width: 100%; box-sizing: border-box; }
+.what-if-select { grid-column: 2 / 4; width: 100%; box-sizing: border-box; }
+.what-if-range { color: var(--app-soft); font-size: 0.88rem; }
+.what-if-mark {
+    grid-column: 2 / 5;
+    justify-self: start;
+    font-size: 0.85rem;
+    color: var(--app-caution-ink);
+    background: var(--app-caution-bg);
+    border: 1px solid var(--app-caution-rule);
+    border-radius: var(--app-radius-sm);
+    padding: 1px 6px;
+}
+.what-if-outside .what-if-box { border-color: var(--app-caution-rule); }
+.what-if-side { position: sticky; top: 12px; }
+.what-if-side h4 { margin: 0 0 8px; color: var(--app-heading); }
+.what-if-value { margin: 0 0 4px; font-size: 1.05rem; }
+.what-if-detail { margin: 0 0 4px; color: var(--app-soft); font-size: 0.93rem; }
+.what-if-error { margin: 0 0 8px; color: var(--app-caution-ink); background: var(--app-caution-bg); border: 1px solid var(--app-caution-rule); border-radius: var(--app-radius); padding: 6px 10px; }
+.what-if-caution { margin: 10px 0; color: var(--app-caution-ink); background: var(--app-caution-bg); border: 1px solid var(--app-caution-rule); border-radius: var(--app-radius); padding: 8px 12px; font-size: 0.93rem; }
+.what-if-caution p { margin: 0 0 4px; }
+.what-if-caution p:last-child { margin-bottom: 0; }
+.what-if-probabilities { border-collapse: collapse; margin: 8px 0; font-size: 0.9rem; }
+.what-if-probabilities th, .what-if-probabilities td { text-align: left; padding: 3px 12px 3px 0; border-bottom: 1px solid var(--app-hairline); font-weight: 400; }
+.what-if-probabilities thead th { font-weight: 700; }
+.what-if-curve-choice { display: block; margin: 12px 0 2px; font-weight: 600; }
+.what-if-curve-choice select { max-width: 100%; }
+.what-if-figure { margin: 10px 0 0; }
+.what-if-chart { width: 100%; height: auto; display: block; background: var(--app-panel); }
+.what-if-chart-outside { fill: var(--app-caution-bg); }
+.what-if-chart-grid { stroke: var(--app-hairline); stroke-width: 1; }
+.what-if-chart-axis { stroke: var(--app-muted); stroke-width: 1; }
+.what-if-chart-tick { fill: var(--app-soft); font-size: 11px; }
+.what-if-chart-title { fill: var(--app-ink); font-size: 12px; }
+.what-if-chart-band { fill: var(--app-accent); opacity: 0.14; }
+.what-if-chart-line { fill: none; stroke: var(--app-accent); stroke-width: 2; }
+.what-if-chart-at { stroke: var(--app-ink); stroke-width: 1; stroke-dasharray: 3 3; }
+.what-if-chart-dot { fill: var(--app-ink); }
+.what-if-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0; padding: 0; font-size: 0.85rem; }
+.what-if-swatch { width: 28px; height: 8px; margin-right: 5px; vertical-align: middle; }
+@media (max-width: 900px) {
+    .what-if-grid { grid-template-columns: minmax(0, 1fr); }
+    .what-if-side { position: static; min-width: 0; }
+    /* A narrow window has the name and the range of a column above and below its slider. */
+    .what-if-row { grid-template-columns: minmax(0, 1fr) 7.5em; }
+    .what-if-name, .what-if-range, .what-if-mark, .what-if-select { grid-column: 1 / -1; }
+    .what-if-head { display: none; }
+    .what-if-file-row { margin-left: 0; }
+    .what-if-file-row input { max-width: 100%; }
+}
+/* An empty error line draws no box. */
+#pastValuesError:empty { display: none; }
+
+/* Notes of the upload on Data Exploration. */
+.upload-notes { margin: 0 0 12px; min-width: 0; max-width: 100%; }
+.upload-notes .run-note { overflow-wrap: anywhere; }
+.upload-notes .run-note:last-child { margin-bottom: 0; }
+
+/* A column name inside a sentence of the page. */
+.column-name { padding: 1px 5px; border: 1px solid var(--app-hairline); border-radius: 4px; background: var(--app-sunken); color: var(--app-ink); font-family: var(--doc-mono, Consolas, "Liberation Mono", Menlo, Courier, monospace); font-size: 0.9em; overflow-wrap: anywhere; }
+
+/* The copy button on the title line of the code region. */
+.run-code-holder { position: relative; margin: 16px 0; }
+.run-code-holder .run-code-region { margin: 0; }
+.run-code-holder .run-code-copy { position: absolute; top: 5px; right: 6px; margin: 0; padding: 0 12px; min-height: 0; height: 30px; font-size: 0.875rem; line-height: 1; z-index: 1; }
+@media (max-width: 760px) { .run-code-holder .run-code-copy { position: static; margin-bottom: 6px; } }
+
+/* Cite: the dialog of the banner button, and the citation on the welcome page. */
+.cite-dialog {
+    width: min(620px, 90vw);
+    padding: 18px 22px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius);
+    background: var(--app-panel);
+    color: var(--app-ink);
+}
+.cite-dialog::backdrop { background: rgba(7, 34, 20, 0.35); }
+.cite-dialog h2 { margin: 0 0 8px; font-size: 1.2rem; }
+.cite-text { margin: 0 0 8px; line-height: 1.45; overflow-wrap: anywhere; user-select: text; }
+.cite-text a { color: var(--app-accent-deep); }
+body.dark-mode .cite-text a { color: inherit; }
+.header .documentation-button { align-self: stretch; }
+.header .cite-button { padding: 0 18px; font-weight: 600; border-radius: var(--app-radius-sm); }
+.cite-note { margin: 8px 0 12px; font-size: 0.88rem; color: var(--app-muted); }
+.cite-copy, .cite-close {
+    padding: 4px 12px;
+    font: inherit;
+    font-size: 0.88rem;
+    border: 1px solid var(--app-accent);
+    border-radius: var(--app-radius-sm);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+.cite-copy:hover, .cite-close:hover { background: var(--app-accent-wash); }
+body.dark-mode .welcome-cite { padding: 10px 14px 0; }
+.welcome-cite { margin-bottom: 14px; text-align: left; font-size: 0.88rem; }
+.welcomesection.disclaimer .welcome-cite .cite-text { margin: 4px 0 6px; }
+
+/* The first page grows with its text, so the window scrolls to the end of the disclaimer. The
+   parts stand close enough for a 1366 x 768 window and for the smallest desktop window. */
+.welcome {
+    max-height: none;
+    overflow: visible;
+    overflow-x: clip;
+    margin-top: 0;
+    padding: 12px 24px 14px;
+    gap: 14px;
+    min-height: calc(100vh - var(--header-offset, 88px) - 16px);
+}
+.welcome > .welcomesection:first-child { padding-top: 0; padding-bottom: 4px; }
+.welcome .welcome-header .logo-inline { width: auto; height: 132px; }
+.welcomesection.logos { margin-top: 0; }
+.welcome-cite-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.welcome-cite { margin-bottom: 10px; }
+/* --- Short labels on one line, and the tools for advanced users ------------ */
+.keep-together { white-space: nowrap; }
+/* "Scores by Group Column (optional)" is the longest label of the split settings. */
+#preprocessSplit .scaling-container,
+#preprocessSeed .scaling-container { grid-template-columns: 15.5rem auto !important; }
+#preprocessSplit .split-row .scaling-container { flex: 0 0 auto; }
+#preprocessSplit .split-row .scaling-container + .scaling-container { grid-template-columns: 6rem auto !important; }
+#preprocessSplit .scaling-container > label { white-space: nowrap; }
+@media (max-width: 620px) {
+    #preprocessSplit .split-row .scaling-container { flex: 1 1 100%; }
+    #preprocessSplit .scaling-container,
+    #preprocessSplit .split-row .scaling-container + .scaling-container,
+    #preprocessSeed .scaling-container { grid-template-columns: minmax(0, 1fr) auto !important; }
+    #preprocessSplit .scaling-container > label { white-space: normal; }
+}
+.narrative-views details.advanced-tools { margin: 14px 0 0; }
+.narrative-views details.advanced-tools > summary { color: var(--app-muted); font-weight: 400; }
+.narrative-views details.advanced-tools[open] > summary { margin-bottom: 8px; }
+.advanced-tools > .join-card { min-width: 0; max-width: 100%; box-sizing: border-box; }
+/* The two buttons above the inference results have one height. */
+.narrative-views .inference-actions button.predictionresultButton,
+.narrative-views .inference-actions > button.secondary-button {
+    box-sizing: border-box;
+    height: 34px !important;
+    min-height: 34px;
+    margin: 0;
+    line-height: 1.2;
+    border-width: 1px;
+    border-style: solid;
+}
+/* The rules of a join are longer than half a card, so each list stands under its label. */
+#joinDetails .scaling-container { grid-template-columns: minmax(0, 1fr); }

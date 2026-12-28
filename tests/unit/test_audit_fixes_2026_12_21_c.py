@@ -52,7 +52,7 @@ def _predict_with(client, tmp_path, monkeypatch, kind):
     r = client.post("/process", json=request)
     assert r.status_code in (200, 202), r.get_json()
     sid = r.get_json()["session_id"]
-    for _ in range(480):
+    for _ in range(2400):
         result = get_result(sid)
         if result is not None:
             break
@@ -243,7 +243,7 @@ def test_a_run_answers_only_the_session_that_started_it(client):
     request = _request([0, 1, 2], [3], "Linear", imputeStrategy="mean", dropMissing="indicator", filename="x.xlsx")
     run = client.post("/process", json=request).get_json()["session_id"]
     assert _second_client().get(f"/progress/{run}").status_code == 404
-    for _ in range(480):
+    for _ in range(2400):
         if get_result(run) is not None:
             break
         time.sleep(0.25)

@@ -1,6 +1,7 @@
 """Hyperparameter search utilities for DiGiTerra."""
 
 import logging
+from contextvars import ContextVar
 
 import numpy as np
 from sklearn.model_selection import GridSearchCV, GroupKFold, KFold, RandomizedSearchCV, StratifiedKFold
@@ -24,6 +25,11 @@ def get_param_grid(model_name: str, problem_type: str = "regression") -> dict[st
         Dictionary of parameter grids
     """
     grids = {}
+
+    from python_scripts.nn.trainers import NN_MODEL_INFO, search_grid
+
+    if model_name in NN_MODEL_INFO:
+        return search_grid(model_name)
 
     if problem_type == "regression":
         if model_name in ["Ridge", "ridge", "RidgeRegressor"]:
@@ -141,6 +147,17 @@ def get_param_grid(model_name: str, problem_type: str = "regression") -> dict[st
                 "learning_rate": ["constant", "optimal", "invscaling", "adaptive"],
             }
 
+    # Models of the boosting add-on. Regression and classification take the same grid.
+    if model_name == "LightGBM":
+        grids = {
+            "n_estimators": [100, 300],
+            "learning_rate": [0.03, 0.1],
+            "num_leaves": [7, 15, 31],
+            "min_child_samples": [5, 20],
+        }
+    elif model_name == "CatBoost":
+        grids = {"iterations": [300, 1000], "depth": [4, 6, 8], "learning_rate": [0.03, 0.1]}
+
     # Default grid if model not found - use safe defaults that work for most models
     if not grids:
         # Don't use 'alpha' as default for regression - it doesn't work for tree-based models
@@ -167,6 +184,76 @@ def get_param_grid(model_name: str, problem_type: str = "regression") -> dict[st
     return grids
 
 
+def settings_with_enough_rows(grid: dict, rows: int) -> dict:
+    """The grid without a number of neighbors above the rows of the smallest training part of a fold.
+
+    A model cannot find 11 neighbors among 10 rows, and the Bayesian search ended with an error
+    at the first such setting. With no value that fits, the number of rows is the one value left.
+    """
+    out = {}
+    for name, values in grid.items():
+        if name.split("__")[-1] == "n_neighbors" and isinstance(values, (list, tuple)):
+            values = [v for v in values if v <= rows] or [max(1, rows)]
+        out[name] = values
+    return out
+
+
+def with_enough_rows_in_each_search(estimator, rows: int):
+    """An estimator for cross-validation whose searches fit the rows of the smallest outer fold.
+
+    rows: the row count of the smallest training part of the outer folds.
+    """
+    from sklearn.base import clone
+    from sklearn.model_selection import TimeSeriesSplit
+
+    out = clone(estimator)
+    params = out.get_params(deep=True)
+    for name, count in _searches_of(out):
+        if isinstance(params[name], TimeSeriesSplit):
+            smallest = rows - count * (rows // (count + 1))
+        else:
+            smallest = rows - -(-rows // count)
+        limit_neighbors_of_search(out, name, smallest)
+    return out
+
+
+def check_rows_for_folds(cv, y) -> None:
+    """Refuse a search whose folds cannot be made, with the number of folds that the table allows."""
+    folds = cv.get_n_splits()
+    most = len(y)
+    if isinstance(cv, StratifiedKFold):
+        labels = np.asarray(y).reshape(len(y), -1)[:, 0]
+        most = int(np.unique(labels, return_counts=True)[1].max())
+    if folds <= most:
+        return
+    rows = f"{most} training {'row' if most == 1 else 'rows'}"
+    held = f"The largest class has {rows}." if isinstance(cv, StratifiedKFold) else f"The run has {rows}."
+    advice = f"Choose at most {most} search folds, or run without a search." if most >= 2 else "Run without a search."
+    raise ValueError(f"The hyperparameter search uses {folds} folds. {held} {advice}")
+
+
+def limit_neighbors_of_search(estimator, cv_name: str, rows: int) -> None:
+    """Apply settings_with_enough_rows to the search whose cv setting is cv_name."""
+    params = estimator.get_params(deep=True)
+    for grid_name in ("param_grid", "param_distributions", "search_spaces"):
+        name = cv_name[: -len("cv")] + grid_name
+        if isinstance(params.get(name), dict):
+            estimator.set_params(**{name: settings_with_enough_rows(params[name], rows)})
+
+
+# What the last search of the run left out, as a sentence for the page and the run record.
+_LEFT_OUT: ContextVar = ContextVar("digiterra_search_left_out", default=None)
+
+
+def set_search_left_out(sentence: str | None) -> None:
+    _LEFT_OUT.set(sentence)
+
+
+def search_left_out() -> str | None:
+    """The sentence on the settings without a score, or None when every setting has one."""
+    return _LEFT_OUT.get()
+
+
 def apply_hyperparameter_search(
     model,
     X_train,
@@ -180,6 +267,8 @@ def apply_hyperparameter_search(
     model_name: str | None = None,
     progress_tracker=None,
     seed: int = 42,
+    x_scaler: str | None = None,
+    y_scaler: str | None = None,
 ):
     """
     Apply hyperparameter search to a model.
@@ -194,10 +283,14 @@ def apply_hyperparameter_search(
         n_iter: Number of iterations for randomized search
         scoring: Scoring metric (None for default)
         problem_type: 'regression', 'classification', or 'clustering'
+        x_scaler: Kind of the scaler that the caller applied to X_train. Each fold fits
+            a scaler of this kind on its own training rows (fold_scaling.py).
+        y_scaler: The same for y_train. A log kind names the scaler after the logarithm.
 
     Returns:
         Fitted model (either GridSearchCV/RandomizedSearchCV wrapper or original model)
     """
+    set_search_left_out(None)
     if search_type == "none" or search_type is None:
         return model
 
@@ -223,6 +316,13 @@ def apply_hyperparameter_search(
             else:
                 model_name = model.__class__.__name__
         param_grid = get_param_grid(model_name, problem_type)
+        if problem_type == "classification" and "liblinear" in param_grid.get("solver", []):
+            # liblinear fits two classes only. With more classes each of its settings failed,
+            # and the Bayesian search ended with an error.
+            targets = np.asarray(y_train_array)
+            targets = targets.reshape(len(targets), -1)
+            if any(len(np.unique(targets[:, i])) > 2 for i in range(targets.shape[1])):
+                param_grid["solver"] = [s for s in param_grid["solver"] if s != "liblinear"]
 
     # If model is wrapped in MultiOutputRegressor/MultiOutputClassifier,
     # prefix all parameter names with 'estimator__' (unless already prefixed)
@@ -304,6 +404,10 @@ def apply_hyperparameter_search(
         if search_note not in plan.note:
             plan.note += search_note
 
+    check_rows_for_folds(cv, y_train_array)
+    rows_of_folds = [len(train) for train, _ in cv.split(X_train, y_train_array, fit_groups)]
+    param_grid = settings_with_enough_rows(param_grid, min(rows_of_folds))
+
     # The Bayesian search places each setting on an axis, and a value with several
     # numbers, such as the hidden layer sizes (50, 50), has no place on an axis. The
     # search stopped with "Not all points are within the bounds of the space". Such a
@@ -320,19 +424,44 @@ def apply_hyperparameter_search(
         if plan is not None and bayes_note not in plan.note:
             plan.note += bayes_note
 
+    # Each fold fits the scalers of the run on its own training rows. Without a scaler the
+    # search is the one of scikit-learn.
+    from python_scripts.preprocessing.fold_scaling import (
+        FoldScaledGridSearchCV,
+        FoldScaledRandomizedSearchCV,
+        ScaledInFold,
+        fold_scalers,
+    )
+
+    scalers = fold_scalers(x_scaler, y_scaler)
+    candidate, grid_search, randomized_search = model, GridSearchCV, RandomizedSearchCV
+    if scalers != (None, None):
+        candidate = ScaledInFold(model, *scalers)
+        grid_search, randomized_search = FoldScaledGridSearchCV, FoldScaledRandomizedSearchCV
+
     if search_type == "grid":
-        search_model = GridSearchCV(model, param_grid, cv=cv, scoring=scoring, n_jobs=job_n_jobs(), verbose=1)
+        search_model = grid_search(candidate, param_grid, cv=cv, scoring=scoring, n_jobs=job_n_jobs(), verbose=1)
     elif search_type == "randomized":
-        search_model = RandomizedSearchCV(
-            model, param_grid, n_iter=n_iter, cv=cv, scoring=scoring, n_jobs=job_n_jobs(), verbose=1, random_state=seed
+        search_model = randomized_search(
+            candidate,
+            param_grid,
+            n_iter=n_iter,
+            cv=cv,
+            scoring=scoring,
+            n_jobs=job_n_jobs(),
+            verbose=1,
+            random_state=seed,
         )
     elif search_type == "bayesian":
         # Bayesian optimization requires scikit-optimize
         try:
-            from skopt import BayesSearchCV
+            if scalers == (None, None):
+                from skopt import BayesSearchCV as bayes_search
+            else:
+                from python_scripts.preprocessing.fold_scaling import FoldScaledBayesSearchCV as bayes_search
 
-            search_model = BayesSearchCV(
-                model,
+            search_model = bayes_search(
+                candidate,
                 param_grid,
                 n_iter=n_iter,
                 cv=cv,
@@ -343,8 +472,8 @@ def apply_hyperparameter_search(
             )
         except ImportError:
             logger.warning("scikit-optimize not installed. Falling back to randomized search.")
-            search_model = RandomizedSearchCV(
-                model,
+            search_model = randomized_search(
+                candidate,
                 param_grid,
                 n_iter=n_iter,
                 cv=cv,
@@ -418,12 +547,23 @@ def apply_hyperparameter_search(
 
     if fit_groups is not None:
         # Cross-validation fits a clone of this search on each outer fold, and a clone
-        # has no group labels for the rows of that fold. The outer folds are grouped
-        # there (run_cross_validation), and the search inside each fold uses random folds.
+        # has no group labels for the rows of that fold. cross_validate_groups gives
+        # each clone grouped folds of its own.
         search_model.cv = random_cv
 
+    finalizing = "Finalizing best parameters..."
+    scores = np.asarray(search_model.cv_results_.get("mean_test_score", []), dtype=float)
+    without_score = int(np.isnan(scores).sum())
+    if without_score:
+        # scikit-learn leaves a candidate with a failed fit without a score and ranks it last.
+        left_out = (
+            f"The hyperparameter search left out {without_score} of {len(scores)} settings, because a fit failed."
+        )
+        set_search_left_out(left_out)
+        finalizing = f"{left_out} {finalizing}"
+        logger.warning("Hyperparameter search: %d of %d candidates have no score.", without_score, len(scores))
     if progress_tracker:
-        progress_tracker.update_stage("hyperparameter_search", "running", 95, "Finalizing best parameters...")
+        progress_tracker.update_stage("hyperparameter_search", "running", 95, finalizing)
 
     logger.info(f"Best parameters found: {search_model.best_params_}")
     logger.info(f"Best score: {search_model.best_score_}")
@@ -478,3 +618,71 @@ def fit_with_plan_folds(model, X_train, y_train, seed=None, cv_folds: int = 5):
     if note not in plan.note:
         plan.note += note
     return model
+
+
+def _searches_of(estimator) -> list[tuple[str, int]]:
+    """(name of the cv setting, fold count) of each part of an estimator that chooses settings on folds.
+
+    A part is a hyperparameter search, or a model such as LassoCV that chooses its penalty and
+    has no cv setting from the request. A model inside a search is left out, because the search
+    fits it on rows with other positions.
+    """
+    params = estimator.get_params(deep=True)
+    searches, builtin = [], []
+    for name, value in params.items():
+        if name != "cv" and not name.endswith("__cv"):
+            continue
+        owner = params[name[: -len("__cv")]] if name != "cv" else estimator
+        if hasattr(owner, "refit") and hasattr(owner, "estimator"):
+            searches.append((name, getattr(value, "n_splits", None) or 5))
+        elif value is None:
+            builtin.append((name, 5))
+    inside = tuple(name[: -len("cv")] for name, _ in searches)
+    return searches + [(name, count) for name, count in builtin if not name.startswith(inside or ("\0",))]
+
+
+def with_time_ordered_penalty_search(estimator, smallest_fold: int):
+    """A clone whose built-in penalty search uses time-ordered folds, for rows that are in time order.
+
+    smallest_fold: the row count of the smallest training part. With too few rows for the
+    folds the estimator keeps the folds of scikit-learn, as in fit_with_plan_folds.
+    """
+    from sklearn.base import clone
+    from sklearn.model_selection import TimeSeriesSplit
+
+    out = clone(estimator)
+    params = out.get_params(deep=True)
+    for name, count in _searches_of(out):
+        if params[name] is None and smallest_fold > count:
+            out.set_params(**{name: TimeSeriesSplit(n_splits=count)})
+    return out
+
+
+def chooses_settings_on_folds(estimator) -> bool:
+    """True for an estimator that contains a hyperparameter search or a built-in penalty search."""
+    return bool(_searches_of(estimator))
+
+
+def cross_validate_groups(estimator, X, y, groups, folds, scoring, seed=None, **options) -> dict:
+    """scikit-learn's cross_validate on given folds, with the groups kept whole in the inner search too.
+
+    A search inside a fold has no group labels of its own, so its folds had rows of one group
+    on both sides. Here each outer fold is scored on its own, and the search in it gets folds
+    made from the labels of the training rows of that outer fold.
+    """
+    from sklearn.base import clone
+    from sklearn.model_selection import cross_validate
+
+    labels = np.asarray(groups)
+    parts = []
+    for train, test in folds:
+        fold_estimator = clone(estimator)
+        fold_labels = labels[train]
+        n_groups = len(np.unique(fold_labels))
+        for name, count in _searches_of(fold_estimator) if n_groups >= 2 else []:
+            splitter = GroupKFold(n_splits=min(count, n_groups), shuffle=True, random_state=seed)
+            inner = list(splitter.split(np.zeros(len(train)), groups=fold_labels))
+            fold_estimator.set_params(**{name: inner})
+            limit_neighbors_of_search(fold_estimator, name, min(len(part) for part, _ in inner))
+        parts.append(cross_validate(fold_estimator, X, y, scoring=scoring, cv=[(train, test)], **options))
+    return {key: np.concatenate([part[key] for part in parts]) for key in parts[0]}

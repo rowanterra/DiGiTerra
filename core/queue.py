@@ -131,8 +131,21 @@ def enqueue(job_id: str, session_id: str, request: dict) -> dict:
     return {"id": job_id, "state": QUEUED, "position": position(job_id)}
 
 
-def claim(worker: str, session_id: str | None = None) -> dict | None:
+def session_waiting(session_id: str) -> bool:
+    """True when the session has a run that waits in the queue."""
+    row = (
+        _connect()
+        .execute("SELECT 1 FROM jobs WHERE state = ? AND session_id = ? LIMIT 1", (QUEUED, session_id))
+        .fetchone()
+    )
+    return row is not None
+
+
+def claim(worker: str, session_id: str | None = None, skip_sessions=()) -> dict | None:
     """Take the oldest waiting job, atomically. None when there is nothing to take.
+
+    skip_sessions names sessions whose jobs stay in the queue, for a caller that found
+    that such a session cannot start a run now.
 
     The UPDATE names the row it expects to change and the state it expects to
     find, so two workers racing for the same job produce one winner and one None
@@ -144,6 +157,14 @@ def claim(worker: str, session_id: str | None = None) -> dict | None:
             row = conn.execute(
                 "SELECT id FROM jobs WHERE state = ? AND session_id = ? ORDER BY created_at, rowid LIMIT 1",
                 (QUEUED, session_id),
+            ).fetchone()
+        elif skip_sessions:
+            skipped = [str(s) for s in skip_sessions]
+            marks = ",".join("?" for _ in skipped)
+            row = conn.execute(
+                "SELECT id FROM jobs WHERE state = ? AND session_id NOT IN "
+                f"({marks}) ORDER BY created_at, rowid LIMIT 1",
+                (QUEUED, *skipped),
             ).fetchone()
         else:
             row = conn.execute(

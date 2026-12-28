@@ -1,0 +1,83 @@
+E16 PLAN. One-at-a-time test of TabICL 2, the pretrained model of the optional install
+(requirements-nn.txt). Written 2026-12-24 (UTC), before the first run. Changes after the
+first run go to NOTEBOOK.txt.
+
+Question
+  Does the one setting of TabICL that the Advanced form sends change the result of a run, and
+  does a value outside its range stop the run with its name? Do two runs with one seed give
+  the same values? Does a run above the row limit stop with the row count? Does the note on
+  the training rows appear for TabICL and for no other model? Does the model file contain the
+  training rows and no weights, name no type outside DiGiTerra, and predict the same values
+  after it is read again?
+
+Data
+  Program: DiGiTerra working tree (env.json records the commit). Engine: the tabicl, PyTorch,
+  scikit-learn and Python versions in env.json. Weights: the two files of jingang/TabICL at
+  the revision in python_scripts/nn/tabicl_models.py. env.json records the SHA-256 that
+  DiGiTerra expects and the SHA-256 of the file on this computer.
+  Base file E16_base.csv, numpy seed 20261224, 240 rows. Columns a, b, c (standard normal),
+  y = 2a + sin(2b) + 0.3 e, e standard normal, and cls, three classes cut from y at its
+  terciles. New rows E16_new_rows.csv: the first 10 rows of a, b, c. md5 values in env.json.
+
+Method
+  The program runs through its routes with the Flask test client, one session per case.
+  Base case: Advanced mode, model TabICL, features a b c, target y, random split, test size
+  0.20, seed 33, standard scaler, n_estimators at its default 8. Each case changes one item.
+  A numeric item takes its base value x 1.10. The setting reaches the route as
+  estimatorParams, the field that the Advanced form sends.
+  DIGITERRA_SHAP_MAX_SECONDS is 1 in every case, so the SHAP plot is left out and a case
+  takes seconds. The SHAP plot is not part of this experiment.
+
+  c010_n_estimators_9     8 to 9, the next whole number at or above 8.8
+  c011_n_estimators_8.8   8 to 8.8, which is not a whole number
+  c012_n_estimators_33    8 to 33, one above the largest allowed value
+  c020_seed               33 to 37 (seedValue of the run)
+  c030_rows_264           264 rows from the same generator (211 training rows)
+  c040_rows_6400          6,400 rows from the same generator (5,120 training rows, limit 5,000)
+  c050_model_rf           model RF
+  c060_model_torchmlp     model TorchMLP
+  c070_classifier         target cls, model TabICL_classifier
+
+Controls
+  c000_base_a, c001_base_b at the start and c999_base_c at the end. Pass rule: every compared
+  value is equal in the three. Negative control: c020_seed must differ from the base case in
+  a prediction. If the comparison reports no difference, the run is void. A void run is kept
+  as results_void_runN with VOID_README.txt.
+
+Measure
+  Compared values of a case: the scores, the row counts, the data-check codes, the cells of
+  the performance workbook and the predictions for the new rows.
+  c010 c020 c030  a prediction for the new rows differs from the base case.
+  c011 c012  the run stops, and the message names n_estimators.
+  c040  the run stops, and the message states 5,120 training rows and the limit 5,000.
+  base  data-check code tabicl_training_rows is present, and its message states 192 training rows.
+  c030  the message of tabicl_training_rows states 211 training rows.
+  c050 c060  tabicl_training_rows is absent. c060 has network_small_table.
+  c070  the classifier finishes with a test accuracy above 0.5 and tabicl_training_rows.
+  Model file of the base case: every type that model.skops names is on the allowed list, the
+  one type of python_scripts.nn is PretrainedTabICLRegressor, and no type is of tabicl or
+  PyTorch. model.skops is smaller than 1 MB, so the weights (114 MB) are not inside. The
+  model read from the file keeps 192 training rows. Read again in a new session, the file
+  predicts the values of the base case for the new rows.
+
+Checkpoint
+  Each case is written to <out>/cases/<case>/ when it finishes, with done.txt last. A second
+  start skips a case with done.txt.
+
+Saved outputs
+  Each case: the request, every response, the result, the workbook, the predictions for the
+  new rows, and the model bundle. Run: design.csv, values.csv, comparison.csv, env.json,
+  NOTEBOOK.txt, RESULT_<date>.txt. Size limit 50 MB for one file.
+
+Correction 2026-12-24 (UTC), after run 1 (16 of 18 checks, controls passed)
+  The plan above is unchanged. Two of its expectations were wrong, and the script was changed.
+  1. c010_n_estimators_9 gave the predictions of the base case. TabICL makes each pass from
+     an order of the feature columns and a scaling, and a table with 3 feature columns has 6
+     distinct passes. With 6 or more passes asked for, the model is the same. Measured outside
+     the routes on the base table: 6, 7, 8, 9 and 16 passes give equal predictions, and 2
+     passes differ. On a table with 10 feature columns, 8 and 9 passes differ. The check of
+     c010 is now that every prediction equals the base case. A new case c013_n_estimators_2
+     (8 to 2) must differ from the base case in a prediction.
+  2. model.skops of the base case has 3.3 MB, of which 2.0 MB is the type list of the other
+     fitted objects of a run, and the Random Forest of c050 has 6.7 MB. The limit of 1 MB was
+     wrong. The check is now that model.skops is below 10 MB. One weights file has 114 MB.

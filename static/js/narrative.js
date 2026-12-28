@@ -135,6 +135,10 @@ function narrativeBuildShell() {
     rail.setAttribute('aria-label', 'Navigation and data');
     rail.innerHTML = `
         <nav class="narrative-nav" id="narrativeNav" aria-label="Main navigation"></nav>
+        <section class="rail-results hidden" id="railResults">
+            <button type="button" class="export-button" id="railResultsButton">Download Results So Far (ZIP)</button>
+            <p>Includes the most recent settings and results, not everything explored.</p>
+        </section>
         <section class="narrative-panel" id="narrativeDataPanel">
             <h2 class="narrative-rail-title">Selections</h2>
             <div class="narrative-panel-head">
@@ -154,6 +158,7 @@ function narrativeBuildShell() {
         if (typeof openResetPopup === 'function') openResetPopup();
     });
     prefillBugReport(rail.querySelector('#railReportBug'));
+    rail.querySelector('#railResultsButton').addEventListener('click', downloadResultsSoFar);
 
     const views = document.createElement('div');
     views.id = 'narrativeViews';
@@ -182,6 +187,18 @@ function narrativeBuildShell() {
     page.appendChild(views);
     main.appendChild(page);
     return true;
+}
+
+/** The zip with the report and the files of every step. The link names the run that the page
+    shows, so the server refuses the zip after another tab trained a model. */
+function downloadResultsSoFar() {
+    const run = runsOfPage.results || runsOfPage.model;
+    const link = document.createElement('a');
+    link.href = withApiRoot('/download/results.zip') + (run ? `?run=${encodeURIComponent(run)}` : '');
+    link.hidden = true;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
 }
 
 /**
@@ -243,6 +260,11 @@ function narrativeMoveNav() {
         if (source && !source.disabled) source.click();
     });
     nav.appendChild(next);
+
+    // The reason for a refused step goes under the button that was clicked. The settings
+    // panel that had this message is closed when the page opens.
+    const refusal = document.getElementById('stratErrorDiv');
+    if (refusal) nav.appendChild(refusal);
 }
 
 // The in-page button that carries each view forward. The rail's forward button is
@@ -273,6 +295,10 @@ function narrativeRefreshNext() {
     const next = document.getElementById('narrativeNext');
     if (!next) return;
     const source = narrativeNextSource();
+    const refusal = document.getElementById('stratErrorDiv');
+    if (refusal && refusal.firstChild && (!source || source.id !== NEXT_SOURCE['model-preprocessing'])) {
+        refusal.innerHTML = '';
+    }
     const show = Boolean(source);
     if (next.classList.contains('hidden') === show) next.classList.toggle('hidden', !show);
     if (!source) return;
@@ -296,9 +322,12 @@ function narrativeGateNav() {
     const nav = document.getElementById('narrativeNav');
     if (!nav) return;
     const ready = narrativeHasData();
+    document.getElementById('railResults')?.classList.toggle('hidden', !ready && !narrativeLoadedModel());
     nav.querySelectorAll('.tab-button[data-tab]').forEach((btn) => {
         const tab = btn.dataset.tab;
-        const gated = tab !== 'upload' && tab !== 'documentation' && !ready;
+        // A model opened from a file needs no table, so Inference stays open for it.
+        const gated = tab !== 'upload' && tab !== 'documentation' && !ready
+            && !(tab === 'historic' && narrativeLoadedModel());
         btn.disabled = gated;
         btn.classList.toggle('is-gated', gated);
         if (gated) {
@@ -407,14 +436,38 @@ function narrativeColumnLine() {
     return parts.join(', ');
 }
 
+/** The record of a model opened from a file, or null. inference.js sets it. */
+function narrativeLoadedModel() {
+    const summary = window.loadedSharedModel;
+    return summary && typeof summary === 'object' ? summary : null;
+}
+
+/** The rail entry of a model opened from a file. Every value from the file is escaped. */
+function narrativeModelItemHtml(summary, withTable) {
+    const name = String(summary.estimator || summary.name || 'Model');
+    const targets = (summary.targets || []).join(', ');
+    const predicts = summary.problem_type === 'cluster' ? 'Assigns a cluster number' : `Predicts ${targets || 'the target'}`;
+    const count = (summary.inputs || []).length;
+    return `
+        <div class="narrative-item narrative-item-data narrative-item-model">
+            <span class="narrative-tile">ZIP</span>
+            <div>
+                <strong>${escapeHtml(name)}</strong>
+                <p>Model from a file. ${escapeHtml(predicts)}${count ? ` from ${count} feature columns` : ''}.</p>
+                ${withTable ? '<p class="narrative-selection">Make Predictions uses this model until a new run ends.</p>' : ''}
+            </div>
+        </div>`;
+}
+
 function narrativeRefreshData() {
     const body = document.getElementById('narrativeDataBody');
     const count = document.getElementById('narrativeDataCount');
     if (!body) return;
     const name = typeof uploadedFileName === 'string' && uploadedFileName ? uploadedFileName : '';
+    const model = narrativeLoadedModel();
     if (!name) {
-        body.innerHTML = '<p class="narrative-empty">No data loaded.</p>';
-        if (count) count.textContent = '0';
+        body.innerHTML = model ? narrativeModelItemHtml(model, false) : '<p class="narrative-empty">No data loaded.</p>';
+        if (count) count.textContent = model ? '1' : '0';
         return;
     }
     let shape = '';
@@ -424,19 +477,23 @@ function narrativeRefreshData() {
     // The sentence the modeling page writes says the same thing at length. The panel
     // states the file, its shape, and which columns the run uses, once they are set.
     const columns = narrativeColumnLine();
+    const joined = typeof uploadedJoinedFiles === 'object' && uploadedJoinedFiles.length
+        ? `Joined with ${uploadedJoinedFiles.join(', ')}` : '';
     body.innerHTML = `
         <div class="narrative-item narrative-item-data">
             <span class="narrative-tile">${escapeHtml(narrativeFileType(name))}</span>
             <div>
-                <strong>${escapeHtml(name)}</strong>
+                <strong class="narrative-file-name" title="${escapeHtml(name)}">${escapeHtml(name)}</strong>
                 <button type="button" class="narrative-replace" id="narrativeReplaceFile">Replace</button>
                 ${shape ? `<p>${escapeHtml(shape)}</p>` : ''}
+                ${joined ? `<p class="narrative-selection narrative-file-name" title="${escapeHtml(joined)}">${escapeHtml(joined)}</p>` : ''}
                 ${columns ? `<p class="narrative-selection">${escapeHtml(columns)}</p>` : ''}
             </div>
         </div>
         ${narrativeChoicesHtml()}
+        ${model ? narrativeModelItemHtml(model, true) : ''}
     `;
-    if (count) count.textContent = '1';
+    if (count) count.textContent = model ? '2' : '1';
 }
 
 /** The scaler name for the rail, with the target transform of a regression. */
@@ -473,7 +530,7 @@ const CHOICE_PAGES = [
             const fill = impute && impute.value && impute.value !== 'none' ? (/^[0-9.]+$/.test(impute.value) ? `filled with ${impute.value}` : `filled with the ${impute.value}`) : 'rows removed';
             return `${fill} (${scope})`;
         }, ids: ['dataCleaningMissingWrapper', 'imputeDiv'] },
-        { name: 'Text columns', read: () => {
+        { name: 'Category columns', read: () => {
             const use = document.getElementById('useTransformer');
             const cols = document.getElementById('transformerColumn');
             if (!use) return '';
@@ -571,9 +628,10 @@ function narrativeApplyLayout() {
     if (!page) return;
     // narrativeGateNav reads the same answer, so the rail appears exactly when its
     // entries stop refusing.
-    if (narrativeHasData()) page.classList.remove('is-single');
+    const shown = narrativeHasData() || Boolean(narrativeLoadedModel());
+    if (shown) page.classList.remove('is-single');
     else if (!page.dataset.railShown) page.classList.add('is-single');
-    if (narrativeHasData()) page.dataset.railShown = 'true';
+    if (shown) page.dataset.railShown = 'true';
 }
 
 /** Bring the rail's parts up to date with whatever the app now knows. */

@@ -3,6 +3,137 @@
  */
 // Shared across the split files (they run in one script scope).
 let corrColsIndices = 'all';
+
+/* The fields that hold column letters, on every page of the app. */
+const COLUMN_LETTER_FIELDS = [
+    'indicators', 'predictors', 'corrCols', 'transformerColumn', 'specificVariableSelect',
+    'groupSplitColumn', 'scoreByColumn', 'advancedSplitColumn',
+    'pastTimeColumn', 'pastSiteColumn', 'pastColumns',
+];
+
+function forgetColumnLetters() {
+    COLUMN_LETTER_FIELDS.forEach((id) => {
+        const field = document.getElementById(id);
+        if (!field || !field.value) return;
+        field.value = '';
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+}
+
+/**
+ * Put a table that the server read on the page: the file name, the shape, the column
+ * names and the notes. An upload and a join both end here.
+ */
+function applyUploadedTable(data, fileName) {
+    uploadedFileName = fileName;
+    // The shape the server measured, kept for the Data panel of the modeling page.
+    uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
+    // The rail names the column behind a letter, so it needs the header row.
+    window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
+    // Each upload has a number. Model Preprocessing sets its defaults again for a new
+    // upload, so a corrected file with the same column names does not keep the settings
+    // of the earlier file.
+    window.uploadSerial = (window.uploadSerial || 0) + 1;
+    // Model Preprocessing repeats this note, because the page leaves Upload after the file is read.
+    window.uploadDetectionLimitNote = data.detection_limits_note || '';
+    // Cells such as <0.5 wait for a rule chosen on Model Preprocessing.
+    window.uploadDetectionLimitCount = Number(data.detection_limit_count) || 0;
+    // A new file starts with no rule chosen.
+    if (window.resetDetectionLimitRule) window.resetDetectionLimitRule();
+
+    // show the divs for preprocessing and selecting targets, indicators, output type, etc
+    let columnDiv = document.getElementById('columnsection');
+    columnDiv.classList.remove('hidden');
+
+    columnSelection.dataset.ready = 'false';
+    columnSelection.style.display = 'none';
+    setActiveTab('processing');
+    // Anything that has to run once the columns are on the page listens for this.
+    document.dispatchEvent(new CustomEvent('digiterra:upload-complete', { detail: { ok: true, joined: uploadedJoinedFiles.length > 0 } }));
+
+    // getting names of the first and last columns and their letter index
+    indicatorsSelect.innerHTML = '';
+    predictorsSelect.innerHTML = '';
+    let lastColVal = getColumnLetter(data.numcols - 1)
+    const columnList = document.getElementById('columnList');
+    const uploadHeader = document.getElementById('uploadHeader');
+    if (uploadHeader) {
+        uploadHeader.textContent = 'Data Exploration';
+        // Make the upload-card look like section-header (skinnier white block)
+        const uploadCard = uploadHeader.closest('.upload-card');
+        if (uploadCard) {
+            uploadCard.classList.add('section-header');
+            // Hide the upload form when showing Data Exploration
+            const uploadForm = uploadCard.querySelector('#uploadForm');
+            if (uploadForm) {
+                uploadForm.style.display = 'none';
+            }
+        }
+    }
+    const shortFileName = data.filename.length > 20
+        ? `${data.filename.slice(0, 20)}…`
+        : data.filename
+    let warningsHtml = '';
+    if (data.warnings && data.warnings.length > 0) {
+        warningsHtml = `
+            <div class="upload-warning" style="background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 4px; padding: 12px; margin-top: 12px; margin-bottom: 12px;">
+                <strong style="color: #856404;">Warning:</strong>
+                <ul style="margin: 8px 0 0 0; padding-left: 20px; color: #856404;">
+                    ${data.warnings.map(w => `<li>${columnNamesHtml(w)}</li>`).join('')}
+                </ul>
+            </div>
+        `;
+    }
+    
+    columnList.innerHTML = `
+        <table class="column-summary-table">
+            <tbody>
+                <tr>
+                    <th>File name</th>
+                    <td>${escapeHtml(shortFileName)}</td>
+                </tr>
+                <tr>
+                    <th>Total columns</th>
+                    <td>${data.numcols}</td>
+                </tr>
+                <tr>
+                    <th>First column</th>
+                    <td>A: ${escapeHtml(data.firstcol)}</td>
+                </tr>
+                <tr>
+                    <th>Last column</th>
+                    <td>${escapeHtml(lastColVal)}: ${escapeHtml(data.lastcol)}</td>
+                </tr>
+                ${data.rows ? `<tr><th>Total rows</th><td>${data.rows.toLocaleString()}</td></tr>` : ''}
+                ${data.total_cells ? `<tr><th>Total cells</th><td>${data.total_cells.toLocaleString()}</td></tr>` : ''}
+            </tbody>
+        </table>
+        ${data.detection_limits_note ? `<p class="upload-detection-note">${columnNamesHtml(data.detection_limits_note)}</p>` : ''}
+        ${warningsHtml}
+    `
+
+    // The card of #columnList is not drawn, so the notes of the upload have a block of their own.
+    const uploadNotes = document.getElementById('uploadNotes');
+    if (uploadNotes) {
+        const notes = [];
+        if (data.detection_limits_note) notes.push(String(data.detection_limits_note));
+        (Array.isArray(data.warnings) ? data.warnings : []).forEach((w) => {
+            const text = String(w || '').trim();
+            if (text && !notes.includes(text)) notes.push(text);
+        });
+        uploadNotes.innerHTML = notes.map((n) => `<p class="run-note run-note-warn">${columnNamesHtml(n)}</p>`).join('');
+        uploadNotes.classList.toggle('hidden', notes.length === 0);
+    }
+
+    let redobutton = document.getElementById("redobutton")
+    redobutton.classList.remove("hidden")
+
+    //hide upload form/button
+    let uploadForm = document.getElementById("uploadForm")
+    uploadForm.classList.add("hidden")
+    if (typeof narrativeSync === 'function') narrativeSync();
+}
+
 uploadForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const formData = new FormData(uploadForm);
@@ -46,100 +177,15 @@ uploadForm.addEventListener('submit', async (e) => {
         
         const data = await response.json();
 
-        // once recieves column names
-        uploadedFileName = formData.get('file').name;
-        // The shape the server measured, kept for the Data panel of the modeling page.
-        uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
-        // The rail names the column behind a letter, so it needs the header row.
-        window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
-        // Each upload has a number. Model Preprocessing sets its defaults again for a new
-        // upload, so a corrected file with the same column names does not keep the settings
-        // of the earlier file.
-        window.uploadSerial = (window.uploadSerial || 0) + 1;
-        // Model Preprocessing repeats this note, because the page leaves Upload after the file is read.
-        window.uploadDetectionLimitNote = data.detection_limits_note || '';
-        // Cells such as <0.5 wait for a rule chosen on Model Preprocessing.
-        window.uploadDetectionLimitCount = Number(data.detection_limit_count) || 0;
-        // A new file starts with no rule chosen.
-        if (window.resetDetectionLimitRule) window.resetDetectionLimitRule();
-
-        // show the divs for preprocessing and selecting targets, indicators, output type, etc
-        let columnDiv = document.getElementById('columnsection');
-        columnDiv.classList.remove('hidden');
-
-        columnSelection.dataset.ready = 'false';
-        columnSelection.style.display = 'none';
-        setActiveTab('processing');
-        // Anything that has to run once the columns are on the page listens for this.
-        document.dispatchEvent(new CustomEvent('digiterra:upload-complete', { detail: { ok: true } }));
-
-        // getting names of the first and last columns and their letter index
-        indicatorsSelect.innerHTML = '';
-        predictorsSelect.innerHTML = '';
-        let lastColVal = getColumnLetter(data.numcols - 1)
-        const columnList = document.getElementById('columnList');
-        const uploadHeader = document.getElementById('uploadHeader');
-        if (uploadHeader) {
-            uploadHeader.textContent = 'Data Exploration';
-            // Make the upload-card look like section-header (skinnier white block)
-            const uploadCard = uploadHeader.closest('.upload-card');
-            if (uploadCard) {
-                uploadCard.classList.add('section-header');
-                // Hide the upload form when showing Data Exploration
-                const uploadForm = uploadCard.querySelector('#uploadForm');
-                if (uploadForm) {
-                    uploadForm.style.display = 'none';
-                }
-            }
+        // A new file has no join.
+        uploadedJoinedFiles = [];
+        // A new file has no past-value columns.
+        resetPastValues();
+        // A column letter of the earlier file names another column in a file with other columns.
+        if (window.uploadedColumnNames && JSON.stringify(window.uploadedColumnNames) !== JSON.stringify(data.columns)) {
+            forgetColumnLetters();
         }
-        const shortFileName = data.filename.length > 20
-            ? `${data.filename.slice(0, 20)}…`
-            : data.filename
-        let warningsHtml = '';
-        if (data.warnings && data.warnings.length > 0) {
-            warningsHtml = `
-                <div class="upload-warning" style="background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 4px; padding: 12px; margin-top: 12px; margin-bottom: 12px;">
-                    <strong style="color: #856404;">Warning:</strong>
-                    <ul style="margin: 8px 0 0 0; padding-left: 20px; color: #856404;">
-                        ${data.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}
-                    </ul>
-                </div>
-            `;
-        }
-        
-        columnList.innerHTML = `
-            <table class="column-summary-table">
-                <tbody>
-                    <tr>
-                        <th>File name</th>
-                        <td>${escapeHtml(shortFileName)}</td>
-                    </tr>
-                    <tr>
-                        <th>Total columns</th>
-                        <td>${data.numcols}</td>
-                    </tr>
-                    <tr>
-                        <th>First column</th>
-                        <td>A: ${escapeHtml(data.firstcol)}</td>
-                    </tr>
-                    <tr>
-                        <th>Last column</th>
-                        <td>${escapeHtml(lastColVal)}: ${escapeHtml(data.lastcol)}</td>
-                    </tr>
-                    ${data.rows ? `<tr><th>Total rows</th><td>${data.rows.toLocaleString()}</td></tr>` : ''}
-                    ${data.total_cells ? `<tr><th>Total cells</th><td>${data.total_cells.toLocaleString()}</td></tr>` : ''}
-                </tbody>
-            </table>
-            ${data.detection_limits_note ? `<p class="upload-detection-note">${escapeHtml(String(data.detection_limits_note))}</p>` : ''}
-            ${warningsHtml}
-        `
-
-        let redobutton = document.getElementById("redobutton")
-        redobutton.classList.remove("hidden")
-
-        //hide upload form/button
-        let uploadForm = document.getElementById("uploadForm")
-        uploadForm.classList.add("hidden")
+        applyUploadedTable(data, formData.get('file').name);
 
     } catch (error) {
         console.error('Upload error:', error);
@@ -147,6 +193,113 @@ uploadForm.addEventListener('submit', async (e) => {
     }
     
 });
+
+/// Past values of a column as new columns, for a forecast.
+// The 0-based position of the time column while the table has past-value columns. Simple
+// and AutoML runs then hold out the latest rows instead of random rows.
+window.pastValuesTimeColumn = null;
+
+function resetPastValues() {
+    window.pastValuesTimeColumn = null;
+    const result = document.getElementById('pastValuesResult');
+    const error = document.getElementById('pastValuesError');
+    const remove = document.getElementById('pastValuesRemove');
+    if (result) result.textContent = '';
+    if (error) error.textContent = '';
+    if (remove) remove.classList.add('hidden');
+}
+
+/** The page state that follows the columns of the table, after columns are added or removed. */
+function applyTableColumns(data) {
+    uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
+    window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
+    // Model Preprocessing sets its defaults again, because the column letters changed.
+    window.uploadSerial = (window.uploadSerial || 0) + 1;
+    if (typeof narrativeRefreshData === 'function') narrativeRefreshData();
+    document.dispatchEvent(new CustomEvent('digiterra:columns-changed'));
+}
+
+async function sendPastValues(body) {
+    const error = document.getElementById('pastValuesError');
+    const result = document.getElementById('pastValuesResult');
+    const remove = document.getElementById('pastValuesRemove');
+    error.textContent = '';
+    let data;
+    try {
+        const response = await fetch('/past-values', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        data = await response.json();
+        if (!response.ok) {
+            error.textContent = data.error || `The server returned ${response.status}.`;
+            return;
+        }
+    } catch (e) {
+        console.error('Past values error:', e);
+        error.textContent = 'The request failed. Check that DiGiTerra is running, then try again.';
+        return;
+    }
+    applyTableColumns(data);
+    result.textContent = '';
+    if (!data.past_values) {
+        window.pastValuesTimeColumn = null;
+        remove.classList.add('hidden');
+        result.textContent = 'The past-value columns were removed.';
+        return;
+    }
+    window.pastValuesTimeColumn = body.timeColumn;
+    document.getElementById('advancedToolsDetails').open = true;
+    remove.classList.remove('hidden');
+    const added = data.past_values.new_columns || [];
+    const first = data.numcols - added.length;
+    const note = document.createElement('p');
+    note.innerHTML = columnNamesHtml(data.past_values_note || '');
+    const where = document.createElement('p');
+    where.textContent = `The new columns are ${getColumnLetter(first)} to ${getColumnLetter(data.numcols - 1)}. `
+        + 'Simple and AutoML runs now test on the latest rows in time.';
+    const list = document.createElement('ul');
+    added.forEach((name, i) => {
+        const item = document.createElement('li');
+        item.textContent = `${getColumnLetter(first + i)}: ${name}`;
+        list.appendChild(item);
+    });
+    result.append(note, where, list);
+}
+
+const pastValuesForm = document.getElementById('pastValuesForm');
+if (pastValuesForm) {
+    pastValuesForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const error = document.getElementById('pastValuesError');
+        const letter = (id) => document.getElementById(id).value.toUpperCase().replace(/\s/g, '');
+        const time = letter('pastTimeColumn');
+        const site = letter('pastSiteColumn');
+        const columns = letter('pastColumns');
+        if (!/^[A-Z]+$/.test(time)) {
+            error.textContent = 'Enter the letter of the time column, such as A.';
+            return;
+        }
+        if (site && !/^[A-Z]+$/.test(site)) {
+            error.textContent = 'Enter one letter for the site column, such as B, or leave the field blank.';
+            return;
+        }
+        const indices = getColumnIndices(columns);
+        if (!indices.length) {
+            error.textContent = 'Enter the letters of the columns for past values, such as C-E.';
+            return;
+        }
+        await sendPastValues({
+            timeColumn: columnToIndex(time),
+            siteColumn: site ? columnToIndex(site) : '',
+            columns: indices,
+            stepsBack: document.getElementById('pastStepsBack').value,
+            meanOver: document.getElementById('pastMeanOver').value,
+        });
+    });
+    document.getElementById('pastValuesRemove').addEventListener('click', () => sendPastValues({ remove: true }));
+}
 
 /// Section 2: Correlation Matrices
 corrForm.addEventListener('submit', async(e) => {
@@ -182,13 +335,15 @@ corrForm.addEventListener('submit', async(e) => {
             throw new Error(data.error || 'The upload failed.');
         }
 
+        keepFileMarks(data);
+
         // show div to tell user they can download resutls
         let dataExploration = document.getElementById('dataExploration')
         const timestamp = formatDateTimeForFilename()
-        const pdfDownloadName = `dataexploration_exploration_graphics_${timestamp}.pdf`
-        const xlsxDownloadName = `dataexploration_exploration_stats_${timestamp}.xlsx`
-        const pdfHref = `/download/correlation_matrices.pdf?download_name=${encodeURIComponent(pdfDownloadName)}`
-        const xlsxHref = `/download/correlation_matrices.xlsx?download_name=${encodeURIComponent(xlsxDownloadName)}`
+        const pdfDownloadName = `dataexploration_graphics_${timestamp}.pdf`
+        const xlsxDownloadName = `dataexploration_stats_${timestamp}.xlsx`
+        const pdfHref = `${withApiRoot('/download/correlation_matrices.pdf')}?download_name=${encodeURIComponent(pdfDownloadName)}${fileQuery('correlation_matrices.pdf')}`
+        const xlsxHref = `${withApiRoot('/download/correlation_matrices.xlsx')}?download_name=${encodeURIComponent(xlsxDownloadName)}${fileQuery('correlation_matrices.xlsx')}`
         dataExploration.innerHTML = `
             <a href="${pdfHref}" onclick="return downloadFile('correlation_matrices.pdf', '${pdfDownloadName}')">
                 <button type="button" class="export-button">Graphics PDF</button>
@@ -235,7 +390,7 @@ corrForm.addEventListener('submit', async(e) => {
         const correlationImages = data.correlation_images || {}
         const numericColumns = data.numeric_columns || []
         const pairplotImage = data.pairplot_image || ''
-        const withCacheBust = (url) => url ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}` : ''
+        const withCacheBust = (url) => url ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}${fileQuery(url.split('/').pop())}` : ''
         const correlationOptions = [
             { key: "pearson", label: "Pearson" },
             { key: "spearman", label: "Spearman" },
@@ -277,6 +432,7 @@ corrForm.addEventListener('submit', async(e) => {
                     <img id="pairplotImage" src="${withCacheBust(pairplotImage)}" alt="Pairplot preview">
                 </div>
             </div>
+            ${sampleMapPanelHtml()}
             <div class="exploration-table">
                 <h3 style="display: inline-block; margin-right: 12px; margin-bottom: 8px;">Descriptive Statistics</h3>
                 ${statsRows.length > 5 ? '<span style="color: #666; font-size: 0.9rem; font-weight: normal;">Scroll to see more rows</span>' : ''}
@@ -292,6 +448,8 @@ corrForm.addEventListener('submit', async(e) => {
                 matrixImage.src = withCacheBust(correlationImages[selectedKey])
             })
         }
+
+        initSampleMap(requestData)
 
         const pairplotXSelect = document.getElementById('pairplotXSelect')
         const pairplotYSelect = document.getElementById('pairplotYSelect')

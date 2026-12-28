@@ -24,14 +24,6 @@ DECIMAL_NAME = re.compile(
 WHOLE_NUMBER_FIELDS = {
     "quantiles",
     "seedValue",
-    "min_samples_split",
-    "min_samples_leaf",
-    "Class_min_samples_split",
-    "Class_min_samples_leaf",
-    "advancedMin_samples_split",
-    "advancedMin_samples_leaf",
-    "advancedClass_min_samples_split",
-    "advancedClass_min_samples_leaf",
     "Gaun_components",
     "sigfig",
     "advancedSigfig",
@@ -97,7 +89,15 @@ def test_a_field_with_no_step_is_a_listed_whole_number_field(template):
 
 def test_the_alpha_fields_and_eta0_take_a_value_below_one():
     by_id = {field.get("id"): field for field in _fields("index.html")}
-    for name in ("RidgeAlpha", "LassoAlpha", "ENAlpha", "advancedRidgeAlpha", "advancedLassoAlpha", "eta0"):
+    for name in (
+        "RidgeAlpha",
+        "LassoAlpha",
+        "ENAlpha",
+        "advancedRidgeAlpha",
+        "advancedLassoAlpha",
+        "advancedENAlpha",
+        "eta0",
+    ):
         assert by_id[name].get("step") == "any", name
         assert float(by_id[name].get("min", "0")) <= 0, name
 
@@ -107,3 +107,14 @@ def test_the_guided_page_takes_the_test_fractions_and_seeds_that_the_server_take
     assert float(by_id["testSize"]["step"]) <= 0.01
     assert float(by_id["testSize"]["max"]) == 0.90
     assert int(by_id["seed"]["max"]) == 2**32 - 1
+
+
+def test_the_smallest_rows_of_a_tree_node_can_be_a_share():
+    """scikit-learn reads 0.1 as one tenth of the training rows. The page refused it on some forms."""
+    by_id = {field.get("id"): field for field in _fields("index.html")}
+    names = [name for name in by_id if name and re.search(r"min_?samples_?(split|leaf)$", name, re.I)]
+    names = [name for name in names if "HistG" not in name]
+    assert len(names) >= 14
+    for name in names:
+        assert by_id[name].get("step") == "any", name
+        assert float(by_id[name].get("min", "0")) < 0.1, name

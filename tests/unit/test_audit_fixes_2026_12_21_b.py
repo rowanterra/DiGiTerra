@@ -188,7 +188,7 @@ def test_clustering_follows_a_grouped_split(monkeypatch):
     )
     assert seen, "the clustering run did not read the split plan"
     assert not (set(df.loc[seen["train"], "site"]) & set(df.loc[seen["test"], "site"]))
-    assert "no group is in both halves" in (result.get("split_note") or "")
+    assert "no group is in both sets" in (result.get("split_note") or "")
 
 
 # --- notes of a run ------------------------------------------------------------
@@ -332,7 +332,7 @@ def test_system_check_states_the_version(client):
 def test_a_column_that_waits_for_the_rule_is_not_reported_as_text(client):
     assert _upload_plain(client, _limit_frame()).status_code == 200
     note = _upload_plain(client, _limit_frame()).get_json()["detection_limits_note"]
-    assert note.startswith("Column b has 1 value below a detection limit.")
+    assert note.startswith("The column 'b' has 1 value below a detection limit.")
     assert "(" not in note
     r = client.post("/auto-detect-transformers", json={"indicators": [0, 1, 2]})
     assert r.status_code == 200, r.get_json()

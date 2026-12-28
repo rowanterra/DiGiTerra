@@ -3,7 +3,6 @@ from sklearn.linear_model import LinearRegression
 from sklearn.preprocessing import PolynomialFeatures
 
 from python_scripts.models.defaults import sk_default
-from python_scripts.preprocessing.run_regression_pipeline import run_regression
 
 # The defaults of the scikit-learn classes that take each parameter.
 _DEFAULTS = {
@@ -82,6 +81,10 @@ def train_polynomial(
 ):
     names = ("degree", "interaction_only", "fit_intercept", "positive")
     model = PolynomialRegression(**{n: kwargs[n] for n in names if kwargs.get(n) is not None})
+
+    # Imported here: a model file names a class of this module, and reading the
+    # file does not need the pipeline and its plotting code.
+    from python_scripts.preprocessing.run_regression_pipeline import run_regression
 
     return run_regression(
         model,

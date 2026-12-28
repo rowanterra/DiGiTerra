@@ -5,7 +5,6 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
@@ -201,10 +200,67 @@ def get_feature_names(preprocessor: Pipeline, input_df: pd.DataFrame) -> list[st
                 names.extend(cols)
             elif isinstance(cols, str):
                 names.append(cols)
-    return names
+    return _distinct_names(names)
+
+
+def _distinct_names(names: list) -> list:
+    """The names with a mark on each repeated one.
+
+    The category A of the column site gets the name site_A, and the file can have a
+    column of that name. The numeric columns are first in the list, so they keep their names.
+    """
+    taken = set(names)
+    seen: set = set()
+    out = []
+    for name in names:
+        if name in seen:
+            number, base = 1, f"{name} (category)"
+            name = base
+            while name in taken:
+                number += 1
+                name = f"{base} {number}"
+            taken.add(name)
+        seen.add(name)
+        out.append(name)
+    return out
+
+
+def class_target(y):
+    """Class labels that scikit-learn accepts in folds: labels of one kind.
+
+    A column of True and False with one blank cell has labels of the kind object, and a
+    column such as 0.5 and 1.5 has fractions. scikit-learn refuses both as classes, and
+    the run itself fits on class numbers. Such labels become class numbers here, in the
+    order of the run. Other labels stay as they are.
+    """
+    series = pd.Series(y)
+    kind = series.dtype
+    if pd.api.types.is_object_dtype(kind):
+        plain = all(isinstance(v, str) for v in series)
+    elif pd.api.types.is_float_dtype(kind):
+        plain = bool((series % 1 == 0).all())
+    else:
+        plain = True
+    if plain:
+        return y
+    text = series.map(str)
+    number = {label: i for i, label in enumerate(sort_class_labels_numeric_bins(sorted(set(text))))}
+    return text.map(number)
 
 
 # Rowan 10/13
+def read_bin_thresholds(text) -> list[float]:
+    """The bin thresholds typed on the page, such as "0,0.5,10,inf", as rising numbers."""
+    parts = [part.strip() for part in str(text).split(",") if part.strip()]
+    try:
+        bins = [float(part) for part in parts]
+    except ValueError:
+        raise ValueError("The bin thresholds must be numbers with commas between them, such as 0,0.5,10,inf.") from None
+    if len(bins) < 2 or any(not low < high for low, high in zip(bins, bins[1:], strict=False)):
+        raise ValueError("The bin thresholds need at least two different numbers, from low to high, such as 0,50,inf.")
+    return bins
+
+
 def make_strat_labels_robust(
     ddf: pd.DataFrame,
     target_col: str,
@@ -336,6 +392,10 @@ def regression_report(y_true, y_pred, target_names=None, sigfig=3) -> pd.DataFra
 def visualize_regression(
     y_train: pd.DataFrame, y_train_pred: pd.DataFrame, y_test: pd.DataFrame, y_test_pred: pd.DataFrame, units: str = ""
 ):
+    # Imported here: a model file names a function of this module, and reading the
+    # file does not need the plotting library.
+    import matplotlib.pyplot as plt
+
     tname = y_test.columns[0] if isinstance(y_test, pd.DataFrame) else "y"
     yt = y_test[tname] if isinstance(y_test, pd.DataFrame) else pd.Series(np.ravel(y_test), name="y")
     yp = y_test_pred[tname] if isinstance(y_test_pred, pd.DataFrame) else pd.Series(np.ravel(y_test_pred), name="ŷ")
@@ -382,4 +442,18 @@ def scaler_for_model(model_name: str, kind: str) -> str:
     """
     if model_name in NON_NEGATIVE_MODELS and kind in ("standard", "robust"):
         return "minmax"
+    return kind
+
+
+def scaler_step_for_model(model_name: str, kind: str) -> str:
+    """Return the kind of scaler that is fitted for a run that states ``kind``.
+
+    Categorical Naive Bayes has a count for the codes 0 and 1 only, so its MinMax scaler
+    limits a new value to the training range. The quantile scaler has values in 0 to 1 and
+    that limit by itself, so it stays. Before 0.4.0 a run with the quantile scaler used
+    MinMax and the records stated quantile.
+    """
+    kind = scaler_for_model(model_name, kind)
+    if model_name == "CategoricalNB_classifier" and kind == "minmax":
+        return "minmax_clip"
     return kind

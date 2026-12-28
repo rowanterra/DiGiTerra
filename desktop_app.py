@@ -16,14 +16,38 @@ os.environ.setdefault("DIGITERRA_MAX_UPLOAD_MB", "1024")
 os.environ.setdefault("DIGITERRA_MAX_CELLS", "10000000")
 os.environ.setdefault("DIGITERRA_MAX_FRAME_MB", "4096")
 os.environ.setdefault("DIGITERRA_MAX_TOTAL_FRAME_MB", "0")
-# Bundle import unpickles fitted objects, which runs code from the file. It is on
-# here because every import is checked against this installation's signing key
-# first: a bundle from elsewhere is refused unless its key is shared deliberately.
+# Bundle import reads fitted objects from a file. It is on here because one person
+# uses this computer and chooses the files.
 os.environ.setdefault("DIGITERRA_ALLOW_BUNDLE_IMPORT", "1")
+# A model file that another copy of DiGiTerra wrote opens after the person reads its
+# run record and clicks Open This Model. Its signature cannot be checked here, so it
+# is read through the type allowlist, in the current format only, with the hash of
+# the model file and the index arrays of the model checked.
+os.environ.setdefault("DIGITERRA_ALLOW_OTHER_BUNDLES", "1")
 # The data-check override is a desktop-only control; the served build has none.
 os.environ.setdefault("DIGITERRA_ALLOW_UNSAFE_OVERRIDE", "1")
 
-from core.desktop import main  # noqa: E402
+# DiGiTerra has one window. A second start shows the open window and ends here, before
+# the import of the application, which takes several seconds.
+one_window = None
+no_answer = False
+if __name__ == "__main__":
+    import sys
+
+    from core.one_window import NoAnswer, OneWindow
+    from python_scripts.config import APP_SUPPORT_DIR
+
+    one_window = OneWindow(APP_SUPPORT_DIR)
+    try:
+        if not one_window.start():
+            sys.exit(0)
+    except NoAnswer:
+        no_answer = True
+
+from core.desktop import main, show_open_copy_without_answer  # noqa: E402
 
 if __name__ == "__main__":
-    main()
+    if no_answer:
+        show_open_copy_without_answer()
+    else:
+        main(one_window)

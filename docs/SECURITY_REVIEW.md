@@ -131,19 +131,111 @@ The desktop profile does not use the child process, so the platform check does n
 
 Each run writes `manifest.json`, `model_card.json`, and `model_card.html` into the session directory (`python_scripts/reporting/bundle.py`). The HTML card escapes all values and contains no script. `GET /export-bundle` zips these files with the fitted objects, written by skops as `model.skops`, and records the SHA-256 of `model.skops` in the manifest.
 
-The signature can be checked only after the model file is read, so the zip is checked first. `core.helpers.preflight_zip` reads the central directory and refuses more than 32 members, any file name outside the seven that a bundle may contain, a member over `DIGITERRA_MAX_BUNDLE_MEMBER_MB` (512), a total over `DIGITERRA_MAX_BUNDLE_TOTAL_MB` (1024), or a compression ratio over 200. The central directory can be falsified, so `read_zip_member_bounded` stops reading each member at the same limit. The manifest is read the same way with a 4 MB limit. The workbook reader uses the same preflight.
+The signature can be checked only after the model file is read, so the zip is checked first. `core.helpers.preflight_zip` reads the central directory and refuses more than 32 members, any file name outside the eight that a bundle may contain, a member over `DIGITERRA_MAX_BUNDLE_MEMBER_MB` (512), a total over `DIGITERRA_MAX_BUNDLE_TOTAL_MB` (1024), or a compression ratio over 200. The central directory can be falsified, so `read_zip_member_bounded` stops reading each member at the same limit. The manifest is read the same way with a 4 MB limit. The workbook reader uses the same preflight.
 
-`python_scripts/reporting/artifact.py` writes the fitted objects with skops, which stores objects as data with their type names and rebuilds only allowed types. The allowed types are those in the scikit-learn, NumPy, SciPy, and pandas packages, together with the seven DiGiTerra names in `OWN_TRUSTED_TYPES`. The names are `apply_group_map`, which a fitted preprocessor references, the RadiusNeighbors fallback estimator, the polynomial regression estimator, the Birch centroid record, the log target transform, and the records of the novelty score and the prediction interval. A file that names any other type is refused before any object is built, and the message names the type.
+`python_scripts/reporting/artifact.py` writes the fitted objects with skops, which stores objects as data with their type names and rebuilds only allowed types. The allowed types are those in the scikit-learn, NumPy, SciPy, and pandas packages, together with the eleven DiGiTerra names in `OWN_TRUSTED_TYPES`. The names are `apply_group_map`, which a fitted preprocessor references, the RadiusNeighbors fallback estimator, the polynomial regression estimator, the Birch centroid record, the log target transform, the records of the novelty score and the prediction interval, and the four models of the optional boosting add-on. A file that names any other type is refused before any object is built, and the message names the type. `NEIGHBOR_TRUSTED_TYPES` adds the ball tree and three distance types of scikit-learn. A K-Nearest or Radius Neighbors model with Algorithm `ball_tree`, the metric `manhattan` or `chebyshev`, or `p` other than 2 contains these types. Before 2026-12-24 such a model was exported as a file that each installation refused. The export now also refuses to write a file with a type outside the list. The optional network models and TabICL (`docs/NEURAL_NETWORKS.md`) add the six names in `NN_TRUSTED_TYPES`. A network is written as its settings and its weights in NumPy arrays, so the file names no PyTorch type. After the file is read, the arrays are compared with the network that the settings describe, and a file whose arrays do not match is refused. A TabICL model is written as its settings, its training rows in NumPy arrays, and the name and SHA-256 of the weights file. The pretrained weights are not in the model file. A TabICL run is the one step of DiGiTerra that downloads a file: the weights file of the task, from `huggingface.co`, at a fixed revision of the repository `jingang/TabICL`. DiGiTerra computes the SHA-256 of the weights file before each first read in a process and does not read a file with another hash. The tabicl package then reads the file with `torch.load(weights_only=True)`, which builds tensors and no other object. `DIGITERRA_TABICL_DOWNLOAD=0` stops the download, and `DIGITERRA_TABICL_WEIGHTS` names a folder with the two files.
 
-`scripts/check_artifact_roundtrip.py` trains each registered estimator, writes and reads the fitted objects, and compares the predictions, or the labels for clustering models without `predict`. Each row of the record names the dataset and its SHA-256, the seed, the estimator class, the SHA-256 of the artifact, and the first eight predictions before and after the round trip at full precision, compared for equality. `docs/artifact_roundtrip_2026-09-25c.json` records 69 of 69 estimators with equal predictions. skops cannot write a fitted `Birch` model, so a Birch run is written as `BirchCentroids` (`python_scripts/reporting/birch_centroids.py`), which contains the arrays that `Birch.predict` uses and predicts the same labels.
+`scripts/check_artifact_roundtrip.py` trains each registered estimator, writes and reads the fitted objects, and compares the predictions, or the labels for clustering models without `predict`. Each row of the record names the dataset and its SHA-256, the seed, the estimator class, the SHA-256 of the artifact, and the first eight predictions before and after the round trip at full precision, compared for equality. `docs/artifact_roundtrip_2026-12-23.json` records 69 of 69 estimators with equal predictions. skops cannot write a fitted `Birch` model, so a Birch run is written as `BirchCentroids` (`python_scripts/reporting/birch_centroids.py`), which contains the arrays that `Birch.predict` uses and predicts the same labels.
 
 Older bundles contain a joblib pickle, and loading a pickle runs code from the file. These bundles are refused unless `DIGITERRA_ALLOW_LEGACY_PICKLE` is set, and the message gives the reason.
 
 `POST /import-bundle` loads a bundle's fitted objects into the session for `/predict`. A hash in the manifest does not show who wrote the file, so each exported artifact is also signed with HMAC-SHA256 under the installation's key. The key is `DIGITERRA_BUNDLE_KEY` when set, otherwise `bundle_signing.key`, which is generated once (32 random bytes, owner-only permissions) in the application support directory. Import checks the signature before any object is built and refuses a bundle that is unsigned, altered, or signed by another installation, with both key ids in the message.
 
-From bundle format 3 (2026-12-18), a second HMAC covers `manifest.json` in canonical form (sorted keys, without the record signature), so an edit to the seed, data hash, metrics, or versions is refused. Format 2 signed only the fitted objects, and the web import refuses format 2 bundles. `model_card.html` is a rendering of the manifest and is not signed. Installations that set the same `DIGITERRA_BUNDLE_KEY` can exchange bundles.
+From bundle format 3 (2026-12-18), a second HMAC covers `manifest.json` in canonical form (sorted keys, without the record signature), so an edit to the seed, data hash, metrics, or versions is refused. Format 2 signed only the fitted objects, and the web import refuses format 2 bundles. The manifest has a `members` entry with the SHA-256 hash of each other file in the zip: `model.skops`, `model_card.html`, and each added file such as `visualizations.pdf`. The manifest is signed, so the signature covers these files. `model_card.json` is a copy of the manifest and is compared with the manifest. Import and `POST /inspect-bundle` refuse a zip with a file that is not in the list, a listed file that is not in the zip, or a file whose hash differs. A bundle of version 0.3.0 or earlier has no `members` entry. For such a bundle only the hash of the model is compared, and the summary states that the signature does not cover `model_card.html`. `scripts/score_bundle.py --trust-unsigned` skips the comparison together with the signature check. Installations that set the same `DIGITERRA_BUNDLE_KEY` can exchange bundles.
 
 The import route returns 403 unless `DIGITERRA_ALLOW_BUNDLE_IMPORT` is set. The desktop launcher sets it, and the container and Helm defaults do not. `tests/unit/test_bundle.py` exports a bundle under one key and checks that import is refused under another key and with the signature removed. `scripts/score_bundle.py` checks the same signature and has `--trust-unsigned` for a file whose origin the operator has confirmed separately. `scripts/rerun_bundle.py` reads only the manifest and loads no fitted objects.
+
+### A bundle from another installation
+
+The key of an installation is a secret, so a second installation cannot check the signature of the first. With `DIGITERRA_ALLOW_OTHER_BUNDLES` set, `POST /import-bundle` reads a bundle of another installation when the request has `accept_other=1`. The desktop launcher sets the variable. The container and Helm defaults do not, so a server that accepts bundles keeps the rule of one shared key. The page sends `accept_other=1` after a click on Open This Model.
+
+`POST /inspect-bundle` answers with the summary of the run record. The route checks the zip directory against the limits above and reads `manifest.json` as JSON. The route computes the SHA-256 hash of each other file and compares the hashes with the manifest. The route does not parse `model.skops`. The page writes each value of the record as text.
+
+The summary states that this installation wrote a file only when the record names the key of this installation and the record signature verifies. A record that names the key and fails the signature is reported as changed, and the page shows no button to open the file.
+
+#### The sender signature
+
+A second installation cannot check a signature made with the secret key of the first. A shared file therefore also contains a sender block: an Ed25519 public key, a name, and a signature of the run record (`python_scripts/reporting/sender_identity.py`, with the `cryptography` package). The record contains the SHA-256 hash of each file in the zip, so the signature covers these files. The private key is `sender_identity.key` in the application support folder, with owner-only permissions. The sender code is 20 hexadecimal characters of the SHA-256 hash of the public key.
+
+The check reports one of these states in the summary of a file:
+
+- `trusted`: the signature verifies, and the key is on the trusted list of this installation (`trusted_senders.json`). The summary states the name from the list.
+- `unknown`: the signature verifies, and the key is not on the list. The record and each file in the `members` list are unchanged since the file was signed. The name in the file is not checked.
+- `own`: the signature verifies with the key of this installation.
+- `invalid`: the file has a sender block, and the signature does not verify. `POST /import-bundle` refuses the file.
+- `none`: the file has no sender block. A Model ZIP and a file of version 0.3.0 have none.
+- `unavailable`: the `cryptography` package is not installed. A file is then written with no sender block.
+
+`POST /trust-sender` adds the key of an uploaded file to the list after the signature verifies. The recipient is expected to compare the sender code with the sender by phone or in person first. The route cannot check that step.
+
+Limits of the check:
+
+- The signature does not make the load safer. The allowed-types list and the check of the index arrays protect the load, for each state.
+- A file with the state `unknown` or `none` still opens after the person clicks Open This Model. A person who removes the sender block can change the file, and the summary then reports `none`, not `invalid`.
+- The check does not show who has a key. A person who trusts a key without the comparison of the codes can trust the wrong sender.
+- The private key and the trusted list belong to the installation, not to a session. On a server, each user shares the two files, and the routes for the list answer only where `DIGITERRA_ALLOW_OTHER_BUNDLES` is set.
+
+A bundle of another installation is read under these rules:
+
+- The format is `digiterra-bundle/3` and the model file is `model.skops`. A bundle with `model.joblib` is refused, also where `DIGITERRA_ALLOW_LEGACY_PICKLE` is set.
+- The manifest states the SHA-256 of `model.skops`, and the file matches it. The hash detects a damaged file. The hash does not detect a change by a person who also changes the manifest.
+- A bundle that names the key of this installation and fails its signature is refused, with or without `accept_other`.
+- The type allowlist applies as for each bundle.
+
+None of these checks identifies the writer of the file. A model with altered coefficients and matching hashes loads and predicts.
+
+### Index arrays of a loaded model
+
+The allowlist decides which types are built. The compiled prediction code of scikit-learn then follows index arrays inside those objects without a bounds check. A decision tree whose child index is outside its node array passed the allowlist and ended the process with SIGSEGV at prediction. `python_scripts.reporting.artifact.check_structure` runs after each load of `model.skops`, for a bundle of this installation too, and refuses:
+
+- a decision tree with a child index at or below its parent or outside the node array, or a node with one child (single trees, forests, boosting models, and the novelty detector);
+- a decision tree whose feature count differs from the feature count of its estimator, whose estimator has more features than its ensemble, or whose feature index is outside that count;
+- a histogram gradient boosting tree with a child index outside its node array, a feature index outside the features of the model, or a category split outside the category table of its predictor;
+- a KD tree or ball tree whose row index or node range is outside its rows, whose node that is not a leaf has no children in the node array, or whose distance weights do not have the width of its rows;
+- a neighbor model whose stored rows do not have the width of its features;
+- a support vector model whose vector counts, coefficient array, intercepts, vector index, probability arrays, or classes disagree, whose arrays are sparse, or whose kind (`_impl`) is not the kind of its class. A regressor and the one-class model have two vector counts, as a fit gives;
+- a gradient boosting model whose table of trees has more or fewer columns than the model has outputs, or whose first estimate has another class count;
+- a histogram gradient boosting tree with no node;
+- a k-means model whose centers do not have the width of its features;
+- a sparse matrix whose index arrays point outside the matrix.
+
+The feature count of a tree is a value of the file. The limit for a feature index is therefore the feature count of the estimator, which scikit-learn compares with the width of the table in Python before the compiled code runs.
+
+A second audit of 2026-12-24 built four more kinds of file that passed the check and ended the process: the gradient boosting table (a write outside its memory), the vector counts and the kind of a support vector model, an empty histogram tree, and a negative thread count of a k-means model. The check now refuses the first three. The check replaces the thread count of a k-means model with the count of this computer.
+
+The optional network models store settings and NumPy arrays. `check_stored_state` builds the network from the settings in Python and refuses arrays whose shapes do not fit.
+
+The check is a list of known cases and is not a proof. It does not cover a compiled structure outside this list.
+
+### Class of the model and scores of the record
+
+The run record states the class of the model in the file (`artifact.estimator`). `load_bundle` compares that class with the class of the model that it read and refuses a file when the two differ. A record written before 2026-12-24 has `model.estimator` alone, and the comparison is not possible for a hyperparameter search or a Birch model of such a record.
+
+A person who edits a file of another installation can also edit the record, its hashes, and its scores. Only a verified sender signature covers the record. The summary page therefore states that the scores are the claim of the file when the sender is not verified.
+
+### Trial prediction in a separate process
+
+A bundle of another installation has no signature that this installation can check. Before `POST /import-bundle` loads such a bundle, `python_scripts/reporting/trial.py` starts a child process (`core/worker.py`, spawn method, time limit `DIGITERRA_TRIAL_TIMEOUT_SECONDS`, 120 seconds). The child reads the model through the allowlist, runs the index check, and calls `transform`, `predict`, `predict_proba`, `decision_function`, and `score_samples` of each fitted object on 256 test rows. A child that ends with no result, or that runs past the limit, is a refusal of the file, and the application does not load the model.
+
+Limits of the trial:
+
+- The trial finds a fault that its test rows reach. A fault that only other rows reach is not found, and such a file can still end the process at a later prediction.
+- Later predictions run in the application process, not in a child.
+- The child has no memory limit, because macOS does not apply one.
+- A bundle of this installation has a verified signature and has no trial.
+- `DIGITERRA_TRIAL_PREDICTION=0` turns the trial off.
+- The trial ran in the built applications for Windows and macOS on 2026-12-24.
+- A memory error in the trial is a refusal. A model that needs less memory than the computer has for the test rows passes this check.
+- The sizes that the inner zip of `model.skops` states are summed before the arrays are read. A sum above `DIGITERRA_MAX_BUNDLE_MEMBER_MB` (512) is a refusal. DiGiTerra writes the arrays without compression. An array that the description of the objects names in several places counts once for each place, and the arrays inside a sparse matrix count at the sizes that its zip states.
+- No memory limit is set on the trial process or on the application, because Windows and macOS do not apply the limit that Linux applies. A file that passes the size sum and the trial can still take memory in a way that neither check reaches.
+- `record_problem` in `python_scripts/reporting/bundle.py` checks the kind of each part of the run record before the session takes the model. A refused file leaves the model and the result files of the session unchanged.
+- `tests/unit/test_shared_model.py` builds malformed objects of each kind in the list.
+
+### What a bundle states about the training data
+
+A bundle contains the name of the training file, its row and column counts, its SHA-256, the names of the feature and target columns, the range of each number column and the values of each category column (up to 30 values), the mean and scale of each feature in the scaler, the scores, the data check messages, the request, the package versions, and the operating system. A bundle of a run with a joined file also contains the name, size, row and column counts, and SHA-256 of the second file, the names of the matching and added columns, and the row counts of the join. A bundle of a run with past-value columns contains the names of the time and site columns. The request contains the names of the columns that the split and the scores by group use. The Share This Model dialog builds its list from the run record (`bundle.share_reveals`) and adds a line for each of these items. The Model ZIP also contains the results workbook and the graphics PDF. A shared file (`GET /export-bundle?share=1`) contains neither unless `plots=1` asks for the PDF.
+
+Some estimators keep training rows. A check of 2026-12-23 trained the registered models on the example tables and searched each fitted artifact for rows of the scaled training table. Ten models kept rows: K-Nearest and Radius Neighbors (353 of 442 rows, each training row), the K-Nearest classifier (120 of 150), SVM (31 of 442), NuSVR (208 of 442), SVC (46 of 150), NuSVC (86 of 150), DBSCAN (61 of 150), HDBSCAN (120 of 150), and Affinity Propagation (8 of 150). The count that `artifact.training_rows_held` reported was equal to the count that the search found for each of the ten. The search found no row in 57 other models. A Birch artifact kept 2 of 150 rows, as the centers of subclusters with one member, and `training_rows_held` does not report these. The check did not train Gradient Boosting regression, because the settings of `scripts/check_artifact_roundtrip.py` at release 0.3.0 were outside the allowed range for that estimator. `artifact.training_rows_held` reports the count for estimators with `_fit_X`, `support_vectors_`, `X_fit_`, `X_train_`, or `_raw_data`, and for DBSCAN and Affinity Propagation. The Share This Model dialog and the summary of the file state the count.
 
 The signature and the type allowlist are separate checks. The signature refuses a bundle from an unknown installation, and the allowlist refuses a file, signed or not, that names a type outside the allowed list.
 
@@ -154,6 +246,8 @@ The signature and the type allowlist are separate checks. The signature refuses 
 ## Desktop wrapper
 
 `core/desktop.py` exposes `save_file` to page scripts through the pywebview `js_api`. The method resolves the requested name under the output directory and refuses a path outside that directory.
+
+`core/one_window.py` keeps the application to one window for each user. The open copy locks a file in the application support folder and listens on a free port of 127.0.0.1. A later start sends a random token from a file that only the user can read, and the open copy then shows its window. The listener has no other function, reads at most 8 KB, and gives no answer without the token.
 
 ## Container
 
@@ -167,9 +261,17 @@ A reverse proxy in front of the container is recommended. Under gunicorn with th
 
 `core/security.py` adds Content-Security-Policy, X-Content-Type-Options `nosniff`, X-Frame-Options `SAMEORIGIN`, Referrer-Policy `same-origin`, and a Permissions-Policy that turns off camera, microphone, and location. The policy allows scripts, styles, connections, and frames from the app's own origin only. `script-src` allows `'unsafe-inline'`, because `templates/index.html` has inline scripts and `onclick` attributes.
 
+### Models of the optional boosting add-on
+
+LightGBM and CatBoost each have a model file format and a reader for the format in compiled code. LightGBM through 4.7.0 has the advisory GHSA-fhjh-xqqj-cjf5 (CVE-2026-92786, no fixed version on 2026-12-23): a crafted text model writes outside its memory during a SHAP prediction. A model file in DiGiTerra can come from another person, so DiGiTerra does not store the model of either library.
+
+Each fit runs in a worker process (`python_scripts/models/addon_fit_worker.py`), which reads the table of the run from a temporary folder, writes the text or JSON export of the trained model, and exits. Neither library is imported into the DiGiTerra process. On macOS, LightGBM, scikit-learn, and PyTorch each load an OpenMP library, and a LightGBM fit in a process that had trained a network ended the process. A worker that ends without a result is started once more, and a second loss is reported as an error of the run while the application continues. The worker ends and removes the temporary folder when the run is stopped or the DiGiTerra process ends. After the fit, `python_scripts/models/addon_boosting.py` copies the trees into NumPy arrays (split feature, threshold, child index, leaf value, and the rule for a blank) inside a DiGiTerra class. Predictions are computed from the arrays with NumPy. The fit compares the predictions from the arrays with the predictions of the library on the training rows and stops the run when the largest difference is above 1e-9 times (1 + the largest absolute prediction). `model.skops` names one of four DiGiTerra classes and arrays of numbers, and no type of LightGBM or CatBoost is on the list of allowed types. A model file of an add-on model opens on an installation without the add-on.
+
+`check_structure` calls `tree_problem` of the loaded object, which refuses a missing array, an array of another length, a feature index outside the features, a child index that points backward or outside the node array, a leaf index outside the leaf values, a CatBoost tree deeper than 16 or with a leaf count other than 2 to the power of the depth, and a value that is not finite. The same check runs before each prediction. `tests/unit/test_addon_boosting.py` builds one malformed object of each kind. The training call into LightGBM and CatBoost reads only the table of the run.
+
 ## Dependency monitoring
 
-CI runs `pip-audit -r requirements.txt` on each push, and `.github/dependabot.yml` opens weekly update pull requests for pip, npm, GitHub Actions, and the Docker base image.
+CI runs `pip-audit -r requirements.txt` on each push (`requirements-boost.txt` is not audited there, and the LightGBM advisory above has no fixed version), and `.github/dependabot.yml` opens weekly update pull requests for pip, npm, GitHub Actions, and the Docker base image.
 
 ## Open items
 
