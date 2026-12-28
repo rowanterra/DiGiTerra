@@ -20,6 +20,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+All pages
+
+- Cite, next to Documentation and on the guided page, shows how to cite DiGiTerra with the version in use and the Zenodo DOI for all versions, and has a button that copies the citation. The welcome screen shows the citation above the disclaimer.
+
 Data Exploration
 
 - Join a Second File adds the columns of a second file to the uploaded table on 1 to 5 pairs of matching columns. The page counts the rows with a match before the join and asks for a rule when a matching value is in more than one row of the second file. Joined Table CSV saves the result, and the run record lists the two files and the settings of the join. Routes: `POST /join/check` and `POST /join/apply`.

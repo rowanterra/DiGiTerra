@@ -9,6 +9,7 @@ import uuid
 from flask import Blueprint, Response, jsonify, render_template, send_file, stream_with_context
 
 from core import jobs
+from core.citation import citation
 from core.constants import (
     ALLOW_UNSAFE_OVERRIDE,
     HTTP_NOT_FOUND,
@@ -77,6 +78,7 @@ def index():
         static_root=with_prefix("/static"),
         use_js_bundle=use_js_bundle,
         allow_unsafe_override=ALLOW_UNSAFE_OVERRIDE,
+        citation=citation(),
     )
 
 

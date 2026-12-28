@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 from flask import Blueprint, jsonify, render_template
 
+from core.citation import citation
 from core.constants import HTTP_BAD_REQUEST, HTTP_NOT_FOUND
 from core.helpers import with_prefix
 from core.state import get_session_storage
@@ -148,6 +149,7 @@ def guided():
         api_root=config.URL_PREFIX,
         static_root=with_prefix("/static"),
         full_page=with_prefix("/"),
+        citation=citation(),
     )
 
 

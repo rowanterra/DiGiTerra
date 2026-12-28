@@ -19,6 +19,7 @@ const FILES = [
   'preprocess.js',
   'modeling.js',
   'model_card.js',
+  'cite.js',
   'narrative.js',
   'inference.js',
   'run_code.js',
