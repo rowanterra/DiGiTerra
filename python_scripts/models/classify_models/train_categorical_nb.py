@@ -68,7 +68,9 @@ def train_categorical_nb(
     # training range and the model counts two categories for each column. Without these two
     # settings a test or new row with a larger value raised IndexError (2026-12-22).
     effective_scaler = X_scaler_type
-    min_categories = kwargs.get("min_categories", None)
+    # The Advanced form sends its field as min_category_count, a name that the estimator does not
+    # have, so the value is raised here to the codes of the file and not set after this step.
+    min_categories = kwargs.get("min_categories", kwargs.get("min_category_count"))
     if X_scaler_type != "none":
         effective_scaler = "minmax_clip"
         min_categories = max(2, int(min_categories or 0))

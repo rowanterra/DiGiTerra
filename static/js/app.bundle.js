@@ -1635,34 +1635,38 @@ function updateAutomlSettingsDisplay() {
     // AutoML settings based on intensity level
     // Rationale: AutoML should focus on core optimization (hyperparameters, model selection)
     // Feature selection and outlier detection are optional and may not always help
-    let cvType, cvFolds, featureSelection, outlierHandling, hyperparameterSearch, crossValidation;
+    let cvFolds, featureSelection, outlierHandling, hyperparameterSearch, crossValidation;
     
     if (intensity === 'quick') {
         // Quick: Minimal preprocessing, focus on fast hyperparameter search
-        cvType = 'KFold';
         cvFolds = '3';
         featureSelection = 'None (let model handle features)';
         outlierHandling = 'None (preserve all data)';
         hyperparameterSearch = 'Randomized (20 iterations, 3 CV folds)';
-        crossValidation = `${cvType} (${cvFolds} folds)`;
+        crossValidation = `KFold (${cvFolds} folds, inside the search)`;
     } else if (intensity === 'long') {
         // Long: Comprehensive preprocessing + thorough search
-        cvType = 'KFold';
         cvFolds = '10';
         featureSelection = 'RFE (10 features at most)';
         outlierHandling = 'Isolation Forest (remove)';
         hyperparameterSearch = 'Grid Search (exhaustive, 10 CV folds)';
-        crossValidation = `${cvType} (${cvFolds} folds)`;
+        crossValidation = `KFold (${cvFolds} folds, inside the search)`;
     } else {
         // Medium: Balanced approach with moderate preprocessing
-        cvType = 'KFold';
         cvFolds = '5';
         featureSelection = 'RFE (10 features at most)';
         outlierHandling = 'Isolation Forest (remove)';
         hyperparameterSearch = 'Randomized (50 iterations, 5 CV folds)';
-        crossValidation = `${cvType} (${cvFolds} folds)`;
+        crossValidation = `KFold (${cvFolds} folds, inside the search)`;
     }
     
+    // Clustering has no target, so these three have nothing to score against.
+    if (outputType.value === 'Cluster') {
+        featureSelection = 'Not used for clustering';
+        hyperparameterSearch = 'Not used for clustering';
+        crossValidation = 'Not used for clustering';
+    }
+
     // Update display elements
     const modelDisplay = document.getElementById('automlDisplayModel');
     const scalerDisplay = document.getElementById('automlDisplayScaler');
@@ -1678,7 +1682,7 @@ function updateAutomlSettingsDisplay() {
     setSettingDetail(hyperparameterDisplay, hyperparameterSearch);
     // A run with a group column uses grouped folds in the search and in the cross-validation.
     const groupColumn = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
-    if (groupColumn) {
+    if (groupColumn && outputType.value !== 'Cluster') {
         hyperparameterSearch += `, grouped by column ${groupColumn}`;
         crossValidation = crossValidation.replace('KFold', `Grouped by column ${groupColumn}`);
     }
@@ -2486,6 +2490,22 @@ document.addEventListener('DOMContentLoaded', () => {
 // Shared across the split files (they run in one script scope).
 let corrColsIndices = 'all';
 
+/* The fields that hold column letters, on every page of the app. */
+const COLUMN_LETTER_FIELDS = [
+    'indicators', 'predictors', 'corrCols', 'transformerColumn', 'specificVariableSelect',
+    'groupSplitColumn', 'scoreByColumn', 'advancedSplitColumn',
+    'pastTimeColumn', 'pastSiteColumn', 'pastColumns',
+];
+
+function forgetColumnLetters() {
+    COLUMN_LETTER_FIELDS.forEach((id) => {
+        const field = document.getElementById(id);
+        if (!field || !field.value) return;
+        field.value = '';
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+}
+
 /**
  * Put a table that the server read on the page: the file name, the shape, the column
  * names and the notes. An upload and a join both end here.
@@ -2647,6 +2667,10 @@ uploadForm.addEventListener('submit', async (e) => {
         uploadedJoinedFiles = [];
         // A new file has no past-value columns.
         resetPastValues();
+        // A column letter of the earlier file names another column in a file with other columns.
+        if (window.uploadedColumnNames && JSON.stringify(window.uploadedColumnNames) !== JSON.stringify(data.columns)) {
+            forgetColumnLetters();
+        }
         applyUploadedTable(data, formData.get('file').name);
 
     } catch (error) {
@@ -4388,25 +4412,77 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
         });
     }
 
-    // Helper function to show/hide both regular and advanced field containers
-    function toggleFieldVisibility(regularId, advancedId, show) {
-        const regularField = document.getElementById(regularId);
-        const advancedField = document.getElementById(advancedId);
-        if (regularField) {
-            if (show) {
-                regularField.classList.remove("hidden");
-            } else {
-                regularField.classList.add("hidden");
-            }
-        }
-        if (advancedField) {
-            if (show) {
-                advancedField.classList.remove("hidden");
-            } else {
-                advancedField.classList.add("hidden");
-            }
-        }
-    }
+/* The panel with the settings of each model, on the Simple and on the Advanced form. A
+   model without a panel has no settings on the Simple form. The Advanced form draws the
+   settings of the models that are not listed here from the estimator (modeling.js). */
+const SIMPLE_SETTINGS = {
+    Ridge: 'ridgeFields', Lasso: 'lassoFields', Logistic: 'logisticFields', Polynomial: 'polynomialFields',
+    ElasticNet: 'elasticNetFields', SVM: 'SVMFields', RF: 'RFFields', Perceptron: 'PerceptronFields',
+    MLP: 'MLPFields', 'K-Nearest': 'K-NearestFields', gradient_boosting: 'GradientBoostingFields',
+    Logistic_classifier: 'Logistic_classifierFields', MLP_classifier: 'MLP_classifierFields',
+    RF_classifier: 'RF_classifierFields', SVC_classifier: 'SVC_classifierFields',
+    agglo: 'AgglomerativeFields', gmm: 'GaussianFields', kmeans: 'KmeansFields',
+};
+const ADVANCED_SETTINGS = {
+    Linear: 'advancedLinearFields', Ridge: 'advancedRidgeFields', Lasso: 'advancedLassoFields',
+    Logistic: 'advancedLogisticFields', Polynomial: 'advancedPolynomialFields',
+    ElasticNet: 'advancedElasticNetFields', SVM: 'advancedSVMFields', RF: 'advancedRFFields',
+    Perceptron: 'advancedPerceptronFields', MLP: 'advancedMLPFields', 'K-Nearest': 'advancedK-NearestFields',
+    gradient_boosting: 'advancedGradientBoostingFields', agglo: 'advancedAgglomerativeFields',
+    gmm: 'advancedGaussianFields', kmeans: 'advancedKmeansFields',
+    affinity_propagation: 'advancedAffinityPropagationFields', bisecting_kmeans: 'advancedBisectingKmeansFields',
+    hdbscan: 'advancedHDBSCANFields', meanshift: 'advancedMeanshiftFields',
+    minibatch_kmeans: 'advancedMinibatchKmeansFields', optics: 'advancedOPTICSFields',
+};
+/* The panels of the other models carry the name of the model. */
+[
+    'AdaBoost', 'Bagging', 'DecisionTree', 'SGD', 'HistGradientBoosting', 'Huber', 'Quantile', 'LinearSVR', 'NuSVR',
+    'PassiveAggressive', 'RANSAC', 'TheilSen', 'RadiusNeighbors', 'OMP', 'LARS', 'LARSCV', 'LassoCV', 'ElasticNetCV',
+    'RidgeCV', 'Logistic_classifier', 'MLP_classifier', 'RF_classifier', 'SVC_classifier', 'AdaBoost_classifier',
+    'Bagging_classifier', 'DecisionTree_classifier', 'GradientBoosting_classifier', 'HistGradientBoosting_classifier',
+    'KNeighbors_classifier', 'LDA_classifier', 'LinearSVC_classifier', 'NuSVC_classifier',
+    'PassiveAggressive_classifier', 'QDA_classifier', 'Ridge_classifier', 'BernoulliNB_classifier',
+    'CategoricalNB_classifier', 'ComplementNB_classifier', 'MultinomialNB_classifier',
+].forEach((model) => { ADVANCED_SETTINGS[model] = `advanced${model}Fields`; });
+
+const MODELS_WITH_SETTINGS = {
+    Numeric: ['simpleNModels', 'advancedNModels'],
+    Classifier: ['simpleClassModels', 'advancedClassModels'],
+    Cluster: ['simpleClModels', 'advancedClModels'],
+};
+
+/* Each form shows the panel of its own selected model, for the task that is chosen. */
+function showModelSettings() {
+    const task = (document.getElementById('outputType1') || {}).value;
+    const selects = MODELS_WITH_SETTINGS[task] || [];
+    [SIMPLE_SETTINGS, ADVANCED_SETTINGS].forEach((panels, form) => {
+        const model = (document.getElementById(selects[form]) || {}).value;
+        Object.entries(panels).forEach(([name, id]) => {
+            const panel = document.getElementById(id);
+            if (panel) panel.classList.toggle('hidden', name !== model);
+        });
+    });
+}
+
+/* The degree belongs to the poly kernel, and gamma to the poly, rbf and sigmoid kernels. */
+const KERNEL_FIELDS = [
+    { kernel: 'kernel', degree: 'polykernelFields', gamma: 'svmGamma' },
+    { kernel: 'Class_kernel', degree: 'Class_polykernelFields', gamma: 'SVCGammaContainer' },
+    { kernel: 'advancedKernel', degree: 'advancedPolykernelFields', gamma: 'advancedSvmGamma' },
+    { kernel: 'advancedClass_kernel', degree: 'advancedClass_polykernelFields', gamma: 'advancedSVCGammaContainer' },
+];
+KERNEL_FIELDS.forEach((field) => {
+    const select = document.getElementById(field.kernel);
+    if (!select) return;
+    select.addEventListener('change', () => {
+        document.getElementById(field.degree).classList.toggle('hidden', select.value !== 'poly');
+        document.getElementById(field.gamma).classList.toggle('hidden', !['poly', 'rbf', 'sigmoid'].includes(select.value));
+    });
+});
+Object.values(MODELS_WITH_SETTINGS).flat().concat('outputType1').forEach((id) => {
+    const select = document.getElementById(id);
+    if (select) select.addEventListener('change', showModelSettings);
+});
 
     // Handle displaying the hyperparameters for specific models
     const outputType1Element = document.getElementById("outputType1");
@@ -4414,20 +4490,6 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
         outputType1Element.addEventListener("change", function() {
             let outputType = this.value;
             
-            // Hide all fields initially (both regular and advanced)
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
-            toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
-            toggleFieldVisibility(null, 'advancedElasticNetFields', false);
-            toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
-            toggleFieldVisibility('polynomialFields', null, false);
-            toggleFieldVisibility('elasticNetFields', null, false);
-            toggleFieldVisibility('SVMFields', 'advancedSVMFields', false);
-            toggleFieldVisibility('RFFields', 'advancedRFFields', false);
-            toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', false);
-            toggleFieldVisibility('MLPFields', 'advancedMLPFields', false);
-            toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', false);
-            toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', false);
-
             updateOutputTypeDisplay(outputType);
             updateAutomlSettingsDisplay();
             // Update multi-output model availability when output type changes
@@ -4487,6 +4549,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
                 }
             });
         });
+        showModelSettings();
     }
     
     // Listen for changes to predictors input
@@ -4497,223 +4560,6 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
         // Initial check
         updateMultiOutputModelAvailability();
     }
-
-    // Displays the numeric models (Simple mode)
-    const nModelsElement = document.getElementById("simpleNModels");
-    if (nModelsElement) {
-        nModelsElement.addEventListener("change", function() {
-            let selectedModel = this.value;
-            
-            // Hide all fields (both regular and advanced)
-            toggleFieldVisibility('AgglomerativeFields', 'advancedAgglomerativeFields', false);
-            toggleFieldVisibility('GaussianFields', 'advancedGaussianFields', false);
-            toggleFieldVisibility('KmeansFields', 'advancedKmeansFields', false);
-            toggleFieldVisibility('Logistic_classifierFields', 'advancedLogistic_classifierFields', false);
-            toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
-            toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
-            toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
-            toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
-            toggleFieldVisibility(null, 'advancedElasticNetFields', false);
-            toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
-            toggleFieldVisibility('polynomialFields', null, false);
-            toggleFieldVisibility('elasticNetFields', null, false);
-            toggleFieldVisibility('SVMFields', 'advancedSVMFields', false);
-            toggleFieldVisibility('RFFields', 'advancedRFFields', false);
-            toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', false);
-            toggleFieldVisibility('MLPFields', 'advancedMLPFields', false);
-            toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', false);
-            toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', false);
-
-            // Show fields based on selection (both regular and advanced)
-            if (selectedModel === "TerraFORMER") {
-                //terraformerFields.classList.remove("hidden");
-            } else if (selectedModel === "Ridge") {
-                toggleFieldVisibility('ridgeFields', null, true);
-            } else if (selectedModel === "Lasso") {
-                toggleFieldVisibility('lassoFields', null, true);
-            } else if (selectedModel === "Logistic"){
-                toggleFieldVisibility('logisticFields', null, true);
-            } else if (selectedModel === "Polynomial") {
-                toggleFieldVisibility('polynomialFields', null, true);
-            } else if (selectedModel === "ElasticNet") {
-                toggleFieldVisibility('elasticNetFields', null, true);
-            } else if (selectedModel === "SVM") {
-                toggleFieldVisibility('SVMFields', null, true);
-            } else if (selectedModel === "RF") {
-                toggleFieldVisibility('RFFields', null, true);
-            } else if (selectedModel === "Perceptron") {
-                toggleFieldVisibility('PerceptronFields', null, true);
-            } else if (selectedModel === "MLP") {
-                toggleFieldVisibility('MLPFields', null, true);
-            } else if (selectedModel === "K-Nearest") {
-                toggleFieldVisibility('K-NearestFields', null, true);
-            } else if (selectedModel === "gradient_boosting") {
-                toggleFieldVisibility('GradientBoostingFields', null, true);
-            }
-        });
-    }
-
-    // Displays the cluster models
-    const clModelsElement = document.getElementById("simpleClModels");
-    if (clModelsElement) {
-        clModelsElement.addEventListener("change", function() {
-        let selectedModel = this.value;
-        
-        // Hide all fields (both regular and advanced)
-        toggleFieldVisibility('AgglomerativeFields', 'advancedAgglomerativeFields', false);
-        toggleFieldVisibility('GaussianFields', 'advancedGaussianFields', false);
-        toggleFieldVisibility('KmeansFields', 'advancedKmeansFields', false);
-        toggleFieldVisibility('Logistic_classifierFields', 'advancedLogistic_classifierFields', false);
-        toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
-        toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
-        toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-        toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
-        toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
-        toggleFieldVisibility(null, 'advancedElasticNetFields', false);
-        toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
-        toggleFieldVisibility('polynomialFields', null, false);
-        toggleFieldVisibility('elasticNetFields', null, false);
-        toggleFieldVisibility('SVMFields', 'advancedSVMFields', false);
-        toggleFieldVisibility('RFFields', 'advancedRFFields', false);
-        toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', false);
-        toggleFieldVisibility('MLPFields', 'advancedMLPFields', false);
-        toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', false);
-        toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', false);
-        // Additional clustering models
-        toggleFieldVisibility(null, 'advancedAffinityPropagationFields', false);
-        toggleFieldVisibility(null, 'advancedBisectingKmeansFields', false);
-        toggleFieldVisibility(null, 'advancedHDBSCANFields', false);
-        toggleFieldVisibility(null, 'advancedMeanshiftFields', false);
-        toggleFieldVisibility(null, 'advancedMinibatchKmeansFields', false);
-        toggleFieldVisibility(null, 'advancedOPTICSFields', false);
-
-        // Show fields based on selection (both regular and advanced)
-        if (selectedModel === 'agglo'){
-            toggleFieldVisibility('AgglomerativeFields', null, true);
-        }
-        else if (selectedModel === 'gmm'){
-            toggleFieldVisibility('GaussianFields', null, true);
-        }
-        else if (selectedModel === 'kmeans'){
-            toggleFieldVisibility('KmeansFields', null, true);
-        }
-        else if (selectedModel === 'dbscan'){
-            // DBSCAN fields already handled elsewhere
-        }
-        else if (selectedModel === 'birch'){
-            // BIRCH fields already handled elsewhere
-        }
-        else if (selectedModel === 'spectral'){
-            // Spectral fields already handled elsewhere
-        }
-        else if (selectedModel === 'affinity_propagation'){
-            toggleFieldVisibility(null, null, true);
-        }
-        else if (selectedModel === 'bisecting_kmeans'){
-            toggleFieldVisibility(null, null, true);
-        }
-        else if (selectedModel === 'hdbscan'){
-            toggleFieldVisibility(null, null, true);
-        }
-        else if (selectedModel === 'meanshift'){
-            toggleFieldVisibility(null, null, true);
-        }
-        else if (selectedModel === 'minibatch_kmeans'){
-            toggleFieldVisibility(null, null, true);
-        }
-        else if (selectedModel === 'optics'){
-            toggleFieldVisibility(null, null, true);
-        }
-        });
-    }
-
-    // Displays the classification models
-    const classModelsElement = document.getElementById("simpleClassModels");
-    if (classModelsElement) {
-        classModelsElement.addEventListener("change", function() {
-            let selectedModel = this.value;
-            
-            // Hide all fields (both regular and advanced)
-            toggleFieldVisibility('AgglomerativeFields', 'advancedAgglomerativeFields', false);
-            toggleFieldVisibility('GaussianFields', 'advancedGaussianFields', false);
-            toggleFieldVisibility('KmeansFields', 'advancedKmeansFields', false);
-            toggleFieldVisibility('Logistic_classifierFields', 'advancedLogistic_classifierFields', false);
-            toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
-            toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
-            toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
-            toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
-            toggleFieldVisibility(null, 'advancedElasticNetFields', false);
-            toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
-            toggleFieldVisibility('polynomialFields', null, false);
-            toggleFieldVisibility('elasticNetFields', null, false);
-            toggleFieldVisibility('SVMFields', 'advancedSVMFields', false);
-            toggleFieldVisibility('RFFields', 'advancedRFFields', false);
-            toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', false);
-            toggleFieldVisibility('MLPFields', 'advancedMLPFields', false);
-            toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', false);
-            toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', false);
-
-            // Show fields based on selection (both regular and advanced)
-            if (selectedModel === 'Logistic_classifier'){
-                toggleFieldVisibility('Logistic_classifierFields', null, true);
-            }
-            else if (selectedModel === 'MLP_classifier'){
-                toggleFieldVisibility('MLP_classifierFields', null, true);
-            }
-            else if (selectedModel === 'RF_classifier'){
-                toggleFieldVisibility('RF_classifierFields', null, true);
-            }
-            else if (selectedModel === 'SVC_classifier'){
-                toggleFieldVisibility('SVC_classifierFields', null, true);
-            }
-        });
-    }
-
-    // Displays the SVM hyperparamters based on selected kernal
-    document.getElementById("kernel").addEventListener("change", function() {
-        let kernel = this.value;
-        let polykernelFields = document.getElementById("polykernelFields");
-        let svmGamma = document.getElementById("svmGamma");
-
-        if (kernel==='poly'){
-            svmGamma.classList.remove('hidden');
-            polykernelFields.classList.remove('hidden');
-        }
-
-        else if (kernel==='rbf'){
-            polykernelFields.classList.add('hidden');
-            svmGamma.classList.remove('hidden');
-        }
-        else {
-            svmGamma.classList.add('hidden');
-            polykernelFields.classList.add('hidden');
-        }
-
-    });
-
-    // Displays the SVM classification hyperparamters based on selected kernal
-    document.getElementById("Class_kernel").addEventListener("change", function() {
-        let kernel = this.value;
-        let class_polykernelFields = document.getElementById("Class_polykernelFields");
-        let svcGamma = document.getElementById("SVCGammaContainer");
-
-        if (kernel==='poly'){
-            svcGamma.classList.remove('hidden');
-            class_polykernelFields.classList.remove('hidden');
-        }
-
-        else if (kernel==='rbf'){
-            class_polykernelFields.classList.add('hidden');
-            svcGamma.classList.remove('hidden');
-        }
-        else {
-            svcGamma.classList.add('hidden');
-            class_polykernelFields.classList.add('hidden');
-        }
-
-    });
 
     // Displays or hides non required Ridge hyperparamters
     // Feature Selection toggle (works for both old and new locations)
@@ -4949,26 +4795,6 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
         }
     }
     
-    // Advanced SVM kernel change handler
-    const advancedKernel = document.getElementById('advancedKernel');
-    if (advancedKernel) {
-        advancedKernel.addEventListener('change', function() {
-            const polyFields = document.getElementById('advancedPolykernelFields');
-            const gammaDiv = document.getElementById('advancedSvmGamma');
-            if (this.value === 'poly') {
-                if (polyFields) polyFields.classList.remove('hidden');
-                if (gammaDiv) gammaDiv.classList.remove('hidden');
-            } else {
-                if (polyFields) polyFields.classList.add('hidden');
-                if (this.value === 'rbf' || this.value === 'sigmoid') {
-                    if (gammaDiv) gammaDiv.classList.remove('hidden');
-                } else {
-                    if (gammaDiv) gammaDiv.classList.add('hidden');
-                }
-            }
-        });
-    }
-    
     // Set up all advanced slider listeners
     setupAdvancedSlider('advancedNonreqRidgeSlider', 'advancedNonreqRidgeParams');
     setupAdvancedSlider('advancedNonreqLassoSlider', 'advancedNonreqLassoParams');
@@ -5031,227 +4857,6 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
     setupAdvancedSlider('advancedNonreqGaussianSlider', 'advancedNonreqGaussianParams');
     setupAdvancedSlider('advancedNonreqKmeansSlider', 'advancedNonreqKmeansParams');
     
-    // Advanced model selectors - show/hide hyperparameter fields
-    const advancedNModelsElement = document.getElementById("advancedNModels");
-    if (advancedNModelsElement) {
-        advancedNModelsElement.addEventListener("change", function() {
-            let selectedModel = this.value;
-            
-            // Hide all fields (both regular and advanced)
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
-            toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
-            toggleFieldVisibility(null, 'advancedElasticNetFields', false);
-            toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
-            toggleFieldVisibility('polynomialFields', null, false);
-            toggleFieldVisibility('elasticNetFields', null, false);
-            toggleFieldVisibility('SVMFields', 'advancedSVMFields', false);
-            toggleFieldVisibility('RFFields', 'advancedRFFields', false);
-            toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', false);
-            toggleFieldVisibility('MLPFields', 'advancedMLPFields', false);
-            toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', false);
-            toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', false);
-            // Additional regression models
-            toggleFieldVisibility(null, 'advancedAdaBoostFields', false);
-            toggleFieldVisibility(null, 'advancedBaggingFields', false);
-            toggleFieldVisibility(null, 'advancedDecisionTreeFields', false);
-            toggleFieldVisibility(null, 'advancedSGDFields', false);
-            toggleFieldVisibility(null, 'advancedHistGradientBoostingFields', false);
-            toggleFieldVisibility(null, 'advancedHuberFields', false);
-            toggleFieldVisibility(null, 'advancedQuantileFields', false);
-            toggleFieldVisibility(null, 'advancedLinearSVRFields', false);
-            toggleFieldVisibility(null, 'advancedNuSVRFields', false);
-            toggleFieldVisibility(null, 'advancedPassiveAggressiveFields', false);
-            toggleFieldVisibility(null, 'advancedRANSACFields', false);
-            toggleFieldVisibility(null, 'advancedTheilSenFields', false);
-            toggleFieldVisibility(null, 'advancedRadiusNeighborsFields', false);
-            toggleFieldVisibility(null, 'advancedOMPFields', false);
-            toggleFieldVisibility(null, 'advancedLARSFields', false);
-            toggleFieldVisibility(null, 'advancedLARSCVFields', false);
-            toggleFieldVisibility(null, 'advancedLassoCVFields', false);
-            toggleFieldVisibility(null, 'advancedElasticNetCVFields', false);
-            toggleFieldVisibility(null, 'advancedRidgeCVFields', false);
-
-            // Show fields based on selection (both regular and advanced)
-            if (selectedModel === "Linear") {
-                toggleFieldVisibility(null, 'advancedLinearFields', true);
-            } else if (selectedModel === "Ridge") {
-                toggleFieldVisibility(null, 'advancedRidgeFields', true);
-            } else if (selectedModel === "Lasso") {
-                toggleFieldVisibility(null, 'advancedLassoFields', true);
-            } else if (selectedModel === "Logistic"){
-                toggleFieldVisibility(null, 'advancedLogisticFields', true);
-            } else if (selectedModel === "Polynomial") {
-                toggleFieldVisibility(null, null, true);
-            } else if (selectedModel === "ElasticNet") {
-                toggleFieldVisibility(null, 'advancedElasticNetFields', true);
-            } else if (selectedModel === "SVM") {
-                toggleFieldVisibility(null, 'advancedSVMFields', true);
-            } else if (selectedModel === "RF") {
-                toggleFieldVisibility(null, 'advancedRFFields', true);
-            } else if (selectedModel === "Perceptron") {
-                toggleFieldVisibility(null, 'advancedPerceptronFields', true);
-            } else if (selectedModel === "MLP") {
-                toggleFieldVisibility(null, 'advancedMLPFields', true);
-            } else if (selectedModel === "K-Nearest") {
-                toggleFieldVisibility(null, 'advancedK-NearestFields', true);
-            } else if (selectedModel === "gradient_boosting") {
-                toggleFieldVisibility(null, 'advancedGradientBoostingFields', true);
-            } else if (selectedModel === "AdaBoost") {
-                toggleFieldVisibility(null, 'advancedAdaBoostFields', true);
-            } else if (selectedModel === "Bagging") {
-                toggleFieldVisibility(null, 'advancedBaggingFields', true);
-            } else if (selectedModel === "DecisionTree") {
-                toggleFieldVisibility(null, 'advancedDecisionTreeFields', true);
-            } else if (selectedModel === "SGD") {
-                toggleFieldVisibility(null, 'advancedSGDFields', true);
-            } else if (selectedModel === "HistGradientBoosting") {
-                toggleFieldVisibility(null, 'advancedHistGradientBoostingFields', true);
-            } else if (selectedModel === "Huber") {
-                toggleFieldVisibility(null, 'advancedHuberFields', true);
-            } else if (selectedModel === "Quantile") {
-                toggleFieldVisibility(null, 'advancedQuantileFields', true);
-            } else if (selectedModel === "LinearSVR") {
-                toggleFieldVisibility(null, 'advancedLinearSVRFields', true);
-            } else if (selectedModel === "NuSVR") {
-                toggleFieldVisibility(null, 'advancedNuSVRFields', true);
-            } else if (selectedModel === "PassiveAggressive") {
-                toggleFieldVisibility(null, 'advancedPassiveAggressiveFields', true);
-            } else if (selectedModel === "RANSAC") {
-                toggleFieldVisibility(null, 'advancedRANSACFields', true);
-            } else if (selectedModel === "TheilSen") {
-                toggleFieldVisibility(null, 'advancedTheilSenFields', true);
-            } else if (selectedModel === "RadiusNeighbors") {
-                toggleFieldVisibility(null, 'advancedRadiusNeighborsFields', true);
-            } else if (selectedModel === "OMP") {
-                toggleFieldVisibility(null, 'advancedOMPFields', true);
-            } else if (selectedModel === "LARS") {
-                toggleFieldVisibility(null, 'advancedLARSFields', true);
-            } else if (selectedModel === "LARSCV") {
-                toggleFieldVisibility(null, 'advancedLARSCVFields', true);
-            } else if (selectedModel === "LassoCV") {
-                toggleFieldVisibility(null, 'advancedLassoCVFields', true);
-            } else if (selectedModel === "ElasticNetCV") {
-                toggleFieldVisibility(null, 'advancedElasticNetCVFields', true);
-            } else if (selectedModel === "RidgeCV") {
-                toggleFieldVisibility(null, 'advancedRidgeCVFields', true);
-            }
-        });
-    }
-    
-    const advancedClModelsElement = document.getElementById("advancedClModels");
-    if (advancedClModelsElement) {
-        advancedClModelsElement.addEventListener("change", function() {
-            let selectedModel = this.value;
-            
-            // Hide all fields (both regular and advanced)
-            toggleFieldVisibility('AgglomerativeFields', 'advancedAgglomerativeFields', false);
-            toggleFieldVisibility('GaussianFields', 'advancedGaussianFields', false);
-            toggleFieldVisibility('KmeansFields', 'advancedKmeansFields', false);
-            toggleFieldVisibility('Logistic_classifierFields', 'advancedLogistic_classifierFields', false);
-            toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
-            toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
-            toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
-            toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
-            toggleFieldVisibility(null, 'advancedElasticNetFields', false);
-            toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
-            toggleFieldVisibility('polynomialFields', null, false);
-            toggleFieldVisibility('elasticNetFields', null, false);
-            toggleFieldVisibility('SVMFields', 'advancedSVMFields', false);
-            toggleFieldVisibility('RFFields', 'advancedRFFields', false);
-            toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', false);
-            toggleFieldVisibility('MLPFields', 'advancedMLPFields', false);
-            toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', false);
-            toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', false);
-            // Additional clustering models
-            toggleFieldVisibility(null, 'advancedAffinityPropagationFields', false);
-            toggleFieldVisibility(null, 'advancedBisectingKmeansFields', false);
-            toggleFieldVisibility(null, 'advancedHDBSCANFields', false);
-            toggleFieldVisibility(null, 'advancedMeanshiftFields', false);
-            toggleFieldVisibility(null, 'advancedMinibatchKmeansFields', false);
-            toggleFieldVisibility(null, 'advancedOPTICSFields', false);
-
-            // Show fields based on selection (both regular and advanced)
-            if (selectedModel === 'agglo'){
-                toggleFieldVisibility(null, 'advancedAgglomerativeFields', true);
-            }
-            else if (selectedModel === 'gmm'){
-                toggleFieldVisibility(null, 'advancedGaussianFields', true);
-            }
-            else if (selectedModel === 'kmeans'){
-                toggleFieldVisibility(null, 'advancedKmeansFields', true);
-            }
-            else if (selectedModel === 'dbscan'){
-                // DBSCAN fields already handled elsewhere
-            }
-            else if (selectedModel === 'birch'){
-                // BIRCH fields already handled elsewhere
-            }
-            else if (selectedModel === 'spectral'){
-                // Spectral fields already handled elsewhere
-            }
-            else if (selectedModel === 'affinity_propagation'){
-                toggleFieldVisibility(null, 'advancedAffinityPropagationFields', true);
-            }
-            else if (selectedModel === 'bisecting_kmeans'){
-                toggleFieldVisibility(null, 'advancedBisectingKmeansFields', true);
-            }
-            else if (selectedModel === 'hdbscan'){
-                toggleFieldVisibility(null, 'advancedHDBSCANFields', true);
-            }
-            else if (selectedModel === 'meanshift'){
-                toggleFieldVisibility(null, 'advancedMeanshiftFields', true);
-            }
-            else if (selectedModel === 'minibatch_kmeans'){
-                toggleFieldVisibility(null, 'advancedMinibatchKmeansFields', true);
-            }
-            else if (selectedModel === 'optics'){
-                toggleFieldVisibility(null, 'advancedOPTICSFields', true);
-            }
-        });
-    }
-    
-    const advancedClassModelsElement = document.getElementById("advancedClassModels");
-    if (advancedClassModelsElement) {
-        advancedClassModelsElement.addEventListener("change", function() {
-            let selectedModel = this.value;
-            
-            // Hide all fields (both regular and advanced)
-            toggleFieldVisibility('AgglomerativeFields', 'advancedAgglomerativeFields', false);
-            toggleFieldVisibility('GaussianFields', 'advancedGaussianFields', false);
-            toggleFieldVisibility('KmeansFields', 'advancedKmeansFields', false);
-            toggleFieldVisibility('Logistic_classifierFields', 'advancedLogistic_classifierFields', false);
-            toggleFieldVisibility('MLP_classifierFields', 'advancedMLP_classifierFields', false);
-            toggleFieldVisibility('RF_classifierFields', 'advancedRF_classifierFields', false);
-            toggleFieldVisibility('SVC_classifierFields', 'advancedSVC_classifierFields', false);
-            toggleFieldVisibility('ridgeFields', 'advancedRidgeFields', false); toggleFieldVisibility(null, 'advancedLinearFields', false);
-            toggleFieldVisibility('lassoFields', 'advancedLassoFields', false);
-            toggleFieldVisibility(null, 'advancedElasticNetFields', false);
-            toggleFieldVisibility('logisticFields', 'advancedLogisticFields', false);
-            toggleFieldVisibility('polynomialFields', null, false);
-            toggleFieldVisibility('elasticNetFields', null, false);
-            toggleFieldVisibility('SVMFields', 'advancedSVMFields', false);
-            toggleFieldVisibility('RFFields', 'advancedRFFields', false);
-            toggleFieldVisibility('PerceptronFields', 'advancedPerceptronFields', false);
-            toggleFieldVisibility('MLPFields', 'advancedMLPFields', false);
-            toggleFieldVisibility('K-NearestFields', 'advancedK-NearestFields', false);
-            toggleFieldVisibility('GradientBoostingFields', 'advancedGradientBoostingFields', false);
-
-            // Show fields based on selection (both regular and advanced)
-            if (selectedModel === 'Logistic_classifier'){
-                toggleFieldVisibility(null, 'advancedLogistic_classifierFields', true);
-            }
-            else if (selectedModel === 'MLP_classifier'){
-                toggleFieldVisibility(null, 'advancedMLP_classifierFields', true);
-            }
-            else if (selectedModel === 'RF_classifier'){
-                toggleFieldVisibility(null, 'advancedRF_classifierFields', true);
-            }
-            else if (selectedModel === 'SVC_classifier'){
-                toggleFieldVisibility(null, 'advancedSVC_classifierFields', true);
-            }
-        });
-    }
 
 
 /* ==========================================================================
@@ -5989,21 +5594,15 @@ processForm.addEventListener('submit', async (e) => {
     const quantileBins = getCachedElement('quantileBins')?.value || '';
     const useTransformer = getCachedElement('useTransformer')?.value || '';
     
-    // Check if we're on Advanced Modeling or AutoML mode - use advanced cross-validation fields
-    // Note: currentMode is already defined above
-    // Simple Modeling page should never send cross-validation (it's removed from that page)
     const isAdvancedPage = currentMode === 'advanced' || currentMode === 'automl';
-    const crossValidationType = isAdvancedPage 
-        ? (getCachedElement('advancedCrossValidationType')?.value || (currentMode === 'automl' ? 'KFold' : ''))
-        : 'None'; // Simple Modeling page always uses 'None' for cross-validation
-    const crossValidationFolds = isAdvancedPage
-        ? (getCachedElement('advancedCrossValidationFolds')?.value || (currentMode === 'automl' ? '5' : ''))
-        : 5; // Default value, won't be used since type is 'None'
-    
-    // AutoML mode: set automatic defaults
-    if (currentMode === 'automl') {
-        // AutoML will use these defaults - they're set in the form or will be set by backend
-    }
+    // The cross-validation fields are on the Advanced form. An AutoML run cross-validates
+    // each candidate inside its hyperparameter search.
+    const crossValidationType = currentMode === 'advanced'
+        ? (getCachedElement('advancedCrossValidationType')?.value || '')
+        : 'None';
+    const crossValidationFolds = currentMode === 'advanced'
+        ? (getCachedElement('advancedCrossValidationFolds')?.value || '')
+        : 5; // Not used, since the type is 'None'
     
     //creating stratifying dictionary to send to the backend with the number of quantiles/bins
     if (quantileBins=='None'){
@@ -6321,7 +5920,7 @@ processForm.addEventListener('submit', async (e) => {
         }
     } 
     else if (selectedModel === "Polynomial") {
-        const degree_specificity = document.getElementById('degree_specificity');
+        const degree_specificity = getModeScopedElement('degree_specificity');
         hyperparameters['degree_specificity'] = parseFloat(degree_specificity.value)
 
     } 
@@ -6362,7 +5961,7 @@ processForm.addEventListener('submit', async (e) => {
                     }
                 }
             }
-            else if (kernel.value === 'rbf'){
+            else if (kernel.value === 'rbf' || kernel.value === 'sigmoid'){
                 const gamma = isAdvancedPage 
                     ? document.getElementById('advancedGamma')
                     : document.getElementById('Gamma');
@@ -6451,8 +6050,8 @@ processForm.addEventListener('submit', async (e) => {
         
     } 
     else if (selectedModel === "Perceptron") {
-        const max_iter = document.getElementById('PercMax_iter');
-        const eta0 = document.getElementById('eta0');
+        const max_iter = getModeScopedElement('PercMax_iter');
+        const eta0 = getModeScopedElement('eta0');
         hyperparameters['max_iter'] = parseFloat(max_iter.value)
         hyperparameters['eta0'] = parseFloat(eta0.value)
 
@@ -6492,11 +6091,11 @@ processForm.addEventListener('submit', async (e) => {
         
     } 
     else if (selectedModel === "MLP") {
-        const hidden_layer_size1 = document.getElementById('hidden_layer_sizes1');
-        const hidden_layer_sizes2 = document.getElementById('hidden_layer_sizes2');
-        const hidden_layer_sizes3 = document.getElementById('hidden_layer_sizes3');
-        const activation = document.getElementById('activation');
-        const solver = document.getElementById('MLPSolver');
+        const hidden_layer_size1 = getModeScopedElement('hidden_layer_sizes1');
+        const hidden_layer_sizes2 = getModeScopedElement('hidden_layer_sizes2');
+        const hidden_layer_sizes3 = getModeScopedElement('hidden_layer_sizes3');
+        const activation = getModeScopedElement('activation');
+        const solver = getModeScopedElement('MLPSolver');
         
         hyperparameters['hidden_layer_sizes1'] = hidden_layer_size1.value
         hyperparameters['hidden_layer_sizes2'] = hidden_layer_sizes2.value
@@ -6669,11 +6268,11 @@ processForm.addEventListener('submit', async (e) => {
         }
     }
     else if (selectedModel === "MLP_classifier"){
-        const hidden_layer_sizes1 = document.getElementById('Class_hidden_layer_sizes1');
-        const hidden_layer_sizes2 = document.getElementById('Class_hidden_layer_sizes2');
-        const hidden_layer_sizes3 = document.getElementById('Class_hidden_layer_sizes3');
-        const activation = document.getElementById('Class_activation');
-        const solver = document.getElementById('Class_MLPSolver');
+        const hidden_layer_sizes1 = getModeScopedElement('Class_hidden_layer_sizes1');
+        const hidden_layer_sizes2 = getModeScopedElement('Class_hidden_layer_sizes2');
+        const hidden_layer_sizes3 = getModeScopedElement('Class_hidden_layer_sizes3');
+        const activation = getModeScopedElement('Class_activation');
+        const solver = getModeScopedElement('Class_MLPSolver');
         
         hyperparameters['hidden_layer_sizes1'] = hidden_layer_sizes1.value
         hyperparameters['hidden_layer_sizes2'] = hidden_layer_sizes2.value
@@ -6775,14 +6374,14 @@ processForm.addEventListener('submit', async (e) => {
     }
     
     else if (selectedModel === "SVC_classifier"){
-        const C = document.getElementById('SVC_C');
-        const kernel = document.getElementById('Class_kernel');
+        const C = getModeScopedElement('SVC_C');
+        const kernel = getModeScopedElement('Class_kernel');
         hyperparameters['C'] = parseFloat(C.value)
         hyperparameters['kernel'] = kernel.value
         if (kernel.value === 'poly'){
-            const degree = document.getElementById('Class_polyDegree');
+            const degree = getModeScopedElement('Class_polyDegree');
             hyperparameters['degree'] = parseFloat(degree.value)
-            const gamma = document.getElementById('SVCGamma');
+            const gamma = getModeScopedElement('SVCGamma');
             if (gamma.value === 'scale' || gamma.value === 'auto'){
                 hyperparameters['gamma'] = gamma.value;
             }
@@ -6790,8 +6389,8 @@ processForm.addEventListener('submit', async (e) => {
                 hyperparameters['gamma'] = parseFloat(gamma.value);
             }
         }
-        else if (kernel.value === 'rbf'){
-            const gamma = document.getElementById('SVCGamma');
+        else if (kernel.value === 'rbf' || kernel.value === 'sigmoid'){
+            const gamma = getModeScopedElement('SVCGamma');
             if (gamma.value === 'scale' || gamma.value === 'auto'){
                 hyperparameters['gamma'] = gamma.value;
             }
@@ -6831,7 +6430,7 @@ processForm.addEventListener('submit', async (e) => {
     }
 
     else if (selectedModel === 'agglo'){
-        const n_clusters = document.getElementById('Agg_n_clusters').value
+        const n_clusters = getModeScopedElement('Agg_n_clusters').value
         hyperparameters['n_clusters'] = parseInt(n_clusters)
         
         let nonreqAgglomerativeSlider = getModeScopedElement('nonreqAgglomerativeSlider')
@@ -6858,7 +6457,7 @@ processForm.addEventListener('submit', async (e) => {
     }
 
     else if (selectedModel === 'gmm'){
-        const n_components = document.getElementById('Gaun_components').value
+        const n_components = getModeScopedElement('Gaun_components').value
         hyperparameters['n_components'] = parseInt(n_components)
         
         let nonreqGaussianSlider = getModeScopedElement('nonreqGaussianSlider')
@@ -6894,7 +6493,7 @@ processForm.addEventListener('submit', async (e) => {
     }
 
     else if (selectedModel === 'kmeans'){
-        const n_clusters = document.getElementById('Kmeansn_clusters').value
+        const n_clusters = getModeScopedElement('Kmeansn_clusters').value
         hyperparameters['n_clusters'] = parseInt(n_clusters)
         
         let nonreqKmeansSlider = getModeScopedElement('nonreqKmeansSlider')
@@ -7662,10 +7261,8 @@ processForm.addEventListener('submit', async (e) => {
     }
     else if (selectedModel === 'NuSVC_classifier') {
         const nu = isAdvancedPage ? document.getElementById('advancedNuSVCNu') : null;
-        const c = isAdvancedPage ? document.getElementById('advancedNuSVCC') : null;
         const kernel = isAdvancedPage ? document.getElementById('advancedNuSVCKernel') : null;
         if (nu) hyperparameters['nu'] = parseFloat(nu.value);
-        if (c) hyperparameters['C'] = parseFloat(c.value);
         if (kernel) hyperparameters['kernel'] = kernel.value;
         
         const nonreqSlider = isAdvancedPage 
@@ -8003,6 +7600,13 @@ processForm.addEventListener('submit', async (e) => {
         let newUnits = units.replace("u*", "\u00B5")
         _unitMessageStr = `with ${newUnits} units`
         unitStr = `${newUnits}`
+    }
+
+    // An AutoML run starts from the default settings of the model. The page shows no settings
+    // in this mode, and values typed on the Advanced form reached the run unseen.
+    if (currentMode === 'automl') {
+        hyperparameters = {}
+        nonreq = false
     }
 
     // Extract hyperparameter search parameters based on current mode
@@ -13197,43 +12801,7 @@ function differentColumns(){
     columnSelection.style.display = 'none';
     showTab('model-preprocessing');
 
-    //hide hyperparameters
-    let lassoFields = document.getElementById("lassoFields");
-    let logisticFields = document.getElementById("logisticFields");
-    let polynomialFields = document.getElementById("polynomialFields");
-    let elasticNetFields = document.getElementById("elasticNetFields");
-    let SVMFields = document.getElementById("SVMFields");
-    let RFFields = document.getElementById("RFFields");
-    let PerceptronFields = document.getElementById("PerceptronFields");
-    let MLPFields = document.getElementById("MLPFields");
-    let KNearestFields = document.getElementById("K-NearestFields");
-    let GradientBoostingFields = document.getElementById("GradientBoostingFields");
-    let Logistic_classifierFields = document.getElementById('Logistic_classifierFields');
-    let MLP_classifierFields = document.getElementById('MLP_classifierFields');
-    let RF_classifierFields = document.getElementById('RF_classifierFields');
-    let SVC_classifierFields = document.getElementById('SVC_classifierFields');
-    let ridgeFields = document.getElementById("ridgeFields");
-        
-
-
-    ridgeFields.classList.add("hidden");
-    lassoFields.classList.add("hidden");
-    logisticFields.classList.add("hidden");
-    polynomialFields.classList.add("hidden");
-    elasticNetFields.classList.add("hidden");
-    SVMFields.classList.add("hidden");
-    RFFields.classList.add("hidden");
-    PerceptronFields.classList.add("hidden");
-    MLPFields.classList.add("hidden");
-    KNearestFields.classList.add("hidden");
-    GradientBoostingFields.classList.add("hidden");
-    Logistic_classifierFields.classList.add("hidden");
-    MLP_classifierFields.classList.add("hidden");
-    RF_classifierFields.classList.add("hidden");
-    SVC_classifierFields.classList.add("hidden");
-
-
-
+    showModelSettings();
 }
     // when user clicks 'restart' 
 /* Called from HTML (onclick) */

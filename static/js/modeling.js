@@ -63,21 +63,15 @@ processForm.addEventListener('submit', async (e) => {
     const quantileBins = getCachedElement('quantileBins')?.value || '';
     const useTransformer = getCachedElement('useTransformer')?.value || '';
     
-    // Check if we're on Advanced Modeling or AutoML mode - use advanced cross-validation fields
-    // Note: currentMode is already defined above
-    // Simple Modeling page should never send cross-validation (it's removed from that page)
     const isAdvancedPage = currentMode === 'advanced' || currentMode === 'automl';
-    const crossValidationType = isAdvancedPage 
-        ? (getCachedElement('advancedCrossValidationType')?.value || (currentMode === 'automl' ? 'KFold' : ''))
-        : 'None'; // Simple Modeling page always uses 'None' for cross-validation
-    const crossValidationFolds = isAdvancedPage
-        ? (getCachedElement('advancedCrossValidationFolds')?.value || (currentMode === 'automl' ? '5' : ''))
-        : 5; // Default value, won't be used since type is 'None'
-    
-    // AutoML mode: set automatic defaults
-    if (currentMode === 'automl') {
-        // AutoML will use these defaults - they're set in the form or will be set by backend
-    }
+    // The cross-validation fields are on the Advanced form. An AutoML run cross-validates
+    // each candidate inside its hyperparameter search.
+    const crossValidationType = currentMode === 'advanced'
+        ? (getCachedElement('advancedCrossValidationType')?.value || '')
+        : 'None';
+    const crossValidationFolds = currentMode === 'advanced'
+        ? (getCachedElement('advancedCrossValidationFolds')?.value || '')
+        : 5; // Not used, since the type is 'None'
     
     //creating stratifying dictionary to send to the backend with the number of quantiles/bins
     if (quantileBins=='None'){
@@ -395,7 +389,7 @@ processForm.addEventListener('submit', async (e) => {
         }
     } 
     else if (selectedModel === "Polynomial") {
-        const degree_specificity = document.getElementById('degree_specificity');
+        const degree_specificity = getModeScopedElement('degree_specificity');
         hyperparameters['degree_specificity'] = parseFloat(degree_specificity.value)
 
     } 
@@ -436,7 +430,7 @@ processForm.addEventListener('submit', async (e) => {
                     }
                 }
             }
-            else if (kernel.value === 'rbf'){
+            else if (kernel.value === 'rbf' || kernel.value === 'sigmoid'){
                 const gamma = isAdvancedPage 
                     ? document.getElementById('advancedGamma')
                     : document.getElementById('Gamma');
@@ -525,8 +519,8 @@ processForm.addEventListener('submit', async (e) => {
         
     } 
     else if (selectedModel === "Perceptron") {
-        const max_iter = document.getElementById('PercMax_iter');
-        const eta0 = document.getElementById('eta0');
+        const max_iter = getModeScopedElement('PercMax_iter');
+        const eta0 = getModeScopedElement('eta0');
         hyperparameters['max_iter'] = parseFloat(max_iter.value)
         hyperparameters['eta0'] = parseFloat(eta0.value)
 
@@ -566,11 +560,11 @@ processForm.addEventListener('submit', async (e) => {
         
     } 
     else if (selectedModel === "MLP") {
-        const hidden_layer_size1 = document.getElementById('hidden_layer_sizes1');
-        const hidden_layer_sizes2 = document.getElementById('hidden_layer_sizes2');
-        const hidden_layer_sizes3 = document.getElementById('hidden_layer_sizes3');
-        const activation = document.getElementById('activation');
-        const solver = document.getElementById('MLPSolver');
+        const hidden_layer_size1 = getModeScopedElement('hidden_layer_sizes1');
+        const hidden_layer_sizes2 = getModeScopedElement('hidden_layer_sizes2');
+        const hidden_layer_sizes3 = getModeScopedElement('hidden_layer_sizes3');
+        const activation = getModeScopedElement('activation');
+        const solver = getModeScopedElement('MLPSolver');
         
         hyperparameters['hidden_layer_sizes1'] = hidden_layer_size1.value
         hyperparameters['hidden_layer_sizes2'] = hidden_layer_sizes2.value
@@ -743,11 +737,11 @@ processForm.addEventListener('submit', async (e) => {
         }
     }
     else if (selectedModel === "MLP_classifier"){
-        const hidden_layer_sizes1 = document.getElementById('Class_hidden_layer_sizes1');
-        const hidden_layer_sizes2 = document.getElementById('Class_hidden_layer_sizes2');
-        const hidden_layer_sizes3 = document.getElementById('Class_hidden_layer_sizes3');
-        const activation = document.getElementById('Class_activation');
-        const solver = document.getElementById('Class_MLPSolver');
+        const hidden_layer_sizes1 = getModeScopedElement('Class_hidden_layer_sizes1');
+        const hidden_layer_sizes2 = getModeScopedElement('Class_hidden_layer_sizes2');
+        const hidden_layer_sizes3 = getModeScopedElement('Class_hidden_layer_sizes3');
+        const activation = getModeScopedElement('Class_activation');
+        const solver = getModeScopedElement('Class_MLPSolver');
         
         hyperparameters['hidden_layer_sizes1'] = hidden_layer_sizes1.value
         hyperparameters['hidden_layer_sizes2'] = hidden_layer_sizes2.value
@@ -849,14 +843,14 @@ processForm.addEventListener('submit', async (e) => {
     }
     
     else if (selectedModel === "SVC_classifier"){
-        const C = document.getElementById('SVC_C');
-        const kernel = document.getElementById('Class_kernel');
+        const C = getModeScopedElement('SVC_C');
+        const kernel = getModeScopedElement('Class_kernel');
         hyperparameters['C'] = parseFloat(C.value)
         hyperparameters['kernel'] = kernel.value
         if (kernel.value === 'poly'){
-            const degree = document.getElementById('Class_polyDegree');
+            const degree = getModeScopedElement('Class_polyDegree');
             hyperparameters['degree'] = parseFloat(degree.value)
-            const gamma = document.getElementById('SVCGamma');
+            const gamma = getModeScopedElement('SVCGamma');
             if (gamma.value === 'scale' || gamma.value === 'auto'){
                 hyperparameters['gamma'] = gamma.value;
             }
@@ -864,8 +858,8 @@ processForm.addEventListener('submit', async (e) => {
                 hyperparameters['gamma'] = parseFloat(gamma.value);
             }
         }
-        else if (kernel.value === 'rbf'){
-            const gamma = document.getElementById('SVCGamma');
+        else if (kernel.value === 'rbf' || kernel.value === 'sigmoid'){
+            const gamma = getModeScopedElement('SVCGamma');
             if (gamma.value === 'scale' || gamma.value === 'auto'){
                 hyperparameters['gamma'] = gamma.value;
             }
@@ -905,7 +899,7 @@ processForm.addEventListener('submit', async (e) => {
     }
 
     else if (selectedModel === 'agglo'){
-        const n_clusters = document.getElementById('Agg_n_clusters').value
+        const n_clusters = getModeScopedElement('Agg_n_clusters').value
         hyperparameters['n_clusters'] = parseInt(n_clusters)
         
         let nonreqAgglomerativeSlider = getModeScopedElement('nonreqAgglomerativeSlider')
@@ -932,7 +926,7 @@ processForm.addEventListener('submit', async (e) => {
     }
 
     else if (selectedModel === 'gmm'){
-        const n_components = document.getElementById('Gaun_components').value
+        const n_components = getModeScopedElement('Gaun_components').value
         hyperparameters['n_components'] = parseInt(n_components)
         
         let nonreqGaussianSlider = getModeScopedElement('nonreqGaussianSlider')
@@ -968,7 +962,7 @@ processForm.addEventListener('submit', async (e) => {
     }
 
     else if (selectedModel === 'kmeans'){
-        const n_clusters = document.getElementById('Kmeansn_clusters').value
+        const n_clusters = getModeScopedElement('Kmeansn_clusters').value
         hyperparameters['n_clusters'] = parseInt(n_clusters)
         
         let nonreqKmeansSlider = getModeScopedElement('nonreqKmeansSlider')
@@ -1736,10 +1730,8 @@ processForm.addEventListener('submit', async (e) => {
     }
     else if (selectedModel === 'NuSVC_classifier') {
         const nu = isAdvancedPage ? document.getElementById('advancedNuSVCNu') : null;
-        const c = isAdvancedPage ? document.getElementById('advancedNuSVCC') : null;
         const kernel = isAdvancedPage ? document.getElementById('advancedNuSVCKernel') : null;
         if (nu) hyperparameters['nu'] = parseFloat(nu.value);
-        if (c) hyperparameters['C'] = parseFloat(c.value);
         if (kernel) hyperparameters['kernel'] = kernel.value;
         
         const nonreqSlider = isAdvancedPage 
@@ -2077,6 +2069,13 @@ processForm.addEventListener('submit', async (e) => {
         let newUnits = units.replace("u*", "\u00B5")
         _unitMessageStr = `with ${newUnits} units`
         unitStr = `${newUnits}`
+    }
+
+    // An AutoML run starts from the default settings of the model. The page shows no settings
+    // in this mode, and values typed on the Advanced form reached the run unseen.
+    if (currentMode === 'automl') {
+        hyperparameters = {}
+        nonreq = false
     }
 
     // Extract hyperparameter search parameters based on current mode

@@ -230,43 +230,7 @@ function differentColumns(){
     columnSelection.style.display = 'none';
     showTab('model-preprocessing');
 
-    //hide hyperparameters
-    let lassoFields = document.getElementById("lassoFields");
-    let logisticFields = document.getElementById("logisticFields");
-    let polynomialFields = document.getElementById("polynomialFields");
-    let elasticNetFields = document.getElementById("elasticNetFields");
-    let SVMFields = document.getElementById("SVMFields");
-    let RFFields = document.getElementById("RFFields");
-    let PerceptronFields = document.getElementById("PerceptronFields");
-    let MLPFields = document.getElementById("MLPFields");
-    let KNearestFields = document.getElementById("K-NearestFields");
-    let GradientBoostingFields = document.getElementById("GradientBoostingFields");
-    let Logistic_classifierFields = document.getElementById('Logistic_classifierFields');
-    let MLP_classifierFields = document.getElementById('MLP_classifierFields');
-    let RF_classifierFields = document.getElementById('RF_classifierFields');
-    let SVC_classifierFields = document.getElementById('SVC_classifierFields');
-    let ridgeFields = document.getElementById("ridgeFields");
-        
-
-
-    ridgeFields.classList.add("hidden");
-    lassoFields.classList.add("hidden");
-    logisticFields.classList.add("hidden");
-    polynomialFields.classList.add("hidden");
-    elasticNetFields.classList.add("hidden");
-    SVMFields.classList.add("hidden");
-    RFFields.classList.add("hidden");
-    PerceptronFields.classList.add("hidden");
-    MLPFields.classList.add("hidden");
-    KNearestFields.classList.add("hidden");
-    GradientBoostingFields.classList.add("hidden");
-    Logistic_classifierFields.classList.add("hidden");
-    MLP_classifierFields.classList.add("hidden");
-    RF_classifierFields.classList.add("hidden");
-    SVC_classifierFields.classList.add("hidden");
-
-
-
+    showModelSettings();
 }
     // when user clicks 'restart' 
 /* Called from HTML (onclick) */

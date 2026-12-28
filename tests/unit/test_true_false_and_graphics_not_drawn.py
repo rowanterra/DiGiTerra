@@ -157,3 +157,24 @@ def _posted(client, frame):
 
 def _values(folder):
     return pd.read_csv(folder / "predictions.csv")["Predicted_y"].to_numpy()
+
+
+@pytest.mark.parametrize(
+    "model", ["birch", "kmeans", "gmm", "meanshift", "minibatch_kmeans", "bisecting_kmeans", "affinity_propagation"]
+)
+def test_an_opened_cluster_model_with_a_category_predicts_as_the_first_session(monkeypatch, model):
+    """Birch is written as its prediction state, which had lost the encoder of the category (0.3.0 too)."""
+    monkeypatch.setenv("DIGITERRA_ALLOW_BUNDLE_IMPORT", "1")
+    rng = np.random.default_rng(3)
+    frame = pd.DataFrame({"a": rng.normal(5, 1, 60), "site": np.where(rng.random(60) < 0.5, "u", "v")})
+    frame["a"] += 8 * (frame.site == "u")
+    settings = dict(useTransformer="Yes", transformerCols=[1], outputType="Cluster")
+    client, store, result, folder = _run(frame, ["a", "site"], [], model, **settings)
+    assert "error" not in result, result
+    assert client.post("/predict", data=_file(frame)).status_code == 200
+    first = pd.read_csv(folder / "predictions.csv")["Predicted_Cluster"].tolist()
+    bundle = client.get("/export-bundle").data
+    assert client.post("/import-bundle", data={"bundle": (io.BytesIO(bundle), "b.zip")}).status_code == 200
+    again = client.post("/predict", data=_file(frame))
+    assert again.status_code == 200, again.get_json()
+    assert pd.read_csv(folder / "predictions.csv")["Predicted_Cluster"].tolist() == first

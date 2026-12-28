@@ -1488,34 +1488,38 @@ function updateAutomlSettingsDisplay() {
     // AutoML settings based on intensity level
     // Rationale: AutoML should focus on core optimization (hyperparameters, model selection)
     // Feature selection and outlier detection are optional and may not always help
-    let cvType, cvFolds, featureSelection, outlierHandling, hyperparameterSearch, crossValidation;
+    let cvFolds, featureSelection, outlierHandling, hyperparameterSearch, crossValidation;
     
     if (intensity === 'quick') {
         // Quick: Minimal preprocessing, focus on fast hyperparameter search
-        cvType = 'KFold';
         cvFolds = '3';
         featureSelection = 'None (let model handle features)';
         outlierHandling = 'None (preserve all data)';
         hyperparameterSearch = 'Randomized (20 iterations, 3 CV folds)';
-        crossValidation = `${cvType} (${cvFolds} folds)`;
+        crossValidation = `KFold (${cvFolds} folds, inside the search)`;
     } else if (intensity === 'long') {
         // Long: Comprehensive preprocessing + thorough search
-        cvType = 'KFold';
         cvFolds = '10';
         featureSelection = 'RFE (10 features at most)';
         outlierHandling = 'Isolation Forest (remove)';
         hyperparameterSearch = 'Grid Search (exhaustive, 10 CV folds)';
-        crossValidation = `${cvType} (${cvFolds} folds)`;
+        crossValidation = `KFold (${cvFolds} folds, inside the search)`;
     } else {
         // Medium: Balanced approach with moderate preprocessing
-        cvType = 'KFold';
         cvFolds = '5';
         featureSelection = 'RFE (10 features at most)';
         outlierHandling = 'Isolation Forest (remove)';
         hyperparameterSearch = 'Randomized (50 iterations, 5 CV folds)';
-        crossValidation = `${cvType} (${cvFolds} folds)`;
+        crossValidation = `KFold (${cvFolds} folds, inside the search)`;
     }
     
+    // Clustering has no target, so these three have nothing to score against.
+    if (outputType.value === 'Cluster') {
+        featureSelection = 'Not used for clustering';
+        hyperparameterSearch = 'Not used for clustering';
+        crossValidation = 'Not used for clustering';
+    }
+
     // Update display elements
     const modelDisplay = document.getElementById('automlDisplayModel');
     const scalerDisplay = document.getElementById('automlDisplayScaler');
@@ -1531,7 +1535,7 @@ function updateAutomlSettingsDisplay() {
     setSettingDetail(hyperparameterDisplay, hyperparameterSearch);
     // A run with a group column uses grouped folds in the search and in the cross-validation.
     const groupColumn = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
-    if (groupColumn) {
+    if (groupColumn && outputType.value !== 'Cluster') {
         hyperparameterSearch += `, grouped by column ${groupColumn}`;
         crossValidation = crossValidation.replace('KFold', `Grouped by column ${groupColumn}`);
     }

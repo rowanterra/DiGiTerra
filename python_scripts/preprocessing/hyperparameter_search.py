@@ -184,6 +184,63 @@ def get_param_grid(model_name: str, problem_type: str = "regression") -> dict[st
     return grids
 
 
+def settings_with_enough_rows(grid: dict, rows: int) -> dict:
+    """The grid without a number of neighbors above the rows of the smallest training part of a fold.
+
+    A model cannot find 11 neighbors among 10 rows, and the Bayesian search ended with an error
+    at the first such setting. With no value that fits, the number of rows is the one value left.
+    """
+    out = {}
+    for name, values in grid.items():
+        if name.split("__")[-1] == "n_neighbors" and isinstance(values, (list, tuple)):
+            values = [v for v in values if v <= rows] or [max(1, rows)]
+        out[name] = values
+    return out
+
+
+def with_enough_rows_in_each_search(estimator, rows: int):
+    """An estimator for cross-validation whose searches fit the rows of the smallest outer fold.
+
+    rows: the row count of the smallest training part of the outer folds.
+    """
+    from sklearn.base import clone
+    from sklearn.model_selection import TimeSeriesSplit
+
+    out = clone(estimator)
+    params = out.get_params(deep=True)
+    for name, count in _searches_of(out):
+        if isinstance(params[name], TimeSeriesSplit):
+            smallest = rows - count * (rows // (count + 1))
+        else:
+            smallest = rows - -(-rows // count)
+        limit_neighbors_of_search(out, name, smallest)
+    return out
+
+
+def check_rows_for_folds(cv, y) -> None:
+    """Refuse a search whose folds cannot be made, with the number of folds that the table allows."""
+    folds = cv.get_n_splits()
+    most = len(y)
+    if isinstance(cv, StratifiedKFold):
+        labels = np.asarray(y).reshape(len(y), -1)[:, 0]
+        most = int(np.unique(labels, return_counts=True)[1].max())
+    if folds <= most:
+        return
+    rows = f"{most} training {'row' if most == 1 else 'rows'}"
+    held = f"The largest class has {rows}." if isinstance(cv, StratifiedKFold) else f"The run has {rows}."
+    advice = f"Choose at most {most} search folds, or run without a search." if most >= 2 else "Run without a search."
+    raise ValueError(f"The hyperparameter search uses {folds} folds. {held} {advice}")
+
+
+def limit_neighbors_of_search(estimator, cv_name: str, rows: int) -> None:
+    """Apply settings_with_enough_rows to the search whose cv setting is cv_name."""
+    params = estimator.get_params(deep=True)
+    for grid_name in ("param_grid", "param_distributions", "search_spaces"):
+        name = cv_name[: -len("cv")] + grid_name
+        if isinstance(params.get(name), dict):
+            estimator.set_params(**{name: settings_with_enough_rows(params[name], rows)})
+
+
 # What the last search of the run left out, as a sentence for the page and the run record.
 _LEFT_OUT: ContextVar = ContextVar("digiterra_search_left_out", default=None)
 
@@ -346,6 +403,10 @@ def apply_hyperparameter_search(
         search_note = " The hyperparameter search used time-ordered folds on the same column."
         if search_note not in plan.note:
             plan.note += search_note
+
+    check_rows_for_folds(cv, y_train_array)
+    rows_of_folds = [len(train) for train, _ in cv.split(X_train, y_train_array, fit_groups)]
+    param_grid = settings_with_enough_rows(param_grid, min(rows_of_folds))
 
     # The Bayesian search places each setting on an axis, and a value with several
     # numbers, such as the hidden layer sizes (50, 50), has no place on an axis. The
@@ -622,5 +683,6 @@ def cross_validate_groups(estimator, X, y, groups, folds, scoring, seed=None, **
             splitter = GroupKFold(n_splits=min(count, n_groups), shuffle=True, random_state=seed)
             inner = list(splitter.split(np.zeros(len(train)), groups=fold_labels))
             fold_estimator.set_params(**{name: inner})
+            limit_neighbors_of_search(fold_estimator, name, min(len(part) for part, _ in inner))
         parts.append(cross_validate(fold_estimator, X, y, scoring=scoring, cv=[(train, test)], **options))
     return {key: np.concatenate([part[key] for part in parts]) for key in parts[0]}

@@ -42,6 +42,11 @@ class BirchCentroids(ClusterMixin, BaseEstimator):
             out.feature_names_in_ = np.asarray(birch.feature_names_in_)
         if hasattr(birch, "labels_"):
             out.labels_ = np.asarray(birch.labels_)
+        # The encoder and the column names that the run keeps on its model. Without them a file
+        # with a text category could not be predicted after the model file was opened.
+        for name, value in vars(birch).items():
+            if name.startswith("_digiterra_"):
+                setattr(out, name, value)
         return out
 
     def fit(self, X, y=None):

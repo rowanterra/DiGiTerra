@@ -4,6 +4,22 @@
 // Shared across the split files (they run in one script scope).
 let corrColsIndices = 'all';
 
+/* The fields that hold column letters, on every page of the app. */
+const COLUMN_LETTER_FIELDS = [
+    'indicators', 'predictors', 'corrCols', 'transformerColumn', 'specificVariableSelect',
+    'groupSplitColumn', 'scoreByColumn', 'advancedSplitColumn',
+    'pastTimeColumn', 'pastSiteColumn', 'pastColumns',
+];
+
+function forgetColumnLetters() {
+    COLUMN_LETTER_FIELDS.forEach((id) => {
+        const field = document.getElementById(id);
+        if (!field || !field.value) return;
+        field.value = '';
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+}
+
 /**
  * Put a table that the server read on the page: the file name, the shape, the column
  * names and the notes. An upload and a join both end here.
@@ -165,6 +181,10 @@ uploadForm.addEventListener('submit', async (e) => {
         uploadedJoinedFiles = [];
         // A new file has no past-value columns.
         resetPastValues();
+        // A column letter of the earlier file names another column in a file with other columns.
+        if (window.uploadedColumnNames && JSON.stringify(window.uploadedColumnNames) !== JSON.stringify(data.columns)) {
+            forgetColumnLetters();
+        }
         applyUploadedTable(data, formData.get('file').name);
 
     } catch (error) {

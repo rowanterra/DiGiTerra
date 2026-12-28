@@ -129,10 +129,15 @@ def _n(h: dict, k: str, default: Any = None) -> Any:
 
 
 def _o(h: dict, k: str) -> Any | None:
-    """h[k] or None if missing/empty."""
+    """h[k] or None if missing/empty. A dictionary or a list typed as text is read as one."""
     v = h.get(k)
     if v is None or v == "":
         return None
+    if isinstance(v, str) and v.strip()[:1] in ("{", "[", "("):
+        try:
+            return ast.literal_eval(v.strip())
+        except (ValueError, SyntaxError):
+            return v
     return v
 
 
@@ -296,9 +301,7 @@ def _hidden_layer_sizes_tuple(h: dict[str, Any]) -> str:
 # the Advanced form never reached the estimator while the manifest still
 # recorded the request (E1 finding F3). The form and trainer key names were
 # checked against each other model by model; the form sends nothing for
-# ExtraTrees, GaussianNB and SGD, and sends a few keys no trainer reads
-# (MultinomialNB affinity-propagation fields, CategoricalNB min_category_count,
-# NuSVC C), which pass through unread as before.
+# ExtraTrees, GaussianNB and SGD.
 _PASSTHROUGH_CLASSIFIERS = frozenset(
     [
         "AdaBoost_classifier",
@@ -600,7 +603,7 @@ def _model_kwargs(
                 "early_stopping": _b(h, "PerceptronEarlyStopping"),
                 "validation_fraction": h.get("PerceptronValidationFraction"),
                 "n_iter_no_change": h.get("PerceptronNIterNoChange"),
-                "class_weight": h.get("PerceptronClassWeight"),
+                "class_weight": _o(h, "PerceptronClassWeight"),
                 "warm_start": _b(h, "PerceptronWarmStart"),
             }
         return {"max_iter": h.get("max_iter"), "eta0": h.get("eta0")}

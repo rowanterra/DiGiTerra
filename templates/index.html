@@ -334,8 +334,8 @@
                 </summary>
                 <div class="doc-section-body">
                     <p>DiGiTerra includes 69 trainable estimators, with 33 for regression, 24 for classification, and 12 for clustering. The optional boosting add-on (<code>pip install -r requirements-boost.txt</code>) adds LightGBM and CatBoost for regression and for classification to the Advanced model lists as the group Boosting Add-on. The optional network install (<code>pip install -r requirements-nn.txt</code>, PyTorch) adds a dense network, a residual network, and the pretrained model TabICL 2, for regression and for classification. The Advanced model lists show these models as the group Neural Networks and TabICL. Simple mode, AutoML mode, the guided page, and the desktop applications list the 69 estimators only. <code>docs/NEURAL_NETWORKS.md</code> has the settings of the network models.</p>
-            <p>For regression and classification, the Modeling page offers three modes. Clustering has one interface and no mode selection.</p>
-            <p><strong>AutoML</strong> selects and tunes the model. The intensity is the one setting. AutoML chooses an estimator or uses the selected one. At Medium and Long, AutoML selects features by recursive feature elimination and removes outliers with Isolation Forest. At every intensity, AutoML tunes hyperparameters by a randomized or grid search and scores the model by cross-validation.</p>
+            <p>The Modeling page offers three modes for regression, classification, and clustering.</p>
+            <p><strong>AutoML</strong> selects and tunes the model. The intensity is the one setting. AutoML chooses an estimator or uses the selected one. At Medium and Long, AutoML selects features by recursive feature elimination and removes outliers with Isolation Forest. At every intensity, AutoML tunes hyperparameters by a randomized or grid search, which scores each combination by cross-validation in the training rows. For clustering, AutoML fits the selected method, or K-Means, with its default settings. Medium and Long also remove outliers. Feature selection, hyperparameter search, and cross-validation need a target and are not used.</p>
             <p><strong>Simple Modeling</strong> fits one selected estimator with its main hyperparameters and compares the score with a baseline.</p>
             <p><strong>Advanced Modeling</strong> includes the Simple settings and adds manual settings for feature selection, outlier handling, hyperparameter search, and cross-validation.</p>
         </div>
@@ -1635,7 +1635,6 @@
                     <option value="linear">linear</option>
                     <option value="poly">poly</option>
                     <option value="sigmoid">sigmoid</option>
-                    <option value="precomputed">precomputed</option>
                 </select>
                 <div id="polykernelFields" class="hidden">
                     <div><br></div>
@@ -1905,13 +1904,13 @@
                     </select>
                     <div><br></div>
                     <label for="MLPBatchSize">Batch Size (integer >=1 or 'auto'):</label>
-                    <input type="text" value=200 placeholder="200" id="MLPBatchSize" name="MLPBatchSize">
+                    <input type="text" value="auto" placeholder="auto" id="MLPBatchSize" name="MLPBatchSize">
                     <div><br></div>
                     <label for="MLPLearningRateInit">Learning Rate Init (float >0):</label>
                     <input type="number" value=.001 placeholder=".001" min="0.0000001" step="any" id="MLPLearningRateInit" name="MLPLearningRateInit">
                     <div><br></div>
                     <label for="MLPPowerT">Power T (float):</label>
-                    <input type="number" value=.05 placeholder=.5 step="any" id="MLPPowerT" name="MLPPowerT">
+                    <input type="number" value=.5 placeholder=.5 step="any" id="MLPPowerT" name="MLPPowerT">
                     <div><br></div>
                     <label for="MLPMaxIter">Max Iterations (integer >=1):</label>
                     <input type="number" value=200 placeholder=200 step="1" min="1" id="MLPMaxIter" name="MLPMaxIter">
@@ -1923,13 +1922,13 @@
                     <input type="number" value=.0001 placeholder=.0001 step="any" id="MLPTol" name="MLPTol">
                     <div><br></div>
                     <label for="MLPMomentum">Momentum (float [0, 1&#41; ):</label>
-                    <input type="number" value=.09 placeholder=.9 min=0 max=.9999999 step="any" id="MLPMomentum" name="MLPMomentum">
+                    <input type="number" value=.9 placeholder=.9 min=0 max=.9999999 step="any" id="MLPMomentum" name="MLPMomentum">
                     <div><br></div>
                     <label for="MLPValidationFraction">Validation Fraction (float [0, 1&#41; ):</label>
-                    <input type="number" value=.01 placeholder=.1 min=0 max=.9999999 step="any" id="MLPValidationFraction" name="MLPValidationFraction">
+                    <input type="number" value=.1 placeholder=.1 min=0 max=.9999999 step="any" id="MLPValidationFraction" name="MLPValidationFraction">
                     <div><br></div>
                     <label for="MLPBeta1"> Beta 1 (float [0, 1&#41; ):</label>
-                    <input type="number" value=.09 placeholder=.9 min=0 max=.9999999  step="any" id="MLPBeta1" name="MLPBeta1">
+                    <input type="number" value=.9 placeholder=.9 min=0 max=.9999999  step="any" id="MLPBeta1" name="MLPBeta1">
                     <div><br></div>
                     <label for="MLPBeta2">Beta 2 (float [0, 1&#41; ):</label>
                     <input type="number" value=.999 placeholder=.999 min=0 max=.9999999 step="any" id="MLPBeta2" name="MLPBeta2">
@@ -2220,13 +2219,13 @@
                             </select>
                             <div><br></div>
                             <label for="Class_MLPBatchSize">Batch Size (integer >=1 or 'auto'):</label>
-                            <input type="text" value=200 placeholder="200" id="Class_MLPBatchSize" name="Class_MLPBatchSize">
+                            <input type="text" value="auto" placeholder="auto" id="Class_MLPBatchSize" name="Class_MLPBatchSize">
                             <div><br></div>
                             <label for="Class_MLPLearningRateInit">Learning Rate Init (float >0):</label>
                             <input type="number" value=.001 placeholder=".001" min="0.0000001" step="any" id="Class_MLPLearningRateInit" name="Class_MLPLearningRateInit">
                             <div><br></div>
                             <label for="Class_MLPPowerT">Power T (float):</label>
-                            <input type="number" value=.05 placeholder=.5 step="any" id="Class_MLPPowerT" name="Class_MLPPowerT">
+                            <input type="number" value=.5 placeholder=.5 step="any" id="Class_MLPPowerT" name="Class_MLPPowerT">
                             <div><br></div>
                             <label for="Class_MLPMaxIter">Max Iterations (integer >=1):</label>
                             <input type="number" value=200 placeholder=200 step="1" min="1" id="Class_MLPMaxIter" name="Class_MLPMaxIter">
@@ -2238,13 +2237,13 @@
                             <input type="number" value=.0001 placeholder=.0001 step="any" id="Class_MLPTol" name="Class_MLPTol">
                             <div><br></div>
                             <label for="Class_MLPMomentum">Momentum (float [0, 1&#41; ):</label>
-                            <input type="number" value=.09 placeholder=.9 min=0 max=.9999999 step="any" id="Class_MLPMomentum" name="Class_MLPMomentum">
+                            <input type="number" value=.9 placeholder=.9 min=0 max=.9999999 step="any" id="Class_MLPMomentum" name="Class_MLPMomentum">
                             <div><br></div>
                             <label for="Class_MLPValidationFraction">Validation Fraction (float [0, 1&#41; ):</label>
-                            <input type="number" value=.01 placeholder=.1 min=0 max=.9999999 step="any" id="Class_MLPValidationFraction" name="Class_MLPValidationFraction">
+                            <input type="number" value=.1 placeholder=.1 min=0 max=.9999999 step="any" id="Class_MLPValidationFraction" name="Class_MLPValidationFraction">
                             <div><br></div>
                             <label for="Class_MLPBeta1"> Beta 1 (float [0, 1&#41; ):</label>
-                            <input type="number" value=.09 placeholder=.9 min=0 max=.9999999  step="any" id="Class_MLPBeta1" name="Class_MLPBeta1">
+                            <input type="number" value=.9 placeholder=.9 min=0 max=.9999999  step="any" id="Class_MLPBeta1" name="Class_MLPBeta1">
                             <div><br></div>
                             <label for="Class_MLPBeta2">Beta 2 (float [0, 1&#41; ):</label>
                             <input type="number" value=.999 placeholder=.999 min=0 max=.9999999 step="any" id="Class_MLPBeta2" name="Class_MLPBeta2">
@@ -2335,7 +2334,6 @@
                     <option value="linear">linear</option>
                     <option value="poly">poly</option>
                     <option value="sigmoid">sigmoid</option>
-                    <option value="precomputed">precomputed</option>
                 </select>
                 <div id="Class_polykernelFields" class="hidden">
                     <div><br></div>
@@ -2772,6 +2770,12 @@
                                 </select>
                             </div>
 
+                            <!-- Polynomial Hyperparameters -->
+                            <div id="advancedPolynomialFields" class="hidden">
+                                <label for="advancedDegree_specificity">Degree Specificity (integer >=1):</label>
+                                <input type="number" step=1 value=2 placeholder=2 min=1 id="advancedDegree_specificity" name="advancedDegree_specificity">
+                            </div>
+
                             <!-- Ridge Hyperparameters -->
                             <div id="advancedRidgeFields" class="hidden">
                                 <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Ridge adds an L2 penalty. Alpha scales the penalty.</p>
@@ -2973,7 +2977,6 @@
                                     <option value="linear">linear</option>
                                     <option value="poly">poly</option>
                                     <option value="sigmoid">sigmoid</option>
-                                    <option value="precomputed">precomputed</option>
                                 </select>
                                 <div id="advancedPolykernelFields" class="hidden">
                                     <div><br></div>
@@ -3080,8 +3083,13 @@
                                 </div>
                             </div>
                             
-                            <!-- Perceptron Non-Essential Hyperparameters -->
+                            <!-- Perceptron Hyperparameters -->
                             <div id="advancedPerceptronFields" class="hidden">
+                                <label for="advancedPercMax_iter">Max Iter - max # of iterations (integer):</label>
+                                <input type="number" step=1 value=1000 placeholder=1000 id="advancedPercMax_iter" name="advancedMax_iter">
+                                <div><br></div>
+                                <label for="advancedEta0">eta0 - learning rate (float):</label>
+                                <input type="number" step="any" min="0" value=1 placeholder="1" id="advancedEta0" name="advancedEta0">
                                 <div class="nonreqHyperparams">
                                     <div><br></div>
                                     <div class="toggle-container">
@@ -3148,6 +3156,26 @@
                             <!-- MLP Non-Essential Hyperparameters -->
                             <div id="advancedMLPFields" class="hidden">
                                 <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Multi-Layer Perceptron regressor. Hidden layer sizes and learning rate are set below.</p>
+                                <label for="advancedHidden_layer_sizes1">Hidden Layer Sizes - neurons in each hidden layer (ints):</label>
+                                <br>
+                                <input type="number" id="advancedHidden_layer_sizes1" step=1 value="100" name="advancedHidden_layer_sizes1">
+                                <input type="number" id="advancedHidden_layer_sizes2" aria-label="Neurons in the second hidden layer" step=1 value="" name="advancedHidden_layer_sizes2">
+                                <input type="number" id="advancedHidden_layer_sizes3" aria-label="Neurons in the third hidden layer" step=1 value="" name="advancedHidden_layer_sizes3">
+                                <div><br></div>
+                                <label for="advancedActivation">Activation:</label>
+                                <select name="advancedActivation" id="advancedActivation">
+                                    <option value="relu">relu</option>
+                                    <option value="tanh">tanh</option>
+                                    <option value="logistic">logistic</option>
+                                    <option value="identity">identity</option>
+                                </select>
+                                <div><br></div>
+                                <label for="advancedMLPSolver">Solver:</label>
+                                <select name="advancedMLPSolver" id="advancedMLPSolver">
+                                    <option value="adam">adam</option>
+                                    <option value="sgd">sgd</option>
+                                    <option value="lbfgs">lbfgs</option>
+                                </select>
                                 <div class="nonreqHyperparams">
                                     <div><br></div>
                                     <div class="toggle-container">
@@ -3196,13 +3224,13 @@
                                         </select>
                                         <div><br></div>
                                         <label for="advancedMLPBatchSize">Batch Size (integer >=1 or 'auto'):</label>
-                                        <input type="text" value=200 placeholder="200" id="advancedMLPBatchSize" name="advancedMLPBatchSize">
+                                        <input type="text" value="auto" placeholder="auto" id="advancedMLPBatchSize" name="advancedMLPBatchSize">
                                         <div><br></div>
                                         <label for="advancedMLPLearningRateInit">Learning Rate Init (float >0):</label>
                                         <input type="number" value=.001 placeholder=".001" min="0.0000001" step="any" id="advancedMLPLearningRateInit" name="advancedMLPLearningRateInit">
                                         <div><br></div>
                                         <label for="advancedMLPPowerT">Power T (float):</label>
-                                        <input type="number" value=.05 placeholder=.5 step="any" id="advancedMLPPowerT" name="advancedMLPPowerT">
+                                        <input type="number" value=.5 placeholder=.5 step="any" id="advancedMLPPowerT" name="advancedMLPPowerT">
                                         <div><br></div>
                                         <label for="advancedMLPMaxIter">Max Iterations (integer >=1):</label>
                                         <input type="number" value=200 placeholder=200 step="1" min="1" id="advancedMLPMaxIter" name="advancedMLPMaxIter">
@@ -3211,13 +3239,13 @@
                                         <input type="number" value=.0001 placeholder=.0001 step="any" id="advancedMLPTol" name="advancedMLPTol">
                                         <div><br></div>
                                         <label for="advancedMLPMomentum">Momentum (float [0, 1) ):</label>
-                                        <input type="number" value=.09 placeholder=.9 min=0 max=.9999999 step="any" id="advancedMLPMomentum" name="advancedMLPMomentum">
+                                        <input type="number" value=.9 placeholder=.9 min=0 max=.9999999 step="any" id="advancedMLPMomentum" name="advancedMLPMomentum">
                                         <div><br></div>
                                         <label for="advancedMLPValidationFraction">Validation Fraction (float [0, 1) ):</label>
-                                        <input type="number" value=.01 placeholder=.1 min=0 max=.9999999 step="any" id="advancedMLPValidationFraction" name="advancedMLPValidationFraction">
+                                        <input type="number" value=.1 placeholder=.1 min=0 max=.9999999 step="any" id="advancedMLPValidationFraction" name="advancedMLPValidationFraction">
                                         <div><br></div>
                                         <label for="advancedMLPBeta1"> Beta 1 (float [0, 1) ):</label>
-                                        <input type="number" value=.09 placeholder=.9 min=0 max=.9999999  step="any" id="advancedMLPBeta1" name="advancedMLPBeta1">
+                                        <input type="number" value=.9 placeholder=.9 min=0 max=.9999999  step="any" id="advancedMLPBeta1" name="advancedMLPBeta1">
                                         <div><br></div>
                                         <label for="advancedMLPBeta2">Beta 2 (float [0, 1) ):</label>
                                         <input type="number" value=.999 placeholder=.999 min=0 max=.9999999 step="any" id="advancedMLPBeta2" name="advancedMLPBeta2">
@@ -3420,6 +3448,27 @@
                             
                             <div id="advancedMLP_classifierFields" class="hidden">
                                 <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Multi-Layer Perceptron classifier. Hidden layer sizes and learning rate are set below.</p>
+                                <label for="advancedClass_hidden_layer_sizes1">Hidden Layer Sizes - neurons in each hidden layer (ints):</label>
+                                <br>
+                                <input type="number" id="advancedClass_hidden_layer_sizes1" step=1 value="100" name="advancedClass_hidden_layer_sizes1">
+                                <input type="number" id="advancedClass_hidden_layer_sizes2" aria-label="Neurons in the second hidden layer" step=1 value="" name="advancedClass_hidden_layer_sizes2">
+                                <input type="number" id="advancedClass_hidden_layer_sizes3" aria-label="Neurons in the third hidden layer" step=1 value="" name="advancedClass_hidden_layer_sizes3">
+                                <div><br></div>
+                                <label for="advancedClass_activation">Activation:</label>
+                                <select name="advancedClass_activation" id="advancedClass_activation">
+                                    <option value="relu">relu</option>
+                                    <option value="tanh">tanh</option>
+                                    <option value="logistic">logistic</option>
+                                    <option value="identity">identity</option>
+                                </select>
+                                <div><br></div>
+                                <label for="advancedClass_MLPSolver">Solver:</label>
+                                <select name="advancedClass_MLPSolver" id="advancedClass_MLPSolver">
+                                    <option value="adam">adam</option>
+                                    <option value="sgd">sgd</option>
+                                    <option value="lbfgs">lbfgs</option>
+                                </select>
+                                <div><br></div>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
                                         <span class="optional-param-label">More options</span>
@@ -3467,13 +3516,13 @@
                                         </select>
                                         <div><br></div>
                                         <label for="advancedClass_MLPBatchSize">Batch Size (integer >=1 or 'auto'):</label>
-                                        <input type="text" value=200 placeholder="200" id="advancedClass_MLPBatchSize" name="advancedClass_MLPBatchSize">
+                                        <input type="text" value="auto" placeholder="auto" id="advancedClass_MLPBatchSize" name="advancedClass_MLPBatchSize">
                                         <div><br></div>
                                         <label for="advancedClass_MLPLearningRateInit">Learning Rate Init (float >0):</label>
                                         <input type="number" value=.001 placeholder=".001" min="0.0000001" step="any" id="advancedClass_MLPLearningRateInit" name="advancedClass_MLPLearningRateInit">
                                         <div><br></div>
                                         <label for="advancedClass_MLPPowerT">Power T (float):</label>
-                                        <input type="number" value=.05 placeholder=.5 step="any" id="advancedClass_MLPPowerT" name="advancedClass_MLPPowerT">
+                                        <input type="number" value=.5 placeholder=.5 step="any" id="advancedClass_MLPPowerT" name="advancedClass_MLPPowerT">
                                         <div><br></div>
                                         <label for="advancedClass_MLPMaxIter">Max Iterations (integer >=1):</label>
                                         <input type="number" value=200 placeholder=200 step="1" min="1" id="advancedClass_MLPMaxIter" name="advancedClass_MLPMaxIter">
@@ -3482,13 +3531,13 @@
                                         <input type="number" value=.0001 placeholder=.0001 step="any" id="advancedClass_MLPTol" name="advancedClass_MLPTol">
                                         <div><br></div>
                                         <label for="advancedClass_MLPMomentum">Momentum (float [0, 1) ):</label>
-                                        <input type="number" value=.09 placeholder=.9 min=0 max=.9999999 step="any" id="advancedClass_MLPMomentum" name="advancedClass_MLPMomentum">
+                                        <input type="number" value=.9 placeholder=.9 min=0 max=.9999999 step="any" id="advancedClass_MLPMomentum" name="advancedClass_MLPMomentum">
                                         <div><br></div>
                                         <label for="advancedClass_MLPValidationFraction">Validation Fraction (float [0, 1) ):</label>
-                                        <input type="number" value=.01 placeholder=.1 min=0 max=.9999999 step="any" id="advancedClass_MLPValidationFraction" name="advancedClass_MLPValidationFraction">
+                                        <input type="number" value=.1 placeholder=.1 min=0 max=.9999999 step="any" id="advancedClass_MLPValidationFraction" name="advancedClass_MLPValidationFraction">
                                         <div><br></div>
                                         <label for="advancedClass_MLPBeta1"> Beta 1 (float [0, 1) ):</label>
-                                        <input type="number" value=.09 placeholder=.9 min=0 max=.9999999  step="any" id="advancedClass_MLPBeta1" name="advancedClass_MLPBeta1">
+                                        <input type="number" value=.9 placeholder=.9 min=0 max=.9999999  step="any" id="advancedClass_MLPBeta1" name="advancedClass_MLPBeta1">
                                         <div><br></div>
                                         <label for="advancedClass_MLPBeta2">Beta 2 (float [0, 1) ):</label>
                                         <input type="number" value=.999 placeholder=.999 min=0 max=.9999999 step="any" id="advancedClass_MLPBeta2" name="advancedClass_MLPBeta2">
@@ -3557,6 +3606,26 @@
                             
                             <div id="advancedSVC_classifierFields" class="hidden">
                                 <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Support Vector Classifier fits a maximum-margin boundary in the kernel space.</p>
+                                <label for="advancedSVC_C">C - Regularization (float >0):</label>
+                                <input type="number" value=1 placeholder=1 min="0.0000001" step="any" placeholder=1.0 id="advancedSVC_C" name="advancedSVC_C">
+                                <div><br></div>
+                                <label for="advancedClass_kernel">Kernel:</label>
+                                <select name="advancedClass_kernel" id="advancedClass_kernel">
+                                    <option value="rbf">rbf</option>
+                                    <option value="linear">linear</option>
+                                    <option value="poly">poly</option>
+                                    <option value="sigmoid">sigmoid</option>
+                                </select>
+                                <div id="advancedClass_polykernelFields" class="hidden">
+                                    <div><br></div>
+                                    <label for="advancedClass_polyDegree">Degree of poly kernel function (int):</label>
+                                    <input type="number" step=1 value=3 placeholder=3.0 id="advancedClass_polyDegree" name="advancedClass_polyDegree">
+                                </div>
+                                <div id="advancedSVCGammaContainer">
+                                    <div><br></div>
+                                    <label for="advancedSVCGamma">Gamma - enter 'auto', 'scale', or a float:</label>
+                                    <input type="text"  value='scale' placeholder='scale' id="advancedSVCGamma" name="advancedSVCGamma">
+                                </div>
                                 <div class="nonreqHyperparams">
                                     <div><br></div>
                                     <div class="toggle-container">
@@ -3615,6 +3684,8 @@
                             
                             <!-- Cluster Non-Essential Hyperparameters -->
                             <div id="advancedAgglomerativeFields" class="hidden">
+                                <label for="advancedAgg_n_clusters">Number of Clusters (int or blank for None):</label>
+                                <input type="number" value=2 placeholder=2 step=1 id="advancedAgg_n_clusters" name="advancedAgg_n_clusters">
                                 <div class="nonreqHyperparams">
                                     <div><br></div>
                                     <div class="toggle-container">
@@ -3661,6 +3732,8 @@
                             </div>
                             
                             <div id="advancedGaussianFields" class="hidden">
+                                <label for="advancedGaun_components">Number of components:</label>
+                                <input type="number" value=1 placeholder=1 min=1 step=1 id="advancedGaun_components" name="advancedGaun_components">
                                 <div class="nonreqHyperparams">
                                     <div><br></div>
                                     <div class="toggle-container">
@@ -3723,6 +3796,8 @@
                             </div>
                             
                             <div id="advancedKmeansFields" class="hidden">
+                                <label for="advancedKmeansn_clusters">Number of Clusters:</label>
+                                <input type="number" value=8 placeholder=8 step=1 id="advancedKmeansn_clusters" name="advancedKmeansn_clusters">
                                 <div class="nonreqHyperparams">
                                     <div><br></div>
                                     <div class="toggle-container">
@@ -5171,9 +5246,6 @@
                                 <label for="advancedNuSVCNu">Nu - Upper bound on fraction of margin errors (float (0,1)):</label>
                                 <input type="number" value=0.5 placeholder=0.5 min="0.0000001" max=0.999999 step="any" id="advancedNuSVCNu" name="advancedNuSVCNu">
                                 <div><br></div>
-                                <label for="advancedNuSVCC">C - Regularization parameter (float >0):</label>
-                                <input type="number" value=1.0 placeholder=1.0 min="0.0000001" step="any" id="advancedNuSVCC" name="advancedNuSVCC">
-                                <div><br></div>
                                 <label for="advancedNuSVCKernel">Kernel:</label>
                                 <select name="advancedNuSVCKernel" id="advancedNuSVCKernel">
                                     <option value="rbf">RBF</option>
@@ -5432,8 +5504,8 @@
                                             <option value="false">False</option>
                                         </select>
                                         <div><br></div>
-                                        <label for="CategoricalNBMinCategoryCount">Min Category Count (int >=1):</label>
-                                        <input type="number" step=1 value=1 placeholder=1 min=1 id="CategoricalNBMinCategoryCount" name="CategoricalNBMinCategoryCount">
+                                        <label for="CategoricalNBMinCategoryCount">Min Categories (int >=1 or blank for None):</label>
+                                        <input type="number" step=1 placeholder="None" min=1 id="CategoricalNBMinCategoryCount" name="CategoricalNBMinCategoryCount">
                                     </div>
                                 </div>
                             </div>
@@ -5525,7 +5597,6 @@
                                         <label for="AffinityPropagationAffinity">Affinity:</label>
                                         <select name="AffinityPropagationAffinity" id="AffinityPropagationAffinity">
                                             <option value="euclidean">Euclidean</option>
-                                            <option value="precomputed">Precomputed</option>
                                         </select>
                                         <div><br></div>
                                         <label for="AffinityPropagationVerbose">Verbose:</label>
@@ -6099,7 +6170,7 @@
                             <h2>AutoML Configuration</h2>
                             
                             <div class="scaling-container" style="margin-bottom: 20px;">
-                                <label for="automlIntensity" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="AutoML selects the model, searches hyperparameters, runs feature selection and outlier handling, and cross-validates. Quick runs the hyperparameter search and cross-validation, with no feature selection and no outlier removal. Medium adds feature selection and outlier removal, with a randomized search. Long uses a grid search and is the slowest.">Intensity</label>
+                                <label for="automlIntensity" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="AutoML selects the model, searches hyperparameters with cross-validation, and runs feature selection and outlier handling. Quick runs the hyperparameter search, with no feature selection and no outlier removal. Medium adds feature selection and outlier removal, with a randomized search. Long uses a grid search and is the slowest.">Intensity</label>
                                 <select name="automlIntensity" id="automlIntensity" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
                                     <option value="quick">Quick</option>
                                     <option value="medium" selected>Medium</option>
@@ -6123,7 +6194,7 @@
                                     <dt>Feature selection</dt><dd id="automlDisplayFeatureSelection">RFE (10 features at most)</dd>
                                     <dt>Outlier handling</dt><dd id="automlDisplayOutlier">Isolation Forest (remove)</dd>
                                     <dt>Hyperparameter search</dt><dd id="automlDisplayHyperparameter">Randomized (50 iterations, 5 CV folds)</dd>
-                                    <dt>Cross-validation</dt><dd id="automlDisplayCrossValidation">KFold (5 folds)</dd>
+                                    <dt>Cross-validation</dt><dd id="automlDisplayCrossValidation">KFold (5 folds, inside the search)</dd>
                                 </dl>
                             </div>
 

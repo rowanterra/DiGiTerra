@@ -15,6 +15,7 @@ import pandas as pd
 from core import constants as _constants
 from core.constants import MAX_CV_FOLDS, MAX_SEARCH_CV_FOLDS, MAX_SEARCH_ITERATIONS, MAX_TEST_SIZE, MIN_TEST_SIZE
 from core.state import MemoryBudgetExceeded, admit_model, discard_model
+from core.table_change import refusal_of_columns
 from python_scripts import config as _config
 from python_scripts.estimator_params import form_estimator_params, reset_estimator_params, set_estimator_params
 from python_scripts.helpers import (
@@ -714,6 +715,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         if useTransformer == "Yes":
             if isinstance(transformerCols, (int, np.integer)):
                 transformerCols = [transformerCols]
+            if refusal := refusal_of_columns("transformerCols", transformerCols, len(df.columns)):
+                raise ValueError(refusal)
             try:
                 transformer_names = df.columns.take(transformerCols).tolist()
             except (KeyError, IndexError):
@@ -734,6 +737,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             if "stratifyColumn" not in data:
                 raise ValueError("Missing required field: stratifyColumn (required when stratifyBool is True)")
             stratifyColumn = data["stratifyColumn"]
+            if refusal := refusal_of_columns("stratifyColumn", stratifyColumn, len(df.columns)):
+                raise ValueError(refusal)
             try:
                 if isinstance(stratifyColumn, (int, np.integer)):
                     stratify_name = df.columns.take([stratifyColumn]).tolist()[0]

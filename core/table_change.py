@@ -108,7 +108,12 @@ def replaces_table(view):
     return guarded
 
 
-_KIND_OF_COLUMNS = {"indicators": "feature", "predictors": "target"}
+_KIND_OF_COLUMNS = {
+    "indicators": "feature",
+    "predictors": "target",
+    "transformerCols": "category",
+    "stratifyColumn": "stratify",
+}
 
 
 def column_letter(index: int) -> str:

@@ -919,9 +919,10 @@ def _build_cv_summary(results: dict, scoring: dict | None = None) -> tuple[pd.Da
         metric_name = key.replace("test_", "")
         metric_values = np.array(values, dtype=float)
         scorer = scoring.get(metric_name, metric_name)
-        # A neg_ scorer returns negated error; flip it back for display.
+        # A neg_ scorer returns negated error; flip it back for display, in both tables.
         if isinstance(scorer, str) and scorer.startswith("neg_"):
             metric_values = -metric_values
+            fold_df[key] = metric_values
         if metric_name.startswith("neg_"):
             metric_name = metric_name.replace("neg_", "")
             metric_values = -metric_values
@@ -1111,9 +1112,12 @@ def run_cross_validation(
     from python_scripts.preprocessing.hyperparameter_search import (
         chooses_settings_on_folds,
         cross_validate_groups,
+        with_enough_rows_in_each_search,
         with_time_ordered_penalty_search,
     )
 
+    if groups is None:
+        pipeline = with_enough_rows_in_each_search(pipeline, min(len(train) for train, _ in cv.split(X_raw, y_values)))
     if plan_column and getattr(split_plan, "method", "") == "time":
         smallest = min(len(train) for train, _ in cv.split(X_raw))
         pipeline = with_time_ordered_penalty_search(pipeline, smallest)
