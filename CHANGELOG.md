@@ -3,10 +3,14 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.4.0] - 2026-12-24
+## [0.4.0] - 2026-12-28
 
 ### Changed
 
+- The box Data checks is now Data warning, or Data warnings with more than one, on the results page, the guided page, the model card, the workbook and the documentation. The messages in the box and the notes on the pages are joined into longer sentences.
+- "Join a second file" and "Forecast from past values" are last on Data Exploration, under the closed line "For advanced users". The line is open when one of the two is in use.
+- The learning curve names its axis "Number of training rows" and its lines "Training rows" and "Validation rows". The checkbox is "Plot the curve".
+- A label or a table heading breaks before a short parenthesis and not inside it. The labels of the split settings stay on one line.
 - Every Excel file has one look: Arial 10, bold header cells on light gray, a frozen header row or label column, and columns as wide as their longest cell. Numbers keep their full value. Before, the results workbook, the exploration statistics, the cross-validation workbook and the predictions had different fonts and headers, and two of them had narrow columns.
 - The labels of the workbooks name scores in words, such as "Precision (macro)" for `precision_macro`. The scores of the test rows are labeled Test in place of Validation, and Training R² and Test R² replace Training Score and Validation Score. The sheet "quantile Bin Results" is now "Quantile Bin Results". Cell positions are unchanged.
 - Every Excel file opens on the sheet About This File. Its first cell says "Includes the most recent settings and results, not everything explored.", and the lines below name the data file, the model and the time in UTC. An upload of such a file reads the sheet after it. A script that reads the first sheet of a downloaded workbook needs the name of the sheet, such as "Predictions".
@@ -68,6 +72,12 @@ Tests
 
 ### Fixed
 
+- Categorical Naive Bayes with the Quantile scaler uses that scaler. In versions 0.2.2 and 0.3.0 the run used MinMax and the records stated Quantile, so the predictions can change.
+- The settings lists offer only choices that a run can fit. Removed are `callable` of K-Nearest, `auto` and `full` of KMeans, `friedman_mse` of the Decision Tree Regressor, `quantile` of the Histogram Gradient Boosting Regressor and `interior-point` of the Quantile Regressor. Connectivity of Agglomerative, Compute Labels of MiniBatch KMeans and Loss Function of the Histogram Gradient Boosting Classifier are gone too. HDBSCAN offers the algorithms of scikit-learn 1.9.
+- Max Features of the Gradient Boosting Regressor takes a number. Before, the run refused each number.
+- A choice that needs another setting too, such as the penalty `l1` with the solver `lbfgs`, gets a message that names that setting. So does a class of one row in Quadratic Discriminant Analysis. A blank hidden layer before a filled one stops the run with a message, where the later size had become the earlier layer.
+- Code for this run reads the file by its own name, as in "site data (final).csv". Before, the code had the name of the records, "site_data_final.csv". The code of Categorical Naive Bayes keeps new values in the training range, as the run does.
+- The hover texts say what each setting does, and no longer only its default. The figure and the text of the Documentation tab agree with the application.
 - A category column that is not a selected feature stays out of the model, and a note names it. In versions 0.2.2 and 0.3.0 the model read such a column with no note, so the scores of a run with such a column change. The category columns of an earlier file or of earlier features no longer stay in the field.
 - The results offer only the graphics that the run has. Before, a clustering run always offered four, and a graphic that did not exist, such as PCA (Test) of DBSCAN, was a broken picture.
 - A column that is typed twice counts once. Before, the run stopped with "Expected unique column names".
