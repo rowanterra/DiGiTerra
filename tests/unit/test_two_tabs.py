@@ -10,10 +10,13 @@ import pandas as pd
 import pytest
 
 import routes.past_values as past_routes
-from core import state, table_change
+import routes.upload as upload_routes
+from core import jobs, state, table_change
 from core.flask_app import app
 from python_scripts.app_exploration import _pairplot_file
 from python_scripts.preprocessing.past_values import STORE_KEY
+from python_scripts.preprocessing.progress_tracker import get_result
+from tests.unit.test_features_2026_12_19 import _request
 
 
 @pytest.fixture
@@ -103,7 +106,7 @@ def test_a_slow_upload_does_not_hold_the_table_of_the_session(session):
             _post(session, "/past-values", answers, json={"remove": True})
         finally:
             table_change._receive_the_request = original
-    assert order == [False] and answers[0].status_code == 200
+    assert order[0] is False and answers[0].status_code == 200
     assert not lock.locked()
 
 
@@ -121,3 +124,197 @@ def test_two_pairs_of_columns_have_two_pair_plot_files(one, other):
     first, second = _pairplot_file(*one), _pairplot_file(*other)
     assert first.lower() != second.lower()
     assert _pairplot_file(*one) == first and len(first) < 200
+
+
+# --- a page whose table was replaced by another tab (2026-12-28) --------------------------
+
+
+def _file(frame, name="t.csv"):
+    sent = {"file": (io.BytesIO(frame.to_csv(index=False).encode()), name)}
+    return {"data": sent, "content_type": "multipart/form-data"}
+
+
+def _numbers(offset=0.0):
+    rng = np.random.default_rng(1)
+    frame = pd.DataFrame(rng.normal(size=(60, 3)) + offset, columns=["a", "b", "c"])
+    frame["y"] = frame["a"] * 2 + rng.normal(size=60) + offset
+    return frame
+
+
+SELECTED = {"indicators": [0, 1, 2], "predictors": [3], "stratify": 0, "outputType": "Regressor"}
+
+
+@pytest.fixture
+def two_tabs():
+    """Tab one has a file and its settings. The same client then stands for either tab."""
+    app.config["TESTING"] = True
+    with app.test_client() as client:
+        client.set_cookie("digiterra_session", uuid.uuid4().hex)
+        answer = client.post("/upload", **_file(_numbers()))
+        first = {table_change.TABLE_HEADER: answer.headers[table_change.TABLE_HEADER]}
+        assert client.post("/preprocess", json=SELECTED, headers=first).status_code == 200
+        yield client, first
+
+
+def _refused(answer):
+    body = answer.get_json()
+    return answer.status_code == 409 and body["error"] == table_change.TABLE_OF_ANOTHER_TAB_MESSAGE
+
+
+def _process(client, headers=None):
+    return client.post("/process", json=_request([0, 1, 2], [3], "Ridge"), headers=headers or {})
+
+
+def _finish(client, answer):
+    assert answer.status_code == 202, answer.get_json()
+    for _ in range(600):
+        result = get_result(answer.get_json()["session_id"])
+        if result is not None:
+            return result
+        time.sleep(0.1)
+    raise AssertionError("the run did not finish")
+
+
+def test_a_run_of_a_page_with_an_earlier_table_is_refused(two_tabs):
+    client, first = two_tabs
+    # Another file with the same name and the same columns: names alone do not show the change.
+    answer = client.post("/upload", **_file(_numbers(5.0)))
+    second = {table_change.TABLE_HEADER: answer.headers[table_change.TABLE_HEADER]}
+    assert client.post("/preprocess", json=SELECTED, headers=second).status_code == 200
+    assert _refused(_process(client, first))
+    assert jobs.active_training(client.get_cookie("digiterra_session").value) is None
+    assert "error" not in _finish(client, _process(client, second))
+
+
+def test_the_page_that_opened_the_table_runs_on_it(two_tabs):
+    client, first = two_tabs
+    assert "error" not in _finish(client, _process(client, first))
+
+
+def test_a_run_from_a_script_names_no_table_and_starts(two_tabs):
+    client, _ = two_tabs
+    assert "error" not in _finish(client, _process(client))
+
+
+def test_a_refused_upload_leaves_the_table_of_the_page(two_tabs):
+    client, first = two_tabs
+    answer = client.post("/upload", data={"file": (io.BytesIO(b""), "empty.csv")}, content_type="multipart/form-data")
+    assert answer.status_code == 400 and table_change.TABLE_HEADER not in answer.headers
+    assert client.post("/preprocess", json=SELECTED, headers=first).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/preprocess", SELECTED),
+        ("/past-values", {"timeColumn": 0, "columns": [1], "stepsBack": "1"}),
+        ("/correlationMatrices", {"colsIgnore": [0]}),
+        ("/pairplot", {"colsIgnore": [0]}),
+        ("/sample-map", {"colsIgnore": [0]}),
+        ("/auto-detect-transformers", {"indicators": [0]}),
+        ("/auto-detect-nan-zeros", {"indicators": [0]}),
+        ("/join/check", {}),
+        ("/join/apply", {}),
+    ],
+)
+def test_each_request_that_names_columns_is_refused_for_an_earlier_table(two_tabs, path, body):
+    client, first = two_tabs
+    assert client.post("/upload", **_file(_numbers(5.0))).status_code == 200
+    assert _refused(client.post(path, json=body, headers=first))
+
+
+def test_past_values_give_the_page_a_new_table(two_tabs):
+    client, first = two_tabs
+    frame = _numbers()
+    frame.insert(0, "day", range(len(frame)))
+    answer = client.post("/upload", **_file(frame))
+    opened = {table_change.TABLE_HEADER: answer.headers[table_change.TABLE_HEADER]}
+    answer = client.post("/past-values", json={"timeColumn": 0, "columns": [1], "stepsBack": "1"}, headers=opened)
+    assert answer.status_code == 200, answer.get_json()
+    added = {table_change.TABLE_HEADER: answer.headers[table_change.TABLE_HEADER]}
+    assert added != opened
+    assert client.post("/preprocess", json=SELECTED, headers=added).status_code == 200
+    assert _refused(client.post("/preprocess", json=SELECTED, headers=opened))
+
+
+@pytest.mark.parametrize("named", [True, False], ids=["page", "script"])
+def test_run_pressed_during_the_upload_of_another_tab_does_not_train_the_new_file(two_tabs, monkeypatch, named):
+    client, first = two_tabs
+    sid = client.get_cookie("digiterra_session").value
+    admit = upload_routes.admit_frame
+
+    def slow(*args, **kwargs):
+        time.sleep(0.6)
+        return admit(*args, **kwargs)
+
+    monkeypatch.setattr(upload_routes, "admit_frame", slow)
+    answers = []
+    upload = threading.Thread(target=_post, args=(sid, "/upload", answers), kwargs=_file(_numbers(5.0)))
+    upload.start()
+    time.sleep(0.3)
+    during = _process(client, first if named else None)
+    upload.join(60)
+    assert during.status_code == 409, during.get_json()
+    assert answers[0].status_code == 200
+    if named:
+        assert _refused(_process(client, first))
+
+
+def test_a_file_that_arrives_after_the_first_check_does_not_get_the_run(two_tabs, monkeypatch):
+    """The comparison is made again when the run has its slot."""
+    client, first = two_tabs
+    acquire = jobs.acquire
+
+    def upload_then_acquire(sid, run_id):
+        state.admit_frame(sid, _numbers(5.0))
+        acquire(sid, run_id)
+
+    monkeypatch.setattr(jobs, "acquire", upload_then_acquire)
+    assert _refused(_process(client, first))
+    assert jobs.active_training(client.get_cookie("digiterra_session").value) is None
+
+
+def test_an_upload_that_stalls_holds_nothing_of_its_session(two_tabs, monkeypatch):
+    """The rest of the upload never comes. The session can still train and open another file."""
+    client, first = two_tabs
+    sid = client.get_cookie("digiterra_session").value
+    stalled, go_on = threading.Event(), threading.Event()
+    receive = table_change._receive_the_request
+
+    def slow_client():
+        if threading.current_thread().name == "stalled":
+            stalled.set()
+            go_on.wait(60)
+        receive()
+
+    monkeypatch.setattr(table_change, "_receive_the_request", slow_client)
+    answers = []
+    upload = threading.Thread(target=_post, args=(sid, "/upload", answers), kwargs=_file(_numbers(5.0)), name="stalled")
+    upload.start()
+    try:
+        assert stalled.wait(30)
+        assert "error" not in _finish(client, _process(client, first))
+        assert client.post("/upload", **_file(_numbers(1.0))).status_code == 200
+    finally:
+        go_on.set()
+        upload.join(60)
+    assert answers[0].status_code == 200
+
+
+def test_an_upload_that_ends_during_a_run_is_refused(two_tabs, monkeypatch):
+    client, first = two_tabs
+    sid = client.get_cookie("digiterra_session").value
+    receive = table_change._receive_the_request
+
+    def a_run_starts_during_the_request():
+        receive()
+        jobs.acquire(sid, "a-run")
+
+    monkeypatch.setattr(table_change, "_receive_the_request", a_run_starts_during_the_request)
+    before = state.get_session_storage(sid)["data"]
+    try:
+        answer = client.post("/upload", **_file(_numbers(5.0)))
+    finally:
+        jobs.release(sid, "a-run")
+    assert answer.status_code == 409 and answer.get_json()["error"] == jobs.RUN_IN_PROGRESS_MESSAGE
+    assert state.get_session_storage(sid)["data"] is before

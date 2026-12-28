@@ -51,6 +51,7 @@ from python_scripts.preprocessing.holdout_rows import (
     table_file_rows,
     write_holdout_file,
 )
+from python_scripts.preprocessing.hyperparameter_search import search_left_out, set_search_left_out
 from python_scripts.preprocessing.join_tables import describe_joins
 from python_scripts.preprocessing.learning_curve import (
     CURVE_FILE,
@@ -450,6 +451,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # before the fit, with a message that names the file.
         _config.refuse_held_outputs()
         set_holdout_rows(None)
+        set_search_left_out(None)
         # Input validation
         missing_fields = [field for field in REQUIRED_TRAINING_FIELDS if field not in data]
         if missing_fields:
@@ -1422,18 +1424,17 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             }
             regression_visuals = []
 
-            # Check for baseline graphics (no advanced options)
+            # With feature selection or outlier handling, the run also fits a comparison model without
+            # those settings and draws the same graphics of that model. The graphics of the reported
+            # model then have "_advanced" in their names. The page lists the graphics of the reported
+            # model alone, because a graphic of the comparison model beside the scores of the reported
+            # model reads as the reported model (2026-12-28).
             vis_dir = _config.VIS_DIR
-            baseline_target_plot_exists = (vis_dir / "target_plot_1.png").exists()
-            baseline_pred_actual_exists = (vis_dir / "target_plot_pred_actual_1.png").exists()
-            baseline_residuals_exists = (vis_dir / "target_plot_residuals_1.png").exists()
-            baseline_shap_exists = (vis_dir / "shap_summary.png").exists()
-
-            # Check for advanced graphics (with advanced options)
-            advanced_target_plot_exists = (vis_dir / "target_plot_1_advanced.png").exists()
-            advanced_pred_actual_exists = (vis_dir / "target_plot_pred_actual_1_advanced.png").exists()
-            advanced_residuals_exists = (vis_dir / "target_plot_residuals_1_advanced.png").exists()
-            advanced_shap_exists = (vis_dir / "shap_summary_advanced.png").exists()
+            compared = any(
+                (vis_dir / name).exists()
+                for name in ("target_plot_1_advanced.png", "target_plot_pred_actual_1_advanced.png")
+            )
+            suffix, visual_type = ("_advanced", "advanced") if compared else ("", "baseline")
 
             # Determine mode label
             mode_label = (
@@ -1442,57 +1443,17 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 else ("DiGiTerra Advanced Modeling" if modeling_mode == "advanced" else "DiGiTerra AutoML")
             )
 
-            # Add separate Predicted vs Actual and Test Residuals first (defaults for the two panels)
-            if baseline_pred_actual_exists:
-                regression_visuals.append(
-                    {
-                        "label": f"Predicted vs Actual (per target) - {mode_label}",
-                        "file": "target_plot_pred_actual",
-                        "type": "baseline",
-                    }
-                )
-            if advanced_pred_actual_exists:
-                regression_visuals.append(
-                    {
-                        "label": f"Predicted vs Actual (per target) - {mode_label}",
-                        "file": "target_plot_pred_actual_advanced",
-                        "type": "advanced",
-                    }
-                )
-            if baseline_residuals_exists:
-                regression_visuals.append(
-                    {
-                        "label": f"Test Residuals (per target) - {mode_label}",
-                        "file": "target_plot_residuals",
-                        "type": "baseline",
-                    }
-                )
-            if advanced_residuals_exists:
-                regression_visuals.append(
-                    {
-                        "label": f"Test Residuals (per target) - {mode_label}",
-                        "file": "target_plot_residuals_advanced",
-                        "type": "advanced",
-                    }
-                )
-            # Combined view (optional)
-            if baseline_target_plot_exists:
-                regression_visuals.append(
-                    {
-                        "label": f"Predicted vs Actual + Residuals (combined, per target) - {mode_label}",
-                        "file": "target_plot",
-                        "type": "baseline",
-                    }
-                )
-            if advanced_target_plot_exists:
-                regression_visuals.append(
-                    {
-                        "label": f"Predicted vs Actual + Residuals (combined, per target) - {mode_label}",
-                        "file": "target_plot_advanced",
-                        "type": "advanced",
-                    }
-                )
-            if not baseline_target_plot_exists and not advanced_target_plot_exists:
+            # Predicted vs Actual and Test Residuals come first, as the defaults of the two panels.
+            for label, base in (
+                ("Predicted vs Actual (per target)", "target_plot_pred_actual"),
+                ("Test Residuals (per target)", "target_plot_residuals"),
+                ("Predicted vs Actual + Residuals (combined, per target)", "target_plot"),
+            ):
+                if (vis_dir / f"{base}_1{suffix}.png").exists():
+                    regression_visuals.append(
+                        {"label": f"{label} - {mode_label}", "file": f"{base}{suffix}", "type": visual_type}
+                    )
+            if not regression_visuals:
                 regression_visuals.append(
                     {"label": "Predicted vs Actual + Residuals (per target)", "file": "target_plot", "type": "default"}
                 )
@@ -1506,19 +1467,12 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 ("regression_permutation_importance.png", "Permutation Importance"),
             ]
 
-            # Add baseline SHAP if exists
-            if baseline_shap_exists:
+            if (vis_dir / f"shap_summary{suffix}.png").exists():
                 regression_visuals.append(
-                    {"label": f"SHAP Summary - {mode_label}", "file": "shap_summary", "type": "baseline"}
+                    {"label": f"SHAP Summary - {mode_label}", "file": f"shap_summary{suffix}", "type": visual_type}
                 )
 
-            # Add advanced SHAP if exists
-            if advanced_shap_exists:
-                regression_visuals.append(
-                    {"label": f"SHAP Summary - {mode_label}", "file": "shap_summary_advanced", "type": "advanced"}
-                )
-
-            # Add other regression candidates (these don't have baseline/advanced variants)
+            # Add other regression candidates (these have one version each)
             for filename, label in regression_candidates:
                 if (vis_dir / filename).exists():
                     regression_visuals.append({"label": label, "file": filename, "type": "default"})
@@ -1598,7 +1552,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         else:
             store["model_type"] = "regression"
             rv = result.get("regression_visuals") or []
-            use_advanced = modeling_mode == "advanced" and any(v.get("type") == "advanced" for v in rv)
+            use_advanced = any(v.get("type") == "advanced" for v in rv)
             pred_actual_name = (
                 "target_plot_pred_actual_1_advanced.png" if use_advanced else "target_plot_pred_actual_1.png"
             )
@@ -1853,7 +1807,11 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         _tabicl_text = tabicl_message(modelName, _network_rows)
         if _tabicl_text:
             network_note = Finding("tabicl_training_rows", "warn", _tabicl_text)
+        search_note = None
+        if search_left_out():
+            search_note = Finding("search_settings_left_out", "warn", search_left_out())
         for finding in (
+            search_note,
             network_note,
             gap,
             back,

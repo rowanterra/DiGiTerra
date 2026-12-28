@@ -1,14 +1,15 @@
 """Model preprocessing route."""
 
 import logging
+import uuid
 
 import numpy as np
 import pandas as pd
 from flask import Blueprint, jsonify, request
 
 from core.constants import COLUMN_NAME_DISPLAY_LENGTH, HTTP_BAD_REQUEST
-from core.state import get_session_storage
-from core.table_change import replaces_table
+from core.state import TABLE_ID_KEY, get_session_storage
+from core.table_change import names_columns_of_the_page, replaces_table
 from python_scripts.preprocessing.detection_limits import PENDING_KEY, apply_pending_rule, describe
 from python_scripts.preprocessing.past_values import STORE_KEY as PAST_VALUES_KEY
 from python_scripts.preprocessing.past_values import PastValuesSpec, add_past_values, remove_past_columns
@@ -44,6 +45,7 @@ def _bad_column_indices(value, n_cols: int):
 
 @bp.route("/preprocess", methods=["POST"])
 @replaces_table
+@names_columns_of_the_page
 def preprocess():
     """Preprocess data and return selected column names."""
     data = request.json
@@ -102,6 +104,7 @@ def preprocess():
                 ), HTTP_BAD_REQUEST
             store[PAST_VALUES_KEY] = past_summary
         store["data"] = replaced
+        store[TABLE_ID_KEY] = uuid.uuid4().hex
         store["detection_limits"] = summary
         detection_note = describe(summary)
 

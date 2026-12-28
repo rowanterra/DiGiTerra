@@ -326,12 +326,12 @@ def run_regression(
         one_target = np.asarray(target_variables).size == 1
         baseline_progress = GraphicsProgress(
             progress_tracker,
-            [("Target plots without the advanced settings", 12)]
-            + ([("SHAP summary without the advanced settings", SHAP_PART[1])] if one_target else []),
+            [("Target plots without feature selection and outlier removal", 12)]
+            + ([("SHAP summary without feature selection and outlier removal", SHAP_PART[1])] if one_target else []),
             baseline_pdf_pages,
             end=BASELINE_GRAPHICS_SHARE * graphics_end,
         )
-        baseline_progress.begin("Target plots without the advanced settings")
+        baseline_progress.begin("Target plots without feature selection and outlier removal")
 
         # Determine mode label for baseline graphics
         mode_label = (
@@ -339,6 +339,8 @@ def run_regression(
             if modeling_mode == "simple"
             else ("DiGiTerra Advanced Modeling" if modeling_mode == "advanced" else "DiGiTerra AutoML")
         )
+        # The files of these graphics stay in the session folder, so each title names the difference.
+        comparison_label = f"({mode_label})\nwithout feature selection and outlier removal"
         visualize_predictions(
             model_name,
             y_train,
@@ -350,7 +352,7 @@ def run_regression(
             sigfig,
             baseline_pdf_pages,
             file_suffix="",
-            label_suffix=f"({mode_label})",
+            label_suffix=comparison_label,
             on_target=baseline_progress.within,
         )
 
@@ -380,7 +382,7 @@ def run_regression(
                 if np.isinf(baseline_shap_array).any():
                     baseline_shap_array = np.nan_to_num(baseline_shap_array, nan=0.0, posinf=0.0, neginf=0.0)
 
-                baseline_progress.begin("SHAP summary without the advanced settings")
+                baseline_progress.begin("SHAP summary without feature selection and outlier removal")
                 plot_shap_summary(
                     baseline_model,
                     baseline_shap_array,
@@ -388,7 +390,7 @@ def run_regression(
                     model_name,
                     baseline_pdf_pages,
                     file_suffix="",
-                    label_suffix=f"({mode_label})",
+                    label_suffix=comparison_label,
                     seed=seed,
                     output_scale=shap_output_scale(y_scaler_type),
                     on_row=lambda done, rows: baseline_progress.within(done, rows, "row"),

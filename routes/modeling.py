@@ -11,6 +11,7 @@ from core import jobs, queue
 from core.constants import HTTP_ACCEPTED, HTTP_BAD_REQUEST, HTTP_CONFLICT, HTTP_TOO_MANY_REQUESTS
 from core.files import error_text
 from core.state import forget_session, get_session_id, get_session_storage
+from core.table_change import page_has_an_earlier_table, table_of_another_tab_answer
 from python_scripts import config
 from python_scripts.app_model_training import run_model_training, validate_training_request
 from python_scripts.preprocessing.progress_tracker import (
@@ -119,6 +120,8 @@ def process_columns():
     """Start model training with progress tracking. Returns session_id for SSE."""
     if not request.json:
         return jsonify({"error": "No data provided"}), HTTP_BAD_REQUEST
+    if page_has_an_earlier_table():
+        return table_of_another_tab_answer()
     store = get_session_storage()
     last_preprocess = store.get("last_preprocess_request")
     if not last_preprocess:
@@ -161,6 +164,10 @@ def process_columns():
             # A request that changes the table began after the check in acquire.
             queue.cancel(session_id)
             return jsonify({"error": jobs.FILE_BEING_READ_MESSAGE}), HTTP_CONFLICT
+        # No request changes the table while a run waits, so the comparison holds until the run starts.
+        if page_has_an_earlier_table():
+            queue.cancel(session_id)
+            return table_of_another_tab_answer()
         get_tracker(session_id, storage_session_id)
         return jsonify(
             {
@@ -170,6 +177,12 @@ def process_columns():
                 "message": f"{e.reason} This run is waiting. The run starts when a slot is free.",
             }
         ), HTTP_ACCEPTED
+
+    # No request changes the table while this run has the slot, so the comparison holds
+    # until the run ends. Before the slot, a file could arrive after the comparison.
+    if page_has_an_earlier_table():
+        jobs.release(storage_session_id, session_id)
+        return table_of_another_tab_answer()
 
     get_tracker(session_id, storage_session_id)
     try:

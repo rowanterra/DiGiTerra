@@ -35,7 +35,7 @@ from core.helpers import (
     upload_disk_name,
 )
 from core.state import MemoryBudgetExceeded, admit_frame, get_session_id, get_session_storage, reserve_transient
-from core.table_change import replaces_table, table_and_record_together
+from core.table_change import names_columns_of_the_page, replaces_table, table_and_record_together
 from core.worker import WorkerError, WorkerLimitUnavailable, read_table_isolated
 from python_scripts.preprocessing.detection_limits import (
     PENDING_KEY,
@@ -227,6 +227,7 @@ def _best_pair(first, second) -> tuple[list, dict | None]:
 
 
 @bp.route("/join/check", methods=["POST"])
+@names_columns_of_the_page
 def join_check():
     """Read the second file and count the matches of a join. No table changes."""
     store = get_session_storage()
@@ -320,6 +321,7 @@ def _short(name: str, limit: int) -> str:
 
 @bp.route("/join/apply", methods=["POST"])
 @replaces_table
+@names_columns_of_the_page
 def join_apply():
     """Join the table of the session with the second file. The joined table replaces the table."""
     session_id = get_session_id()

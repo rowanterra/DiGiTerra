@@ -6,7 +6,7 @@ from flask import Blueprint, jsonify, request
 
 from core.constants import COLUMN_NAME_DISPLAY_LENGTH, HTTP_BAD_REQUEST, HTTP_TOO_MANY_REQUESTS
 from core.state import MemoryBudgetExceeded, admit_frame, get_session_id, get_session_storage
-from core.table_change import replaces_table
+from core.table_change import names_columns_of_the_page, replaces_table
 from python_scripts.preprocessing.past_values import (
     STORE_KEY,
     PastValuesSpec,
@@ -50,6 +50,7 @@ def _table_facts(frame) -> dict:
 
 @bp.route("/past-values", methods=["POST"])
 @replaces_table
+@names_columns_of_the_page
 def past_values():
     """Add past-value columns to the table of the session, or remove them with {"remove": true}.
 

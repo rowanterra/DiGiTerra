@@ -1,6 +1,7 @@
 """Hyperparameter search utilities for DiGiTerra."""
 
 import logging
+from contextvars import ContextVar
 
 import numpy as np
 from sklearn.model_selection import GridSearchCV, GroupKFold, KFold, RandomizedSearchCV, StratifiedKFold
@@ -183,6 +184,19 @@ def get_param_grid(model_name: str, problem_type: str = "regression") -> dict[st
     return grids
 
 
+# What the last search of the run left out, as a sentence for the page and the run record.
+_LEFT_OUT: ContextVar = ContextVar("digiterra_search_left_out", default=None)
+
+
+def set_search_left_out(sentence: str | None) -> None:
+    _LEFT_OUT.set(sentence)
+
+
+def search_left_out() -> str | None:
+    """The sentence on the settings without a score, or None when every setting has one."""
+    return _LEFT_OUT.get()
+
+
 def apply_hyperparameter_search(
     model,
     X_train,
@@ -214,6 +228,7 @@ def apply_hyperparameter_search(
     Returns:
         Fitted model (either GridSearchCV/RandomizedSearchCV wrapper or original model)
     """
+    set_search_left_out(None)
     if search_type == "none" or search_type is None:
         return model
 
@@ -443,10 +458,11 @@ def apply_hyperparameter_search(
     without_score = int(np.isnan(scores).sum())
     if without_score:
         # scikit-learn leaves a candidate with a failed fit without a score and ranks it last.
-        finalizing = (
-            f"{without_score} of {len(scores)} candidates had a fit that failed and were left out of the "
-            "search. " + finalizing
+        left_out = (
+            f"The hyperparameter search left out {without_score} of {len(scores)} settings, because a fit failed."
         )
+        set_search_left_out(left_out)
+        finalizing = f"{left_out} {finalizing}"
         logger.warning("Hyperparameter search: %d of %d candidates have no score.", without_score, len(scores))
     if progress_tracker:
         progress_tracker.update_stage("hyperparameter_search", "running", 95, finalizing)

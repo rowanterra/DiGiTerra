@@ -208,6 +208,9 @@ function csrfToken() {
 // fetch is wrapped once, so no call site has to remember the header.
 (function addCsrfHeaderToFetch() {
     const original = window.fetch;
+    // The name of the table that this page read. The server refuses a column selection that
+    // was made from an earlier table, for example after another tab opened another file.
+    let tableOfPage = '';
     window.fetch = function (input, init) {
         const options = init ? { ...init } : {};
         const method = (options.method || (typeof input === 'object' && input && input.method) || 'GET').toUpperCase();
@@ -215,13 +218,15 @@ function csrfToken() {
         const sameOrigin = !/^https?:\/\//i.test(url) || url.startsWith(window.location.origin);
         if (sameOrigin && method !== 'GET' && method !== 'HEAD') {
             const token = csrfToken();
-            if (token) {
-                const headers = new Headers(options.headers || (typeof input === 'object' && input ? input.headers : undefined));
-                headers.set('X-DiGiTerra-CSRF', token);
-                options.headers = headers;
-            }
+            const headers = new Headers(options.headers || (typeof input === 'object' && input ? input.headers : undefined));
+            if (token) headers.set('X-DiGiTerra-CSRF', token);
+            if (tableOfPage) headers.set('X-DiGiTerra-Table', tableOfPage);
+            options.headers = headers;
         }
-        return original.call(this, input, options);
+        return original.call(this, input, options).then((response) => {
+            if (sameOrigin) tableOfPage = response.headers.get('X-DiGiTerra-Table') || tableOfPage;
+            return response;
+        });
     };
 })();
 
@@ -9024,11 +9029,8 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                         { label: 'Predicted vs Actual + Residuals', file: 'target_plot' },
                     ];
                     
-                    // Filter visuals: baseline only for Modeling page (advanced-only entries are for the Advanced Optimization flow)
-                    const baselineVisuals = allRegressionVisuals.filter(v => v.type === 'baseline' || !v.type || v.type === 'default');
-                    
-                    // Use baseline visuals for Modeling page
-                    const regressionVisuals = baselineVisuals.length > 0 ? baselineVisuals : allRegressionVisuals;
+                    // The server lists the graphics of the reported model alone.
+                    const regressionVisuals = allRegressionVisuals;
                     // Remove "Baseline" and any combined-view options for Simple Modeling page
                     const regressionVisualsClean = regressionVisuals
                         .filter(v => !/combined/i.test(v.label || ''))
@@ -9286,8 +9288,8 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                         { label: 'Predicted vs Actual + Residuals', file: 'target_plot' },
                     ];
                     
-                    // Filter visuals: baseline only for Modeling page
-                    const regressionVisuals = allRegressionVisualsSingle.filter(v => v.type === 'baseline' || !v.type || v.type === 'default');
+                    // The server lists the graphics of the reported model alone.
+                    const regressionVisuals = allRegressionVisualsSingle;
                     // Remove "Baseline" and any combined-view options for Simple Modeling page
                     const regressionVisualsClean = regressionVisuals
                         .filter(v => !/combined/i.test(v.label || ''))

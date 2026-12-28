@@ -826,6 +826,7 @@ MODEL_BOUND_FILES = (
     "model_results.xlsx",
     "visualizations.pdf",
     "shap_summary.png",
+    "shap_summary_advanced.png",
 )
 
 

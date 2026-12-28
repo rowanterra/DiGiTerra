@@ -61,6 +61,9 @@ function csrfToken() {
 // fetch is wrapped once, so no call site has to remember the header.
 (function addCsrfHeaderToFetch() {
     const original = window.fetch;
+    // The name of the table that this page read. The server refuses a column selection that
+    // was made from an earlier table, for example after another tab opened another file.
+    let tableOfPage = '';
     window.fetch = function (input, init) {
         const options = init ? { ...init } : {};
         const method = (options.method || (typeof input === 'object' && input && input.method) || 'GET').toUpperCase();
@@ -68,13 +71,15 @@ function csrfToken() {
         const sameOrigin = !/^https?:\/\//i.test(url) || url.startsWith(window.location.origin);
         if (sameOrigin && method !== 'GET' && method !== 'HEAD') {
             const token = csrfToken();
-            if (token) {
-                const headers = new Headers(options.headers || (typeof input === 'object' && input ? input.headers : undefined));
-                headers.set('X-DiGiTerra-CSRF', token);
-                options.headers = headers;
-            }
+            const headers = new Headers(options.headers || (typeof input === 'object' && input ? input.headers : undefined));
+            if (token) headers.set('X-DiGiTerra-CSRF', token);
+            if (tableOfPage) headers.set('X-DiGiTerra-Table', tableOfPage);
+            options.headers = headers;
         }
-        return original.call(this, input, options);
+        return original.call(this, input, options).then((response) => {
+            if (sameOrigin) tableOfPage = response.headers.get('X-DiGiTerra-Table') || tableOfPage;
+            return response;
+        });
     };
 })();
 

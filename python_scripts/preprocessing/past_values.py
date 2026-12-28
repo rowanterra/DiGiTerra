@@ -396,11 +396,11 @@ def add_past_values(df: pd.DataFrame, spec: PastValuesSpec, stop_when_empty: boo
             site = frame["site"][repeated].iloc[0]
             raise ValueError(
                 f"{int(repeated.sum()):,} rows share a site and a time, for example site {site} at '{example}'. "
-                "Each site can have one row for a time."
+                f"Each site can have one row for a time.{order_note}"
             )
         raise ValueError(
             f"{int(repeated.sum()):,} rows share a time, for example '{example}'. Each time can have one row. "
-            "When the table has several sites, select the site column."
+            f"When the table has several sites, select the site column.{order_note}"
         )
     step = spec.step if spec.step else measure_step(keys, sites)
     tolerance = step / 2.0

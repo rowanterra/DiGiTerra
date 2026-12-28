@@ -23,6 +23,7 @@ from __future__ import annotations
 import re
 import warnings
 
+import numpy as np
 import pandas as pd
 
 DAY_FIRST = "day_first"
@@ -65,11 +66,75 @@ def _separator_is_dot(separators: pd.Series) -> bool:
     return bool((separators.str.strip() == ".").all())
 
 
+# Rows out of order, as a part of all rows, up to which a table counts as sorted by time.
+_FEW_OUT_OF_ORDER = 0.05
+
+
+def _rows_in_the_other_order(times: np.ndarray, other: np.ndarray) -> np.ndarray | None:
+    """The fewest rows that need the other date for a table that never goes back in time.
+
+    None when no choice between the two dates of each row gives such a table.
+    """
+    n = len(times)
+    never = n + 1
+    cost_time, cost_other = 0, 1 if other[0] != times[0] else never
+    came_from = np.zeros((n, 2), dtype=np.int8)
+    for i in range(1, n):
+        costs = []
+        for choice, now in enumerate((times[i], other[i])):
+            if choice and other[i] == times[i]:
+                costs.append(never)
+                continue
+            before_time = cost_time if times[i - 1] <= now else never
+            before_other = cost_other if other[i - 1] <= now else never
+            came_from[i, choice] = before_other < before_time
+            costs.append(min(min(before_time, before_other) + choice, never))
+        cost_time, cost_other = costs
+        if min(costs) >= never:
+            return None
+    if min(cost_time, cost_other) >= never:
+        return None
+    changed = np.zeros(n, dtype=bool)
+    choice = int(cost_other < cost_time)
+    for i in range(n - 1, -1, -1):
+        changed[i] = bool(choice)
+        choice = came_from[i, choice]
+    return changed
+
+
+def _row_order_note(read: pd.Series, other: pd.Series, text: pd.Series, column: str, day_first: bool) -> str:
+    """A note when a few dates fit the order of the rows only with day and month exchanged.
+
+    03/05/2024 between 4 and 6 March is 5 March, although the column has the day first.
+    The cell itself is a valid date, so the rows are the only sign. The note needs a table
+    that is sorted by time apart from such dates. A table in another order gets no note.
+    """
+    known = read.notna().to_numpy() & other.notna().to_numpy()
+    times, exchanged = read[known].astype("int64").to_numpy(), other[known].astype("int64").to_numpy()
+    if len(times) < 3:
+        return ""
+    steps = np.diff(times)
+    sign = 1 if (steps > 0).sum() >= (steps < 0).sum() else -1
+    back = int((sign * steps < 0).sum())
+    if back == 0 or back > max(1, _FEW_OUT_OF_ORDER * len(steps)):
+        return ""
+    changed = _rows_in_the_other_order(sign * times, sign * exchanged)
+    if changed is None or changed.sum() > len(times) / 2:
+        return ""
+    sample = text[known][changed].iloc[0]
+    order = "month" if day_first else "day"
+    return (
+        f" The row order suggests that one or more dates of column '{column}', such as '{sample}', have the "
+        f"{order} first, unlike the other dates."
+    )
+
+
 def read_dates(values: pd.Series, column: str, order: str | None = None) -> tuple[pd.Series, str, str | None]:
     """The dates of a column as UTC timestamps, a note, and the order of day and month.
 
     A cell that has none of the forms of this module gives NaT. The note is empty unless
-    the column has dates such as 03/04/2024 and no cell settles which number is the day.
+    the column has dates such as 03/04/2024 and no cell settles which number is the day, or
+    the order of the rows shows that a few dates have day and month exchanged.
     The order is "day_first", "month_first", or None for a column without such dates.
     order states the order of an earlier table (the table of a model), and the column
     is read in it. A column that shows both orders, or another order than the stated
@@ -149,6 +214,16 @@ def read_dates(values: pd.Series, column: str, order: str | None = None) -> tupl
         used = DAY_FIRST if day_first else MONTH_FIRST
         day, month = (one, two) if day_first else (two, one)
         out.loc[short] = _stamp(_full_year(year), month, day, parts.loc[short, 4])
+        if not note:
+            either = (one <= 12) & (two <= 12) & (one != two)
+            if either.any():
+                other = out.copy()
+                both = short.copy()
+                both[short] = either.to_numpy()
+                other.loc[both] = _stamp(
+                    _full_year(year[either]), day[either], month[either], parts.loc[short, 4][either]
+                )
+                note = _row_order_note(out, other, text, column, day_first)
     return out, note, used
 
 

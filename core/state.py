@@ -18,6 +18,7 @@ of a request and at the end of a run instead.
 import logging
 import os
 import threading
+import uuid
 from collections import OrderedDict
 
 from flask import g, request
@@ -276,6 +277,11 @@ def _evict_one(protect: set) -> bool:
     return False
 
 
+# A new name for each table that a session gets. File names do not tell two tables apart,
+# because two files can have one name.
+TABLE_ID_KEY = "table_id"
+
+
 def admit_frame(session_id: str, df) -> int:
     """Record df as session_id's data, evicting idle sessions to stay within the budget.
 
@@ -290,6 +296,7 @@ def admit_frame(session_id: str, df) -> int:
         store.pop(MODEL_BYTES_KEY, None)
         _make_room(session_id, nbytes)
         store["data"] = df
+        store[TABLE_ID_KEY] = uuid.uuid4().hex
         store[DATA_BYTES_KEY] = nbytes
         return nbytes
 

@@ -88,6 +88,10 @@ def copy_beside_then_replace(source, target) -> None:
 _PARTIAL_NAME = re.compile(r"\.digiterra-[0-9a-f]{8}\.part")
 # A copy that another open window is writing has a recent change time.
 _PARTIAL_IN_USE_SECONDS = 60
+# A Save dialog can stay open for hours. The copy that it holds goes earlier only when the
+# application that made the copy has ended. After this time the process id says nothing,
+# because the system can have given the id to another program.
+_PARTIAL_OF_A_RUNNING_COPY_SECONDS = 7 * 24 * 3600
 
 
 def _unfinished_saves() -> Path:
@@ -105,10 +109,26 @@ def _record_partial(partial: Path, token: str) -> Path | None:
     record = _unfinished_saves() / f"{token}.txt"
     try:
         record.parent.mkdir(parents=True, exist_ok=True)
-        record.write_text(str(partial), encoding="utf-8")
+        record.write_text(f"{partial}\n{os.getpid()}", encoding="utf-8")
     except (OSError, UnicodeError):
         return None
     return record
+
+
+class HeldCopyGone(OSError):
+    """The copy that was made when the Save dialog opened is no longer there."""
+
+
+def _of_another_open_window(owner: str) -> bool:
+    """Whether another running copy of the application made the partial copy."""
+    from python_scripts.config import _process_is_running
+
+    if not owner.isdigit() or int(owner) == os.getpid():
+        return False
+    try:
+        return _process_is_running(int(owner))
+    except OverflowError:
+        return False
 
 
 @contextmanager
@@ -116,7 +136,8 @@ def as_it_is_now(source: Path):
     """A copy of source for the time that the Save dialog is open, or source itself when no copy can be made.
 
     A run or a prediction can write the file again while the dialog is open, and the new
-    content was then saved under the name that the person chose for the earlier one.
+    content was then saved under the name that the person chose for the earlier one. For
+    the same reason, a copy that has gone is an error and source does not take its place.
     """
     token = uuid.uuid4().hex[:8]
     held = _unfinished_saves() / f".digiterra-{token}.part"
@@ -127,8 +148,16 @@ def as_it_is_now(source: Path):
         logger.warning("No copy of %s for the Save dialog: %s", source.name, error)
         _remove(held)
         held = None
+
+    def content() -> Path:
+        if held is None:
+            return source
+        if not held.is_file():
+            raise HeldCopyGone(errno.ENOENT, "The copy for the Save dialog has gone", str(held))
+        return held
+
     try:
-        yield lambda: held if held is not None and held.is_file() else source
+        yield content
     finally:
         if held is not None:
             _remove(held)
@@ -148,7 +177,10 @@ def remove_unfinished_saves(now: float | None = None) -> int:
         return 0
     for record in records:
         try:
-            partial = Path(record.read_text(encoding="utf-8"))
+            # The path of the copy, then the id of the process that made it. A folder name can
+            # have a line break, so the id is what follows the last one.
+            path, _, owner = record.read_text(encoding="utf-8").rpartition("\n")
+            partial = Path(path or owner)
         except (OSError, UnicodeError):
             continue
         if not _PARTIAL_NAME.fullmatch(partial.name):
@@ -157,6 +189,8 @@ def remove_unfinished_saves(now: float | None = None) -> int:
         try:
             age = (time.time() if now is None else now) - partial.stat().st_mtime
             if age < _PARTIAL_IN_USE_SECONDS:
+                continue
+            if age < _PARTIAL_OF_A_RUNNING_COPY_SECONDS and _of_another_open_window(owner):
                 continue
             partial.unlink()
             removed += 1

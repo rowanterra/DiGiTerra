@@ -9,6 +9,7 @@ from flask import Blueprint, jsonify, request
 from core.files import error_text
 from core.helpers import ensure_user_vis_dir, with_prefix
 from core.state import get_session_storage
+from core.table_change import names_columns_of_the_page
 from python_scripts.app_exploration import (
     handle_auto_detect_nan_zeros,
     handle_auto_detect_transformers,
@@ -45,6 +46,7 @@ def _answer(handler, store, data, what):
 
 
 @bp.route("/auto-detect-transformers", methods=["POST"])
+@names_columns_of_the_page
 def auto_detect_transformers():
     """Auto-detect categorical columns from selected indicators."""
     store = get_session_storage()
@@ -54,6 +56,7 @@ def auto_detect_transformers():
 
 
 @bp.route("/auto-detect-nan-zeros", methods=["POST"])
+@names_columns_of_the_page
 def auto_detect_nan_zeros():
     """Auto-detect NaN or zeros in indicator and target columns."""
     store = get_session_storage()
@@ -63,6 +66,7 @@ def auto_detect_nan_zeros():
 
 
 @bp.route("/correlationMatrices", methods=["POST"])
+@names_columns_of_the_page
 def corr():
     """Generate correlation matrices for numeric columns."""
     store = get_session_storage()
@@ -72,6 +76,7 @@ def corr():
 
 
 @bp.route("/pairplot", methods=["POST"])
+@names_columns_of_the_page
 def pairplot():
     """Generate pairplot visualization for two numeric columns."""
     store = get_session_storage()
@@ -81,6 +86,7 @@ def pairplot():
 
 
 @bp.route("/sample-map", methods=["POST"])
+@names_columns_of_the_page
 def sample_map():
     """Draw the rows of the file as a PCA or t-SNE map."""
     store = get_session_storage()

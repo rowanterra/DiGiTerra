@@ -57,6 +57,10 @@ def _session_folder(client) -> Path:
         config.reset_session_scope(token)
 
 
+def _staging_folders(folder: Path) -> list[Path]:
+    return [path for path in folder.iterdir() if path.name.startswith(config.STAGING_PREFIX)]
+
+
 def _hold(monkeypatch, *names):
     real = config.file_is_held
     monkeypatch.setattr(config, "file_is_held", lambda path: Path(path).name in names or real(path))
@@ -129,7 +133,11 @@ def test_a_run_stops_before_the_fit_when_a_file_of_the_earlier_run_is_open(clien
     assert reached == []
     assert (folder / held).read_bytes() == before
     assert config.read_run_id(folder) == earlier_run
-    assert not [path for path in folder.iterdir() if path.name.startswith(config.STAGING_PREFIX)]
+    # The result of a run is there a moment before its thread removes the folder.
+    limit = time.monotonic() + 30
+    while time.monotonic() < limit and _staging_folders(folder):
+        time.sleep(0.05)
+    assert not _staging_folders(folder)
 
     monkeypatch.setattr(config, "file_is_held", lambda path: False)
     third = _train(client)

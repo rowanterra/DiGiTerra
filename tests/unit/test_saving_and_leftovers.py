@@ -57,6 +57,53 @@ def test_a_partial_copy_that_could_not_be_deleted_goes_at_the_next_start(tmp_pat
     assert list(folder.iterdir()) == [] and list(support.iterdir()) == []
 
 
+def test_the_copy_of_an_open_save_dialog_stays_when_a_second_window_starts(tmp_path, support):
+    """The second window is a process of its own. It removed a copy older than one minute."""
+    source = tmp_path / "result.xlsx"
+    source.write_bytes(b"earlier run")
+    start = "import sys; from pathlib import Path; from python_scripts import config; "
+    start += "config.APP_SUPPORT_DIR = Path(sys.argv[1]); from core.files import remove_unfinished_saves; "
+    start += "print('removed', remove_unfinished_saves())"
+
+    def second_window():
+        done = subprocess.run(
+            [sys.executable, "-c", start, str(support.parent)],
+            cwd=Path(files.__file__).resolve().parent.parent,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert done.returncode == 0, done.stderr
+        return done.stdout.strip().splitlines()[-1]
+
+    with files.as_it_is_now(source) as content:
+        an_hour_ago = content().stat().st_mtime - 3600
+        os.utime(content(), (an_hour_ago, an_hour_ago))
+        assert second_window() == "removed 0"
+        source.write_bytes(b"newer run")
+        assert content().read_bytes() == b"earlier run"
+    assert list(support.iterdir()) == []
+
+
+def test_the_copy_of_an_application_that_has_ended_goes(tmp_path, support):
+    support.mkdir(parents=True)
+    partial = support / ".digiterra-0123abcd.part"
+    partial.write_bytes(b"x")
+    (support / "0123abcd.txt").write_text(f"{partial}\n{_ended_process_id()}", encoding="utf-8")
+    assert remove_unfinished_saves(now=partial.stat().st_mtime + 120) == 1
+    assert list(support.iterdir()) == []
+
+
+def test_a_save_whose_copy_has_gone_does_not_save_newer_content(tmp_path, support):
+    source = tmp_path / "result.xlsx"
+    source.write_bytes(b"earlier run")
+    with files.as_it_is_now(source) as content:
+        content().unlink()
+        source.write_bytes(b"newer run")
+        with pytest.raises(files.HeldCopyGone):
+            content()
+
+
 def test_a_record_never_removes_a_file_with_another_name(tmp_path, support):
     support.mkdir(parents=True)
     mine = tmp_path / "thesis.docx"

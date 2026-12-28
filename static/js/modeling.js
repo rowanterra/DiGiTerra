@@ -3255,11 +3255,8 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                         { label: 'Predicted vs Actual + Residuals', file: 'target_plot' },
                     ];
                     
-                    // Filter visuals: baseline only for Modeling page (advanced-only entries are for the Advanced Optimization flow)
-                    const baselineVisuals = allRegressionVisuals.filter(v => v.type === 'baseline' || !v.type || v.type === 'default');
-                    
-                    // Use baseline visuals for Modeling page
-                    const regressionVisuals = baselineVisuals.length > 0 ? baselineVisuals : allRegressionVisuals;
+                    // The server lists the graphics of the reported model alone.
+                    const regressionVisuals = allRegressionVisuals;
                     // Remove "Baseline" and any combined-view options for Simple Modeling page
                     const regressionVisualsClean = regressionVisuals
                         .filter(v => !/combined/i.test(v.label || ''))
@@ -3517,8 +3514,8 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                         { label: 'Predicted vs Actual + Residuals', file: 'target_plot' },
                     ];
                     
-                    // Filter visuals: baseline only for Modeling page
-                    const regressionVisuals = allRegressionVisualsSingle.filter(v => v.type === 'baseline' || !v.type || v.type === 'default');
+                    // The server lists the graphics of the reported model alone.
+                    const regressionVisuals = allRegressionVisualsSingle;
                     // Remove "Baseline" and any combined-view options for Simple Modeling page
                     const regressionVisualsClean = regressionVisuals
                         .filter(v => !/combined/i.test(v.label || ''))

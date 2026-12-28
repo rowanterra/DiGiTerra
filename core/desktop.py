@@ -16,7 +16,13 @@ from pathlib import Path
 
 import webview
 
-from core.files import as_it_is_now, copy_beside_then_replace, remove_unfinished_saves, windows_name_problem
+from core.files import (
+    HeldCopyGone,
+    as_it_is_now,
+    copy_beside_then_replace,
+    remove_unfinished_saves,
+    windows_name_problem,
+)
 from core.flask_app import create_app
 from python_scripts import config
 
@@ -227,6 +233,13 @@ class DesktopApi:
         destination = destination_with_extension(chosen, source_path.suffix)
         try:
             copy_beside_then_replace(content(), destination)
+        except HeldCopyGone as error:
+            _log_exception("Failed to save file", error)
+            return _save_answer(
+                False,
+                message="DiGiTerra did not save the file. The copy made when the Save window opened has gone. "
+                "Save the file again.",
+            )
         except OSError as error:
             _log_exception("Failed to save file", error)
             return _save_answer(False, message=_save_failure_sentence(destination, error))

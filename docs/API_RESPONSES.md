@@ -8,6 +8,8 @@ Long-running work (training) reports progress through an `EventSource` stream at
 
 ## Errors
 
+An answer to a request that gives the session a new table (`/upload`, `/join/apply`, `/past-values`, and `/preprocess` with a rule for values below a detection limit) has the header `X-DiGiTerra-Table`. A page sends the header back with each later request. `/process` and the routes that name columns by position answer `409` with `"table_changed": true` when the session has another table by then. A request without the header has no such check.
+
 HTTP status codes: `400` for a bad request, `404` for a missing resource, `413` for a request body over the upload limit, and `500` for a server error. Every JSON error body has an `error` string:
 
 ```json

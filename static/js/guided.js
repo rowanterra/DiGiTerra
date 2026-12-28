@@ -77,16 +77,21 @@
   };
 
   // ---- helpers
+  // The name of the table that this page read. The server refuses a column selection that
+  // was made from an earlier table, for example after another tab opened another file.
+  let tableOfPage = '';
+  function keepTable(r) { tableOfPage = r.headers.get('X-DiGiTerra-Table') || tableOfPage; }
   function csrfHeaders() {
     const own = location.port ? `digiterra_csrf_${location.port}` : 'digiterra_csrf';
     const m = document.cookie.match(new RegExp(`(?:^|;\\s*)${own}=([^;]*)`))
       || document.cookie.match(/(?:^|;\s*)digiterra_csrf=([^;]*)/);
-    return m ? { 'X-DiGiTerra-CSRF': decodeURIComponent(m[1]) } : {};
+    return Object.assign(m ? { 'X-DiGiTerra-CSRF': decodeURIComponent(m[1]) } : {}, tableOfPage ? { 'X-DiGiTerra-Table': tableOfPage } : {});
   }
   async function postJSON(path, body) {
     const r = await fetch(API + path, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, csrfHeaders()), body: JSON.stringify(body) });
+    keepTable(r);
     const j = await r.json().catch(() => ({ error: 'The server answered with something that is not JSON.' }));
-    if (!r.ok || j.error) throw Object.assign(new Error(j.error || ('HTTP ' + r.status)), { stoppedRun: Boolean(j.stopped_run) });
+    if (!r.ok || j.error) throw Object.assign(new Error(j.error || ('HTTP ' + r.status)), { stoppedRun: Boolean(j.stopped_run), tableChanged: Boolean(j.table_changed) });
     return j;
   }
   async function getJSON(path) {
@@ -221,6 +226,7 @@
     if (limitRule && limitRule.value) fd.append('detectionLimitRule', limitRule.value);
     try {
       const r = await fetch(API + '/upload', { method: 'POST', headers: csrfHeaders(), body: fd });
+      keepTable(r);
       const j = await r.json();
       if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
       if (j.detection_limit_count > 0) {
@@ -387,6 +393,7 @@
       await postJSON('/preprocess', { indicators: state.predictors, predictors: state.task === 'cluster' ? [] : [state.target], stratify: state.predictors[0] });
       let j;
       try { j = await postJSON('/process', buildRequest()); } catch (first) {
+        if (first.tableChanged) throw first;
         // A run left by a reload of the page holds the session. The run is stopped and the request is sent once more.
         const stop = await postJSON('/stop-run', {}).catch(() => ({}));
         if (!stop.stopped) throw first;
