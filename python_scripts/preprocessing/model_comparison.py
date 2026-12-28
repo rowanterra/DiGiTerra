@@ -21,9 +21,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from sklearn.base import clone
-from sklearn.impute import SimpleImputer
 from sklearn.model_selection import KFold, StratifiedKFold, cross_val_score
 from sklearn.pipeline import Pipeline
+
+from python_scripts.preprocessing.split_fill import fold_fill_steps, unfilled_columns, with_target_zeros_replaced
+from python_scripts.preprocessing.utilities import class_target
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +129,7 @@ def compare_candidates(
     seeds: int = DEFAULT_SEEDS,
     folds: int = DEFAULT_FOLDS,
     seed: int = 42,
-    nan_strategy: str | None = None,
+    fill_plan=None,
     out_dir: Path | None = None,
     progress=None,
     target_transformer=None,
@@ -157,9 +159,11 @@ def compare_candidates(
     y_values = y.iloc[:, 0] if isinstance(y, pd.DataFrame) else y
     keep = y_values.notna()
     numeric, y_values = numeric[keep], y_values[keep]
-    if not nan_strategy:
-        keep = numeric[numeric_names].notna().all(axis=1) if encoded else numeric.notna().all(axis=1)
-        numeric, y_values = numeric[keep], y_values[keep]
+    keep = numeric[unfilled_columns(fill_plan, numeric_names)].notna().all(axis=1)
+    numeric, y_values = numeric[keep], y_values[keep]
+    y_values = with_target_zeros_replaced(fill_plan, y_values.to_frame(), [y_values.name]).iloc[:, 0]
+    if task == "classification":
+        y_values = class_target(y_values)
 
     # A time-ordered run ranks the candidates on folds whose training rows are
     # earlier than the scored rows. The folds have no random part, so one round is run.
@@ -190,7 +194,7 @@ def compare_candidates(
         except Exception as e:
             logger.info("Candidate %s skipped: %s", name, e)
             continue
-        steps = []
+        steps = fold_fill_steps(fill_plan, numeric.columns)
         if encoded:
             from sklearn.compose import ColumnTransformer
             from sklearn.preprocessing import OneHotEncoder
@@ -205,10 +209,6 @@ def compare_candidates(
                         ]
                     ),
                 )
-            )
-        if nan_strategy:
-            steps.append(
-                ("impute", SimpleImputer(strategy="most_frequent" if nan_strategy == "mode" else nan_strategy))
             )
         if scaler is not None:
             steps.append(("scaler", clone(scaler)))

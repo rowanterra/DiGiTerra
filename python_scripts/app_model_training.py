@@ -149,6 +149,13 @@ def _truthy(value) -> bool:
     return str(value if value is not None else "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def _cluster_score(value, digits: int) -> str:
+    """A cluster score as the page shows it. A score of one cluster has no value."""
+    if value is None or not np.isfinite(value):
+        return "not defined (fewer than two clusters)"
+    return f"{round(float(value), digits):.{digits}f}"
+
+
 def _blank(value) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
@@ -1031,7 +1038,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     problem_type,
                     _get_scaler(scaler),
                     seed=seed,
-                    nan_strategy=fill_plan.nan_strategy if fill_plan.nan_columns else None,
+                    fill_plan=fill_plan,
                     out_dir=VIS_DIR,
                     progress=lambda pct, msg: tracker.update_stage("model_training", "running", pct // 4, msg),
                     # The target scaling of the run, so a candidate is ranked on the
@@ -1303,6 +1310,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "indicators": [str(i) for i in indicator_list],
                 "predictors": [str(p) for p in predictor_list],
                 "cross_validation_file": cv_file,
+                "cross_validation_summary": cv_summary_data,
                 "model_params": _json_safe_params(params),  # Sanitize: get_params() can include estimators
                 "feature_selection_info": feature_selection_info,
                 "outlier_info": outlier_info,
@@ -1324,6 +1332,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     cm,
                     additional_metrics=additional_metrics,
                     outlier_info=outlier_info,
+                    cross_validation_summary=cv_summary_data,
+                    feature_selection_info=feature_selection_info,
                 )
             except Exception as excel_err:
                 logger.warning("Excel export failed (model results unchanged): %s", excel_err)
@@ -1334,12 +1344,12 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         elif modelName in CLUSTER_MODELS:
             best_k_int = int(best_k) if best_k is not None else 0
             result = {
-                "train_silhouette": format(round(train_results["silhouette"], sigfig), fmt),
-                "train_calinski_harabasz": format(round(train_results["calinski_harabasz"], sigfig), fmt),
-                "train_davies_bouldin": format(round(train_results["davies_bouldin"], sigfig), fmt),
-                "test_silhouette": format(round(test_results["silhouette"], sigfig), fmt),
-                "test_calinski_harabasz": format(round(test_results["calinski_harabasz"], sigfig), fmt),
-                "test_davies_bouldin": format(round(test_results["davies_bouldin"], sigfig), fmt),
+                "train_silhouette": _cluster_score(train_results["silhouette"], sigfig),
+                "train_calinski_harabasz": _cluster_score(train_results["calinski_harabasz"], sigfig),
+                "train_davies_bouldin": _cluster_score(train_results["davies_bouldin"], sigfig),
+                "test_silhouette": _cluster_score(test_results["silhouette"], sigfig),
+                "test_calinski_harabasz": _cluster_score(test_results["calinski_harabasz"], sigfig),
+                "test_davies_bouldin": _cluster_score(test_results["davies_bouldin"], sigfig),
                 "best_k": best_k_int,
                 "model_params": _json_safe_params(params),  # Sanitize: get_params() can include estimators
                 "outlier_info": outlier_info,

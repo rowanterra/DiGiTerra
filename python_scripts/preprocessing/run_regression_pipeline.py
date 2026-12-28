@@ -29,7 +29,7 @@ from python_scripts.preprocessing.hyperparameter_search import (
     apply_hyperparameter_search,
     fit_with_plan_folds,
 )
-from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, get_cap_bounds
+from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, binary_columns, get_cap_bounds
 from python_scripts.preprocessing.progress_tracker import GraphicsProgress
 from python_scripts.preprocessing.repairs import note_repair, note_split_without_strata
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
@@ -50,6 +50,22 @@ logger = logging.getLogger(__name__)
 # A run with feature selection or outlier handling also draws the target plots and the SHAP
 # summary of the model without them. This is their share of the visualization stage.
 BASELINE_GRAPHICS_SHARE = 0.4
+
+
+def refuse_one_feature_for_pursuit(model, n_features: int, n_targets: int) -> None:
+    """Stop with a clear message where scikit-learn's Orthogonal Matching Pursuit cannot predict.
+
+    With one feature and several targets it stores the coefficients as one row, and its
+    predict step then fails on the shape of the arrays.
+    """
+    from sklearn.linear_model import OrthogonalMatchingPursuit
+
+    if isinstance(model, OrthogonalMatchingPursuit) and n_features == 1 and n_targets > 1:
+        raise ValueError(
+            "Orthogonal Matching Pursuit needs two or more features for a run with several targets, and this run "
+            "has one feature. Select more features, raise the number of features to keep in feature selection, "
+            "or train one target at a time."
+        )
 
 
 def run_regression(
@@ -238,6 +254,8 @@ def run_regression(
     )
     # What the training rows looked like, for measuring a new row against them later.
     record_applicability(X_train_s, seed)
+
+    refuse_one_feature_for_pursuit(model, X_train_s.shape[1], len(target_variables))
 
     # Save baseline state (before advanced options) for baseline graphics
     graphics_end = progress_tracker.graphics_end if progress_tracker else 100.0
@@ -428,7 +446,7 @@ def run_regression(
         # outlier detection does not use y_train; None is passed
         # (y_train is not used in apply_outlier_handling for detection)
         X_train_s, X_test_s, outlier_mask = apply_outlier_handling(
-            X_train_s, X_test_s, None, outlier_method, outlier_action, seed=seed
+            X_train_s, X_test_s, None, outlier_method, outlier_action, seed=seed, binary=binary_columns(X_train_t)
         )
         # Update y_train if outliers were removed
         if outlier_action == "remove":
@@ -543,6 +561,7 @@ def run_regression(
                 100,
                 f"Feature selection complete ({X_train_s.shape[1]} features selected)",
             )
+        refuse_one_feature_for_pursuit(model, X_train_s.shape[1], len(target_variables))
 
     # Validate data before training - check for NaN values
     # First, try to handle NaN values gracefully before raising an error
@@ -851,12 +870,13 @@ def run_regression(
         on_target=progress.within,
     )
     inference_plot_filename = f"target_plot_1{graphics_suffix}_{plot_run_id}.png"
-    # Copy to standard name so Modeling page dropdown can display it
-    standard_name = f"target_plot_1{graphics_suffix}.png"
-    try:
-        shutil.copy(VIS_DIR / inference_plot_filename, VIS_DIR / standard_name)
-    except Exception as e:
-        logger.debug("Could not copy inference plot to standard name: %s", e)
+    # The list of graphics on the Modeling page reads each target by its name without the run number.
+    for number in range(1, len(target_variables) + 1):
+        drawn = VIS_DIR / f"target_plot_{number}{graphics_suffix}_{plot_run_id}.png"
+        try:
+            shutil.copy(drawn, VIS_DIR / f"target_plot_{number}{graphics_suffix}.png")
+        except Exception as e:
+            logger.debug("Could not copy the graphic of target %s to its standard name: %s", number, e)
 
     # Save first-target train/test actual+pred for inference page regeneration (downsample if large)
     try:
@@ -1003,9 +1023,7 @@ def run_regression(
     quantileBinResults = quantileBin_results
 
     # Extract parameters - use best_estimator params from search if available
-    from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
-
-    if isinstance(model, (GridSearchCV, RandomizedSearchCV)):
+    if hasattr(model, "best_estimator_"):
         # Use best_estimator's params which includes all parameters with best values from search
         params_to_return = model.best_estimator_.get_params()
         logger.info(f"Using best parameters from hyperparameter search: {model.best_params_}")

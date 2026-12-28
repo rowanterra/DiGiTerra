@@ -416,22 +416,71 @@ def _keep_zeros_in_front(data, filepath, opts: dict):
     """
     import pandas as pd
 
-    def number(kind) -> bool:
-        return pd.api.types.is_numeric_dtype(kind) and not pd.api.types.is_bool_dtype(kind)
-
-    positions = [i for i, kind in enumerate(data.dtypes) if number(kind)]
+    positions = _number_positions(data)
     if not positions or not len(data) or not _has_zeros_in_front(filepath, opts["encoding"]):
         return data
     as_text_options = {k: v for k, v in opts.items() if k != "decimal"}
     text = pd.read_csv(filepath, usecols=positions, dtype=str, nrows=len(data), **as_text_options)
     if len(text) != len(data) or text.shape[1] != len(positions):
         return data
+    return _with_ids_as_text(data, positions, text)
+
+
+def _number_positions(data) -> list[int]:
+    """The positions of the columns that the reader made numbers."""
+    import pandas as pd
+
+    return [
+        i
+        for i, kind in enumerate(data.dtypes)
+        if pd.api.types.is_numeric_dtype(kind) and not pd.api.types.is_bool_dtype(kind)
+    ]
+
+
+def _with_ids_as_text(data, positions: list[int], text):
+    """data with the columns of `text` that have a cell such as 007. `text` has the columns at `positions`."""
     for place, position in enumerate(positions):
         cells = text.iloc[:, place]
         stripped = cells.str.strip()
         if stripped.str.match(ZEROS_IN_FRONT, na=False).any():
             data.isetitem(position, stripped.where(cells.notna(), float("nan")).astype(object).to_numpy())
     return data
+
+
+def _workbook_has_zeros_in_front(filepath) -> bool:
+    """True when the workbook can have a text cell such as 007. A fast scan that can say True too often.
+
+    A number cell with the number format 000 shows 007 and has the value 7 in the file,
+    so it is the number 7 and the scan does not find it.
+    """
+    import re
+    import zipfile
+
+    candidate = re.compile(rb"<(?:\w+:)?[tv](?:\s[^>]*)?>\s*0[0-9]")
+    with zipfile.ZipFile(filepath) as archive:
+        for name in archive.namelist():
+            if not re.search(r"(?:sharedStrings|worksheets/[^/]*)\.xml$", name, flags=re.IGNORECASE):
+                continue
+            with archive.open(name) as part:
+                tail = b""
+                while block := part.read(1024 * 1024):
+                    if candidate.search(tail + block):
+                        return True
+                    tail = block[-64:]
+    return False
+
+
+def _keep_zeros_in_front_excel(data, filepath):
+    """The rule of _keep_zeros_in_front for a workbook, which is read a second time as text."""
+    import pandas as pd
+
+    positions = _number_positions(data)
+    if not positions or not len(data) or not _workbook_has_zeros_in_front(filepath):
+        return data
+    text = pd.read_excel(filepath, sheet_name=0, engine="openpyxl", dtype=str, nrows=len(data))
+    if text.shape != data.shape:
+        return data
+    return _with_ids_as_text(data, positions, text.iloc[:, positions])
 
 
 def _read_excel(filepath, max_cells: int, max_decoded_bytes: int = 0):
@@ -467,13 +516,13 @@ def _read_excel(filepath, max_cells: int, max_decoded_bytes: int = 0):
         )
     _check_width(n_cols, max_cells)
     if not max_cells:
-        return pd.read_excel(filepath, sheet_name=0, engine="openpyxl")
+        return _keep_zeros_in_front_excel(pd.read_excel(filepath, sheet_name=0, engine="openpyxl"), filepath)
     max_rows = max(1, max_cells // n_cols)
     data = pd.read_excel(filepath, sheet_name=0, engine="openpyxl", nrows=max_rows + 1)
     if len(data) > max_rows:
         del data
         raise _too_many_rows(max_rows, n_cols, max_cells)
-    return data
+    return _keep_zeros_in_front_excel(data, filepath)
 
 
 def _read_parquet(filepath, max_cells: int, max_decoded_bytes: int = 0):
@@ -681,10 +730,12 @@ def allowed_file(filename: str) -> bool:
 
 
 def normalize_predict_preprocess_mode(mode: str) -> str:
-    """Map training-time preprocessing modes to prediction-safe modes."""
-    if mode in {"target", "indicatorAndTarget"}:
-        return "indicator"
-    return mode
+    """The scope of a blank or zero setting for new rows, which have no target to clean.
+
+    A setting for the target columns only did nothing to the features in training, so it
+    does nothing to them here.
+    """
+    return {"target": "none", "indicatorAndTarget": "indicator"}.get(mode, mode)
 
 
 def make_console_streams_tolerant() -> None:

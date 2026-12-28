@@ -652,7 +652,8 @@ def run_guardrails(
                     )
     elif problem_type == "classification" and targets:
         t = targets[0]
-        y = df[t].astype(str)
+        # A row with a blank target is not in the run, so a blank is not a class.
+        y = df[t].dropna().astype(str)
         counts = y.value_counts()
         n_classes = int(len(counts))
         if n_classes < 2:
@@ -679,13 +680,13 @@ def run_guardrails(
             )
         if n_classes >= 2:
             minority = counts.iloc[-1]
-            frac = float(minority / n)
+            frac = float(minority / len(y))
             if frac < IMBALANCE_WARN_FRAC:
                 report.add(
                     "class_imbalance",
                     "warn",
-                    f"The smallest class '{counts.index[-1]}' is {frac:.1%} of rows ({int(minority)} of {n}). Accuracy "
-                    "alone will look good for a model that never predicts it.",
+                    f"The smallest class '{counts.index[-1]}' is {frac:.1%} of rows ({int(minority)} of {len(y)}). "
+                    "Accuracy alone will look good for a model that never predicts it.",
                     [t],
                 )
             if cv_folds and int(minority) < cv_folds:

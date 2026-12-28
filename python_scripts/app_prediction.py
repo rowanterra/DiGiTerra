@@ -605,6 +605,8 @@ def prepare_new_rows(
     if impute_strategy in {"0", "0.01"}:
         impute_strategy = float(impute_strategy)
     preprocess_indicator_cols = None
+    data, set_aside = _without_measured_targets(store, data)
+    file_columns = [c for c in file_columns if c not in set_aside]
     if indicator_names:
         # The past-value columns are features of the run, so the blank and zero settings
         # apply to them as they did in training, although the file does not have them.
@@ -625,7 +627,25 @@ def prepare_new_rows(
         fill_values=store.get("impute_fill_values") or None,
         zero_fill_values=store.get("zero_fill_values") or None,
     )
+    for name, (position, values) in set_aside.items():
+        df.insert(min(position, df.shape[1]), name, values.loc[df.index])
     return df
+
+
+def _without_measured_targets(store: dict, data: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """The rows without the columns of measured target values, and those columns with their positions.
+
+    The blank and zero settings with the scope "all columns" would fill a blank measurement
+    with a value that is then scored as a measurement, or leave a row without a prediction
+    because its target is not measured yet. The columns go back as the file has them.
+    """
+    targets = store.get("predictor_names")
+    measured = set(_measured_names([] if targets is None else list(targets)))
+    measured -= {str(c) for c in store.get("feature_order") or []}
+    if data.columns.has_duplicates or not data.index.is_unique:
+        return data, {}
+    found = {c: (i, data[c]) for i, c in enumerate(data.columns) if c in measured}
+    return (data.drop(columns=list(found)), found) if found else (data, {})
 
 
 def _cell_as_text(value):
@@ -763,6 +783,11 @@ def _blank_cells_message(df, required_features) -> str | None:
     )
 
 
+def _measured_names(targets: list) -> list[str]:
+    """The names under which a prediction file can have the measured values of the targets."""
+    return [name for t in targets or ["Target"] for name in (t, f"{t}_measured", f"{t}_true", f"{t}_actual")]
+
+
 def _score_against_measured(pred_df, target_names, model_type):
     """Score Predicted_* columns against a measured column in the scored file, if any.
 
@@ -772,9 +797,7 @@ def _score_against_measured(pred_df, target_names, model_type):
     labels. Rows with a blank on either side are left out and counted.
     """
     names = list(target_names) if target_names else []
-    candidates = []
-    for t in names or ["Target"]:
-        candidates += [t, f"{t}_measured", f"{t}_true", f"{t}_actual"]
+    candidates = _measured_names(names)
     if pred_df is None:
         return {"found": False, "accepted": candidates}
     pred_cols = [c for c in pred_df.columns if c.startswith("Predicted_")]

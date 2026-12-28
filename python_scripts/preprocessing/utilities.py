@@ -200,7 +200,52 @@ def get_feature_names(preprocessor: Pipeline, input_df: pd.DataFrame) -> list[st
                 names.extend(cols)
             elif isinstance(cols, str):
                 names.append(cols)
-    return names
+    return _distinct_names(names)
+
+
+def _distinct_names(names: list) -> list:
+    """The names with a mark on each repeated one.
+
+    The category A of the column site gets the name site_A, and the file can have a
+    column of that name. The numeric columns are first in the list, so they keep their names.
+    """
+    taken = set(names)
+    seen: set = set()
+    out = []
+    for name in names:
+        if name in seen:
+            number, base = 1, f"{name} (category)"
+            name = base
+            while name in taken:
+                number += 1
+                name = f"{base} {number}"
+            taken.add(name)
+        seen.add(name)
+        out.append(name)
+    return out
+
+
+def class_target(y):
+    """Class labels that scikit-learn accepts in folds: labels of one kind.
+
+    A column of True and False with one blank cell has labels of the kind object, and a
+    column such as 0.5 and 1.5 has fractions. scikit-learn refuses both as classes, and
+    the run itself fits on class numbers. Such labels become class numbers here, in the
+    order of the run. Other labels stay as they are.
+    """
+    series = pd.Series(y)
+    kind = series.dtype
+    if pd.api.types.is_object_dtype(kind):
+        plain = all(isinstance(v, str) for v in series)
+    elif pd.api.types.is_float_dtype(kind):
+        plain = bool((series % 1 == 0).all())
+    else:
+        plain = True
+    if plain:
+        return y
+    text = series.map(str)
+    number = {label: i for i, label in enumerate(sort_class_labels_numeric_bins(sorted(set(text))))}
+    return text.map(number)
 
 
 # Rowan 10/13

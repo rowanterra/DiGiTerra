@@ -25,8 +25,9 @@ from sklearn.model_selection import (
 from sklearn.pipeline import Pipeline
 
 from python_scripts.config import VIS_DIR
+from python_scripts.preprocessing.split_fill import fold_fill_steps, unfilled_columns, with_target_zeros_replaced
 from python_scripts.preprocessing.uncertainty import interval_bounds
-from python_scripts.preprocessing.utilities import _get_scaler, make_preprocessor
+from python_scripts.preprocessing.utilities import _get_scaler, class_target, make_preprocessor
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,17 @@ def unpack_classification_result(result_tuple):
     return result_tuple + (None,) * (11 - n)
 
 
+def _constant_as_number(setting):
+    """The number of a constant setting such as the text "0" or "0.01". Other settings stay as they are."""
+    if isinstance(setting, str):
+        try:
+            number = float(setting)
+        except ValueError:
+            return setting
+        return number if np.isfinite(number) else setting
+    return setting
+
+
 def preprocess_data(
     df,
     target_cols=None,
@@ -82,6 +94,9 @@ def preprocess_data(
     df_clean = df.copy()
     indicator_cols = list(indicator_cols or [])
     target_cols = list(target_cols or [])
+    # The page sends a constant fill as the text "0" or "0.01".
+    impute_strategy = _constant_as_number(impute_strategy)
+    zero_handle = _constant_as_number(zero_handle)
 
     # No supervised targets (e.g. clustering): target-only scopes are invalid; downgrade safely.
     if not target_cols:
@@ -113,8 +128,12 @@ def preprocess_data(
             subset = indicator_cols + target_cols
             df_clean.dropna(subset=subset, inplace=True, how="any")
 
-    # impute strategy: replace missing values
-    else:
+    # impute strategy: replace missing values. A constant is filled in here. A statistic is
+    # filled in after the zero setting, the order of FillPlan.transform, so a blank that was
+    # filled with a median of 0 is not a zero of the file, in training and in prediction.
+    statistic_fills = {}
+    impute_scope = []
+    if impute_strategy != "none":
         if drop_missing == "all":
             impute_scope = list(df_clean.select_dtypes(include=[np.number]).columns)
         elif drop_missing == "indicator":
@@ -137,29 +156,14 @@ def preprocess_data(
             # The pipeline fits these on its training split; see preprocessing/split_fill.py.
             fill_plan_out.nan_strategy = impute_strategy
             fill_plan_out.nan_columns = [c for c in impute_scope if c not in supplied]
-        for col in impute_scope:
-            if col in supplied:
-                fill = supplied[col]
-            elif deferred:
-                continue
-            elif impute_strategy == "mean":
-                fill = df_clean[col].mean()
-            elif impute_strategy == "median":
-                fill = df_clean[col].median()
-            elif impute_strategy == "mode":
-                modes = df_clean[col].dropna().mode()
-                fill = modes.iloc[0] if len(modes) else float("nan")
-            elif isinstance(impute_strategy, (int, float)):
-                fill = impute_strategy
-            else:
-                continue
-            if pd.isna(fill):
-                continue
-            # Direct assignment, not fillna(inplace=True) on a column selection:
-            # the latter is chained assignment and becomes a no-op under copy-on-write.
-            df_clean[col] = df_clean[col].fillna(fill)
-            if fill_values_out is not None:
-                fill_values_out[col] = float(fill)
+        if isinstance(impute_strategy, (int, float)):
+            for col in impute_scope:
+                fill = supplied.get(col, impute_strategy)
+                # Direct assignment, not fillna(inplace=True) on a column selection:
+                # the latter is chained assignment and becomes a no-op under copy-on-write.
+                df_clean[col] = df_clean[col].fillna(fill)
+                if fill_values_out is not None:
+                    fill_values_out[col] = float(fill)
 
     def _numeric_columns_for_zero_scope(frame):
         if drop_zero == "all":
@@ -200,7 +204,26 @@ def preprocess_data(
         elif drop_zero == "indicatorAndTarget":
             subset = indicator_cols + target_cols
             df_clean = df_clean[~(df_clean[subset].eq(0).any(axis=1))]
-    else:
+
+    # The statistic of each column, from the rows that are left and before zeros are replaced,
+    # as FillPlan.fit computes it.
+    if impute_strategy in ("mean", "median", "mode"):
+        for col in impute_scope:
+            if col in supplied:
+                fill = supplied[col]
+            elif deferred:
+                continue
+            elif impute_strategy == "mean":
+                fill = df_clean[col].mean()
+            elif impute_strategy == "median":
+                fill = df_clean[col].median()
+            else:
+                modes = df_clean[col].dropna().mode()
+                fill = modes.iloc[0] if len(modes) else float("nan")
+            if pd.notna(fill):
+                statistic_fills[col] = fill
+
+    if zero_handle_norm not in ("none", "drop"):
         zcols = _numeric_columns_for_zero_scope(df_clean)
         zsupplied = dict(zero_fill_values or {})
         zdeferred = fill_plan_out is not None and zero_handle_norm in ("mean", "median")
@@ -232,6 +255,11 @@ def preprocess_data(
                 repl = 0.0
             df_clean.loc[mask, col] = repl
 
+    for col, fill in statistic_fills.items():
+        df_clean[col] = df_clean[col].fillna(fill)
+        if fill_values_out is not None:
+            fill_values_out[col] = float(fill)
+
     # ---- Step 2: Replace values with 0 ----
     if zero_replace_values:
         df_clean.replace(zero_replace_values, 0, inplace=True)
@@ -248,6 +276,38 @@ def preprocess_data(
 # A text value such as units "=1+1" is written as text, not as a formula.
 _WORKBOOK_OPTIONS = {"nan_inf_to_errors": True, "strings_to_formulas": False}
 XLSX_ERROR_LITERALS = {"#NUM!", "=#NUM!", "#DIV/0!", "=#DIV/0!"}
+
+
+def _write_cv_and_selection(writer, cross_validation_summary, feature_selection_info) -> None:
+    """The sheets for cross-validation and feature selection, for the workbook of either task."""
+    # Add Cross Validation sheet if available
+    if cross_validation_summary and len(cross_validation_summary) > 0:
+        # The fold statistics get 6 decimal places, as the full float has no use in a table.
+        cv_df = pd.DataFrame(cross_validation_summary).round(6)
+        excel_table(cv_df).to_excel(writer, sheet_name="Cross Validation", index=False)
+
+    # Add Feature Selection sheet if available
+    if feature_selection_info:
+        fs_data = {
+            "Property": [
+                "Method",
+                "K Requested",
+                "Original Features",
+                "Selected Features",
+                "Selected Feature Names",
+            ],
+            "Value": [
+                feature_selection_info.get("method", "N/A"),
+                feature_selection_info.get("k_requested", "N/A"),
+                feature_selection_info.get("original_count", "N/A"),
+                feature_selection_info.get("selected_count", "N/A"),
+                ", ".join(feature_selection_info.get("selected_features", []))
+                if feature_selection_info.get("selected_features")
+                else "N/A",
+            ],
+        }
+        fs_df = pd.DataFrame(fs_data)
+        excel_table(fs_df).to_excel(writer, sheet_name="Feature Selection", index=False)
 
 
 def write_to_excelRegression(
@@ -381,34 +441,7 @@ def write_to_excelRegression(
             logger.debug(f"Quantile bin results:\n{quantileBin_results}")
             excel_table(quantileBin_results).to_excel(writer, sheet_name="quantile Bin Results", index=False)
 
-        # Add Cross Validation sheet if available
-        if cross_validation_summary and len(cross_validation_summary) > 0:
-            # The fold statistics get 6 decimal places, as the full float has no use in a table.
-            cv_df = pd.DataFrame(cross_validation_summary).round(6)
-            excel_table(cv_df).to_excel(writer, sheet_name="Cross Validation", index=False)
-
-        # Add Feature Selection sheet if available
-        if feature_selection_info:
-            fs_data = {
-                "Property": [
-                    "Method",
-                    "K Requested",
-                    "Original Features",
-                    "Selected Features",
-                    "Selected Feature Names",
-                ],
-                "Value": [
-                    feature_selection_info.get("method", "N/A"),
-                    feature_selection_info.get("k_requested", "N/A"),
-                    feature_selection_info.get("original_count", "N/A"),
-                    feature_selection_info.get("selected_count", "N/A"),
-                    ", ".join(feature_selection_info.get("selected_features", []))
-                    if feature_selection_info.get("selected_features")
-                    else "N/A",
-                ],
-            }
-            fs_df = pd.DataFrame(fs_data)
-            excel_table(fs_df).to_excel(writer, sheet_name="Feature Selection", index=False)
+        _write_cv_and_selection(writer, cross_validation_summary, feature_selection_info)
 
         # Add Outlier Handling sheet if available
         if outlier_info:
@@ -463,6 +496,8 @@ def write_to_excelClassifier(
     cm,
     additional_metrics=None,
     outlier_info=None,
+    cross_validation_summary=None,
+    feature_selection_info=None,
 ):
     """
     Write classification results and metrics to Excel.
@@ -472,6 +507,8 @@ def write_to_excelClassifier(
                           from calculate_classification_metrics()
         outlier_info: Optional dict with method, action, n_outliers, original_samples, remaining_samples,
                       and optionally removed_row_indices (list of training row indices removed as outliers).
+        cross_validation_summary: Optional list of rows with Metric, Mean and Std.
+        feature_selection_info: Optional dict with the method and the selected features.
     """
     workbook = xlsxwriter.Workbook(str(VIS_DIR / "model_performance.xlsx"), _WORKBOOK_OPTIONS)
     worksheet = workbook.add_worksheet("Preprocessing")
@@ -672,6 +709,8 @@ def write_to_excelClassifier(
                 if ap_data:
                     ap_df = pd.DataFrame(ap_data)
                     excel_table(ap_df).to_excel(writer, sheet_name="Per-Class Average Precision", index=False)
+
+        _write_cv_and_selection(writer, cross_validation_summary, feature_selection_info)
 
         # Outlier Handling sheet (same as regression)
         if outlier_info:
@@ -932,7 +971,7 @@ def cross_validation_pipeline(
     transformer_cols,
     problem_type: str,
     y_scaler_type: str = "none",
-    nan_strategy=None,
+    fill_plan=None,
 ) -> Pipeline:
     """An unfitted pipeline with the choices of the run: text columns, fill, scaler, model, target transform.
 
@@ -946,11 +985,7 @@ def cross_validation_pipeline(
         numeric_cols = [c for c in numeric_cols if c not in categorical_cols]
 
     preprocessor = make_preprocessor(numeric_cols=numeric_cols, categorical_cols=categorical_cols, cat_mode="onehot")
-    steps = [("preprocess", preprocessor)]
-    if nan_strategy:
-        from sklearn.impute import SimpleImputer
-
-        steps.append(("impute", SimpleImputer(strategy="most_frequent" if nan_strategy == "mode" else nan_strategy)))
+    steps = [*fold_fill_steps(fill_plan, X_raw.columns), ("preprocess", preprocessor)]
     scaler_obj = _get_scaler(scaler)
     if scaler_obj is not None:
         steps.append(("scaler", scaler_obj))
@@ -984,8 +1019,8 @@ def run_cross_validation(
 ):
     """Cross-validate the model on the frame the run used, with the run's own choices.
 
-    fill_plan: the run's FillPlan; a mean, median or mode fill is fitted inside
-    each fold (an imputer step), so the folds see the same treatment the holdout
+    fill_plan: the run's FillPlan; the fills of blanks and the values that replace
+    zeros are fitted inside each fold, so the folds see the same treatment the holdout
     did and an estimator that refuses NaN does not fail after the model trained.
     Rows with a blank target are dropped, as the pipeline drops them.
     split_plan: the run's SplitPlan; a grouped run uses GroupKFold on its column
@@ -1004,9 +1039,8 @@ def run_cross_validation(
     keep = list(dict.fromkeys(list(indicator_names) + list(predictor_names) + ([plan_column] if plan_column else [])))
     frame = frame[keep].copy()
     frame = frame.dropna(subset=list(predictor_names))
-    nan_strategy = getattr(fill_plan, "nan_strategy", None)
-    if not nan_strategy:
-        frame = frame.dropna(subset=list(indicator_names))
+    frame = frame.dropna(subset=unfilled_columns(fill_plan, indicator_names))
+    frame = with_target_zeros_replaced(fill_plan, frame, predictor_names)
     if plan_column and getattr(split_plan, "method", "") == "time":
         # The same keys as the holdout: dates as dates and numbers as numbers, so
         # the text "10" follows "2" and the folds match the chronology of the split.
@@ -1021,7 +1055,7 @@ def run_cross_validation(
         return None, None
 
     pipeline = cross_validation_pipeline(
-        X_raw, model, scaler, useTransformer, transformer_cols, problem_type, y_scaler_type, nan_strategy
+        X_raw, model, scaler, useTransformer, transformer_cols, problem_type, y_scaler_type, fill_plan
     )
 
     folds = cv_folds if cv_folds and cv_folds >= 2 else 5
@@ -1066,6 +1100,8 @@ def run_cross_validation(
     # Every target is scored: a multi-target run is averaged over its targets
     # (sklearn's uniform average), not read from the first one alone.
     y_values = y_raw.iloc[:, 0] if isinstance(y_raw, pd.DataFrame) and y_raw.shape[1] == 1 else y_raw
+    if problem_type == "classification":
+        y_values = class_target(y_values)
     from python_scripts.preprocessing.hyperparameter_search import (
         chooses_settings_on_folds,
         cross_validate_groups,

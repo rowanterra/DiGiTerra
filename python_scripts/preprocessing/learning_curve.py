@@ -95,6 +95,8 @@ def learning_curve_values(
 
     from python_scripts.helpers import cross_validation_pipeline
     from python_scripts.preprocessing.hyperparameter_search import chooses_settings_on_folds, cross_validate_groups
+    from python_scripts.preprocessing.split_fill import unfilled_columns, with_target_zeros_replaced
+    from python_scripts.preprocessing.utilities import class_target
 
     scoring, score_label = SCORE[problem_type]
     out = {"score": scoring, "score_label": score_label, "points": [], "folds": 0, "skipped": 0, "reason": None}
@@ -110,9 +112,8 @@ def learning_curve_values(
     keep = list(dict.fromkeys(list(indicator_names) + list(predictor_names) + ([column] if column else [])))
     frame = df.loc[df.index.isin(pd.Index(train_labels)), keep].copy()
     frame = frame.dropna(subset=list(predictor_names))
-    nan_strategy = getattr(fill_plan, "nan_strategy", None)
-    if not nan_strategy:
-        frame = frame.dropna(subset=list(indicator_names))
+    frame = frame.dropna(subset=unfilled_columns(fill_plan, indicator_names))
+    frame = with_target_zeros_replaced(fill_plan, frame, predictor_names)
     out["training_rows"] = int(len(frame))
     if len(frame) < MIN_TRAINING_ROWS:
         out["reason"] = (
@@ -123,6 +124,8 @@ def learning_curve_values(
     X_raw = frame[list(indicator_names)]
     y_raw = frame[list(predictor_names)]
     y_values = y_raw.iloc[:, 0] if y_raw.shape[1] == 1 else y_raw
+    if problem_type == "classification":
+        y_values = class_target(y_values)
     groups = frame[column].astype(str).values if method == "group" and column else None
     splitter, folds, reason = _folds(problem_type, y_values, groups, seed)
     if reason:
@@ -140,7 +143,7 @@ def learning_curve_values(
         transformer_cols,
         problem_type,
         y_scaler_type,
-        nan_strategy,
+        fill_plan,
     )
     inner_folds = groups is not None and chooses_settings_on_folds(pipeline)
     if inner_folds:

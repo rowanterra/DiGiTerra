@@ -20,7 +20,7 @@ from python_scripts.plotting.graphics_pdf import open_run_pdf
 from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.preprocessing.applicability import record_applicability, set_applicability
-from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, get_cap_bounds
+from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, binary_columns, get_cap_bounds
 from python_scripts.preprocessing.progress_tracker import GraphicsProgress
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
 from python_scripts.preprocessing.uncertainty import set_conformal
@@ -295,7 +295,7 @@ def run_clustering(
             )
         train_index_before = X_train_s.index
         X_train_s, X_test_s, outlier_mask = apply_outlier_handling(
-            X_train_s, X_test_s, None, outlier_method, outlier_action, seed=seed
+            X_train_s, X_test_s, None, outlier_method, outlier_action, seed=seed, binary=binary_columns(X_train_t)
         )
         outlier_mask = np.asarray(outlier_mask, dtype=bool)
         n_outliers = int((~outlier_mask).sum())

@@ -18,6 +18,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 import pandas as pd
+from sklearn.base import BaseEstimator, TransformerMixin
 
 _ACTIVE: ContextVar = ContextVar("digiterra_fill_plan", default=None)
 
@@ -93,6 +94,74 @@ class FillPlan:
         return [c for c in use_cols if c not in set(self.nan_columns)]
 
 
+class FoldFill(TransformerMixin, BaseEstimator):
+    """A pipeline step that fits a FillPlan on the rows of one fold.
+
+    Cross-validation, the learning curve and the comparison of models clone this step
+    for each fold, so a fold gets the fill of blanks and of zeros that the run has.
+    """
+
+    def __init__(self, nan_strategy=None, nan_columns=(), zero_strategy=None, zero_columns=()):
+        self.nan_strategy = nan_strategy
+        self.nan_columns = nan_columns
+        self.zero_strategy = zero_strategy
+        self.zero_columns = zero_columns
+
+    def fit(self, X: pd.DataFrame, y=None) -> FoldFill:
+        self.plan_ = FillPlan(
+            nan_strategy=self.nan_strategy,
+            nan_columns=list(self.nan_columns),
+            zero_strategy=self.zero_strategy,
+            zero_columns=list(self.zero_columns),
+        ).fit(X)
+        # A column with no value in the training rows of the fold tells the model nothing. Its
+        # blanks get 0, so the fit of the fold does not stop.
+        for col in self.nan_columns:
+            self.plan_.nan_fills.setdefault(col, 0.0)
+        return self
+
+    def transform(self, X: pd.DataFrame) -> pd.DataFrame:
+        return self.plan_.transform(X)
+
+
+def fold_fill_steps(plan: FillPlan | None, columns) -> list:
+    """The first step of a pipeline that is fitted in folds, or no step without a fill of a feature."""
+    if plan is None:
+        return []
+    names = set(columns)
+    blanks = tuple(c for c in plan.nan_columns if c in names)
+    zeros = tuple(c for c in plan.zero_columns if c in names)
+    if not blanks and not zeros:
+        return []
+    return [("fill", FoldFill(plan.nan_strategy, blanks, plan.zero_strategy, zeros))]
+
+
+def unfilled_columns(plan: FillPlan | None, columns) -> list:
+    """The columns whose blank removes the row, as in the run."""
+    return list(columns) if plan is None else plan.dropna_subset(list(columns))
+
+
+def with_target_zeros_replaced(plan: FillPlan | None, frame: pd.DataFrame, targets) -> pd.DataFrame:
+    """Replace the zeros of the target columns with the values of the run, when its zero setting has the targets.
+
+    A pipeline step does not see the target, so the values fitted on the training rows
+    of the run are used. Before the run has fitted them, they come from the rows of frame.
+    """
+    if plan is None:
+        return frame
+    names = [c for c in targets if c in plan.zero_columns and c in frame.columns]
+    if not names:
+        return frame
+    values = plan
+    if not plan.fitted:
+        values = FillPlan(zero_strategy=plan.zero_strategy, zero_columns=names).fit(frame)
+    out = frame.copy()
+    for name in names:
+        if name in values.zero_fills:
+            out[name] = out[name].mask(out[name] == 0, values.zero_fills[name])
+    return out
+
+
 def set_fill_plan(plan: FillPlan | None):
     """Make plan the active plan for the current thread of execution."""
     return _ACTIVE.set(plan)
@@ -138,8 +207,12 @@ def apply_fill_plan_to_split(ddf: pd.DataFrame, train_index) -> tuple[pd.DataFra
 
 __all__ = [
     "FillPlan",
+    "FoldFill",
     "apply_fill_plan_to_split",
+    "fold_fill_steps",
     "get_fill_plan",
     "reset_fill_plan",
     "set_fill_plan",
+    "unfilled_columns",
+    "with_target_zeros_replaced",
 ]

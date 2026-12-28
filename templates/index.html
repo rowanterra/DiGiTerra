@@ -396,7 +396,7 @@
                 <div class="doc-feature-card">
                     <div>
                         <h4>Data Preprocessing</h4>
-                        <p>Scaler choice, imputation (mean, median, drop), and zero handling.</p>
+                        <p>Scaler choice, imputation (mean, median, drop), and zero handling. Zeros are handled first, and blanks get their mean, median, or mode after that. New rows on the Inference page get the same values in the same order. A column with the measured target stays as it is in the prediction file.</p>
                     </div>
                 </div>
                 <div class="doc-feature-card">
@@ -6255,15 +6255,16 @@
         window.STATIC_ROOT = "{{ static_root }}";
     </script>
     {% if use_js_bundle %}
-    <script src="{{ static_root }}/js/app.bundle.js?v=21"></script>
+    <script src="{{ static_root }}/js/app.bundle.js?v=22"></script>
     {% else %}
     <script src="{{ static_root }}/js/column_names.js?v=2"></script>
     <script src="{{ static_root }}/js/core.js?v=8"></script>
-    <script src="{{ static_root }}/js/upload.js?v=8"></script>
+    <script src="{{ static_root }}/js/upload.js?v=9"></script>
     <script src="{{ static_root }}/js/sample_map.js?v=5"></script>
     <script src="{{ static_root }}/js/join.js?v=3"></script>
     <script src="{{ static_root }}/js/preprocess.js?v=7"></script>
     <script src="{{ static_root }}/js/modeling.js?v=9"></script>
+    <script src="{{ static_root }}/js/model_card.js?v=1"></script>
     <script src="{{ static_root }}/js/narrative.js?v=5"></script>
     <script src="{{ static_root }}/js/inference.js?v=10"></script>
     <script src="{{ static_root }}/js/run_code.js?v=4"></script>

@@ -349,16 +349,29 @@ def _names_of_two_classes(y_bin, classes):
     return np.where(np.asarray(y_bin)[:, 1] == 1, str(classes[1]), str(classes[0]))
 
 
+def _why_no_curve(is_class) -> str | None:
+    """Why a class has no curve: the test rows need a row of the class and a row of another class."""
+    is_class = np.asarray(is_class)
+    if not (is_class == 1).any():
+        return "not in the test rows"
+    return None if (is_class != 1).any() else "the only class in the test rows"
+
+
 def _plot_precision_recall_per_class(y_bin, y_score, classes, model_name, pdf_pages):
     """One precision-recall curve for each class, against all other classes."""
     curves = []
     for i, cls in enumerate(classes):
+        reason = _why_no_curve(y_bin[:, i])
+        if reason:
+            curves.append((cls, [], [], reason))
+            continue
         precision, recall, _ = precision_recall_curve(y_bin[:, i], y_score[:, i])
         curves.append((cls, recall, precision, average_precision_score(y_bin[:, i], y_score[:, i])))
     with drawing():
         fig, ax = plt.subplots(figsize=(6, 5))
         for cls, recall, precision, score in curves:
-            ax.plot(recall, precision, linewidth=2, label=legend_name(f"{cls} (AP={score:.3f})"))
+            shown = score if isinstance(score, str) else f"AP={score:.3f}"
+            ax.plot(recall, precision, linewidth=2, label=legend_name(f"{cls} ({shown})"))
         ax.set_xlabel("Recall")
         ax.set_ylabel("Precision")
         ax.set_title(f"{model_name} | Precision-Recall Curve")
@@ -474,6 +487,10 @@ def plot_classification_bundle(art: dict, svctrue: bool, progress=None, pdf_page
             with drawing():
                 fig_roc, ax_roc = plt.subplots(figsize=(6, 5))
                 for i, cls in enumerate(classes):
+                    reason = _why_no_curve(y_bin[:, i])
+                    if reason:
+                        ax_roc.plot([], [], linewidth=2, label=legend_name(f"{cls} ({reason})"))
+                        continue
                     fpr, tpr, _ = roc_curve(y_bin[:, i], y_score[:, i])
                     auc_i = roc_auc_score(y_bin[:, i], y_score[:, i])
                     ax_roc.plot(fpr, tpr, linewidth=2, label=legend_name(f"{cls} (AUC={auc_i:.3f})"))

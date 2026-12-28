@@ -22,7 +22,7 @@ from python_scripts.preprocessing.baseline import classification_baseline
 from python_scripts.preprocessing.feature_selection import apply_feature_selection
 from python_scripts.preprocessing.holdout_rows import record_holdout_rows, set_holdout_rows
 from python_scripts.preprocessing.hyperparameter_search import apply_hyperparameter_search
-from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, get_cap_bounds
+from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, binary_columns, get_cap_bounds
 from python_scripts.preprocessing.progress_tracker import GraphicsProgress
 from python_scripts.preprocessing.repairs import note_split_without_strata
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
@@ -267,7 +267,7 @@ def run_classification(
     if outlier_method != "none":
         train_index_before = X_train_s.index  # kept to report which rows were removed
         X_train_s, X_test_s, outlier_mask = apply_outlier_handling(
-            X_train_s, X_test_s, y_train, outlier_method, outlier_action, seed=seed
+            X_train_s, X_test_s, y_train, outlier_method, outlier_action, seed=seed, binary=binary_columns(X_train_t)
         )
         # Update y_train if outliers were removed
         if outlier_action == "remove":
@@ -454,9 +454,7 @@ def run_classification(
     quantileBinResults = ""
 
     # Extract parameters - use best_estimator params from search if available
-    from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
-
-    if isinstance(model, (GridSearchCV, RandomizedSearchCV)):
+    if hasattr(model, "best_estimator_"):
         # Use best_estimator's params which includes all parameters with best values from search
         params_to_return = model.best_estimator_.get_params()
         logger.info(f"Using best parameters from hyperparameter search: {model.best_params_}")

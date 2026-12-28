@@ -1191,7 +1191,6 @@ _RECORD_DICTS = (
     "uncertainty",
     "interval",
     "metrics",
-    "cross_validation",
     "baseline",
     "score_ranges",
     "data_checks",
@@ -1201,7 +1200,7 @@ _RECORD_DICTS = (
     "members",
     "sender",
 )
-_RECORD_LISTS = ("inputs", "outputs")
+_RECORD_LISTS = ("inputs", "outputs", "cross_validation")
 
 
 def finite(value):
