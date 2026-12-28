@@ -108,6 +108,9 @@ def _log_without_raising(level: int, message: str, exc_info: bool = False) -> No
 
 
 DEFAULT_SEARCH_ITERATIONS = 50
+# The number that the empty field Number of Features (K) shows.
+DEFAULT_SELECTED_FEATURES = 10
+MAX_SELECTED_FEATURES = 1_000_000
 RANDOM_SEED_MAX = 1000
 
 
@@ -539,7 +542,15 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             DEFAULT_SEARCH_ITERATIONS,
         )
         feature_selection_method = data.get("featureSelectionMethod", "none")
-        feature_selection_k = data.get("featureSelectionK")
+        feature_selection_k = None
+        if feature_selection_method != "none":
+            feature_selection_k = _int_in_range(
+                data.get("featureSelectionK"),
+                "Number of Features (K)",
+                1,
+                MAX_SELECTED_FEATURES,
+                DEFAULT_SELECTED_FEATURES,
+            )
         outlier_method = data.get("outlierMethod", "none")
         outlier_action = data.get("outlierAction", "remove")
         modeling_mode = data.get("modelingMode", "simple")  # 'simple', 'advanced', or 'automl'

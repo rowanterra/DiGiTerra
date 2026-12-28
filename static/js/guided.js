@@ -379,7 +379,7 @@
       filename: ($('file').files[0] || {}).name || 'upload', modelingMode: full ? 'advanced' : 'simple',
       crossValidationType: full ? $('cvType').value : 'None', crossValidationFolds: full ? numOrNull($('cvFolds').value) : 5,
       hyperparameterSearch: full ? $('search').value : 'none',
-      featureSelectionMethod: full ? $('featureSelection').value : 'none', featureSelectionK: full ? Number($('featureK').value) : null,
+      featureSelectionMethod: full ? $('featureSelection').value : 'none', featureSelectionK: full ? numOrNull($('featureK').value) ?? 5 : null,
       outlierMethod: full ? $('outlierMethod').value : 'none', outlierAction: 'remove',
       splitMethod: full ? $('splitMethod').value : 'random', splitColumn: full && $('splitColumn').value !== '' ? Number($('splitColumn').value) : '',
     };

@@ -60,6 +60,8 @@ Tests
 
 ### Fixed
 
+- Feature selection with an empty Number of Features (K) keeps 10 features, the number that the empty field shows. In versions 0.2.2 and 0.3.0 such a run used every feature, and no text said so. The scores of such a run can change. A number below 1 is refused with a message.
+- The documentation states that Select From Model does not use Number of Features (K).
 - Feature selection of a regression run with several targets reads all targets, and each target counts equally. In versions 0.2.2 and 0.3.0 it read the first target only, and no text said so. A feature that only a later target follows could be left out. The selected features, scores and predictions of such a run can change. A run with one target is the same as before.
 - Outlier handling with IQR or Z-Score leaves the encoded categories alone with each scaler. The rule that skips columns of 0 and 1 read the columns after scaling. In versions 0.2.2 and 0.3.0, with the Standard scaler, which is the preset, a category with less than 25 percent of the rows (IQR) or less than 10 percent (Z-Score) was read as an outlier. Cap erased such a category, and Remove removed its rows or stopped the run. The scores and predictions of a run with encoded categories and IQR or Z-Score can change. In one test table, the test R² with Cap was -0.22 and is now 1.00.
 - Fill with 0 and Fill with 0.01 fill the blanks in training. In versions 0.2.2 and 0.3.0 the run removed these rows, and a prediction file was filled. The row counts, scores and predictions of a run with one of these two settings and a blank in a feature change.

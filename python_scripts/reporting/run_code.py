@@ -231,7 +231,7 @@ def _reasons(store: dict, request: dict, problem_type: str, model_name: str, res
         out.append("The run compared candidate models and trained the best one.")
     if str(request.get("hyperparameterSearch", "none") or "none") != "none":
         out.append(f"The run used hyperparameter search ({request.get('hyperparameterSearch')}).")
-    if str(request.get("featureSelectionMethod", "none") or "none") != "none" and request.get("featureSelectionK"):
+    if str(request.get("featureSelectionMethod", "none") or "none") != "none":
         out.append(f"The run used feature selection ({request.get('featureSelectionMethod')}).")
     if str(request.get("outlierMethod", "none") or "none") != "none":
         out.append(f"The run used outlier handling ({request.get('outlierMethod')}).")

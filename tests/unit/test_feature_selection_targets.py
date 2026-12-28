@@ -58,3 +58,28 @@ def test_a_run_with_two_targets_scores_both(method):
     assert "error" not in result, result
     assert set(result["feature_selection_info"]["selected_features"]) == {"a", "d"}
     assert float(result["valscore"]) > 0.7
+
+
+@pytest.mark.parametrize("empty", [None, ""])
+@pytest.mark.parametrize("method", METHODS)
+def test_an_empty_number_of_features_selects_ten(method, empty):
+    rng = np.random.default_rng(5)
+    names = [f"x{i}" for i in range(14)]
+    frame = pd.DataFrame(rng.normal(size=(90, 14)), columns=names)
+    frame["y"] = frame.x0 + frame.x1 + 0.1 * rng.normal(size=90)
+    settings = dict(featureSelectionMethod=method, featureSelectionK=empty, modelingMode="advanced")
+    _, _, result, _ = _run(frame, names, ["y"], **settings)
+    info = result["feature_selection_info"]
+    assert info["k_requested"] == 10
+    if method != "SelectFromModel":
+        assert info["selected_count"] == 10
+
+
+@pytest.mark.parametrize("wrong", [0, -3, "many"])
+def test_a_number_of_features_below_one_is_refused(wrong):
+    settings = dict(featureSelectionMethod="RFE", featureSelectionK=wrong, modelingMode="advanced")
+    _, _, result, _ = _run(_table(), list("abcdef"), ["y"], **settings)
+    assert "Number of Features (K) must be" in result["error"]
+    # Without feature selection the number has no effect.
+    settings["featureSelectionMethod"] = "none"
+    assert "error" not in _run(_table(), list("abcdef"), ["y"], **settings)[2]

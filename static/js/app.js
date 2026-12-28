@@ -707,7 +707,7 @@ window.addEventListener('beforeunload', () => {
         automlUnitName: 'Written beside the metrics in the result and the model card. It changes no number. "u*" is read as the micro sign.',
         advancedSigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
         automlSigfig: 'Decimal places shown for the metrics. The predictions file is always written at full precision.',
-        featureSelectionK: 'Number of feature columns that the selection keeps.',
+        featureSelectionK: 'Number of feature columns that the selection keeps. An empty field keeps 10. Select From Model does not use this number.',
         outlierAction: 'Remove takes the outlier rows out of the training data. Cap moves the outlying values to the limit and keeps the rows.',
         searchCVFolds: 'Number of parts that the training rows are cut into to score each combination of settings. More folds take longer.',
         searchNIter: 'Number of combinations of settings that a randomized or Bayesian search tries. A grid search tries every combination and does not use this number.',

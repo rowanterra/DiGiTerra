@@ -448,7 +448,7 @@
                 <h4 class="doc-subsection-header">
                     Feature Selection
                 </h4>
-                <p class="doc-subsection-intro">Feature selection keeps a subset of the feature columns. With several targets, one subset is selected for all of them, and each target counts equally.</p>
+                <p class="doc-subsection-intro">Feature selection keeps a subset of the feature columns. With several targets, one subset is selected for all of them, and each target counts equally. An empty Number of Features (K) keeps 10 columns.</p>
                 <div class="doc-method-grid">
                     <div class="doc-method-card">
                         <strong>Select K Best</strong>
@@ -463,7 +463,7 @@
                     <div class="doc-method-card">
                         <strong>Select From Model</strong>
                         <span class="doc-method-badge">Model-based</span>
-                        <p>Keeps the columns whose importance or coefficient in a fitted estimator exceeds a threshold.</p>
+                        <p>Keeps the columns whose importance in a random forest is at or above the mean importance. Number of Features (K) has no effect on this method.</p>
                     </div>
                 </div>
             </div>
