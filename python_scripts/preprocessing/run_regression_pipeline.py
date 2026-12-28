@@ -516,14 +516,9 @@ def run_regression(
                 0,
                 f"Selecting {feature_selection_k} features using {feature_selection_method}...",
             )
-        # For feature selection, y_train needs to be a Series
-        # Handle both 1D and 2D y_train_fit cases
-        if y_train_fit.ndim == 1:
-            y_train_for_selection = pd.Series(y_train_fit, index=X_train_s.index)
-        else:
-            # For multi-target, use first target for feature selection (or could use all targets)
-            # Most feature selection methods expect 1D target
-            y_train_for_selection = pd.Series(y_train_fit[:, 0], index=X_train_s.index)
+        # One target gives a Series. Several targets give a table, and each one counts equally.
+        make = pd.Series if y_train_fit.ndim == 1 else pd.DataFrame
+        y_train_for_selection = make(y_train_fit, index=X_train_s.index)
 
         X_train_s, X_test_s, feature_selector = apply_feature_selection(
             X_train_s,

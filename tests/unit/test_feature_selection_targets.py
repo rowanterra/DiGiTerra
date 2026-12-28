@@ -1,0 +1,60 @@
+"""Feature selection with several targets reads each target, and each one counts equally."""
+
+import numpy as np
+import pandas as pd
+import pytest
+from sklearn.feature_selection import SelectKBest, f_regression
+
+from python_scripts.preprocessing.feature_selection import _mean_f_score, apply_feature_selection
+from tests.unit.test_cleaning_agrees import _run
+
+METHODS = ["SelectKBest", "RFE", "SelectFromModel"]
+
+
+def _table(n=120):
+    """y follows a, z follows d, and the other columns are noise. y has far larger numbers than z."""
+    rng = np.random.default_rng(3)
+    frame = pd.DataFrame(rng.normal(size=(n, 6)), columns=list("abcdef"))
+    frame["y"] = 10000 * (frame.a + 0.05 * rng.normal(size=n))
+    frame["z"] = frame.d + 0.3 * rng.normal(size=n)
+    return frame
+
+
+@pytest.mark.parametrize("method", METHODS)
+@pytest.mark.parametrize("targets", [["y", "z"], ["z", "y"]])
+def test_the_feature_of_each_target_is_selected_in_either_order(method, targets):
+    frame = _table()
+    X = frame[list("abcdef")]
+    kept, test, _ = apply_feature_selection(X.iloc[:90], X.iloc[90:], frame[targets].iloc[:90], method, 2)
+    assert set(kept.columns) == {"a", "d"} and list(test.columns) == list(kept.columns)
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_one_target_in_a_table_selects_as_a_column_does(method):
+    frame = _table()
+    X = frame[list("abcdef")]
+    column, _, _ = apply_feature_selection(X, X, frame["y"], method, 3)
+    table, _, _ = apply_feature_selection(X, X, frame[["y"]], method, 3)
+    assert list(column.columns) == list(table.columns)
+
+
+def test_the_joint_score_ranks_one_target_as_the_f_test_does():
+    frame = _table()
+    X = frame[list("abcdef")].to_numpy()
+    score = _mean_f_score(X, frame[["y"]].to_numpy())
+    assert np.array_equal(np.argsort(score), np.argsort(f_regression(X, frame["y"])[0]))
+    squared = np.mean([[np.corrcoef(x, frame[t])[0, 1] ** 2 for x in X.T] for t in ("y", "z")], axis=0)
+    np.testing.assert_allclose(_mean_f_score(X, frame[["y", "z"]].to_numpy()), squared, atol=1e-12)
+    # A target that is a copy of a feature has an F value without a limit.
+    copied = _mean_f_score(X, np.column_stack([X[:, 0], frame["z"]]))
+    assert np.isfinite(copied).all() and copied.argmax() == 0
+    assert SelectKBest(_mean_f_score, k=2).fit(X, frame[["y", "z"]].to_numpy()).get_support().tolist()[0]
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_a_run_with_two_targets_scores_both(method):
+    settings = dict(featureSelectionMethod=method, featureSelectionK=2, modelingMode="advanced")
+    _, store, result, _ = _run(_table(), list("abcdef"), ["y", "z"], **settings)
+    assert "error" not in result, result
+    assert set(result["feature_selection_info"]["selected_features"]) == {"a", "d"}
+    assert float(result["valscore"]) > 0.7
