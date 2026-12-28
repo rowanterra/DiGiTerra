@@ -151,7 +151,8 @@ class Session:
         p.evaluate("() => { if (window.moveToModelPreprocess) moveToModelPreprocess(); }")
         p.select_option("#outputType1", task)
         p.fill("#indicators", indicators)
-        p.fill("#predictors", predictors)
+        if predictors:
+            p.fill("#predictors", predictors)
         with p.expect_response(lambda r: r.url.endswith("/preprocess")) as pre:
             p.click("#narrativeNext")
         assert pre.value.status == 200, f"preprocess failed: {pre.value.status} {pre.value.text()[:300]}"

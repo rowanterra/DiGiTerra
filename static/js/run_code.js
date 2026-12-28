@@ -149,7 +149,7 @@ function showRunCode() {
     const panels = ['', 'Advanced', 'AutoML'].flatMap(
         (mode) => ['NumericResultDiv', 'ClusterResultDiv', 'ClassifierResultDiv'].map((name) => mode + name));
     const panel = panels.map((id) => document.getElementById(id))
-        .find((el) => el && !el.classList.contains('hidden') && !el.closest('.hidden'));
+        .find((el) => el && !el.classList.contains('hidden') && el.innerHTML.trim());
     document.querySelectorAll('.run-code-holder').forEach((old) => old.remove());
     if (!panel) return;
     // The closed region is on the page as soon as the results are, so the text of the results

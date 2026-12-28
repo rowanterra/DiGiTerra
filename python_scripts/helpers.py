@@ -194,22 +194,11 @@ def preprocess_data(
     if zero_handle_norm == "none":
         pass
     elif zero_handle_norm == "drop":
-        if drop_zero == "all":
-            # "All columns" removes a row when any numeric column is zero, the same rule
-            # as the other scopes. The former test kept every row with one nonzero cell.
-            numeric_all = df_clean.select_dtypes(include=[np.number]).drop(columns=list(class_cols), errors="ignore")
-            df_clean = df_clean[~numeric_all.eq(0).any(axis=1)]
-        # A row goes when any scoped column is zero, which is what the option says
-        # ("Remove rows with zeros in selected columns"); all(axis=1) removed only
-        # rows that were zero in every column (review of 2026-09-24).
-        elif drop_zero == "indicator":
-            df_clean = df_clean[~(df_clean[indicator_cols].eq(0).any(axis=1))]
-        elif drop_zero == "target" and target_cols:
-            subset = [c for c in target_cols if c not in class_cols]
-            df_clean = df_clean[~(df_clean[subset].eq(0).any(axis=1))]
-        elif drop_zero == "indicatorAndTarget":
-            subset = [c for c in indicator_cols + target_cols if c not in class_cols]
-            df_clean = df_clean[~(df_clean[subset].eq(0).any(axis=1))]
+        # A row goes when any scoped column is zero, which is what the option says ("Remove
+        # rows with zeros in selected columns"). Only measured numbers count: False and the
+        # category 0 of an encoded feature equal 0 in pandas and are not zeros of the data.
+        zcols = _numeric_columns_for_zero_scope(df_clean)
+        df_clean = df_clean[~df_clean[zcols].eq(0).any(axis=1)]
 
     # The statistic of each column, from the rows that are left and before zeros are replaced,
     # as FillPlan.fit computes it.
@@ -1253,6 +1242,28 @@ def text_category_columns(model) -> set:
         for column, levels in encoded.items()
         if len(levels) and all(isinstance(level, str) for level in levels)
     }
+
+
+def true_false_category_columns(model) -> set:
+    """The encoded feature columns of True, False and blanks.
+
+    The encoder keeps the values of such a column as objects, and scikit-learn cannot compare
+    them with a column of numbers. A column without a blank has the type bool and needs no care.
+    """
+    try:
+        encoder_and_columns = _category_encoder(_model_for_inference_attrs(model))
+    except Exception as e:
+        logger.debug("Encoder of the run not read: %s", e)
+        return set()
+    if encoder_and_columns is None:
+        return set()
+    encoder, columns, _group = encoder_and_columns
+    found = set()
+    for column, levels in zip(columns, encoder.categories_, strict=False):
+        known = [level for level in levels if not pd.isna(level)]
+        if levels.dtype == object and known and all(isinstance(level, (bool, np.bool_)) for level in known):
+            found.add(str(column))
+    return found
 
 
 def unseen_category_columns(model, X_new_raw) -> list[str] | None:

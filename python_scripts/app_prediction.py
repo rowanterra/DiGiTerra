@@ -13,6 +13,7 @@ import shutil
 import threading
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from core.constants import MAX_CELLS, MAX_FRAME_MB
@@ -31,6 +32,7 @@ from python_scripts.helpers import (
     prediction,
     preprocess_data,
     text_category_columns,
+    true_false_category_columns,
 )
 from python_scripts.plotting.plot_feature_map import MAP_FILE, plot_feature_map
 from python_scripts.plotting.plot_predictor_spread import SPREAD_FILE, plot_predictor_spread
@@ -670,9 +672,10 @@ def _cell_as_text(value):
 
 
 def recorded_kinds(store: dict) -> dict | None:
-    """The column kinds of the record, with the kind category for a column the encoder reads as text."""
+    """The column kinds of the record, with the kind category for encoded text and encoded True/False with blanks."""
     kinds = dict(store.get("input_kinds") or {})
-    for name in text_category_columns(store.get("model")):
+    model = store.get("model")
+    for name in text_category_columns(model) | true_false_category_columns(model):
         kinds[name] = "category"
     return kinds or None
 
@@ -686,6 +689,17 @@ def _text_in_the_model(name: str, table, text_levels: dict) -> bool:
         cells = column.dropna()
         return bool(len(cells)) and all(isinstance(c, str) for c in cells.iloc[:200])
     return bool(text_levels.get(name))
+
+
+def _cell_as_true_false(value):
+    """True or False for a cell that states one of them, as a word or as 1 and 0, or else the cell as it is."""
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    if isinstance(value, str):
+        return {"true": True, "false": False}.get(value.strip().lower(), value)
+    if isinstance(value, (int, float, np.number)) and value in (0, 1):
+        return bool(value)
+    return value
 
 
 def numbers_where_the_model_expects_numbers(store: dict, data: pd.DataFrame) -> pd.DataFrame:
@@ -702,6 +716,7 @@ def numbers_where_the_model_expects_numbers(store: dict, data: pd.DataFrame) -> 
     table = None if loaded else store.get("data")
     kinds = recorded_kinds(store) or {}
     encoded_text = text_category_columns(store.get("model"))
+    encoded_true_false = true_false_category_columns(store.get("model"))
     text_levels = {}
     if loaded:
         for record in (store.get("imported_manifest") or {}).get("inputs") or []:
@@ -711,6 +726,11 @@ def numbers_where_the_model_expects_numbers(store: dict, data: pd.DataFrame) -> 
     out = data
     for name in features:
         if name not in data.columns or isinstance(data[name], pd.DataFrame):
+            continue
+        if name in encoded_true_false:
+            if out is data:
+                out = data.copy()
+            out[name] = data[name].map(_cell_as_true_false).astype(object)
             continue
         if pd.api.types.is_numeric_dtype(data[name]):
             # The reverse case. The model has text in the column, such as the IDs 007 and 123, and

@@ -6999,7 +6999,8 @@ body.dark-mode .shared-model .shared-model-block { background: #452525; color: #
 .cite-text { margin: 0 0 8px; line-height: 1.45; overflow-wrap: anywhere; user-select: text; }
 .cite-text a { color: var(--app-accent-deep); }
 body.dark-mode .cite-text a { color: inherit; }
-.header .cite-button { padding: 0 18px; align-self: stretch; font-weight: 600; border-radius: var(--app-radius-sm); }
+.header .documentation-button { align-self: stretch; }
+.header .cite-button { padding: 0 18px; font-weight: 600; border-radius: var(--app-radius-sm); }
 .cite-note { margin: 8px 0 12px; font-size: 0.88rem; color: var(--app-muted); }
 .cite-copy, .cite-close {
     padding: 4px 12px;
@@ -7015,3 +7016,20 @@ body.dark-mode .cite-text a { color: inherit; }
 body.dark-mode .welcome-cite { padding: 10px 14px 0; }
 .welcome-cite { margin-bottom: 14px; text-align: left; font-size: 0.88rem; }
 .welcomesection.disclaimer .welcome-cite .cite-text { margin: 4px 0 6px; }
+
+/* The first page grows with its text, so the window scrolls to the end of the disclaimer. The
+   parts stand close enough for a 1366 x 768 window and for the smallest desktop window. */
+.welcome {
+    max-height: none;
+    overflow: visible;
+    overflow-x: clip;
+    margin-top: 0;
+    padding: 12px 24px 14px;
+    gap: 14px;
+    min-height: calc(100vh - var(--header-offset, 88px) - 16px);
+}
+.welcome > .welcomesection:first-child { padding-top: 0; padding-bottom: 4px; }
+.welcome .welcome-header .logo-inline { width: auto; height: 132px; }
+.welcomesection.logos { margin-top: 0; }
+.welcome-cite-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.welcome-cite { margin-bottom: 10px; }

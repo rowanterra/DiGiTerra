@@ -1154,7 +1154,8 @@ function getColumnIndices(input) {
             columns.push(columnToIndex(part.trim()));
         }
     });
-    return columns;
+    // A column that is typed twice counts once.
+    return [...new Set(columns)];
 }
 
 function columnToIndex(column) {
@@ -5663,6 +5664,11 @@ async function runPreprocessDetection() {
             setPreprocessDefault('transformerColumn', text.transformer_indices.map(indexToColumn).join(', '));
         }
     }
+    if (setDefaults && text && !(text.transformer_indices || []).length) {
+        // The category columns of an earlier file or of earlier features do not stay in the field.
+        setPreprocessDefault('useTransformer', 'No');
+        setPreprocessDefault('transformerColumn', '');
+    }
     if (!found && !refusals.size) {
         host.appendChild(preprocessSentence('No blanks or zeros in the selected columns.', 'cleaning'));
     }
@@ -5932,7 +5938,8 @@ processForm.addEventListener('submit', async (e) => {
         window.commitDataCleaningFormToHiddenSelects();
     }
 
-    // Determine current mode
+    // The mode and the target type of this run. The controls can change before the result
+    // arrives, so every message of the run is shown by these values, not by the controls.
     const simpleModeRadio = document.getElementById('simpleMode');
     const advancedModeRadio = document.getElementById('advancedMode');
     const automlModeRadio = document.getElementById('automlMode');
@@ -8141,12 +8148,6 @@ processForm.addEventListener('submit', async (e) => {
     
     // Function to start progress tracking via SSE
     function startProgressTracking(sessionId) {
-        // Determine which loading div to use based on current mode
-        const simpleMode = document.getElementById('simpleMode');
-        const advancedMode = document.getElementById('advancedMode');
-        const automlMode = document.getElementById('automlMode');
-        const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
-        
         let loadingDiv;
         if (currentMode === 'advanced') {
             loadingDiv = getAdvancedLoadingDiv();
@@ -8231,17 +8232,11 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
                             let newUnits = unitNameElement.value.replace("u*", "\u00B5");
                             fallbackUnitStr = `${newUnits}`;
                         }
-                        processModelResult(progress.data, fallbackUnitStr, progress.data.predictors || [], {});
+                        processModelResult(progress.data, fallbackUnitStr, progress.data.predictors || [], run);
                         // Only close event source in fallback case (callback not set)
                         eventSource.close();
                         progressEventSource = null;
                         syncRunLock();
-                        // Determine which loading div to use based on current mode
-                        const simpleMode = document.getElementById('simpleMode');
-                        const advancedMode = document.getElementById('advancedMode');
-                        const automlMode = document.getElementById('automlMode');
-                        const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
-                        
                         let loadingDiv;
                         if (currentMode === 'advanced') {
                             loadingDiv = getAdvancedLoadingDiv();
@@ -8287,11 +8282,6 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
                     }
                     
                     // Re-enable appropriate button on error
-                    const simpleMode = document.getElementById('simpleMode');
-                    const advancedMode = document.getElementById('advancedMode');
-                    const automlMode = document.getElementById('automlMode');
-                    const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
-                    
                     let stopButton;
                     if (currentMode === 'automl') {
                         const automlButton = document.getElementById('automlSubmitButton');
@@ -8331,12 +8321,7 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
                     return;
                 }
                 
-                // Update progress display - use correct loading div based on current mode
-                const simpleMode = document.getElementById('simpleMode');
-                const advancedMode = document.getElementById('advancedMode');
-                const automlMode = document.getElementById('automlMode');
-                const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
-                
+                // Update progress display - in the loading region of the mode of the run
                 let loadingDiv;
                 if (currentMode === 'advanced') {
                     loadingDiv = getAdvancedLoadingDiv();
@@ -8375,11 +8360,6 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
             console.error('SSE error:', error);
             
             // Re-enable appropriate button on SSE error
-            const simpleMode = document.getElementById('simpleMode');
-            const advancedMode = document.getElementById('advancedMode');
-            const automlMode = document.getElementById('automlMode');
-            const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
-            
             let stopButton;
             if (currentMode === 'automl') {
                 const automlButton = document.getElementById('automlSubmitButton');
@@ -8399,8 +8379,6 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
             }
             if (stopButton) stopButton.style.display = 'none';
             
-            // Determine which loading div to use based on CURRENT mode (not the mode when tracking started)
-            // This ensures errors are displayed in the correct loading div even if user changed modes
             let currentLoadingDiv;
             if (currentMode === 'advanced') {
                 currentLoadingDiv = getAdvancedLoadingDiv();
@@ -8435,11 +8413,7 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
         const elapsedTime = progress.elapsed_time || 0;
         const _estimatedTimeRemaining = progress.estimated_time_remaining || 0;
         
-        // Check if this is AutoML mode for enhanced display
-        const _simpleMode = document.getElementById('simpleMode');
-        const _advancedMode = document.getElementById('advancedMode');
-        const automlMode = document.getElementById('automlMode');
-        const isAutoML = automlMode?.checked;
+        const isAutoML = currentMode === 'automl';
         
         // Format time
         const formatTime = (seconds) => {
@@ -8507,6 +8481,11 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
     }
     
     let isAsyncProcessing = false;
+    const run = { mode: currentMode, outputType: selectedOutputType };
+    runOnPage = run;
+    // The mode stays fixed from here, also before the server has answered.
+    runStarting = true;
+    syncRunLock();
     if (typeof narrativeSetStep === 'function') narrativeSetStep('run');
     try {
         const startRun = () => fetch('/process', {
@@ -8541,22 +8520,15 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
             // Capture variables needed by processModelResult in closure
             const capturedUnitStr = unitStr;
             const capturedPredictorCols = predictorCols;
-            const capturedHyperparameters = hyperparameters;
             processResultData = function(resultData) {
                 // Pass captured variables to processModelResult
-                processModelResult(resultData, capturedUnitStr, capturedPredictorCols, capturedHyperparameters);
+                processModelResult(resultData, capturedUnitStr, capturedPredictorCols, run);
                 // Close event source and clean up after processing result
                 if (progressEventSource) {
                     progressEventSource.close();
                     progressEventSource = null;
                     syncRunLock();
                 }
-                
-                // Re-enable appropriate button based on current mode
-                const simpleMode = document.getElementById('simpleMode');
-                const advancedMode = document.getElementById('advancedMode');
-                const automlMode = document.getElementById('automlMode');
-                const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
                 
                 // Hide loading div and stop button when result is processed
                 let loadingDiv;
@@ -8594,7 +8566,7 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
 
         // Synchronous response - process immediately (backward compatibility)
         if (response.ok) {
-            processModelResult(data, unitStr, predictorCols, hyperparameters);
+            processModelResult(data, unitStr, predictorCols, run);
         } else {
             showError(errorDiv, data.error ? `Error: ${data.error}` : 'The request failed. Open the browser console for the details.');
             if (data.stopped_run) replaceErrorWhenASlotIsFree(errorDiv);
@@ -8609,12 +8581,6 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
             syncRunLock();
         }
         showError(errorDiv, 'The run failed. Open the browser console for the details.');
-        
-        // Determine which loading div and button to use based on current mode
-        const simpleMode = document.getElementById('simpleMode');
-        const advancedMode = document.getElementById('advancedMode');
-        const automlMode = document.getElementById('automlMode');
-        const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
         
         let loadingDiv;
         if (currentMode === 'advanced') {
@@ -8660,22 +8626,21 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
                 syncRunLock();
             }
             // Hide the correct loading region (unified advanced tab uses #advancedLoading, legacy panel uses #advancedOptimizationLegacyLoading)
-            const _smFin = document.getElementById('simpleMode');
-            const _amFin = document.getElementById('advancedMode');
-            const _umFin = document.getElementById('automlMode');
-            const cleanupMode = _smFin?.checked ? 'simple' : (_amFin?.checked ? 'advanced' : (_umFin?.checked ? 'automl' : 'simple'));
-            const loadingDiv = cleanupMode === 'advanced'
+            const loadingDiv = currentMode === 'advanced'
                 ? getAdvancedLoadingDiv()
-                : (cleanupMode === 'automl' ? document.getElementById('automlLoading') : loading);
+                : (currentMode === 'automl' ? document.getElementById('automlLoading') : loading);
             if (loadingDiv) {
                 loadingDiv.classList.add('hidden');
                 loadingDiv.innerHTML = ``;
             }
-            const processButton = getCachedElement('processButton');
-            if (processButton) processButton.disabled = false;
-            const stopButton = document.getElementById('stopSimpleButton');
+            if (runButton) {
+                runButton.disabled = false;
+                if (currentMode === 'automl') runButton.textContent = 'Run AutoML';
+            }
             if (stopButton) stopButton.style.display = 'none';
         }
+        runStarting = false;
+        syncRunLock();
     }
 });
 
@@ -9006,6 +8971,20 @@ const RESULT_PANELS = {
     automl: { ids: ['AutoMLNumericResultDiv', 'AutoMLClusterResultDiv', 'AutoMLClassifierResultDiv'], placeholder: 'automlResultsPlaceholder' },
 };
 
+/** Remove the choices of graphics that the run does not have. `names` is the list of the server. */
+function offerGraphicsOfTheRun(names, ...selects) {
+    if (!Array.isArray(names)) return;
+    selects.forEach((select) => {
+        [...select.options].forEach((option) => { if (!names.includes(option.value)) option.remove(); });
+    });
+}
+
+/** Give the second panel a graphic that the first panel does not show, when the run has one. */
+function chooseAnother(second, first) {
+    const other = [...second.options].find((option) => option.value !== first.value);
+    if (other) second.value = other.value;
+}
+
 function modeHasResults(mode) {
     const panels = RESULT_PANELS[mode];
     return !!panels && panels.ids.some((id) => {
@@ -9029,7 +9008,9 @@ function clearModelResults() {
     });
 }
 
-function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperparameters = {}) {
+// `run` has the mode and the target type that the run was started with. The result goes to
+// the panel of that mode and has the layout of that type, whatever the page shows now.
+function processModelResult(data, unitStr, predictorCols, run) {
     // The units are text that a person typed. They go into table HTML below, so the
     // markup characters are escaped here, once, for every use in this function.
     unitStr = escapeHtml(unitStr);
@@ -9044,21 +9025,9 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
     try {
         const errorDiv = getCachedElement('errorDiv');
         
-        // Determine current modeling mode
-        const simpleMode = document.getElementById('simpleMode');
-        const advancedMode = document.getElementById('advancedMode');
-        const automlMode = document.getElementById('automlMode');
-        
-        let currentMode = 'simple'; // default
-        if (simpleMode && simpleMode.checked) {
-            currentMode = 'simple';
-        } else if (advancedMode && advancedMode.checked) {
-            currentMode = 'advanced';
-        } else if (automlMode && automlMode.checked) {
-            currentMode = 'automl';
-        }
-        
-        // Select result divs based on current mode
+        const currentMode = run.mode;
+
+        // The result panels of the mode of the run
         let NumericResultDiv, ClassifierResultDiv, ClusterResultDiv, resultsContainer, resultsPlaceholder, imageSelector;
         
         if (currentMode === 'simple') {
@@ -9130,9 +9099,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
         
     ///output type varies by the selected model because different tables and graphics are displayed so check output type first
 
-        // Get output type from DOM element
-        const outputTypeElement = getCachedElement('outputType1');
-        const selectedOutputType = outputTypeElement ? outputTypeElement.value : 'Numeric'; // Default to Numeric if not found
+        const selectedOutputType = run.outputType;
         
         //columnSelection.style.display = 'none';
         // Ensure results container is visible for the current mode
@@ -9787,7 +9754,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <option value="shap_summary">SHAP Feature Importance</option>
                         </select>
                         <br><br>
-                        <img id="classifierGraphic" class="result-graphic" src="${withApiRoot('/user-visualizations/confusion_matrix.png')}?t=${new Date().getTime()}${resultQuery()}" alt="Classifier visualization 1">
+                        <img id="classifierGraphic" class="result-graphic" alt="Classifier visualization 1">
                     </div>
                     <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                         <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
@@ -9801,7 +9768,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                             <option value="shap_summary">SHAP Feature Importance</option>
                         </select>
                         <br><br>
-                        <img id="classifierGraphic2" class="result-graphic" src="${withApiRoot('/user-visualizations/roc_curve.png')}?t=${new Date().getTime()}${resultQuery()}" alt="Classifier visualization 2">
+                        <img id="classifierGraphic2" class="result-graphic" alt="Classifier visualization 2">
                     </div>
                 </div>
                 <div><br></div>
@@ -9834,6 +9801,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                 
                 const classifierImageSelector = document.getElementById('classifierImageSelector');
                 const classifierImageSelector2 = document.getElementById('classifierImageSelector2');
+                offerGraphicsOfTheRun(data.graphics, classifierImageSelector, classifierImageSelector2);
                 // The candidate comparison exists only for an AutoML run with no model named.
                 if (data.model_comparison && data.model_comparison.figure) {
                     [classifierImageSelector, classifierImageSelector2].forEach((sel, i) => {
@@ -9925,7 +9893,7 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                                 <option value="cluster_sizes">Cluster sizes (Train)</option>
                             </select>
                             <br><br>
-                            <img id="clusterGraphic" class="result-graphic" src="${withApiRoot('/user-visualizations/cluster_pca_train.png')}?t=${new Date().getTime()}${resultQuery()}">
+                            <img id="clusterGraphic" class="result-graphic" alt="Cluster visualization 1">
                         </div>
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
@@ -9937,15 +9905,17 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                                 <option value="cluster_sizes">Cluster sizes (Train)</option>
                             </select>
                             <br><br>
-                            <img id="clusterGraphic2" class="result-graphic" src="${withApiRoot('/user-visualizations/cluster_pca_test.png')}?t=${new Date().getTime()}${resultQuery()}">
+                            <img id="clusterGraphic2" class="result-graphic" alt="Cluster visualization 2">
                         </div>
                     </div>
                     <div><br></div>
                 </div> `
-                const clusterImageSelector = getCachedElement('clusterImageSelector');
-                const clusterImageSelector2 = getCachedElement('clusterImageSelector2');
-                const clusterGraphic = getCachedElement('clusterGraphic');
-                const clusterGraphic2 = getCachedElement('clusterGraphic2');
+                const clusterImageSelector = document.getElementById('clusterImageSelector');
+                const clusterImageSelector2 = document.getElementById('clusterImageSelector2');
+                const clusterGraphic = document.getElementById('clusterGraphic');
+                const clusterGraphic2 = document.getElementById('clusterGraphic2');
+                offerGraphicsOfTheRun(data.graphics, clusterImageSelector, clusterImageSelector2);
+                if (clusterImageSelector2.value !== 'cluster_pca_test') chooseAnother(clusterImageSelector2, clusterImageSelector);
                 const clusterGraphicUrl = (value) => withApiRoot(`/user-visualizations/${value}.png?t=${Date.now()}${resultQuery()}`);
                 const updateClusterGraphic = (panel) => {
                     const sel = panel === 1 ? clusterImageSelector : clusterImageSelector2;
@@ -9954,6 +9924,8 @@ function processModelResult(data, unitStr = '', predictorCols = [], _sentHyperpa
                 };
                 if (clusterImageSelector) clusterImageSelector.addEventListener('change', () => updateClusterGraphic(1));
                 if (clusterImageSelector2) clusterImageSelector2.addEventListener('change', () => updateClusterGraphic(2));
+                updateClusterGraphic(1);
+                updateClusterGraphic(2);
             }
             
 
@@ -9983,7 +9955,8 @@ function showInferenceForward() {
         (mode) => ['NumericResultDiv', 'ClusterResultDiv', 'ClassifierResultDiv'].map((name) => mode + name))
     for (const id of panels) {
         const panel = document.getElementById(id)
-        if (!panel || panel.classList.contains('hidden') || panel.closest('.hidden')) continue
+        // The panel itself, not the page around it: a result can arrive while another tab is open.
+        if (!panel || panel.classList.contains('hidden') || !panel.innerHTML.trim()) continue
         if (panel.querySelector('.results-forward')) return
         // One button on the page: a button of an earlier run in another panel is removed.
         document.querySelectorAll('.results-forward').forEach((old) => old.remove())
@@ -12203,7 +12176,7 @@ function showRunCode() {
     const panels = ['', 'Advanced', 'AutoML'].flatMap(
         (mode) => ['NumericResultDiv', 'ClusterResultDiv', 'ClassifierResultDiv'].map((name) => mode + name));
     const panel = panels.map((id) => document.getElementById(id))
-        .find((el) => el && !el.classList.contains('hidden') && !el.closest('.hidden'));
+        .find((el) => el && !el.classList.contains('hidden') && el.innerHTML.trim());
     document.querySelectorAll('.run-code-holder').forEach((old) => old.remove());
     if (!panel) return;
     // The closed region is on the page as soon as the results are, so the text of the results
@@ -13535,6 +13508,10 @@ function navigateToAdvancedWithModel(){
 
 // Global variables for progress tracking (set/read by modeling.js)
 let progressEventSource = null;
+// The run that this page started last: { mode, outputType }, as they were at the start.
+let runOnPage = null;
+// True from the request of a run until the answer of the server.
+let runStarting = false;
 /* eslint-disable-next-line no-unused-vars */
 let sessionId = null;
 /* eslint-disable-next-line no-unused-vars */
@@ -13543,7 +13520,7 @@ let processResultData = null;
 // The mode cannot change while a run is in progress: the Stop button and the
 // progress display belong to the mode that started the run.
 function syncRunLock() {
-    const running = Boolean(progressEventSource);
+    const running = runStarting || Boolean(progressEventSource);
     document.querySelectorAll('input[name="modelingMode"]').forEach((radio) => {
         radio.disabled = running;
         const label = radio.closest('.modeling-mode-option');
@@ -13573,10 +13550,7 @@ function showRunStopped() {
     }
     syncRunLock();
 
-    const simpleMode = document.getElementById('simpleMode');
-    const advancedMode = document.getElementById('advancedMode');
-    const automlMode = document.getElementById('automlMode');
-    const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
+    const currentMode = runOnPage ? runOnPage.mode : 'simple';
 
     let stopButton, runButton, loadingDiv;
     if (currentMode === 'automl') {

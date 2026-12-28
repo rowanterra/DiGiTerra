@@ -1007,7 +1007,8 @@ function getColumnIndices(input) {
             columns.push(columnToIndex(part.trim()));
         }
     });
-    return columns;
+    // A column that is typed twice counts once.
+    return [...new Set(columns)];
 }
 
 function columnToIndex(column) {

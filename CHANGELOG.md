@@ -64,6 +64,13 @@ Tests
 
 ### Fixed
 
+- A category column that is not a selected feature stays out of the model, and a note names it. In versions 0.2.2 and 0.3.0 the model read such a column with no note, so the scores of a run with such a column change. The category columns of an earlier file or of earlier features no longer stay in the field.
+- The results offer only the graphics that the run has. Before, a clustering run always offered four, and a graphic that did not exist, such as PCA (Test) of DBSCAN, was a broken picture.
+- A column that is typed twice counts once. Before, the run stopped with "Expected unique column names".
+- A model with an encoded feature of True, False and blanks predicts a file after it is opened from its model file. A prediction file can have True and False or 1 and 0 in the column.
+- "Remove rows with zeros" keeps the rows in which an encoded feature is False or has the category 0. In versions 0.2.2 and 0.3.0 these rows were removed for each choice of columns, so a run of 100 rows could train on 50 and miss a category. Only zeros of columns with measured numbers count now.
+- The results of a run stand in the panel of the mode and the target type of that run. Before, the page read both from its controls when the run ended, so a regression result could stand in the clustering panel. The mode is locked from the start of a run, and Code for this run is also shown when another tab was open as the run ended.
+- The welcome screen shows the whole disclaimer. Before, the last lines were outside a window of 1366 x 768. The logos stand directly under the buttons, and a line above the citation asks for one.
 - What If predicts a row of a model with an encoded True/False feature. Before, it refused each row with "The row has text where the model expects numbers". The prediction of a file was not affected.
 - A selected True/False feature that is not encoded gets the note of the text columns, which the model does not read. In versions 0.2.2 and 0.3.0 the model left the feature out and no note stated it.
 - A graphic that cannot be drawn no longer ends the run, for example a histogram of a model that did not converge. The run keeps the model, the scores and the other graphics, a note names the graphic, and a picture in its place states that it was not drawn. Before, such a run was lost.

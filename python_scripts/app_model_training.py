@@ -472,6 +472,11 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         if "data" not in store:
             raise ValueError("No data uploaded. Please upload a file first.")
 
+        # A column that is named twice counts once.
+        for field in ("indicators", "predictors", "transformerCols"):
+            if isinstance(data[field], list):
+                data = {**data, field: list(dict.fromkeys(data[field]))}
+
         # getting all the parameters from the front end
         selected_indicators = data["indicators"]
         selected_predictors = data["predictors"]
@@ -705,6 +710,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         tracker.update_stage("data_preprocessing", "running", 30, "Preparing features and targets...")
 
         transformer_names = []
+        categories_left_out = []
         if useTransformer == "Yes":
             if isinstance(transformerCols, (int, np.integer)):
                 transformerCols = [transformerCols]
@@ -712,6 +718,15 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 transformer_names = df.columns.take(transformerCols).tolist()
             except (KeyError, IndexError):
                 transformer_names = df.columns[transformerCols].tolist()
+            # The features are the columns that a person selected. A category column outside them
+            # stays out of the model. Before 2026-12-28 it was read with no note.
+            categories_left_out = [str(c) for c in transformer_names if c not in indicator_names]
+            transformer_names = [c for c in transformer_names if c in indicator_names]
+            if categories_left_out:
+                kept = [i for i in transformerCols if df.columns[i] in indicator_names]
+                useTransformer = "Yes" if kept else "No"
+                data = {**data, "useTransformer": useTransformer, "transformerCols": kept}
+                store["inference_config"]["useTransformer"] = useTransformer
 
         stratifyColumn = ""
         stratify_name = ""
@@ -857,7 +872,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             "0.0",
         ):
             for _name in predictor_names:
-                if _name in df.columns and _name not in class_columns and pd.api.types.is_numeric_dtype(df[_name]):
+                if _name in df.select_dtypes(include=[np.number]).columns and _name not in class_columns:
                     target_zeros_replaced += int((df[_name] == 0).sum())
         # A row with a blank past value has no earlier reading. The row is removed before
         # the cleaning settings, so no fill replaces the reading of a missing time.
@@ -1611,7 +1626,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             store["training_visualization_version"] = str(int(time.time() * 1000))
         elif modelName in CLUSTER_MODELS:
             store["model_type"] = "cluster"
-            store["training_visualization"] = "cluster_pca_train.png"
+            # A run with one feature has no map.
+            _map = "cluster_pca_train.png"
+            store["training_visualization"] = _map if (_config.VIS_DIR / _map).exists() else "cluster_sizes.png"
             store["training_visualization_version"] = str(int(time.time() * 1000))
         else:
             store["model_type"] = "regression"
@@ -1864,6 +1881,15 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     "For a measured column, use the past-value columns.",
                     columns=same_time[:20],
                 )
+        unselected_category_note = None
+        if categories_left_out:
+            unselected_category_note = Finding(
+                "category_not_a_feature",
+                "warn",
+                "These category columns are not among the selected features, so the model does not read them. "
+                "Add a column to the features to use it.",
+                columns=categories_left_out[:20],
+            )
         left_out_note = None
         if problem_type != "cluster":
             encoded = set(transformer_names or []) if useTransformer == "Yes" else set()
@@ -1922,6 +1948,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             category_note,
             scaler_note,
             left_out_note,
+            unselected_category_note,
             graphics_note,
             rows_removed_note,
             past_rows_note,
@@ -1950,6 +1977,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         result["past_values_note"] = describe_past_values(past_summary) if past_config else None
         result["model_comparison"] = model_comparison if compare_models else None
         result["model_name"] = modelName
+        # The pictures that the run has, by name. The page offers these alone.
+        result["graphics"] = sorted(path.stem for path in _config.VIS_DIR.current().glob("*.png"))
         result["session_id"] = session_id  # Include session ID in response
 
         # The list of the runs of the session, for a comparison of the models that were tried.

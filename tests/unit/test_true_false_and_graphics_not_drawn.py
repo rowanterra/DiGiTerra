@@ -1,5 +1,7 @@
 """True/False features in What If and in the note of left-out columns, and graphics that cannot be drawn."""
 
+import io
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -104,3 +106,54 @@ def test_the_note_picture_and_an_error_of_the_file(tmp_path):
     assert not plt.get_fignums()
     with pytest.raises(PermissionError), plot_style.graphic("Residuals", path):
         raise PermissionError("open in another program")
+
+
+def _wet_table(blank_in_training):
+    rng = np.random.default_rng(9)
+    frame = pd.DataFrame({"a": rng.normal(5, 1, 80), "wet": rng.random(80) < 0.5})
+    frame["y"] = 2 * frame.a + 4 * frame.wet + rng.normal(0, 0.2, 80)
+    if blank_in_training:
+        frame["wet"] = frame.wet.astype(object)
+        frame.loc[:7, "wet"] = None
+    return frame
+
+
+@pytest.mark.parametrize("encoded", [True, False])
+@pytest.mark.parametrize("blank_in_training", [True, False])
+def test_an_opened_model_predicts_a_true_false_feature_as_the_first_session(monkeypatch, blank_in_training, encoded):
+    monkeypatch.setenv("DIGITERRA_ALLOW_BUNDLE_IMPORT", "1")
+    frame = _wet_table(blank_in_training)
+    settings = dict(useTransformer="Yes", transformerCols=[1]) if encoded else {}
+    client, store, result, folder = _run(frame, ["a", "wet"], ["y"], **settings)
+    assert "error" not in result, result
+    complete = frame.dropna().drop(columns="y").reset_index(drop=True)
+    files = {
+        "words": complete,
+        "numbers": complete.assign(wet=complete.wet.astype(int)),
+        "with a blank": complete.assign(wet=complete.wet.astype(object).where(complete.index != 3)),
+    }
+    first = {name: client.post("/predict", data=_file(new)) for name, new in files.items()}
+    values = {name: _values(folder) for name, new in files.items() if _posted(client, new)}
+    bundle = client.get("/export-bundle").data
+    opened = client.post("/import-bundle", data={"bundle": (io.BytesIO(bundle), "b.zip")})
+    assert opened.status_code == 200, opened.get_json()
+    for name, new in files.items():
+        again = client.post("/predict", data=_file(new))
+        assert again.status_code == first[name].status_code, (name, again.get_json())
+        assert again.status_code in (200, 400), (name, again.get_json())
+        if again.status_code == 200:
+            np.testing.assert_allclose(_values(folder), values[name], atol=1e-9)
+    assert first["words"].status_code == first["numbers"].status_code == 200
+    np.testing.assert_allclose(values["words"], values["numbers"], atol=1e-9)
+
+
+def _file(frame):
+    return {"predictFile": (io.BytesIO(frame.to_csv(index=False).encode()), "new.csv")}
+
+
+def _posted(client, frame):
+    return client.post("/predict", data=_file(frame)).status_code == 200
+
+
+def _values(folder):
+    return pd.read_csv(folder / "predictions.csv")["Predicted_y"].to_numpy()

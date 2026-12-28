@@ -541,6 +541,10 @@ function navigateToAdvancedWithModel(){
 
 // Global variables for progress tracking (set/read by modeling.js)
 let progressEventSource = null;
+// The run that this page started last: { mode, outputType }, as they were at the start.
+let runOnPage = null;
+// True from the request of a run until the answer of the server.
+let runStarting = false;
 /* eslint-disable-next-line no-unused-vars */
 let sessionId = null;
 /* eslint-disable-next-line no-unused-vars */
@@ -549,7 +553,7 @@ let processResultData = null;
 // The mode cannot change while a run is in progress: the Stop button and the
 // progress display belong to the mode that started the run.
 function syncRunLock() {
-    const running = Boolean(progressEventSource);
+    const running = runStarting || Boolean(progressEventSource);
     document.querySelectorAll('input[name="modelingMode"]').forEach((radio) => {
         radio.disabled = running;
         const label = radio.closest('.modeling-mode-option');
@@ -579,10 +583,7 @@ function showRunStopped() {
     }
     syncRunLock();
 
-    const simpleMode = document.getElementById('simpleMode');
-    const advancedMode = document.getElementById('advancedMode');
-    const automlMode = document.getElementById('automlMode');
-    const currentMode = simpleMode?.checked ? 'simple' : (advancedMode?.checked ? 'advanced' : (automlMode?.checked ? 'automl' : 'simple'));
+    const currentMode = runOnPage ? runOnPage.mode : 'simple';
 
     let stopButton, runButton, loadingDiv;
     if (currentMode === 'automl') {

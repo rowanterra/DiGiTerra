@@ -41,9 +41,24 @@ def test_the_copy_button_works_without_the_clipboard_of_the_browser(server, page
 def test_cite_stays_in_the_banner_and_leaves_the_view(server, page):  # noqa: F811
     page.goto(server + "/")
     assert page.is_visible(".welcome-cite .cite-copy")
+    boxes = [page.locator(name).bounding_box() for name in ("#documentationButton", "#citeButton")]
+    assert boxes[0]["height"] == boxes[1]["height"] and boxes[0]["y"] == boxes[1]["y"]
     page.click("#startModelingButton")
     page.click("#citeButton")
     page.keyboard.press("Escape")
     assert not page.is_visible("#citeDialog") and not page.is_visible("#welcome")
     page.click("#documentationButton")
     assert page.is_visible("#citeButton") and page.is_visible("#documentation")
+
+
+@pytest.mark.parametrize("width, height", [(1366, 768), (1280, 820), (1024, 740), (1280, 560), (390, 844)])
+def test_the_whole_disclaimer_of_the_first_page_can_be_read(server, page, width, height):  # noqa: F811
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(server + "/")
+    page.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
+    box = page.locator("#welcomeDisclaimerContent").bounding_box()
+    assert box["y"] + box["height"] <= height
+    assert page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
+    if width >= 1024 and height >= 740:
+        # A common laptop window and the smallest desktop window show it without scrolling.
+        assert page.evaluate("() => window.scrollY") == 0

@@ -381,9 +381,10 @@ def input_record(store: dict) -> list[dict] | None:
     frame, names = store.get("data"), store.get("feature_order")
     if frame is None or not names or not hasattr(frame, "columns"):
         return None
-    from python_scripts.helpers import text_category_columns
+    from python_scripts.helpers import text_category_columns, true_false_category_columns
 
-    as_text = text_category_columns(store.get("model"))
+    model = store.get("model")
+    as_text = text_category_columns(model) | true_false_category_columns(model)
     out = []
     for name in names:
         if name not in frame.columns:
@@ -392,7 +393,7 @@ def input_record(store: dict) -> list[dict] | None:
         try:
             record = _column_record(str(name), frame[name])
             if str(name) in as_text and record.get("kind") == "number":
-                # IDs such as 007 and 123 read as numbers, and the model compares their text.
+                # IDs such as 007 and 123, and True and False, read as numbers here. The model has categories.
                 levels = sorted({str(v) for v in frame[name].dropna()})
                 record = {
                     "name": str(name),

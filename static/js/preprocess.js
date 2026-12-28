@@ -2048,6 +2048,11 @@ async function runPreprocessDetection() {
             setPreprocessDefault('transformerColumn', text.transformer_indices.map(indexToColumn).join(', '));
         }
     }
+    if (setDefaults && text && !(text.transformer_indices || []).length) {
+        // The category columns of an earlier file or of earlier features do not stay in the field.
+        setPreprocessDefault('useTransformer', 'No');
+        setPreprocessDefault('transformerColumn', '');
+    }
     if (!found && !refusals.size) {
         host.appendChild(preprocessSentence('No blanks or zeros in the selected columns.', 'cleaning'));
     }
