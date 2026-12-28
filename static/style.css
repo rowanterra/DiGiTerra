@@ -4870,6 +4870,8 @@ label:has(input[type="radio"][name="modelingMode"]:checked) { background: none; 
     margin-bottom: 0;
 }
 .preprocess-change {
+    -webkit-user-select: none;
+    user-select: none;
     padding: 0;
     font-size: 0.85em;
     font-weight: 600;

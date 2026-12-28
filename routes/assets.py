@@ -16,7 +16,7 @@ from core.constants import HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_INTERNAL_SERVE
 from core.helpers import ensure_user_vis_dir
 from core.state import get_session_storage
 from core.table_change import replaces_table
-from python_scripts.helpers import _as_text_cell, text_cells_as_text
+from python_scripts.helpers import _as_text_cell, excel_table
 
 bp = Blueprint("assets", __name__)
 logger = __import__("logging").getLogger(__name__)
@@ -87,7 +87,7 @@ def download_predictions_xlsx():
     try:
         frame = pd.read_csv(csv_path)
         with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-            text_cells_as_text(frame).to_excel(writer, sheet_name="Predictions", index=False)
+            excel_table(frame).to_excel(writer, sheet_name="Predictions", index=False)
     except Exception as e:
         logger.error("Error writing predictions workbook: %s", str(e))
         return jsonify({"error": "The predictions workbook could not be written."}), HTTP_INTERNAL_SERVER_ERROR
@@ -123,7 +123,7 @@ def download_additional_info():
         filename = f"additional_info_{uuid.uuid4().hex[:8]}.xlsx"
         file_path = ensure_user_vis_dir() / filename
         with pd.ExcelWriter(file_path, engine="openpyxl") as writer:
-            text_cells_as_text(df).to_excel(writer, sheet_name=sheet_name, index=False)
+            excel_table(df).to_excel(writer, sheet_name=sheet_name, index=False)
         return jsonify({"filename": filename})
     except Exception as e:
         logger.error("Error generating additional info Excel: %s", str(e))
@@ -364,8 +364,14 @@ def model_template():
     # A name that starts with = + - @ would be a formula in a spreadsheet program.
     csv.writer(buffer).writerow([_as_text_cell(str(n)) for n in names])
     model_name = secure_filename(str(store.get("model_name") or "model")) or "model"
+    content = buffer.getvalue().encode("utf-8-sig")
+    try:
+        # The Save dialog of the desktop app copies a file of the session folder.
+        (ensure_user_vis_dir() / "model_template.csv").write_bytes(content)
+    except OSError as e:
+        logger.warning("The template file was not written: %s", e)
     return send_file(
-        io.BytesIO(buffer.getvalue().encode("utf-8-sig")),
+        io.BytesIO(content),
         as_attachment=True,
         download_name=f"digiterra_{model_name}_template.csv",
         mimetype="text/csv",

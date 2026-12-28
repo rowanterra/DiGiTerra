@@ -927,6 +927,40 @@ function showSaveNotice(text, isError) {
     if (!isError) showSaveNotice.timer = setTimeout(() => { box.hidden = true; }, 8000);
 }
 
+/* Links whose file the server makes when the link is opened, and the name of the file in
+   the session folder. */
+const MADE_FILES = { '/export-bundle': 'model_bundle.zip', '/model-template.csv': 'model_template.csv' };
+
+/** Let the server make a file, then save it with the Save dialog of the desktop app.
+    The desktop window does not tell the page when a download has ended, and Windows opens
+    a download panel of its own. The Save dialog answers whether the file was saved. */
+async function saveMadeFile(href, sourceName) {
+    const response = await fetch(withApiRoot(href), { credentials: 'same-origin' });
+    if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        return { saved: false, cancelled: false, message: body.error || 'The file could not be written.' };
+    }
+    const named = /filename="?([^";]+)/.exec(response.headers.get('Content-Disposition') || '');
+    return window.pywebview.api.save_file(sourceName, named ? named[1] : sourceName);
+}
+
+document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || !window.pywebview?.api?.save_file) return;
+    const link = event.target.closest('a[href]');
+    if (!link) return;
+    const href = link.getAttribute('href');
+    const path = href.split('?')[0];
+    const route = Object.keys(MADE_FILES).find((r) => path === r || path === `${API_ROOT}${r}`);
+    if (!route) return;
+    event.preventDefault();
+    saveMadeFile(href, MADE_FILES[route])
+        .then(showSaveAnswer)
+        .catch((error) => {
+            console.error('Error saving the file:', error);
+            showSaveAnswer({ saved: false });
+        });
+});
+
 document.addEventListener('click', (event) => {
     if (event.defaultPrevented) {
         return;
@@ -11415,9 +11449,6 @@ function sharedModelSummaryHtml(summary, loaded) {
     note.addEventListener('input', setLink);
     plots.addEventListener('change', setLink);
     document.getElementById('shareCloseButton').addEventListener('click', close);
-    // The window of the desktop app does not tell the page when a download has ended, and Windows
-    // opens a download panel of its own. So the desktop app writes the file first and saves it
-    // with the Save dialog of the other downloads, which answers whether the file was saved.
     let saving = false;
     link.addEventListener('click', async (event) => {
         const api = window.pywebview && window.pywebview.api;
@@ -11426,14 +11457,7 @@ function sharedModelSummaryHtml(summary, loaded) {
         if (saving) return;
         saving = true;
         try {
-            const response = await fetch(withApiRoot(link.getAttribute('href')), { credentials: 'same-origin' });
-            if (!response.ok) {
-                const body = await response.json().catch(() => ({}));
-                showSaveNotice(body.error || 'The model file could not be written.', true);
-                return;
-            }
-            const named = /filename="?([^";]+)/.exec(response.headers.get('Content-Disposition') || '');
-            const answer = await api.save_file('model_bundle.zip', named ? named[1] : 'digiterra_shared_model.zip');
+            const answer = await saveMadeFile(link.getAttribute('href'), 'model_bundle.zip');
             if (answer && answer.saved) {
                 close();
                 showSaveNotice(answer.message || 'The model file was saved.', false);

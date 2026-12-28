@@ -4,6 +4,7 @@ Auto-detect transformers, auto-detect NaN/zeros, correlation matrices, pairplot,
 Invoked by app.py route handlers. Receives store and request data to avoid circular imports.
 """
 
+import hashlib
 import logging
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 from werkzeug.utils import secure_filename
 
 from python_scripts.config import file_is_held
-from python_scripts.helpers import preprocess_data, text_cells_as_text
+from python_scripts.helpers import excel_table, preprocess_data, text_cells_as_text
 from python_scripts.plotting.plot_style import drawing
 
 DESCRIPTIVE_DECIMALS = 6
@@ -25,6 +26,20 @@ logger = logging.getLogger(__name__)
 IMAGE_DPI = 150
 CORRELATION_HEATMAP_LINEWIDTH = 0.5
 CORRELATION_CBAR_SHRINK = 0.8
+
+
+FILE_NAME_PART = 60
+
+
+def _pairplot_file(x_col, y_col) -> str:
+    """The file name of a pair plot. A long column name is cut, with a mark of the whole name."""
+    parts = []
+    for name in (str(x_col), str(y_col)):
+        part = secure_filename(name)
+        if len(part) > FILE_NAME_PART:
+            part = f"{part[:FILE_NAME_PART]}-{hashlib.sha256(name.encode('utf-8', 'replace')).hexdigest()[:8]}"
+        parts.append(part)
+    return f"pairplot_{parts[0]}_{parts[1]}.png"
 
 
 def _selected_columns(df, positions):
@@ -258,21 +273,20 @@ def handle_corr(
         numeric_columns = df_corr.columns.tolist()
         if len(numeric_columns) >= 2:
             x_col, y_col = numeric_columns[0], numeric_columns[1]
-            safe_x = secure_filename(str(x_col))
-            safe_y = secure_filename(str(y_col))
-            pairplot_path = user_vis_dir / f"pairplot_{safe_x}_{safe_y}.png"
+            pairplot_name = _pairplot_file(x_col, y_col)
+            pairplot_path = user_vis_dir / pairplot_name
             with drawing():
                 grid = sns.pairplot(df_corr[[x_col, y_col]], diag_kind="hist", height=2.0)
                 grid.savefig(pairplot_path, dpi=IMAGE_DPI)
                 pdf_pages.savefig(grid.figure)
                 plt.close(grid.figure)
-            pairplot_image = with_prefix_fn(f"/user-visualizations/pairplot_{safe_x}_{safe_y}.png")
+            pairplot_image = with_prefix_fn(f"/user-visualizations/{pairplot_name}")
     xlsx_path = user_vis_dir / "correlation_matrices.xlsx"
     with pd.ExcelWriter(xlsx_path, engine="openpyxl") as writer:
         # A column name such as "=1+1" is written as text, not as a formula.
-        text_cells_as_text(df_corr.describe().T).to_excel(writer, sheet_name="Descriptive Statistics")
+        excel_table(df_corr.describe().T).to_excel(writer, sheet_name="Descriptive Statistics")
         for title, method in corr_methods:
-            text_cells_as_text(df_corr.corr(method=method)).to_excel(writer, sheet_name=title)
+            excel_table(df_corr.corr(method=method)).to_excel(writer, sheet_name=title)
     selected_columns = list(df_corr.columns)
     descriptive_stats = []
     if selected_columns:
@@ -357,9 +371,8 @@ def handle_pairplot(
         return ({"error": "No rows available after preprocessing for pairplot."}, 400)
     if x_col not in df_numeric.columns or y_col not in df_numeric.columns:
         return ({"error": "Selected columns are not available for pairplot."}, 400)
-    safe_x = secure_filename(str(x_col))
-    safe_y = secure_filename(str(y_col))
-    pairplot_path = user_vis_dir / f"pairplot_{safe_x}_{safe_y}.png"
+    pairplot_name = _pairplot_file(x_col, y_col)
+    pairplot_path = user_vis_dir / pairplot_name
     # The same column in X and Y is one variable: a histogram. Selecting it twice
     # built a frame with a duplicated column name, which seaborn rejects.
     columns = [x_col] if x_col == y_col else [x_col, y_col]
@@ -368,7 +381,7 @@ def handle_pairplot(
         grid.savefig(pairplot_path, dpi=150)
         plt.close(grid.figure)
     return (
-        {"pairplot_image": with_prefix_fn(f"/user-visualizations/pairplot_{safe_x}_{safe_y}.png")},
+        {"pairplot_image": with_prefix_fn(f"/user-visualizations/{pairplot_name}")},
         200,
     )
 

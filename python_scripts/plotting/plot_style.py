@@ -22,7 +22,17 @@ def drawing_here() -> bool:
 
 
 def _apply_plot_style():
-    """A softer, seaborn-like look for every figure. The settings are of the whole process."""
+    """A softer, seaborn-like look for every figure. The settings are of the whole process.
+
+    Text is drawn as it is written. matplotlib reads the text between two dollar signs as
+    math, so a column name such as "$\\undefined$" ended the figure with an error, and a
+    name such as "price $a$ b$" lost its dollar signs.
+    """
+    _apply_seaborn_look()
+    plt.rcParams["text.parse_math"] = False
+
+
+def _apply_seaborn_look():
     try:
         import seaborn as sns
 

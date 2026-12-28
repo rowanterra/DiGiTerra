@@ -562,14 +562,14 @@ def add_sheets(file_path, sheets: dict[str, pd.DataFrame]) -> None:
     try:
         from openpyxl import load_workbook
 
-        from python_scripts.helpers import text_cells_as_text
+        from python_scripts.helpers import excel_table
 
         workbook = load_workbook(file_path)
         for name, frame in sheets.items():
             if name in workbook.sheetnames:
                 del workbook[name]
             sheet = workbook.create_sheet(name)
-            safe = text_cells_as_text(frame)
+            safe = excel_table(frame)
             sheet.append([str(c) for c in safe.columns])
             for values in safe.itertuples(index=False):
                 sheet.append([None if (isinstance(v, float) and not np.isfinite(v)) else _plain(v) for v in values])

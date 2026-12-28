@@ -1,19 +1,22 @@
 """Work that overlaps in one process gives the graphics of the same work done alone."""
 
+import io
 import json
 import os
 import re
+import shutil
 import threading
 import time
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import pytest
 
 from app import app
 from core import state
-from core.files import copy_beside_then_replace, error_text
+from core.files import copy_beside_then_replace, error_text, windows_name_problem
 from python_scripts import config
 from python_scripts.app_model_training import run_model_training
 from python_scripts.plotting import plot_shap_summary_graphic as shap_graphic
@@ -311,3 +314,97 @@ def test_a_deeply_nested_list_of_a_join_gets_an_answer():
                 body = {"file": (f, "second.csv"), "firstColumns": text, "secondColumns": text}
                 r = client.post(route, data=body, content_type="multipart/form-data")
             assert r.status_code == 400 and r.get_json()["error"], route
+
+
+def test_a_save_over_a_read_only_file_is_refused(tmp_path):
+    source, target = tmp_path / "new.pdf", tmp_path / "saved.pdf"
+    source.write_bytes(b"new")
+    target.write_bytes(b"earlier")
+    target.chmod(0o444)
+    with pytest.raises(PermissionError):
+        copy_beside_then_replace(source, target)
+    assert target.read_bytes() == b"earlier"
+    target.chmod(0o644)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["new.pdf", "saved.pdf"]
+
+
+@pytest.mark.parametrize("fails_at", [None, "keep", "copy", "put back"])
+def test_a_refused_rename_never_loses_the_earlier_file(tmp_path, monkeypatch, fails_at):
+    source, target = tmp_path / "new.pdf", tmp_path / "saved.pdf"
+    source.write_bytes(b"new")
+    target.write_bytes(b"earlier")
+    original = shutil.copyfile
+
+    def copyfile(start, end):
+        start, end = Path(start), Path(end)
+        step = "partial" if end.suffix == ".part" else "copy" if start.suffix == ".part" else None
+        step = step or ("keep" if start == target else "put back")
+        if fails_at == step or (fails_at == "put back" and step == "copy"):
+            end.write_bytes(b"ne")
+            raise OSError(28, "No space left on device", str(end))
+        return original(start, end)
+
+    def replace(*_args):
+        raise OSError(17, "The system cannot move the file to a different disk drive")
+
+    monkeypatch.setattr("core.files.shutil.copyfile", copyfile)
+    monkeypatch.setattr("core.files.os.replace", replace)
+    if fails_at is None:
+        copy_beside_then_replace(source, target)
+        assert target.read_bytes() == b"new"
+    else:
+        with pytest.raises(OSError):
+            copy_beside_then_replace(source, target)
+        others = [p for p in tmp_path.iterdir() if p != source]
+        assert b"earlier" in [p.read_bytes() for p in others]
+        assert fails_at == "put back" or others == [target]
+
+
+def test_names_that_windows_does_not_save_are_found():
+    for name in ("CON.zip", "aux.pdf", "NUL", "com1.tar.gz", "LPT\u00b2.csv", "con .txt", "a.zip:hidden"):
+        assert windows_name_problem(name), name
+    for name in ("console.zip", "auxiliary.pdf", "com10.csv", "a.con", "results.pdf", ".hidden"):
+        assert windows_name_problem(name) is None, name
+
+
+ODD_NAMES = ["$\\undefined$", "price $a$ b$", "bell\x07x", "x" * 490]
+
+
+def _odd_session(name):
+    rng = np.random.default_rng(0)
+    table = pd.DataFrame(rng.normal(size=(60, 3)), columns=["a", "b", name])
+    table["kind"] = [f"{name}1", f"{name}2"] * 30
+    table["y" + name] = table["a"] * 2 + rng.normal(size=60)
+    client = app.test_client()
+    file = (io.BytesIO(table.to_csv(index=False).encode()), "odd.csv")
+    assert client.post("/upload", data={"file": file}, content_type="multipart/form-data").status_code == 200
+    return client, client.get_cookie("digiterra_session").value
+
+
+@pytest.mark.parametrize("name", ODD_NAMES)
+def test_data_exploration_draws_every_column_name(name):
+    client, _sid = _odd_session(name)
+    for path, body in (
+        ("/correlationMatrices", {}),
+        ("/pairplot", {"x": "a", "y": name}),
+        ("/sample-map", {"colorBy": name}),
+        ("/sample-map", {"colorBy": "kind"}),
+    ):
+        r = client.post(path, json={"colsIgnore": "all", **body})
+        assert r.status_code == 200, r.get_json()
+        image = r.get_json().get("pairplot_image")
+        assert image is None or client.get(image).status_code == 200
+
+
+@pytest.mark.parametrize("name", ODD_NAMES)
+def test_a_run_draws_every_column_name_and_class_name(name):
+    _client, sid = _odd_session(name)
+    _train(sid, [0, 1, 2], [4], "RF", f"odd-{time.time_ns()}")
+    _train(sid, [0, 1, 2], [3], "Logistic_classifier", f"odd-{time.time_ns()}")
+    _train(sid, [0, 1, 2], [], "kmeans", f"odd-{time.time_ns()}")
+
+
+def test_text_with_dollar_signs_is_drawn_as_written():
+    with plot_style.drawing():
+        figure = plt.figure()
+        assert figure.text(0, 0, "$K_d$").get_parse_math() is False

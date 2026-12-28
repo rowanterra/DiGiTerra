@@ -4,6 +4,7 @@ is the directory for predictions.csv and similar output. Paths are set in python
 """
 
 import logging
+import re
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -373,18 +374,18 @@ def write_to_excelRegression(
     file_path = VIS_DIR / "model_performance.xlsx"
 
     with pd.ExcelWriter(file_path, mode="a", engine="openpyxl", if_sheet_exists="replace") as writer:
-        text_cells_as_text(train_results).to_excel(writer, sheet_name="Train Results", index=False)
-        text_cells_as_text(test_results).to_excel(writer, sheet_name="Test Results", index=False)
+        excel_table(train_results).to_excel(writer, sheet_name="Train Results", index=False)
+        excel_table(test_results).to_excel(writer, sheet_name="Test Results", index=False)
 
         if isinstance(quantileBin_results, pd.DataFrame):
             logger.debug(f"Quantile bin results:\n{quantileBin_results}")
-            text_cells_as_text(quantileBin_results).to_excel(writer, sheet_name="quantile Bin Results", index=False)
+            excel_table(quantileBin_results).to_excel(writer, sheet_name="quantile Bin Results", index=False)
 
         # Add Cross Validation sheet if available
         if cross_validation_summary and len(cross_validation_summary) > 0:
             # The fold statistics get 6 decimal places, as the full float has no use in a table.
             cv_df = pd.DataFrame(cross_validation_summary).round(6)
-            text_cells_as_text(cv_df).to_excel(writer, sheet_name="Cross Validation", index=False)
+            excel_table(cv_df).to_excel(writer, sheet_name="Cross Validation", index=False)
 
         # Add Feature Selection sheet if available
         if feature_selection_info:
@@ -407,7 +408,7 @@ def write_to_excelRegression(
                 ],
             }
             fs_df = pd.DataFrame(fs_data)
-            text_cells_as_text(fs_df).to_excel(writer, sheet_name="Feature Selection", index=False)
+            excel_table(fs_df).to_excel(writer, sheet_name="Feature Selection", index=False)
 
         # Add Outlier Handling sheet if available
         if outlier_info:
@@ -422,12 +423,12 @@ def write_to_excelRegression(
                 ],
             }
             oi_df = pd.DataFrame(oi_data)
-            text_cells_as_text(oi_df).to_excel(writer, sheet_name="Outlier Handling", index=False)
+            excel_table(oi_df).to_excel(writer, sheet_name="Outlier Handling", index=False)
             # If any training rows were removed as outliers, list their indices on a separate sheet
             removed = outlier_info.get("removed_row_indices")
             if removed and isinstance(removed, list) and len(removed) > 0:
                 removed_df = pd.DataFrame({"Removed sample index": removed})
-                text_cells_as_text(removed_df).to_excel(writer, sheet_name="Outlier Samples Removed", index=False)
+                excel_table(removed_df).to_excel(writer, sheet_name="Outlier Samples Removed", index=False)
 
 
 # Backward compatibility: base name no longer assumed to mean regression
@@ -599,7 +600,7 @@ def write_to_excelClassifier(
                         report_data.append({"Metric": f"{key}_{key2}", "Value": value2})
             if report_data:
                 report_df = pd.DataFrame(report_data)
-                text_cells_as_text(report_df).to_excel(writer, sheet_name="Classification Report", index=False)
+                excel_table(report_df).to_excel(writer, sheet_name="Classification Report", index=False)
 
         # Confusion Matrix as DataFrame
         cm_df = pd.DataFrame(
@@ -607,7 +608,7 @@ def write_to_excelClassifier(
             index=pd.Index(class_labels, name="True class"),
             columns=[f"Predicted {label}" for label in class_labels],
         )
-        text_cells_as_text(cm_df).to_excel(writer, sheet_name="Confusion Matrix", index=True)
+        excel_table(cm_df).to_excel(writer, sheet_name="Confusion Matrix", index=True)
 
         # Additional Metrics as DataFrame
         if additional_metrics:
@@ -645,7 +646,7 @@ def write_to_excelClassifier(
 
             if metrics_data:
                 metrics_df = pd.DataFrame(metrics_data)
-                text_cells_as_text(metrics_df).to_excel(writer, sheet_name="Additional Metrics", index=False)
+                excel_table(metrics_df).to_excel(writer, sheet_name="Additional Metrics", index=False)
 
             # Per-class metrics
             if "per_class" in additional_metrics:
@@ -654,7 +655,7 @@ def write_to_excelClassifier(
                     per_class_data.append({"Metric": key.replace("_", " ").title(), "Value": value})
                 if per_class_data:
                     per_class_df = pd.DataFrame(per_class_data)
-                    text_cells_as_text(per_class_df).to_excel(writer, sheet_name="Per-Class Metrics", index=False)
+                    excel_table(per_class_df).to_excel(writer, sheet_name="Per-Class Metrics", index=False)
 
             if "per_class_roc_auc" in additional_metrics:
                 roc_auc_data = []
@@ -662,7 +663,7 @@ def write_to_excelClassifier(
                     roc_auc_data.append({"Metric": key.replace("_", " ").upper(), "Value": value})
                 if roc_auc_data:
                     roc_auc_df = pd.DataFrame(roc_auc_data)
-                    text_cells_as_text(roc_auc_df).to_excel(writer, sheet_name="Per-Class ROC AUC", index=False)
+                    excel_table(roc_auc_df).to_excel(writer, sheet_name="Per-Class ROC AUC", index=False)
 
             if "per_class_ap" in additional_metrics:
                 ap_data = []
@@ -670,7 +671,7 @@ def write_to_excelClassifier(
                     ap_data.append({"Metric": key.replace("_", " ").title(), "Value": value})
                 if ap_data:
                     ap_df = pd.DataFrame(ap_data)
-                    text_cells_as_text(ap_df).to_excel(writer, sheet_name="Per-Class Average Precision", index=False)
+                    excel_table(ap_df).to_excel(writer, sheet_name="Per-Class Average Precision", index=False)
 
         # Outlier Handling sheet (same as regression)
         if outlier_info:
@@ -685,11 +686,11 @@ def write_to_excelClassifier(
                 ],
             }
             oi_df = pd.DataFrame(oi_data)
-            text_cells_as_text(oi_df).to_excel(writer, sheet_name="Outlier Handling", index=False)
+            excel_table(oi_df).to_excel(writer, sheet_name="Outlier Handling", index=False)
             removed = outlier_info.get("removed_row_indices")
             if removed and isinstance(removed, list) and len(removed) > 0:
                 removed_df = pd.DataFrame({"Removed sample index": removed})
-                text_cells_as_text(removed_df).to_excel(writer, sheet_name="Outlier Samples Removed", index=False)
+                excel_table(removed_df).to_excel(writer, sheet_name="Outlier Samples Removed", index=False)
 
 
 XLSX_MIN_WIDTH = 8
@@ -915,10 +916,10 @@ def write_cross_validation_results(
 ) -> Path:
     file_path = VIS_DIR / "cross_validation.xlsx"
     with pd.ExcelWriter(file_path, engine="openpyxl") as writer:
-        text_cells_as_text(summary_df).to_excel(writer, sheet_name="Summary", index=False)
-        text_cells_as_text(fold_df).to_excel(writer, sheet_name="Fold Scores", index=False)
+        excel_table(summary_df).to_excel(writer, sheet_name="Summary", index=False)
+        excel_table(fold_df).to_excel(writer, sheet_name="Fold Scores", index=False)
         meta_df = pd.DataFrame([{"CV Type": cv_type, "Folds": cv_folds}])
-        text_cells_as_text(meta_df).to_excel(writer, sheet_name="Settings", index=False)
+        excel_table(meta_df).to_excel(writer, sheet_name="Settings", index=False)
     fit_xlsx_column_widths(file_path)
     return file_path
 
@@ -1102,6 +1103,26 @@ def text_cells_as_text(frame: pd.DataFrame) -> pd.DataFrame:
     # A table of statistics has column names as its row labels, so those are checked too.
     if out.index.dtype == object or pd.api.types.is_string_dtype(out.index):
         out.index = [_as_text_cell(label) for label in out.index]
+    return out
+
+
+# Control characters that an Excel file cannot hold. openpyxl refuses a cell with one of them.
+_NOT_IN_EXCEL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def excel_table(frame: pd.DataFrame) -> pd.DataFrame:
+    """text_cells_as_text for an Excel file. The mark \ufffd stands for each control character."""
+
+    def shown(value):
+        return _NOT_IN_EXCEL.sub("\ufffd", value) if isinstance(value, str) else value
+
+    out = text_cells_as_text(frame)
+    for position, kind in enumerate(out.dtypes):
+        if pd.api.types.is_object_dtype(kind) or pd.api.types.is_string_dtype(kind):
+            out.isetitem(position, out.iloc[:, position].map(shown))
+    out.columns = [shown(c) for c in out.columns]
+    if out.index.dtype == object or pd.api.types.is_string_dtype(out.index):
+        out.index = [shown(label) for label in out.index]
     return out
 
 

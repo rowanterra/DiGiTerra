@@ -2,6 +2,7 @@
 
 import errno
 import os
+import re
 import shutil
 import uuid
 from pathlib import Path
@@ -45,24 +46,82 @@ def copy_beside_then_replace(source, target) -> None:
     """Copy source to target. A copy that fails leaves an earlier file at target as it was.
 
     The copy goes to a new file in the folder of the target first, so a full disk ends
-    the copy before the earlier file is touched.
+    the copy before the earlier file is touched. A target that is set to read-only, or
+    that another program has open, raises PermissionError.
     """
     target = Path(os.path.realpath(target))
     partial = target.with_name(f".digiterra-{uuid.uuid4().hex[:8]}.part")
+    earlier = target.exists()
+    if earlier:
+        # A rename replaces a read-only file on Linux and macOS, so the file is asked here.
+        if not target.stat().st_mode & 0o222:
+            raise PermissionError(errno.EACCES, "The file is read-only", str(target))
+        with open(target, "r+b"):
+            pass
     try:
         shutil.copyfile(source, partial)
+        if earlier:
+            try:
+                shutil.copymode(target, partial)
+            except OSError:
+                pass
         try:
             os.replace(partial, target)
         except PermissionError:
             raise
         except OSError:
             # Windows refuses a rename in some redirected folders (see move_file_over).
-            shutil.copyfile(partial, target)
+            _copy_over(partial, target)
     finally:
+        _remove(partial)
+
+
+def _copy_over(source: Path, target: Path) -> None:
+    """Copy source over target, and put the earlier file back when the copy fails."""
+    kept = None
+    if target.exists():
+        kept = target.with_name(f"{target.stem} (earlier file {uuid.uuid4().hex[:4]}){target.suffix}")
         try:
-            partial.unlink(missing_ok=True)
+            shutil.copyfile(target, kept)
         except OSError:
-            pass
+            _remove(kept)
+            raise
+    try:
+        shutil.copyfile(source, target)
+    except OSError:
+        # When the earlier file cannot be put back, its copy stays in the folder.
+        if kept is None:
+            _remove(target)
+        else:
+            shutil.copyfile(kept, target)
+            _remove(kept)
+        raise
+    if kept is not None:
+        _remove(kept)
+
+
+def _remove(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+_WINDOWS_DEVICES = re.compile(r"(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(COM|LPT)[1-9\u00b9\u00b2\u00b3])", re.IGNORECASE)
+
+
+def windows_name_problem(name: str) -> str | None:
+    """Why Windows does not save a file under this name, or None.
+
+    Windows gives names such as CON and AUX to devices, with any extension. Text after a
+    colon names a hidden stream of another file.
+    """
+    if ":" in name:
+        return "A file name on Windows cannot contain a colon."
+    device = re.split(r"[.]", name, maxsplit=1)[0].rstrip(" ")
+    if _WINDOWS_DEVICES.fullmatch(device):
+        return f"Windows reserves the name {device} for a device."
+    return None
 
 
 def error_text(error: BaseException) -> str:

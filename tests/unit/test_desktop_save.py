@@ -162,6 +162,19 @@ def test_a_save_that_fails_answers_with_a_sentence_for_the_page(tmp_path):
     assert result["saved"] is False and "did not find the file" in result["message"]
 
 
+@pytest.mark.parametrize("name", ["CON.pdf", "aux.pdf", "graphics.pdf:hidden"])
+def test_a_name_that_windows_reserves_is_refused_on_windows(tmp_path, monkeypatch, name):
+    from types import SimpleNamespace
+
+    from core import desktop
+
+    api = _api(tmp_path, str(tmp_path / name))
+    monkeypatch.setattr(desktop, "os", SimpleNamespace(name="nt"))
+    result = api.save_file("graphics.pdf")
+    assert result["saved"] is False and "Windows" in result["message"]
+    assert [p.name for p in tmp_path.iterdir()] == ["out"]
+
+
 def test_the_page_shows_the_message_of_a_save():
     from pathlib import Path
 

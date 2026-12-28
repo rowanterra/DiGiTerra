@@ -162,6 +162,24 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     page.wait_for_selector("#sharePopup", state="hidden")
     assert page.inner_text("#saveNotice .save-notice-text") == "The model file was saved."
     assert page.evaluate("() => window.calls") == [["model_bundle.zip", "digiterra_Linear_shared_model.zip"]] * 2
+    # Model ZIP and the blank template go through the same Save dialog.
+    for href, call in (
+        ("/export-bundle", ["model_bundle.zip", "digiterra_Linear_bundle.zip"]),
+        ("/model-template.csv", ["model_template.csv", "digiterra_Linear_template.csv"]),
+    ):
+        page.evaluate(
+            """(href) => { window.calls = []; window.answers = [{ saved: true, message: 'Saved ' + href }];
+            const link = document.createElement('a'); link.id = 'madeFile'; link.href = href;
+            document.body.appendChild(link); link.click(); link.remove(); }""",
+            href,
+        )
+        page.wait_for_function("() => window.calls.length === 1")
+        assert page.evaluate("() => window.calls") == [call]
+        page.wait_for_function(
+            "(t) => document.querySelector('.save-notice-text').textContent === t", arg="Saved " + href
+        )
+        # The file is in the session folder, where the Save dialog reads it.
+        assert page.request.get(sender_url + "/download/" + call[0]).status == 200
     page.evaluate("() => { delete window.pywebview; }")
 
     # Inference has no part for a model file, because this session trained a model.

@@ -732,9 +732,6 @@ function sharedModelSummaryHtml(summary, loaded) {
     note.addEventListener('input', setLink);
     plots.addEventListener('change', setLink);
     document.getElementById('shareCloseButton').addEventListener('click', close);
-    // The window of the desktop app does not tell the page when a download has ended, and Windows
-    // opens a download panel of its own. So the desktop app writes the file first and saves it
-    // with the Save dialog of the other downloads, which answers whether the file was saved.
     let saving = false;
     link.addEventListener('click', async (event) => {
         const api = window.pywebview && window.pywebview.api;
@@ -743,14 +740,7 @@ function sharedModelSummaryHtml(summary, loaded) {
         if (saving) return;
         saving = true;
         try {
-            const response = await fetch(withApiRoot(link.getAttribute('href')), { credentials: 'same-origin' });
-            if (!response.ok) {
-                const body = await response.json().catch(() => ({}));
-                showSaveNotice(body.error || 'The model file could not be written.', true);
-                return;
-            }
-            const named = /filename="?([^";]+)/.exec(response.headers.get('Content-Disposition') || '');
-            const answer = await api.save_file('model_bundle.zip', named ? named[1] : 'digiterra_shared_model.zip');
+            const answer = await saveMadeFile(link.getAttribute('href'), 'model_bundle.zip');
             if (answer && answer.saved) {
                 close();
                 showSaveNotice(answer.message || 'The model file was saved.', false);

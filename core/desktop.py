@@ -14,7 +14,7 @@ from pathlib import Path
 
 import webview
 
-from core.files import copy_beside_then_replace
+from core.files import copy_beside_then_replace, windows_name_problem
 from core.flask_app import create_app
 from python_scripts import config
 
@@ -161,6 +161,11 @@ class DesktopApi:
                 return _save_answer(False, cancelled=True)
 
             chosen = Path(result[0] if isinstance(result, (list, tuple)) else result)
+            problem = windows_name_problem(chosen.name) if os.name == "nt" else None
+            if problem:
+                return _save_answer(
+                    False, message=f"DiGiTerra did not save the file. {problem} Use another name and save again."
+                )
             destination = destination_with_extension(chosen, source_path.suffix)
             try:
                 copy_beside_then_replace(source_path, destination)
@@ -203,7 +208,7 @@ def destination_with_extension(chosen: Path, extension: str) -> Path:
 def _save_failure_sentence(destination: Path, error: OSError) -> str:
     """Why the copy failed, in words about the folder and the file."""
     if isinstance(error, PermissionError):
-        reason = "The folder does not allow writing, or the file is open in another program."
+        reason = "The folder does not allow writing, or a file of this name is read-only or open in another program."
     elif isinstance(error, FileNotFoundError):
         reason = "The folder does not exist, or the path is longer than the system allows."
     elif getattr(error, "errno", None) == 28:

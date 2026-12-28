@@ -780,6 +780,40 @@ function showSaveNotice(text, isError) {
     if (!isError) showSaveNotice.timer = setTimeout(() => { box.hidden = true; }, 8000);
 }
 
+/* Links whose file the server makes when the link is opened, and the name of the file in
+   the session folder. */
+const MADE_FILES = { '/export-bundle': 'model_bundle.zip', '/model-template.csv': 'model_template.csv' };
+
+/** Let the server make a file, then save it with the Save dialog of the desktop app.
+    The desktop window does not tell the page when a download has ended, and Windows opens
+    a download panel of its own. The Save dialog answers whether the file was saved. */
+async function saveMadeFile(href, sourceName) {
+    const response = await fetch(withApiRoot(href), { credentials: 'same-origin' });
+    if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        return { saved: false, cancelled: false, message: body.error || 'The file could not be written.' };
+    }
+    const named = /filename="?([^";]+)/.exec(response.headers.get('Content-Disposition') || '');
+    return window.pywebview.api.save_file(sourceName, named ? named[1] : sourceName);
+}
+
+document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || !window.pywebview?.api?.save_file) return;
+    const link = event.target.closest('a[href]');
+    if (!link) return;
+    const href = link.getAttribute('href');
+    const path = href.split('?')[0];
+    const route = Object.keys(MADE_FILES).find((r) => path === r || path === `${API_ROOT}${r}`);
+    if (!route) return;
+    event.preventDefault();
+    saveMadeFile(href, MADE_FILES[route])
+        .then(showSaveAnswer)
+        .catch((error) => {
+            console.error('Error saving the file:', error);
+            showSaveAnswer({ saved: false });
+        });
+});
+
 document.addEventListener('click', (event) => {
     if (event.defaultPrevented) {
         return;
