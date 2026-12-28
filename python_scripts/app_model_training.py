@@ -826,6 +826,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         # Zeros in a target column that the zero setting will replace with another value.
         # The count is taken before the replacement, for a warning and for the log check.
         target_zeros_replaced = 0
+        # The numbers of a class column are names, so the zero setting leaves the column alone.
+        registry_task = (MODEL_REGISTRY.get(modelName) or (None, None))[1]
+        class_columns = list(predictor_names) if registry_task == "classification" else []
         _zero_setting = str(zero_handle).strip().lower()
         if drop_zero in ("target", "indicatorAndTarget", "all") and _zero_setting not in (
             "none",
@@ -835,7 +838,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             "0.0",
         ):
             for _name in predictor_names:
-                if _name in df.columns and pd.api.types.is_numeric_dtype(df[_name]):
+                if _name in df.columns and _name not in class_columns and pd.api.types.is_numeric_dtype(df[_name]):
                     target_zeros_replaced += int((df[_name] == 0).sum())
         # A row with a blank past value has no earlier reading. The row is removed before
         # the cleaning settings, so no fill replaces the reading of a missing time.
@@ -865,6 +868,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             zero_handle=zero_handle,
             fill_values_out=impute_fills,
             fill_plan_out=fill_plan,
+            class_cols=class_columns,
         )
         rows_after_cleaning = int(len(df))
         if len(df) == 0:

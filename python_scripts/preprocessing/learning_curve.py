@@ -93,7 +93,7 @@ def learning_curve_values(
     from sklearn.model_selection import learning_curve
     from sklearn.utils import check_random_state
 
-    from python_scripts.helpers import cross_validation_pipeline
+    from python_scripts.helpers import columns_of_the_model, cross_validation_pipeline
     from python_scripts.preprocessing.hyperparameter_search import chooses_settings_on_folds, cross_validate_groups
     from python_scripts.preprocessing.split_fill import unfilled_columns, with_target_zeros_replaced
     from python_scripts.preprocessing.utilities import class_target
@@ -112,7 +112,8 @@ def learning_curve_values(
     keep = list(dict.fromkeys(list(indicator_names) + list(predictor_names) + ([column] if column else [])))
     frame = df.loc[df.index.isin(pd.Index(train_labels)), keep].copy()
     frame = frame.dropna(subset=list(predictor_names))
-    frame = frame.dropna(subset=unfilled_columns(fill_plan, indicator_names))
+    numeric, encoded = columns_of_the_model(frame[list(indicator_names)], useTransformer, transformer_cols)
+    frame = frame.dropna(subset=unfilled_columns(fill_plan, numeric + encoded))
     frame = with_target_zeros_replaced(fill_plan, frame, predictor_names)
     out["training_rows"] = int(len(frame))
     if len(frame) < MIN_TRAINING_ROWS:

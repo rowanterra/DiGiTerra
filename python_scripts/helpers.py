@@ -90,10 +90,12 @@ def preprocess_data(
     fill_values_out=None,  # mutable dict the function writes the fills it used into
     zero_fill_values=None,  # {column: value} replacing zeros, reused at inference
     fill_plan_out=None,  # a FillPlan; when given, mean/median fills are recorded here and deferred to the split
+    class_cols=None,  # columns of class numbers. A class 0 is a name, so the zero setting leaves these columns alone
 ):
     df_clean = df.copy()
     indicator_cols = list(indicator_cols or [])
     target_cols = list(target_cols or [])
+    class_cols = set(class_cols or [])
     # The page sends a constant fill as the text "0" or "0.01".
     impute_strategy = _constant_as_number(impute_strategy)
     zero_handle = _constant_as_number(zero_handle)
@@ -166,6 +168,9 @@ def preprocess_data(
                     fill_values_out[col] = float(fill)
 
     def _numeric_columns_for_zero_scope(frame):
+        return [c for c in _numeric_columns_of_the_scope(frame) if c not in class_cols]
+
+    def _numeric_columns_of_the_scope(frame):
         if drop_zero == "all":
             return list(frame.select_dtypes(include=[np.number]).columns)
         if drop_zero == "indicator":
@@ -192,7 +197,7 @@ def preprocess_data(
         if drop_zero == "all":
             # "All columns" removes a row when any numeric column is zero, the same rule
             # as the other scopes. The former test kept every row with one nonzero cell.
-            numeric_all = df_clean.select_dtypes(include=[np.number])
+            numeric_all = df_clean.select_dtypes(include=[np.number]).drop(columns=list(class_cols), errors="ignore")
             df_clean = df_clean[~numeric_all.eq(0).any(axis=1)]
         # A row goes when any scoped column is zero, which is what the option says
         # ("Remove rows with zeros in selected columns"); all(axis=1) removed only
@@ -200,9 +205,10 @@ def preprocess_data(
         elif drop_zero == "indicator":
             df_clean = df_clean[~(df_clean[indicator_cols].eq(0).any(axis=1))]
         elif drop_zero == "target" and target_cols:
-            df_clean = df_clean[~(df_clean[target_cols].eq(0).any(axis=1))]
+            subset = [c for c in target_cols if c not in class_cols]
+            df_clean = df_clean[~(df_clean[subset].eq(0).any(axis=1))]
         elif drop_zero == "indicatorAndTarget":
-            subset = indicator_cols + target_cols
+            subset = [c for c in indicator_cols + target_cols if c not in class_cols]
             df_clean = df_clean[~(df_clean[subset].eq(0).any(axis=1))]
 
     # The statistic of each column, from the rows that are left and before zeros are replaced,
@@ -963,6 +969,17 @@ def write_cross_validation_results(
     return file_path
 
 
+def columns_of_the_model(features: pd.DataFrame, useTransformer: str, transformer_cols) -> tuple[list, list]:
+    """The numeric and the encoded feature columns, which are the ones that a run reads.
+
+    A text column that is not encoded is in neither list, so its blanks remove no row.
+    """
+    encoded = []
+    if useTransformer == "Yes" and transformer_cols is not None:
+        encoded = [c for c in transformer_cols if c in features.columns]
+    return [c for c in features.select_dtypes(include=np.number).columns if c not in encoded], encoded
+
+
 def cross_validation_pipeline(
     X_raw: pd.DataFrame,
     model,
@@ -978,11 +995,7 @@ def cross_validation_pipeline(
     Cross-validation and the learning curve fit this pipeline inside each fold, so
     the fill and the scaler are fitted on the training part of the fold alone.
     """
-    numeric_cols = X_raw.select_dtypes(include=np.number).columns.tolist()
-    categorical_cols = []
-    if useTransformer == "Yes" and transformer_cols is not None:
-        categorical_cols = [c for c in transformer_cols if c in X_raw.columns]
-        numeric_cols = [c for c in numeric_cols if c not in categorical_cols]
+    numeric_cols, categorical_cols = columns_of_the_model(X_raw, useTransformer, transformer_cols)
 
     preprocessor = make_preprocessor(numeric_cols=numeric_cols, categorical_cols=categorical_cols, cat_mode="onehot")
     steps = [*fold_fill_steps(fill_plan, X_raw.columns), ("preprocess", preprocessor)]
@@ -1039,7 +1052,8 @@ def run_cross_validation(
     keep = list(dict.fromkeys(list(indicator_names) + list(predictor_names) + ([plan_column] if plan_column else [])))
     frame = frame[keep].copy()
     frame = frame.dropna(subset=list(predictor_names))
-    frame = frame.dropna(subset=unfilled_columns(fill_plan, indicator_names))
+    numeric, encoded = columns_of_the_model(frame[list(indicator_names)], useTransformer, transformer_cols)
+    frame = frame.dropna(subset=unfilled_columns(fill_plan, numeric + encoded))
     frame = with_target_zeros_replaced(fill_plan, frame, predictor_names)
     if plan_column and getattr(split_plan, "method", "") == "time":
         # The same keys as the holdout: dates as dates and numbers as numbers, so
