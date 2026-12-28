@@ -211,7 +211,7 @@ def test_the_close_question_reaches_the_window_library_and_names_the_run():
 
     from core import desktop
 
-    source = inspect.getsource(desktop.main)
+    source = inspect.getsource(desktop._open_window)
     assert "localization=CLOSE_QUESTION_WORDS" in source
     assert "window.events.closing +=" in source
     assert "run is in progress" in desktop.CLOSE_DURING_RUN_QUESTION
@@ -258,7 +258,7 @@ def test_the_close_question_is_replaced_on_macos_only(monkeypatch):
 
     monkeypatch.setattr(desktop.sys, "platform", "linux")
     assert desktop.install_macos_close_question() is False
-    assert "install_macos_close_question()" in inspect.getsource(desktop.main)
+    assert "install_macos_close_question()" in inspect.getsource(desktop._open_window)
 
 
 def test_a_file_that_is_written_again_while_the_dialog_is_open_is_saved_as_it_was(tmp_path, monkeypatch):

@@ -51,6 +51,8 @@ The commands in the table run inside the environment made above, where `python` 
 
 On macOS, AirPlay Receiver uses port 5000, and `python app.py` then stops with "Port 5000 is in use by another program". `DIGITERRA_PORT` selects another port: `DIGITERRA_PORT=5050 python app.py`, then open http://127.0.0.1:5050.
 
+The desktop application has one window. A second start brings the open window to the front.
+
 The desktop window uses the web view of the operating system (pywebview). Windows needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes. Linux needs GTK 3, WebKit2GTK, and PyGObject (`docs/BUILD_INSTRUCTIONS.md` lists the packages). macOS and the browser commands need no extra package.
 
 The guided page has four steps: upload a table, choose the target, train a model, and read the result. Full mode shows additional model and preprocessing options.

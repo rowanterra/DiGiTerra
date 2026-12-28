@@ -25,6 +25,7 @@ from core.files import (
 )
 from core.flask_app import create_app
 from core.model_change import refusal_of_a_saved_file
+from core.one_window import bring_to_front
 from python_scripts import config
 
 APP_SUPPORT_DIR = config.APP_SUPPORT_DIR
@@ -362,12 +363,12 @@ def _start_server(host, port):
         _log_exception("Server failed to start", error)
 
 
-def _show_error_window(message: str) -> None:
+def _show_error_window(message: str, title: str = "DiGiTerra could not start") -> None:
     html = f"""
     <html>
       <head><title>DiGiTerra Error</title></head>
       <body style="font-family: -apple-system, Helvetica, Arial, sans-serif; padding: 24px;">
-        <h2>DiGiTerra could not start</h2>
+        <h2>{title}</h2>
         <p>{message}</p>
         <p>Check the log file at <code>{LOG_FILE}</code> for details.</p>
       </body>
@@ -487,7 +488,45 @@ def remove_leftovers() -> None:
         logging.warning("The files of an earlier copy could not be removed: %s", error)
 
 
-def main():
+class WindowClosed(Exception):
+    """The window of this copy has closed, so a later start opens its own."""
+
+
+_window_has_opened = threading.Event()
+
+
+def show_the_open_window(launch: str = "") -> None:
+    """Called when DiGiTerra is started again: the window of this copy comes to the front."""
+    if webview.windows:
+        bring_to_front(webview.windows[0], launch)
+    elif _window_has_opened.is_set():
+        raise WindowClosed
+
+
+def show_open_copy_without_answer() -> None:
+    """A copy is open and does not answer, so its window cannot be shown."""
+    _configure_logging(os.environ.get("DIGITERRA_DEBUG") == "1")
+    logging.error("DiGiTerra is already open, and the open copy does not answer.")
+    program = {"win32": "Task Manager", "darwin": "Activity Monitor"}.get(sys.platform, "the system monitor")
+    _show_error_window(
+        f"The open copy does not answer. Close its window, or end DiGiTerra in {program}, then start it again.",
+        title="DiGiTerra is already open",
+    )
+
+
+def main(one_window=None):
+    """Open the window. one_window is the lock of this copy (core/one_window.py), taken before the imports."""
+    if one_window is not None:
+        one_window.on_later_start = show_the_open_window
+    try:
+        _open_window()
+    finally:
+        # The window has closed. The process can need a moment to end, and a new start does not wait for it.
+        if one_window is not None:
+            one_window.close()
+
+
+def _open_window():
     debug = os.environ.get("DIGITERRA_DEBUG") == "1"
     _configure_logging(debug)
 
@@ -533,6 +572,7 @@ def main():
             localization=CLOSE_QUESTION_WORDS,
         )
         api._window = window
+        _window_has_opened.set()
         window.events.closing += lambda: ask_before_close_during_run(window)
         install_macos_close_question()
         give_the_linux_dialog_a_folder()

@@ -60,6 +60,7 @@ Tests
 
 ### Fixed
 
+- The desktop application has one window. Starting DiGiTerra while it is open brings the open window to the front, also when the window is minimized, and starts no second window or server. Before, each start opened another window, and two quick clicks during a slow start opened two. A crash leaves nothing that stops the next start. The browser version still opens in several tabs.
 - A page shows only its own model. All tabs of a browser share one session with one model. After another tab trained or opened a model, Predict, the result files, the model file and a newly selected graphic of the first tab came from the new model, with no message. DiGiTerra now refuses these requests and states that the model of the session has changed. The guided page and the Save window of the desktop application have the same check.
 - A file of Data Exploration, the joined table, and the graphics of a prediction are refused when a later request, as in another tab, wrote the file again. Before, the first tab got the file of the later request.
 - Model Card, Model ZIP, Share This Model and the downloads of Data Exploration open when DiGiTerra runs under an address prefix (`URL_PREFIX`). Before, these links left out the prefix. The request that ends a run when the page closes left it out, too.

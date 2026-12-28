@@ -247,6 +247,8 @@ The signature and the type allowlist are separate checks. The signature refuses 
 
 `core/desktop.py` exposes `save_file` to page scripts through the pywebview `js_api`. The method resolves the requested name under the output directory and refuses a path outside that directory.
 
+`core/one_window.py` keeps the application to one window for each user. The open copy locks a file in the application support folder and listens on a free port of 127.0.0.1. A later start sends a random token from a file that only the user can read, and the open copy then shows its window. The listener has no other function, reads at most 8 KB, and gives no answer without the token.
+
 ## Container
 
 `deploy/docker/Dockerfile` builds from `python:3.11-slim`, creates an `app` user, and switches to that user before `CMD`. waitress listens on `0.0.0.0:5000` with one process. The image is Linux, which enforces `RLIMIT_AS`. The application refuses to run the server profile directly on a macOS host.

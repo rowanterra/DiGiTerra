@@ -35,7 +35,7 @@ A new feature needs a test of what the feature does. A fix needs a test that fai
 | Path | Contents |
 |------|----------|
 | `app.py` | Web entry point. Imports the Flask app from `core/flask_app.py`. |
-| `desktop_app.py` | Desktop entry point. Calls `core/desktop.py`. |
+| `desktop_app.py` | Desktop entry point. Checks for an open window (`core/one_window.py`), then calls `core/desktop.py`. |
 | `core/` | `flask_app.py` (app object, session cookie, upload size limit), `desktop.py` (pywebview window and save dialog), `errors.py` (JSON error handlers), `state.py` (bounded session store), `constants.py`, `helpers.py`. |
 | `routes/` | Blueprints: `main.py` (index, progress SSE), `upload.py`, `exploration.py`, `preprocess.py`, `modeling.py`, `prediction.py`, `assets.py`, `guided.py`. |
 | `python_scripts/` | `config.py` (paths, URL prefix, session output scope), `model_registry.py`, `app_model_training.py`, `app_exploration.py`, `app_prediction.py`, `helpers.py`, `models/`, `preprocessing/`, `plotting/`. |
