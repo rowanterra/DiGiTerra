@@ -2,7 +2,7 @@
 ; The setup installs for one user and needs no administrator. An administrator can install for all users.
 
 #ifndef AppVersion
-  #error Give the version: ISCC /DAppVersion=0.4.1 build\windows_setup.iss
+  #error Give the version: ISCC /DAppVersion=0.4.2 build\windows_setup.iss
 #endif
 
 [Setup]
