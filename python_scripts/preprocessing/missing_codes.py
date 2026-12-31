@@ -264,3 +264,122 @@ def numbers_read_as_text(df: pd.DataFrame, columns) -> dict[str, dict]:
             "unknown": int(unknown.sum()),
         }
     return found
+
+
+# Numbers that people and data loggers write where a measurement is absent.
+_NUMBER_CODES = (
+    [-99.0, -999.0, -9999.0, -99999.0, -999999.0, -99.9, -999.9, -9999.9, -99.99, -999.99, -9999.99, -888.0, -8888.0]
+    + [99.0, 999.0, 9999.0, 99999.0, 999999.0, 999.9, 9999.9, 999.99, 9999.99]
+)  # fmt: skip
+_MIN_OTHER_VALUES = 3
+
+
+def number_codes(df: pd.DataFrame, columns=None) -> dict[str, dict]:
+    """Numeric columns with a value such as -999 that is far from the other values.
+
+    {name: {"codes": [..], "count": n, "low": smallest other value, "high": largest other value}}.
+    A code is reported when the distance to the other values is more than their range, or when it is
+    the only negative number of the column. One cell is enough for -999 and below; a code nearer to
+    zero or above it has to repeat, because one large value can be a measurement.
+    """
+    found: dict[str, dict] = {}
+    for name in df.columns if columns is None else [c for c in df.columns if c in set(columns)]:
+        series = df[name]
+        if not pd.api.types.is_numeric_dtype(series) or pd.api.types.is_bool_dtype(series):
+            continue
+        values = series.dropna().astype(float)
+        is_code = values.isin(_NUMBER_CODES)
+        if not is_code.any():
+            continue
+        others = values[~is_code]
+        if others.nunique() < _MIN_OTHER_VALUES:
+            continue
+        low, high = float(others.min()), float(others.max())
+        codes = []
+        for code, count in values[is_code].value_counts().items():
+            distance = low - code if code < 0 else code - high
+            only_negative = code < 0 <= low
+            if (distance > high - low or only_negative) and (count >= 2 or code <= -999):
+                codes.append(float(code))
+        if codes:
+            found[str(name)] = {
+                "codes": sorted(codes),
+                "count": int(values.isin(codes).sum()),
+                "low": low,
+                "high": high,
+            }
+    return found
+
+
+def _codes_text(codes) -> str:
+    return " and ".join(f"{c:g}" if abs(c) < 1e5 else f"{c:.0f}" for c in codes)
+
+
+def describe_number_codes(found: dict) -> str | None:
+    """The columns and their codes, one sentence for each set of codes."""
+    by_codes: dict[str, list[str]] = {}
+    for name, info in (found or {}).items():
+        by_codes.setdefault(_codes_text(info["codes"]), []).append(name)
+    out = []
+    for codes, names in by_codes.items():
+        cells = sum(found[n]["count"] for n in names)
+        shown = ", ".join(f"'{n}'" for n in names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else "")
+        where = f"The column {shown} has" if len(names) == 1 else f"The columns {shown} have"
+        out.append(f"{where} {codes} in {cells:,} {'cell' if cells == 1 else 'cells'}, far from the other values.")
+    return " ".join(out) or None
+
+
+def blank_number_codes(df: pd.DataFrame, codes: dict[str, list]):
+    """Read the codes of each named column as blanks. Returns (frame, number of cells)."""
+    out, cells = df, 0
+    for name, values in (codes or {}).items():
+        if name not in df.columns:
+            continue
+        numbers = pd.to_numeric(df[name], errors="coerce")
+        is_code = numbers.isin([float(v) for v in values])
+        if is_code.any():
+            if out is df:
+                out = df.copy()
+            out[name] = df[name].where(~is_code)
+            cells += int(is_code.sum())
+    return out, cells
+
+
+def text_in_first_row(df: pd.DataFrame) -> dict[str, str]:
+    """Columns whose first row is text and whose other rows are numbers, as with a row of units under the header.
+
+    {name: text of the first cell}. Below the first row the column has at least three numbers, and its
+    other cells are blanks, detection-limit cells or missing-value codes.
+    """
+    found: dict[str, str] = {}
+    if len(df) < 4:
+        return found
+    for name in df.columns:
+        series = df[name]
+        if not isinstance(series, pd.Series) or not _is_text(series):
+            continue
+        try:
+            text, present, _numeric, number, token, code = _parts(series)
+        except (TypeError, ValueError):
+            continue
+        first = bool(present.iloc[0] and not (number.iloc[0] or token.iloc[0] or code.iloc[0]))
+        rest = (present & ~number & ~token & ~code).iloc[1:]
+        # A cell such as "<5x" or "7 mg" is a value with other characters, and not a unit.
+        value = re.match(r"\W*\d", str(text.iloc[0])) if first else None
+        if first and not value and not rest.any() and int(number.sum()) >= 3:
+            found[str(name)] = str(text.iloc[0])[:40]
+    return found
+
+
+def describe_first_row(found: dict[str, str]) -> str | None:
+    if not found:
+        return None
+    names = list(found)
+    shown = ", ".join(f"'{n}'" for n in names[:10]) + (f" and {len(names) - 10} more" if len(names) > 10 else "")
+    texts = ", ".join(list(dict.fromkeys(found.values()))[:EXAMPLES_SHOWN])
+    columns, them = ("the column", "the column") if len(names) == 1 else ("the columns", "these columns")
+    return (
+        f"The first row under the header has text in {columns} {shown}, such as {texts}, and the other rows have "
+        f"numbers. DiGiTerra therefore reads {them} as text. "
+        "If that row states the units, delete it in the file, then upload the file again."
+    )

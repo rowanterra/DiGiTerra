@@ -3,6 +3,8 @@
 
 from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 import os
+import sys
+from pathlib import Path
 
 # Paths relative to spec file (build/); SPECPATH is the directory containing the spec
 _SPEC_DIR = os.path.abspath(SPECPATH)
@@ -44,6 +46,14 @@ datas = [
     (os.path.join(_PROJECT_ROOT, "examples"), "examples"),
     (os.path.join(_PROJECT_ROOT, "pyproject.toml"), "."),
 ] + _metadata
+
+# The licenses of the packages that the application contains.
+sys.path.insert(0, _SPEC_DIR)
+from collect_licenses import main as _collect_licenses
+
+_LICENSES = Path(workpath) / "licenses"
+_collect_licenses(_LICENSES)
+datas += [(str(_LICENSES), "licenses"), (os.path.join(_PROJECT_ROOT, "LICENSE"), ".")]
 
 block_cipher = None
 
@@ -97,12 +107,6 @@ coll = COLLECT(
     name="DiGiTerra",
 )
 
-# Note: macOS requires .icns format for app icons (PNG will not work)
-# To create Terra_Axe_Logo.icns:
-#   1. Use an online converter: https://cloudconvert.com/png-to-icns
-#   2. Or use Image2icon app (macOS App Store)
-#   3. Save the .icns file to static/Terra_Axe_Logo.icns
-#   4. Then set icon to the path below (optional)
 _ICNS = os.path.join(_PROJECT_ROOT, "static", "Terra_Axe_Logo.icns")
 # The version shown in Finder and About comes from pyproject.toml, so the app
 # and the package cannot report different numbers.
@@ -113,7 +117,7 @@ with open(os.path.join(_PROJECT_ROOT, "pyproject.toml"), "rb") as _fh:
 app = BUNDLE(
     coll,
     name="DiGiTerra.app",
-    icon=_ICNS if os.path.exists(_ICNS) else None,
+    icon=_ICNS,
     bundle_identifier=None,
     version=_VERSION,
     info_plist={"CFBundleShortVersionString": _VERSION, "CFBundleVersion": _VERSION},

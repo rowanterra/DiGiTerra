@@ -85,7 +85,7 @@ def test_the_preprocessing_page_says_that_a_column_is_in_text_format(session):  
     p.evaluate("() => showTab('model-preprocessing')")
     line = p.locator(".preprocess-finding", has_text="in text format")
     line.wait_for(timeout=10000)
-    assert "The columns island and sex are in text format, and" in " ".join(line.inner_text().split())
+    assert "The columns island and sex are in text format and" in " ".join(line.inner_text().split())
     assert line.locator("code.column-name").all_inner_texts() == ["island", "sex"]
     assert not session.errors, session.errors
 
@@ -104,9 +104,96 @@ def test_a_column_of_number_codes_is_not_called_text(session):  # noqa: F811
     p.press("#predictors", "Tab")
     line = p.locator(".preprocess-finding", has_text="few different whole numbers")
     line.wait_for(timeout=10000)
-    assert "The column sex has few different whole numbers, and" in " ".join(line.inner_text().split())
+    assert "The column sex has few different whole numbers and" in " ".join(line.inner_text().split())
     assert p.locator(".preprocess-finding", has_text="in text format").count() == 0
-    assert p.input_value("#transformerColumn") == "B"
+    assert "will be read as numeric" in " ".join(line.inner_text().split())
+    assert p.input_value("#transformerColumn") == "" and p.input_value("#useTransformer") == "No"
+
+    def change(field, value):
+        p.evaluate(
+            """([id, value]) => { const el = document.getElementById(id); el.value = value;
+            el.dispatchEvent(new Event('change', {bubbles: true})); }""",
+            [field, value],
+        )
+
+    def features(columns, encoded):
+        change("indicators", columns)
+        p.wait_for_timeout(1000)
+        assert p.input_value("#transformerColumn") == encoded, columns
+        assert p.input_value("#useTransformer") == ("Yes" if encoded else "No"), columns
+
+    # A choice of categories stays when the features change, and so does a later choice of numbers (2026-12-29).
+    change("useTransformer", "Yes")
+    change("transformerColumn", "B")
+    assert "will be read as categories" in " ".join(line.inner_text().split())
+    features("A-E", "B")
+    features("A, C", "")
+    features("A-J", "B")
+    change("useTransformer", "No")
+    assert "will be read as numeric" in " ".join(line.inner_text().split())
+    features("A-E", "")
+    assert not session.errors, session.errors
+
+
+def test_yes_after_no_names_the_text_columns_again(session):  # noqa: F811
+    """After No and a change of the features the field was empty, and Yes left it empty (2026-12-29)."""
+    p = session.page
+    p.evaluate("() => document.getElementById('startModelingButton').click()")
+    p.set_input_files("#file", os.path.join(EXAMPLES, "penguins.csv"))
+    with p.expect_response(lambda r: r.url.endswith("/upload")):
+        p.evaluate("() => document.getElementById('uploadForm').requestSubmit()")
+    p.wait_for_timeout(500)
+    p.evaluate("() => moveToModelPreprocess()")
+
+    def change(field, value):
+        p.evaluate(
+            """([id, value]) => { const el = document.getElementById(id); el.value = value;
+            el.dispatchEvent(new Event('change', {bubbles: true})); }""",
+            [field, value],
+        )
+
+    change("outputType1", "Numeric")
+    change("indicators", "B-E, G")
+    change("predictors", "F")
+    p.locator(".preprocess-finding", has_text="in text format").wait_for(timeout=10000)
+    assert p.input_value("#transformerColumn") == "B, G"
+    change("useTransformer", "No")
+    change("indicators", "B-D, G")
+    p.wait_for_timeout(1000)
+    assert p.input_value("#transformerColumn") == ""
+    change("useTransformer", "Yes")
+    assert p.input_value("#transformerColumn") == "B, G"
+    change("indicators", "B-E, G")
+    p.wait_for_timeout(1000)
+    assert p.input_value("#transformerColumn") == "B, G" and p.input_value("#useTransformer") == "Yes"
+    assert not session.errors, session.errors
+
+
+def test_the_stratify_column_follows_a_new_target(session):  # noqa: F811
+    p = session.page
+    p.evaluate("() => document.getElementById('startModelingButton').click()")
+    p.set_input_files("#file", os.path.join(EXAMPLES, "penguins.csv"))
+    with p.expect_response(lambda r: r.url.endswith("/upload")):
+        p.evaluate("() => document.getElementById('uploadForm').requestSubmit()")
+    p.wait_for_timeout(500)
+    p.evaluate("() => moveToModelPreprocess()")
+    p.select_option("#outputType1", "Classifier")
+
+    def column_after(field, value):
+        p.evaluate(
+            """([id, value]) => { const el = document.getElementById(id); el.value = value;
+            el.dispatchEvent(new Event('change', {bubbles: true})); }""",
+            [field, value],
+        )
+        p.wait_for_timeout(1000)
+        return p.input_value("#specificVariableSelect")
+
+    column_after("indicators", "C-F")
+    assert column_after("predictors", "A") == "A"
+    assert column_after("predictors", "G") == "G"
+    # A column that is not the target is a choice, and it stays.
+    column_after("specificVariableSelect", "B")
+    assert column_after("predictors", "A") == "B"
     assert not session.errors, session.errors
 
 

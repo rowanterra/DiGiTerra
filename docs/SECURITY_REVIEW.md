@@ -6,7 +6,7 @@ DiGiTerra runs as a single-user desktop application and as a web app under waitr
 
 ## Deployment profile
 
-The `desktop` profile is the default and is what `desktop_app.py` runs. The desktop profile has no sign-in, CSRF token, or rate limit, because the only user is the person at the computer. The `server` profile requires all three. `DIGITERRA_REQUIRE_AUTH`, `DIGITERRA_REQUIRE_CSRF`, and `DIGITERRA_RATE_LIMIT` turn one control on or off separately, for example while a proxy is being set up.
+The `desktop` profile is the default and is what `desktop_app.py` runs. The desktop profile has no sign-in, CSRF token, or rate limit, because the only user is the person at the computer. With `--browser`, or on a Linux computer without a window library, `desktop_app.py` opens the default browser in place of its window. The address is `127.0.0.1` there too, and the limits are the same. The `server` profile requires all three. `DIGITERRA_REQUIRE_AUTH`, `DIGITERRA_REQUIRE_CSRF`, and `DIGITERRA_RATE_LIMIT` turn one control on or off separately, for example while a proxy is being set up.
 
 DiGiTerra does not have its own sign-in. `core/security.py` reads the user name from the header named in `DIGITERRA_AUTH_HEADER` (default `X-Forwarded-User`), and only when the request comes from an address in `DIGITERRA_TRUSTED_PROXIES`. A single sign-on proxy, such as the one in front of EDX, sets that header. The header is ignored from any other address, because any client that reaches the port can set the header. For a deployment without a proxy, `DIGITERRA_SHARED_SECRET` sets a token that the server compares in constant time with the `X-DiGiTerra-Token` header.
 

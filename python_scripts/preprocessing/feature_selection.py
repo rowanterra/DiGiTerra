@@ -69,6 +69,11 @@ def _targets(y_train):
     return StandardScaler().fit_transform(values)
 
 
+def number_of_features(method: str, k: int | None) -> int | None:
+    """The number that the results state. Select From Model keeps features by their importance and reads no number."""
+    return None if method == "SelectFromModel" else k
+
+
 def apply_feature_selection(
     X_train: pd.DataFrame,
     X_test: pd.DataFrame,

@@ -11,7 +11,7 @@ from core import jobs
 from core.constants import HTTP_CONFLICT, HTTP_INTERNAL_SERVER_ERROR, HTTP_NOT_FOUND
 from core.files import move_file_over
 from core.helpers import ensure_user_vis_dir
-from core.model_change import run_of_session, shows_model_of_the_page
+from core.model_change import run_of_session, run_on_the_page, shows_model_of_the_page
 from core.state import get_session_id, get_session_storage
 from python_scripts.app_prediction import PREDICTION_SOURCES_KEY
 from python_scripts.reporting.report import build_report
@@ -22,6 +22,11 @@ bp = Blueprint("report", __name__)
 logger = logging.getLogger(__name__)
 ZIP_NAME = "results.zip"
 RUN_IN_PROGRESS = "A run is in progress. Download the results when the run has ended."
+
+
+def _run_with_results() -> str | None:
+    """The run whose results the page shows. A page can use a model of the session and show no results."""
+    return run_on_the_page() if request.args.get("results") else None
 
 
 def _keep_a_copy(content: bytes) -> None:
@@ -54,7 +59,7 @@ def results_zip():
         # The page asks first whether it gets the file. Nothing is written for that.
         return ""
     try:
-        report = build_report(store, ensure_user_vis_dir())
+        report = build_report(store, ensure_user_vis_dir(), run_with_results=_run_with_results())
         code = code_of_the_run(store) if report.trained else None
         content = write_results_zip(report, code, store.get(PREDICTION_SOURCES_KEY))
     except Exception as error:

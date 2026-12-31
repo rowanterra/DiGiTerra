@@ -14,6 +14,7 @@ from .preprocess import bp as preprocess_bp
 from .report import bp as report_bp
 from .run_code import bp as run_code_bp
 from .system import bp as system_bp
+from .table_view import bp as table_view_bp
 from .upload import bp as upload_bp
 from .what_if import bp as what_if_bp
 
@@ -36,6 +37,7 @@ def register_blueprints(app):
         assets_bp,
         guided_bp,
         system_bp,
+        table_view_bp,
         report_bp,
         run_code_bp,
         join_bp,

@@ -14,6 +14,7 @@ usage line is in the docstring at the top of the file.
 | `check_stream_starvation.py` | Measures whether an open progress stream blocks other requests under waitress. |
 | `compare_roundtrip_records.py` | Compares two round-trip records, for example from Linux and from macOS, and marks tree models that differ by processor type. |
 | `compare_trainer_defaults.py` | Compares the estimator each trainer builds from an empty form with the scikit-learn defaults. |
+| `make_app_icon.py` | Draws the application icon from the axe logo and the contour map of the banner, for every system. |
 | `make_doc_banner.py` | Draws the contour banner of the Documentation view. |
 | `make_doc_diagram.py` | Writes the run-flow diagram of the Documentation view as an inline SVG. |
 | `rerun_bundle.py` | Checks a data file's hash against a bundle, replays the recorded request, and compares the metrics. |

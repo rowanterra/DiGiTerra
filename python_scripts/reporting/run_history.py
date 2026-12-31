@@ -41,9 +41,9 @@ _MODE_LABELS = {"simple": "Simple", "advanced": "Advanced", "automl": "AutoML"}
 
 
 def model_label(name: str) -> str:
-    from python_scripts.preprocessing.model_comparison import label
+    from python_scripts.model_registry import page_name
 
-    return label(name)
+    return page_name(name)
 
 
 def _text(value) -> str:

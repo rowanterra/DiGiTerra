@@ -299,7 +299,7 @@ def test_a_file_row_gives_its_values_and_its_measured_target(client):
     assert row["measured"] == [{"name": table.columns[10], "value": pytest.approx(expected.iloc[10])}]
     for bad in (1, len(table) + 2):
         r = client.get(f"/what-if?row={bad}")
-        assert r.status_code == 400 and f"Row {bad} is not in the table" in r.get_json()["error"]
+        assert r.status_code == 400 and f"row {bad} is not in the table" in r.get_json()["error"]
     assert client.get("/what-if?row=two").status_code == 400
 
 

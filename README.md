@@ -1,4 +1,4 @@
-# DiGiTerra 0.4.0
+# DiGiTerra 0.4.1
 
 [![tests](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml/badge.svg)](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-forestgreen.svg)](https://github.com/rowanterra/DiGiTerra/blob/main/LICENSE)
@@ -9,7 +9,20 @@ DiGiTerra is a graphical interface for data exploration and machine learning on 
 
 DiGiTerra is written for researchers who would like to produce predictive models but do not have coding experience. It was originally written for biogeochemical researchers at the U.S. Department of Energy National Energy Technology Laboratory. A run is saved with a record of the input file, settings, data warnings, and package versions, so that the run can be repeated. `paper/paper.md` compares DiGiTerra with other interfaces.
 
-## Install and run
+## Install the application
+
+The [release page](https://github.com/rowanterra/DiGiTerra/releases/latest) has one file for each system under Assets. The files include Python and need no terminal, except on Linux. "Source code (zip)" on that page is the code of DiGiTerra and not the application.
+
+| System | File | Install |
+|--------|------|---------|
+| Windows 10 and 11 | `Windows-Setup.exe` | Open the file and follow the steps. DiGiTerra is then in the Start menu. |
+| macOS on Apple silicon (M1 and later) | `Mac-AppleSilicon.dmg` | Open the file and drag DiGiTerra to Applications. |
+| Red Hat Enterprise Linux 9 and 10 | `RedHat.x86_64.rpm` | `sudo dnf install ./` and the file name. DiGiTerra is then in the application menu. |
+| Ubuntu 22.04, 24.04, and 26.04 | `Ubuntu.amd64.deb` | `sudo apt install ./` and the file name. DiGiTerra is then in the application menu. |
+
+The files have no paid signature, so Windows and macOS show a warning at the first start. On Windows, select More info, then Run anyway. On macOS, open System Settings, Privacy & Security, and select Open Anyway.
+
+## Install and run from the source code
 
 DiGiTerra runs on Python 3.11, 3.12, and 3.13. Python 3.14 is not supported yet.
 
@@ -22,6 +35,21 @@ pip install -r requirements.txt
 ```
 
 On Ubuntu 24.04 the `venv` module is a separate package. `sudo apt install python3.12-venv` installs the package before the first command.
+
+On Red Hat Enterprise Linux and similar systems, such as AlmaLinux and Rocky Linux, the first command installs Python 3.12. The last one opens DiGiTerra in the browser:
+
+```bash
+sudo dnf install python3.12
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python desktop_app.py
+```
+
+On a Linux desktop, one more command puts DiGiTerra in the application menu of the user:
+
+```bash
+.venv/bin/python desktop_app.py --add-to-menu
+```
 
 On Windows, where a newer Python can be the default, the `py` launcher selects the version. With Python 3.14 as the default, `pip install` fails while it builds NumPy.
 
@@ -43,9 +71,10 @@ uv pip install -r requirements.txt
 
 | Goal | Command |
 |------|---------|
-| Web app in the browser | `python app.py`, then open http://127.0.0.1:5000 |
+| Web app in the browser, with the limits of a server | `python app.py`, then open http://127.0.0.1:5000 |
 | Guided page | `python app.py`, then open http://127.0.0.1:5000/guided |
 | Desktop window | `python desktop_app.py` |
+| Same as the desktop window, in the browser | `python desktop_app.py --browser` |
 
 The commands in the table run inside the environment made above, where `python` is the Python of that environment. Outside an environment, macOS has `python3` and no `python`.
 
@@ -54,6 +83,8 @@ On macOS, AirPlay Receiver uses port 5000, and `python app.py` then stops with "
 The desktop application has one window. A second start brings the open window to the front.
 
 The desktop window uses the web view of the operating system (pywebview). Windows needs the Microsoft Edge WebView2 Runtime, which Windows 11 includes. Linux needs GTK 3, WebKit2GTK, and PyGObject (`docs/BUILD_INSTRUCTIONS.md` lists the packages). macOS and the browser commands need no extra package.
+
+On a Linux computer without these packages, `python desktop_app.py` opens the default browser in place of the window. Everything that the window offers is there, such as Open a Shared Model and the larger file limits. The terminal shows the address, and Ctrl+C in the terminal closes DiGiTerra. Files go to the download folder of the browser. `python app.py` keeps the lower limits of a server and opens no model files.
 
 The guided page has four steps: upload a table, choose the target, train a model, and read the result. Full mode shows additional model and preprocessing options.
 
@@ -118,6 +149,9 @@ A built desktop application includes Python and the packages that DiGiTerra uses
 | macOS | `./build/build_macos.sh` | `dist/DiGiTerra.app` |
 | Windows | `build\build_windows.bat` | `dist\DiGiTerra\DiGiTerra.exe` |
 | Linux | `./build/build_linux.sh` | `dist/DiGiTerra/DiGiTerra` |
+| Red Hat Enterprise Linux 9 and 10, AlmaLinux, Rocky Linux | `./build/build_redhat.sh` | `dist/DiGiTerra-<version>-RedHat-x86_64.tar.xz` |
+
+The Red Hat application has its own window library, so the computer needs no other install. Extract the file, open the folder, and double-click `DiGiTerra`. The first start also puts DiGiTerra in the application menu.
 
 ## Example datasets
 

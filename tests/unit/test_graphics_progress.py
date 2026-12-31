@@ -127,7 +127,7 @@ def test_number_codes_are_told_apart_from_text():
     )
     assert r.status_code == 200
     found = client.post("/auto-detect-transformers", json={"indicators": [0, 1, 2]}).get_json()
-    assert found["transformer_indices"] == [0, 1]
+    assert found["transformer_indices"] == [1]
     assert found["number_code_indices"] == [0]
 
 

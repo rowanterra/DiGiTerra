@@ -11,7 +11,7 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
-from tests.integration.test_browser_advanced import EXAMPLES, Session, base_url, browser  # noqa: E402, F401
+from tests.integration.test_browser_advanced import EXAMPLES, Session, base_url, browser, send_file  # noqa: E402, F401
 
 
 def _file(tmp_path):
@@ -30,7 +30,7 @@ def _open_preprocess(page, path):
     page.evaluate("() => { const b = document.getElementById('startModelingButton'); if (b) b.click(); }")
     page.set_input_files("#file", str(path))
     with page.expect_response(lambda r: r.url.endswith("/upload")) as up:
-        page.evaluate("() => document.getElementById('uploadForm').requestSubmit()")
+        send_file(page)
     assert up.value.status == 200
     page.wait_for_timeout(500)
     page.evaluate("() => { if (window.moveToModelPreprocess) moveToModelPreprocess(); }")
@@ -248,5 +248,35 @@ def test_a_ridge_alpha_of_one_half_is_accepted_and_is_the_alpha_of_the_fitted_mo
             cell + ".find(td => td.textContent.trim() === 'alpha').nextElementSibling.textContent.trim()"
         )
         assert float(shown) == 0.5
+    finally:
+        session.close()
+
+
+def test_the_action_comes_before_the_columns_and_the_starting_settings_are_sent(browser, base_url, tmp_path):  # noqa: F811
+    path, _frame = _file(tmp_path)
+    session = Session(browser, base_url)
+    try:
+        page = session.page
+        _open_preprocess(page, path)
+        page.click("#preprocessFindings .preprocess-change")
+        page.wait_for_selector("#imputeStrategy", state="visible")
+        # Zeros are kept at the start, so the page does not ask for their columns.
+        assert not page.locator("#zeroScopeInd").is_visible()
+        page.select_option("#zeroHandle", "drop")
+        for action, columns in (("imputeStrategy", "missScopeInd"), ("zeroHandle", "zeroScopeInd")):
+            above, below = (page.locator(f"#{name}").bounding_box()["y"] for name in (action, columns))
+            assert above < below
+        assert page.evaluate("() => document.getElementById('drop0').value") == "indicator"
+        page.select_option("#zeroHandle", "none")
+        assert not page.locator("#zeroScopeInd").is_visible()
+        page.click("#narrativeNext")
+        page.wait_for_selector("#processButton", state="visible")
+        page.select_option("#simpleNModels", "Ridge")
+        with page.expect_request(lambda r: r.url.endswith("/process") and r.method == "POST") as sent:
+            page.click("#processButton")
+        body = sent.value.post_data_json
+        names = ("dropMissing", "imputeStrategy", "dropZero", "zeroHandle")
+        assert [body[name] for name in names] == ["indicatorAndTarget", "none", "none", "none"]
+        assert session.errors == []
     finally:
         session.close()

@@ -38,7 +38,7 @@ def test_the_advanced_list_offers_the_networks_and_sends_a_typed_setting(session
     session.select_advanced("advancedNModels", "TorchMLP")
     page.wait_for_selector("#advancedEstimator_layer_width", state="visible")
     note = page.inner_text("#advancedEstimatorFields .field-note")
-    assert "TorchMLPRegressor settings" in note and "CPU" in note
+    assert note == "The network trains on the CPU. Default values are in gray."
     assert page.get_attribute("#advancedEstimator_layer_width", "placeholder") == "128"
     assert page.evaluate("() => document.getElementById('advancedEstimator_random_state') === null")
     page.fill("#advancedEstimator_layer_width", "32")

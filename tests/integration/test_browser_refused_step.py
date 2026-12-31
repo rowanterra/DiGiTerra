@@ -58,7 +58,7 @@ def test_next_shows_the_reason_when_the_step_is_refused(browser, base_url):  # n
         page.evaluate("() => { document.getElementById('quantileBins').value = 'quantiles'; }")
         assert not page.is_visible("#specificVariableSelect")
         page.evaluate("() => { document.getElementById('scalingYes').classList.remove('hidden'); }")
-        _refused_with(page, "Enter a stratify variable.")
+        _refused_with(page, "Enter the column to stratify by.")
         assert page.is_visible("#specificVariableSelect")
 
         # The message does not stay under the button of another page.

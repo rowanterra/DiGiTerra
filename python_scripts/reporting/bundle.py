@@ -37,6 +37,7 @@ from pathlib import Path
 
 import numpy as np
 
+from python_scripts.preprocessing.guardrails import FINDING_TITLES
 from python_scripts.reporting.artifact import ArtifactError, _describable, check_structure
 from python_scripts.reporting.artifact import dumps as artifact_dumps
 from python_scripts.reporting.artifact import loads as artifact_loads
@@ -508,8 +509,51 @@ def _addon_library_text(model: dict, env: dict) -> str:
     return ""
 
 
-def render_model_card(manifest: dict) -> str:
-    """A single-file HTML page from the manifest. No script, no external assets."""
+RELEASES_URL = "https://github.com/rowanterra/DiGiTerra/releases/latest"
+# Libraries that a copy of DiGiTerra can lack, with the start of the class names of their models.
+_ADDON_PACKAGES = (("LightGBM", "lightgbm"), ("CatBoost", "catboost"))
+
+
+def opening_needs(manifest: dict) -> dict:
+    """What a person needs to open a shared file: the version of DiGiTerra and an add-on library or None."""
+    env = (manifest.get("environment") or {}).get("packages") or {}
+    estimator = str((manifest.get("model") or {}).get("estimator") or "")
+    addon = next((label for label, _ in _ADDON_PACKAGES if estimator.startswith(label)), None)
+    return {"version": env.get("digiterra"), "addon": addon}
+
+
+def _opening_html(manifest: dict, sender_code: str | None) -> str:
+    """The first part of the model card in a shared file, for a person who has not opened the model yet."""
+    needs = opening_needs(manifest)
+    version = f" {html.escape(str(needs['version']))} or later" if needs["version"] else ""
+    addon = f" The model also needs the {needs['addon']} library of the boosting add-on." if needs["addon"] else ""
+    columns = _prediction_file_columns(manifest) or [str(i.get("name")) for i in _recorded_inputs(manifest)]
+    code = (
+        f"<li>Check that the summary shows the sender code <strong>{html.escape(sender_code)}</strong>. "
+        "Then compare the code with the sender by phone or in person, because a forged file can state any code.</li>"
+        if sender_code
+        else "<li>This file has no sender code, so ask the sender whether the file is theirs.</li>"
+    )
+    link = f'<a href="{RELEASES_URL}">{RELEASES_URL}</a>'
+    parts = [
+        "<h2>How to open this model</h2>",
+        f"<p>The .zip file opens in DiGiTerra{version}, which is free at {link}.{addon}</p>",
+        "<ol>",
+        "<li>Keep the .zip file as it is, without unpacking it.</li>",
+        "<li>On the welcome screen of DiGiTerra, click <strong>Open a Shared Model</strong> and choose the file.</li>",
+        code,
+        "<li>Click <strong>Open This Model</strong>, then upload a file of new rows with these columns: ",
+        f"{html.escape(', '.join(columns))}.</li>",
+        "</ol>",
+    ]
+    return "\n".join(parts)
+
+
+def render_model_card(manifest: dict, opening: str = "") -> str:
+    """A single-file HTML page from the manifest. No script, no external assets.
+
+    `opening` is the HTML of _opening_html, for the card in a shared file.
+    """
     m = manifest
     model = m.get("model", {})
     data = m.get("data", {}) or {}
@@ -607,6 +651,9 @@ def render_model_card(manifest: dict) -> str:
     if not blocking and not warnings and checks:
         findings_html = f"<p>None for {checks.get('n_rows')} rows and {checks.get('n_features')} features.</p>"
 
+    for note in checks.get("notes") or []:
+        findings_html += f"<p>{html.escape(str(note.get('title')))}: {html.escape(str(note.get('message')))}</p>"
+
     repairs = checks.get("repairs") or []
     if repairs:
         findings_html += "<p class='warn'><strong>Values changed by DiGiTerra.</strong> " + html.escape(
@@ -699,7 +746,7 @@ td {{ font-family: Menlo, Consolas, monospace; font-size: 0.9em; word-break: bre
 <p class="meta">Created {html.escape(str(m.get("created_at")))} UTC. DiGiTerra {html.escape(str(env.get("digiterra")))},
 scikit-learn {html.escape(str(env.get("scikit-learn")))},{html.escape(_addon_library_text(model, env))}
 Python {html.escape(str(env.get("python")))}.</p>
-
+{opening}
 <h2>Data</h2>
 <table>
 {
@@ -829,6 +876,9 @@ MODEL_BOUND_FILES = (
     "visualizations.pdf",
     "shap_summary.png",
     "shap_summary_advanced.png",
+    "file_model_ranges.png",
+    "file_model_predictions.png",
+    "file_model_measured.png",
 )
 
 
@@ -865,15 +915,14 @@ def _check_one_run(store: dict, vis_dir: Path, manifest: dict) -> None:
 MAX_SHARE_NOTE = 600
 # The contents of a shared model file, as the Share This Model dialog lists them.
 SHARE_REVEALS = [
-    "The fitted model: its coefficients, trees or weights, and its settings.",
-    "The name of the model development file, its size, its row and column counts, its SHA-256 hash, "
-    "and the time of the upload.",
-    "The names of the feature and target columns.",
-    "The lowest and highest value of each number column, and the values of each category column.",
-    "The mean and spread of each feature, which the scaler keeps.",
-    "The scores of the run, the baseline with the mean or the class counts of the target, and the data warnings.",
-    "The settings of the run, the seed, the time of the run, the package versions, "
-    "and the operating system of this computer.",
+    "Fitted model, with its settings and its coefficients, trees, or weights",
+    "Model development file: name, size, row and column counts, SHA-256 hash, and time of the upload",
+    "Names of the feature and target columns",
+    "Lowest and highest value of each number column, and the values of each category column",
+    "Mean and spread of each feature, which the scaler keeps",
+    "Scores, data warnings, and the baseline with the mean or the class counts of the target",
+    "Settings, seed, and time of the run, with the package versions and the operating system of this computer",
+    "Model card (model_card.html): steps to open the model, sender code, and columns that new rows need",
 ]
 
 
@@ -897,13 +946,13 @@ def share_reveals(manifest: dict) -> list[str]:
         columns = [str(c) for c in (record.get("first_columns") or []) + (record.get("second_columns") or [])]
         added = [str(c) for c in record.get("added_columns") or []]
         line = (
-            f"The second file of the join: its name ('{second.get('filename') or 'not recorded'}'), its size, "
-            "its row and column counts, and its SHA-256 hash."
+            f"Second file of the join: name ('{second.get('filename') or 'not recorded'}'), size, "
+            "row and column counts, and SHA-256 hash"
         )
         lines.append(line)
         lines.append(
-            f"The matching columns of the join ({_named(dict.fromkeys(columns))}), the row counts of the join, "
-            f"and the names of the added columns{f' ({_named(added)})' if added else ''}."
+            f"Matching columns of the join ({_named(dict.fromkeys(columns))}), its row counts, "
+            f"and the names of the added columns{f' ({_named(added)})' if added else ''}"
         )
     prep = manifest.get("preprocessing") if isinstance(manifest.get("preprocessing"), dict) else {}
     config_ = prep.get("inference_config") if isinstance(prep.get("inference_config"), dict) else {}
@@ -912,21 +961,19 @@ def share_reveals(manifest: dict) -> list[str]:
     if spec:
         site = spec.get("site_column")
         lines.append(
-            f"The past-value settings: the time column ('{spec.get('time_column')}')"
-            + (f", the site column ('{site}') and the number of sites" if site else "")
-            + f", the source columns ({_named(spec.get('columns') or [])}), and the time between readings."
+            f"Past-value settings: time column ('{spec.get('time_column')}')"
+            + (f", site column ('{site}') and number of sites" if site else "")
+            + f", source columns ({_named(spec.get('columns') or [])}), and time between readings"
         )
     request = manifest.get("request") if isinstance(manifest.get("request"), dict) else {}
     named = {k: v for k, v in request.items() if k.endswith("Column") and isinstance(v, str) and v and not v.isdigit()}
     if named:
-        lines.append(
-            f"The names of the columns that the split and the scores use: {_named(dict.fromkeys(named.values()))}."
-        )
+        lines.append(f"Columns that the split and the scores use: {_named(dict.fromkeys(named.values()))}")
     limits = prep.get("detection_limits") if isinstance(prep.get("detection_limits"), dict) else {}
     if limits.get("columns"):
-        lines.append("The detection limit of each column with a limit.")
+        lines.append("For each column with a detection limit, the limit")
     if prep.get("impute_fill_values") or prep.get("zero_fill_values"):
-        lines.append("The fill value of each column with a blank or a zero that the run filled.")
+        lines.append("For each column whose blanks or zeros the run filled, the fill value")
     return lines
 
 
@@ -1008,7 +1055,12 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
         p = vis_dir / name
         if p.is_file() and name not in stale and name not in (MODEL_NAME, CARD_HTML_NAME, *_UNLISTED_MEMBERS):
             extras[name] = p.read_bytes()
-    card_html = render_model_card(manifest).encode("utf-8")
+    opening = ""
+    if share is not None:
+        from python_scripts.reporting import sender_identity
+
+        opening = _opening_html(manifest, (sender_identity.own_identity() or {}).get("code"))
+    card_html = render_model_card(manifest, opening).encode("utf-8")
     manifest[MEMBERS_KEY] = {
         MODEL_NAME: manifest["artifact"]["sha256"],
         CARD_HTML_NAME: sha256_bytes(card_html),
@@ -1017,8 +1069,6 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
     if share is not None:
         # The sender signature covers the same bytes as the record signature. Another
         # installation can check it, because the key in the file is a public key.
-        from python_scripts.reporting import sender_identity
-
         manifest["sender"] = {
             "algorithm": sender_identity.ALGORITHM,
             "public_key": (sender_identity.own_identity() or {}).get("public_key"),
@@ -1257,6 +1307,15 @@ def model_summary(manifest: dict, members: dict | None = None) -> dict:
     return finite(_model_summary(manifest, members))
 
 
+def _finding_rows(findings, unnamed: str) -> list[dict]:
+    """The name and the text of each finding. The record of an earlier version has the code and no name."""
+    return [
+        {"title": FINDING_TITLES.get(str(f.get("code")), unnamed), "message": str(f.get("message"))}
+        for f in findings or []
+        if isinstance(f, dict)
+    ]
+
+
 def _model_summary(manifest: dict, members: dict | None = None) -> dict:
     """What a person who receives a model reads before the model is used.
 
@@ -1296,6 +1355,8 @@ def _model_summary(manifest: dict, members: dict | None = None) -> dict:
             "forced": bool(checks.get("forced")),
             "blocking": [str(f.get("message")) for f in checks.get("blocking") or [] if isinstance(f, dict)],
             "warnings": [str(f.get("message")) for f in checks.get("warnings") or [] if isinstance(f, dict)],
+            "warning_rows": _finding_rows(checks.get("warnings"), "Warning"),
+            "note_rows": _finding_rows(checks.get("notes"), "Note"),
             "created_at": manifest.get("created_at"),
             "digiterra": env.get("digiterra"),
             "note": str(share.get("note") or "")[:MAX_SHARE_NOTE],
@@ -1466,8 +1527,8 @@ def load_bundle(
     sender = sender_check(manifest)
     if sender["state"] == "invalid":
         raise BundleError(
-            "The sender signature in the file does not verify, so the run record or the model was changed "
-            "after the sender wrote the file. DiGiTerra did not load the model."
+            "DiGiTerra did not load the model, because the sender signature does not verify. "
+            "The run record or the model was changed after the sender wrote the file."
         )
     other = False
     if not trust_unsigned:
@@ -1553,9 +1614,9 @@ def load_bundle(
         written = (manifest.get("artifact") or {}).get("estimator")
         if not isinstance(named, str) or not named or (other and (not isinstance(written, str) or not written)):
             raise BundleError(
-                "The run record does not state the class of the model in the file. DiGiTerra did not load the "
-                "model. A file from an earlier build of DiGiTerra has no such statement. The sender can "
-                "share the file again from the current build."
+                "DiGiTerra did not load the model, because the run record does not state the class of the model. "
+                "Files from an earlier build have no such statement, so the sender can share the file again "
+                "from the current build."
             )
     run_kind = (manifest.get("model") or {}).get("estimator") if isinstance(manifest.get("model"), dict) else None
     if isinstance(run_kind, str) and run_kind and not run_kind.endswith(_REPLACED_AT_EXPORT) and stated:

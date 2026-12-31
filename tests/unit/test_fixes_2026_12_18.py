@@ -107,7 +107,7 @@ def test_preprocess_refuses_unusable_column_selections_with_400(client, bad):
 
 @pytest.mark.parametrize("seed", ["x", -1, 2**40, 1.5, True])
 def test_bad_seed_is_refused_before_a_run_starts(seed):
-    with pytest.raises(ValueError, match="seedValue"):
+    with pytest.raises(ValueError, match="The seed"):
         validate_training_request(_request([0], [1], "Linear", seedValue=seed))
 
 

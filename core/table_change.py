@@ -125,6 +125,21 @@ def column_letter(index: int) -> str:
     return letters
 
 
+def column_of(field: str, value, columns) -> str:
+    """The name of the one column that a field names, by position or by name. Raises ValueError for another value."""
+    names = list(columns)
+    position = str(value).isdigit() and not isinstance(value, bool)
+    if position and int(value) < len(names):
+        return names[int(value)]
+    if isinstance(value, str) and not position and value in names:
+        return value
+    named = f"column {column_letter(int(value))}" if position else f"{value!r}"
+    raise ValueError(
+        f"{field} names {named}, which the file does not have. The file has {len(names)} columns "
+        f"(A to {column_letter(len(names) - 1)})."
+    )
+
+
 def refusal_of_columns(field: str, value, n_cols: int) -> str | None:
     """The sentence for the first column of a selection that the table does not have, or None.
 

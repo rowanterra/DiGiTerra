@@ -1,4 +1,7 @@
 # Desktop entry point. Launcher logic in core/desktop.py. Usage: python desktop_app.py
+# "python desktop_app.py --browser" uses the default browser in place of the window. A Linux
+# computer without a window library does so by itself. "--add-to-menu" puts DiGiTerra in the
+# application menu of a Linux desktop and ends.
 import multiprocessing
 import os
 
@@ -34,6 +37,16 @@ no_answer = False
 if __name__ == "__main__":
     import sys
 
+    if "--check-window" in sys.argv[1:]:
+        from core.window_check import qt_shows_a_page
+
+        sys.exit(0 if qt_shows_a_page() else 1)
+
+    if "--add-to-menu" in sys.argv[1:]:
+        from core.desktop import add_this_copy_to_the_menu
+
+        sys.exit(add_this_copy_to_the_menu())
+
     from core.one_window import NoAnswer, OneWindow
     from python_scripts.config import APP_SUPPORT_DIR
 
@@ -50,4 +63,4 @@ if __name__ == "__main__":
     if no_answer:
         show_open_copy_without_answer()
     else:
-        main(one_window)
+        main(one_window, browser="--browser" in sys.argv[1:])

@@ -121,7 +121,7 @@ def test_override_is_a_server_side_switch_and_needs_a_reason(monkeypatch):
     with pytest.raises(ValueError, match="not available on this deployment"):
         validate_training_request(dict(base, allowUnsafeReason="a perfectly good reason"))
     monkeypatch.setattr(constants, "ALLOW_UNSAFE_OVERRIDE", True)
-    with pytest.raises(ValueError, match="allowUnsafeReason"):
+    with pytest.raises(ValueError, match="Reason for Overriding"):
         validate_training_request(dict(base, allowUnsafeReason="short"))
     validate_training_request(dict(base, allowUnsafeReason="a perfectly good reason"))
     # Without the flag the reason is irrelevant and the request is ordinary.

@@ -236,6 +236,23 @@ def test_a_text_column_that_is_not_encoded_is_named_as_not_read(monkeypatch):
     assert "# island" in answer["code"]
 
 
+@pytest.mark.parametrize("cleaning", ["none", "target", "indicator", "indicatorAndTarget", "all"])
+@pytest.mark.parametrize("model, target", [("Ridge", "target"), ("RF_classifier", "level")])
+def test_blanks_in_a_text_column_that_is_not_read(tmp_path, monkeypatch, cleaning, model, target):
+    """The run left out a row with a blank in such a feature, and its code kept the row (2026-12-29)."""
+    frame = pd.read_csv(EXAMPLES / "diabetes.csv")
+    frame.insert(0, "rock", np.where(np.arange(len(frame)) % 5 == 0, None, "shale"))
+    if target == "level":
+        frame["level"] = np.where(frame.pop("target") > 150, "high", "low")
+        # A class that only the rows with a blank have, so the order of the classes shows the rows too.
+        frame.loc[range(0, 100, 5), "level"] = "above"
+    path = tmp_path / "rocks.csv"
+    frame.to_csv(path, index=False)
+    names = ["rock", "bmi", "bp", "s5"]
+    answer = _check(path, model, monkeypatch, features=names, target=target, dropMissing=cleaning)
+    assert ("columns_not_read" in answer["code"]) == cleaning.startswith("indicator")
+
+
 def test_class_labels_that_are_ranges_keep_the_order_of_the_run(tmp_path, monkeypatch):
     frame = pd.read_csv(EXAMPLES / "diabetes.csv")
     frame["level"] = pd.cut(frame["target"], [-np.inf, 100, 200, np.inf], labels=["<100", "100-200", ">200"]).astype(
@@ -321,7 +338,7 @@ def test_a_setting_without_tested_code_gets_no_code(settings, words):
 def test_a_clustering_run_gets_no_code():
     _result, answer, _file = _run(EXAMPLES / "iris_clustering.csv", "kmeans")
     assert answer["available"] is False
-    assert answer["reasons"] == ["The run is a clustering run."]
+    assert answer["reasons"] == ["The code export does not include clustering."]
 
 
 def test_a_file_with_a_missing_value_code_gets_no_code(tmp_path):

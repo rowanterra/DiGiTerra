@@ -76,7 +76,7 @@ def test_the_labels_of_the_split_and_a_parenthesis_stay_on_one_line(session, tmp
         for (; e; e = e.parentElement) e.classList.remove('hidden'); }"""
     )
     labels = dict(page.evaluate(LINES, "#preprocessSplit .scaling-container > label"))
-    assert labels["Scores by Group Column (optional)"] == 1
+    assert labels["Scores by Group (optional)"] == 1
     assert labels["Plot the curve"] == 1
     assert set(labels.values()) == {1}, labels
     # A heading that the page adds later gets the same rule. The table is too narrow for the heading.

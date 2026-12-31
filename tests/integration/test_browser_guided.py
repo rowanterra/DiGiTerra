@@ -191,7 +191,7 @@ def test_typed_value_reaches_a_model_with_its_own_trainer_names(server, page):
     page.click("#uploadForm button[type=submit]")
     page.wait_for_function("() => document.getElementById('uploadStatus').textContent.includes('rows')", timeout=30000)
     page.click("nav.steps button[data-step='3']")
-    page.check("input[name=task][value=regression]")
+    page.select_option("#task", "regression")
     page.select_option("#model", "Ridge")
     page.wait_for_selector("#hp_alpha", timeout=10000)
     page.fill("#hp_alpha", "10")
@@ -231,6 +231,113 @@ def test_result_step_fits_the_window(server, page):
     assert no_scroll(page), "the result step scrolls"
 
 
+def test_the_steps_are_in_a_sidebar_and_the_table_fits(server, page):
+    """The step buttons were in the header, where the main page has no navigation (2026-12-30)."""
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto(server + "/guided")
+    page.check("input[name=mode][value=full]")
+    upload_iris(page)
+    page.click("nav.steps button[data-step='3']")
+    page.wait_for_selector("#hp_n_estimators")
+    nav, main, header = (page.locator(name).bounding_box() for name in (".rail", "main", "header"))
+    assert nav["x"] == 0 and nav["x"] + nav["width"] <= main["x"]
+    assert nav["y"] >= header["y"] + header["height"] - 1
+    tops = page.eval_on_selector_all(
+        "nav.steps button[data-step]", "els => els.map((e) => e.getBoundingClientRect().top)"
+    )
+    assert tops == sorted(set(tops)), "the steps are one below the other"
+    assert page.evaluate(
+        "() => { const s = document.getElementById('hyperScroll'); return s.scrollWidth <= s.clientWidth; }"
+    ), "the Value boxes are cut off"
+    # From the header the Tab key goes to the steps, and then to the current step.
+    page.focus("#citeButton")
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.dataset.step") == "1"
+
+
+def test_the_sidebar_has_the_file_and_the_choices_of_the_run(server, page):
+    """Guided had a sidebar without the contents of the one on the main page (2026-12-30)."""
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto(server + "/guided")
+    page.check("input[name=mode][value=guided]")
+    assert not page.is_visible("#railSelections") and not page.is_visible("#railNext")
+    upload_iris(page)
+    assert page.text_content("#railFile") == "iris.csv" and page.text_content("#railShape") == "150 \u00d7 5"
+    assert page.text_content("#railColumns") == "Target species, 4 features"
+    assert page.text_content("#railNext") == "Continue to Model and Run"
+    page.click("#railNext")
+    page.wait_for_function("() => document.getElementById('railChoices').textContent.includes('Random Forest')")
+    listed = page.locator("#railChoices").inner_text()
+    for line in ("Blanks rows removed", "Stratify by species", "Split 80 / 20", "Task Classification"):
+        assert line in listed, listed
+    edits = "els => els.map((e) => e.dataset.edit)"
+    # The settings that only Full shows have no edit link in Guided.
+    assert page.eval_on_selector_all("#railChoices [data-edit]", edits) == ["scaler", "task", "model"]
+    page.check("input[name=mode][value=full]")
+    page.click("#railChoices [data-edit=seed]")
+    assert page.evaluate("document.activeElement.id") == "seed"
+    page.fill("#seed", "7")
+    page.press("#seed", "Tab")
+    assert "Seed 7" in page.locator("#railChoices").inner_text()
+    page.click("#railReplace")
+    assert page.evaluate("document.activeElement.id") == "file"
+    page.click("#railRestart")
+    assert not page.is_visible("#railSelections")
+    assert page.locator("nav.steps button[data-step='2']").is_disabled()
+
+
+def test_classification_is_stratified_by_its_target_and_a_choice_stays(server, page):
+    """Guided split classes at random, and the main page did not, so their scores differed (2026-12-30)."""
+    page.goto(server + "/guided")
+    page.check("input[name=mode][value=guided]")
+    page.set_input_files("#file", os.path.join(ROOT, "examples", "penguins.csv"))
+    page.click("#uploadForm button[type=submit]")
+    page.wait_for_function("() => document.getElementById('uploadStatus').textContent.includes('rows')", timeout=30000)
+    page.select_option("#target", label="species (text)")
+    target = page.input_value("#target")
+    page.click("nav.steps button[data-step='3']")
+    page.wait_for_function("() => document.getElementById('model').value !== ''", timeout=10000)
+
+    def sent():
+        with page.expect_request(lambda r: r.url.endswith("/process") and r.method == "POST") as request:
+            page.evaluate(
+                "() => { const b = document.getElementById('runBtn'); b.disabled = false; b.click(); }",
+            )
+        return request.value.post_data_json
+
+    page.route("**/process", lambda route: route.fulfill(status=400, json={"error": "stopped by the test"}))
+    first = sent()
+    assert first["stratifyBool"] is True and str(first["stratifyColumn"]) == target
+    page.check("input[name=mode][value=full]")
+    assert page.input_value("#stratify") == target
+    page.select_option("#task", "regression")
+    assert page.input_value("#stratify") == ""
+    page.select_option("#task", "classification")
+    assert page.input_value("#stratify") == target
+    # The list is hidden for a grouped split, and the run does not send it.
+    page.select_option("#splitMethod", "group")
+    assert sent()["stratifyBool"] is False
+    page.select_option("#splitMethod", "random")
+    page.select_option("#stratify", "")
+    page.select_option("#target", label="island (text)", force=True)
+    assert page.input_value("#stratify") == ""
+    assert sent()["stratifyBool"] is False
+    # A choice that needs a target stays out of a clustering run, which has none.
+    page.select_option("#featureSelection", "RFE")
+    page.select_option("#search", "grid")
+    page.select_option("#cvType", "KFold")
+    request = sent()
+    names = ("featureSelectionMethod", "hyperparameterSearch", "crossValidationType")
+    assert [request[name] for name in names] == ["RFE", "grid", "KFold"] and request["featureSelectionK"] == 5
+    page.select_option("#featureSelection", "SelectFromModel")
+    assert sent()["featureSelectionK"] is None
+    page.select_option("#task", "cluster")
+    page.wait_for_function("() => document.getElementById('model').value !== ''", timeout=10000)
+    request = sent()
+    assert [request[name] for name in names] == ["none", "none", "None"] and request["featureSelectionK"] is None
+    page.unroute("**/process")  # the tests below use the same page
+
+
 def test_axe_core_has_no_serious_violations(server, page):
     page.goto(server + "/guided")
     axe = os.path.join(ROOT, "node_modules", "axe-core", "axe.min.js")
@@ -250,8 +357,8 @@ def test_clustering_can_use_the_column_that_was_proposed_as_the_target(server, p
     page.set_input_files("#file", os.path.join(ROOT, "examples", "iris_clustering.csv"))
     page.click("#uploadForm button[type=submit]")
     page.wait_for_function("() => document.getElementById('uploadStatus').textContent.includes('rows')", timeout=30000)
-    pick = "(v) => { const r = document.querySelector(`input[name=task][value=${v}]`);"
-    pick += " r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }"
+    pick = "(v) => { const r = document.getElementById('task');"
+    pick += " r.value = v; r.dispatchEvent(new Event('change', { bubbles: true })); }"
     page.evaluate(pick, "cluster")
     page.wait_for_function("() => document.getElementById('model').value === 'kmeans'")
     last = "() => { const o = document.getElementById('predictors').options; const e = o[o.length - 1];"
@@ -278,3 +385,33 @@ def test_the_prediction_link_names_the_file_of_its_own_response(server, page):
     link = page.get_attribute("#predictStatus a", "href")
     assert re.search(r"/download/predictions_[0-9a-f]{16}\.csv\?download_name=predictions\.csv$", link), link
     assert page.request.get(server + link if link.startswith("/") else link).status == 200
+
+
+def test_a_true_false_feature_and_the_notes_of_a_prediction(server, page, tmp_path):
+    """A True/False column was left out of the model, and rows without a prediction had no word (2026-12-28)."""
+    rows = [f"{i % 9 + i / 100},{'True' if i % 3 else 'False'},{(i % 3 > 0) * 5 + i % 9}" for i in range(90)]
+    table = tmp_path / "wet.csv"
+    table.write_text("a,wet,y\n" + "\n".join(rows) + "\n")
+    page.goto(server + "/guided")
+    page.set_input_files("#file", str(table))
+    page.click("#uploadForm button[type=submit]")
+    page.wait_for_function("() => document.getElementById('uploadStatus').textContent.includes('rows')", timeout=30000)
+    assert "wet (True/False)" in page.text_content("#target")
+    page.select_option("#target", label="y")
+    page.click("nav.steps button[data-step='3']")
+    page.wait_for_function("() => document.getElementById('model').value !== ''", timeout=10000)
+    # JavaScript writes the default 1.0 (all features) as 1, which means one feature.
+    page.wait_for_function(
+        "() => document.getElementById('hp_max_features')?.closest('tr').children[1].textContent === '1.0'",
+        timeout=10000,
+    )
+    page.click("#runBtn")
+    page.wait_for_function("() => !document.getElementById('predictBtn').disabled", timeout=180000)
+    assert _manifest(page, server)["model"]["features"] == ["a", "wet"]
+
+    new = tmp_path / "new.csv"
+    new.write_text("a,wet\n" + "\n".join(row.rsplit(",", 1)[0] for row in rows[:8]) + "\n,True\n500,True\n")
+    page.set_input_files("#predictFile", str(new))
+    page.click("#predictBtn")
+    page.wait_for_selector("#predictStatus a", timeout=60000)
+    assert "1 of 10 rows has no prediction" in page.text_content("#predictNotes")

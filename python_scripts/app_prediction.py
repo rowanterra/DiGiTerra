@@ -23,6 +23,8 @@ from core.helpers import (
     clean_upload_name,
     estimate_decoded_bytes,
     parser_error_sentence,
+    take_sheet,
+    text_file_rows,
     upload_disk_name,
 )
 from core.state import MemoryBudgetExceeded, get_session_id, reserve_transient
@@ -36,6 +38,7 @@ from python_scripts.helpers import (
 )
 from python_scripts.plotting.plot_feature_map import MAP_FILE, plot_feature_map
 from python_scripts.plotting.plot_predictor_spread import SPREAD_FILE, plot_predictor_spread
+from python_scripts.preprocessing.holdout_rows import file_row
 from python_scripts.preprocessing.utilities import sort_class_labels_numeric_bins
 
 logger = logging.getLogger(__name__)
@@ -150,6 +153,8 @@ def _run_predict(
     safe_filename_str = clean_upload_name(file.filename)
     stored_filename = upload_disk_name(file.filename)
     filepath = os.path.join(upload_folder, stored_filename)
+    # A cleaning program can remove the folder while the application is open.
+    os.makedirs(os.path.dirname(filepath), exist_ok=True)
     file.save(filepath)
     # The total held by the server is checked before the parse, as for an upload.
     try:
@@ -161,6 +166,8 @@ def _run_predict(
         logger.debug("Decoded-size estimate unavailable for %s: %s", stored_filename, e)
     try:
         data = read_table_isolated(filepath, max_cells=MAX_CELLS, max_frame_mb=MAX_FRAME_MB)
+        take_sheet(data)
+        file_rows = text_file_rows(filepath, len(data))
     except FrameTooLarge as e:
         return ({"error": str(e)}, 400)
     except WorkerLimitUnavailable as e:
@@ -196,9 +203,17 @@ def _run_predict(
     # no such cell in the training file follows the same rule. The rule comes from the
     # inference settings, which a bundle also stores.
     # Cells such as "#DIV/0!" or "--" in a column of numbers are read as blanks, as at upload.
-    from python_scripts.preprocessing.missing_codes import blank_missing_codes, describe_missing_codes
+    from python_scripts.preprocessing.missing_codes import (
+        blank_missing_codes,
+        blank_number_codes,
+        describe_missing_codes,
+    )
+    from python_scripts.preprocessing.read_as_number import apply_recorded
 
+    data = apply_recorded(data, (store.get("inference_config") or {}).get("read_as_number"))
     data, missing_codes = blank_missing_codes(data)
+    # A number such as -999 is a blank here when the training run read it as one.
+    data, number_code_cells = blank_number_codes(data, (store.get("inference_config") or {}).get("number_codes"))
     missing_codes_note = describe_missing_codes(missing_codes)
     training_limits = store.get("detection_limits") or {}
     limit_rule = (store.get("inference_config") or {}).get("detection_limit_rule") or training_limits.get("rule")
@@ -257,6 +272,7 @@ def _run_predict(
                 },
                 400,
             )
+    rows_to_score = len(data)
     df = prepare_new_rows(store, data, normalize_preprocess_mode_fn, file_columns)
     if len(df) == 0:
         return (
@@ -293,6 +309,9 @@ def _run_predict(
         from python_scripts.preprocessing.target_transform import reset_limited_count
 
         reset_limited_count()
+        left_out_note = None
+        if len(df) < rows_to_score:
+            left_out_note = _name_the_scored_rows(store, df, rows_to_score, file_rows, bool(past_values_note))
         prediction(
             df,
             best_model=store["model"],
@@ -311,8 +330,15 @@ def _run_predict(
 
         # Notes on how the predictions of this request were made. Each is one sentence.
         prediction_notes = []
+        if left_out_note:
+            prediction_notes.append(left_out_note)
         if missing_codes_note:
             prediction_notes.append(missing_codes_note)
+        if number_code_cells:
+            cells = "1 cell" if number_code_cells == 1 else f"{number_code_cells:,} cells"
+            prediction_notes.append(
+                f"The training run read numbers such as -999 as blanks, and {cells} of this file got the same reading."
+            )
         if limited_count():
             prediction_notes.append(
                 f"The conversion from the logarithm limited {limited_count()} predicted values to 1e300 or 1e-300. "
@@ -522,12 +548,27 @@ def _run_predict(
                     map_visualization_version = str(int(__import__("time").time() * 1000))
             except Exception as e:
                 logger.debug("Could not draw the feature map: %s", e)
+        # A model opened from a model file has no training rows in this session, so none
+        # of the graphics above exist. These use the ranges of the run record and the new rows.
+        file_model_graphics = []
+        if pred_df is not None and store.get("imported_manifest") is not None:
+            if not (map_visualization or spread_visualization or inference_visualization):
+                from python_scripts.plotting.plot_file_model import draw_file_model_graphics
+
+                version = str(int(__import__("time").time() * 1000))
+                file_model_graphics = [
+                    {**g, "version": version}
+                    for g in draw_file_model_graphics(
+                        user_vis_dir, store.get("imported_manifest"), pred_df, model_type, check
+                    )
+                ]
         filename = safe_filename_str[:31]
         if len(safe_filename_str) > 30:
             filename += "..."
         return (
             {
                 "results": with_prefix_fn("/download/predictions.csv"),
+                "file_model_graphics": file_model_graphics,
                 "spread_visualization": spread_visualization,
                 "spread_visualization_version": spread_visualization_version,
                 "map_visualization": map_visualization,
@@ -570,7 +611,7 @@ def _run_predict(
     except ValueError as e:
         # The estimator refuses blank or infinite input with a ValueError; that is the
         # file's fault, so it is a 400 that names the columns, not a server error.
-        blank_msg = _blank_cells_message(df, list(store.get("feature_order") or []))
+        blank_msg = _blank_cells_message(df, list(store.get("feature_order") or []), number_code_cells)
         if blank_msg and "NaN" in str(e):
             return ({"error": blank_msg}, 400)
         if "infinity" in str(e) or "too large" in str(e):
@@ -597,6 +638,30 @@ def _run_predict(
         logger.error("Error in predict: %s", e, exc_info=True)
         err_msg = str(e) if e else "An error occurred during prediction."
         return ({"error": err_msg}, 500)
+
+
+def _name_the_scored_rows(store: dict, df: pd.DataFrame, rows: int, file_rows, past_values: bool) -> str:
+    """A sentence about the rows that the settings of the run leave out of the predictions.
+
+    The rows that stay get a first column with their row in the file, so that the two files
+    can be joined. The rows of a table with past values are not those of the file, so they get none.
+    """
+    config = store.get("inference_config") or {}
+    blanks = str(config.get("drop_missing") or "none") != "none" and config.get("impute_strategy") in (None, "none")
+    zeros = str(config.get("drop_zero") or "none") != "none" and config.get("zero_handle") in (None, "drop")
+    reason = "a blank or a zero" if blanks and zeros else "a zero" if zeros else "a blank"
+    left_out = rows - len(df)
+    note = (
+        f"{left_out:,} of {rows:,} rows {'has' if left_out == 1 else 'have'} no prediction, because the settings of "
+        f"the training run leave out a row with {reason} in a feature."
+    )
+    if past_values or not df.index.is_unique:
+        return note
+    name = "file_row"
+    while name in df.columns:
+        name += "_"
+    df.insert(0, name, [file_row(label, file_rows) for label in df.index])
+    return note + f" The column {name} of the predictions has the row of each prediction in the uploaded file."
 
 
 def prepare_new_rows(
@@ -812,14 +877,21 @@ def _feature_value_problem(df, required_features, training_frame, kinds: dict | 
     return None
 
 
-def _blank_cells_message(df, required_features) -> str | None:
-    """Name the feature columns that hold blanks, for a model that cannot take them."""
+def _blank_cells_message(df, required_features, code_cells: int = 0) -> str | None:
+    """Name the feature columns that hold blanks, for a model that cannot take them.
+
+    code_cells is the count of cells with a number such as -999 that were read as blanks.
+    """
     blanks = [(c, int(df[c].isna().sum())) for c in required_features if c in df.columns and df[c].isna().any()]
     if not blanks:
         return None
     listed = "; ".join(f"'{c}' ({n} blank)" for c, n in blanks[:5])
+    codes = ""
+    if code_cells:
+        cells = "1 cell has" if code_cells == 1 else f"{code_cells} cells have"
+        codes = f"In the file, {cells} a number such as -999, which the training run read as a blank. "
     return (
-        f"The prediction file has blank cells in {listed}, and this model cannot predict from a blank. "
+        f"The prediction file has blank cells in {listed}, and this model cannot predict from a blank. {codes}"
         "Fill the cells, remove those rows, or train with a missing-value option, then run the prediction again."
     )
 

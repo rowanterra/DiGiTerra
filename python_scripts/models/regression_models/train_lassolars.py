@@ -1,6 +1,7 @@
 import numpy as np
 from sklearn.linear_model import LassoLars
 
+from python_scripts.models.regression_models.penalty import PENALTY_ALPHA
 from python_scripts.preprocessing.run_regression_pipeline import run_regression
 
 
@@ -33,7 +34,7 @@ def train_lassolars(
 ):
 
     model = LassoLars(
-        alpha=kwargs.get("alpha", 1.0),
+        alpha=kwargs.get("alpha", PENALTY_ALPHA),
         fit_intercept=kwargs.get("fit_intercept", True),
         verbose=kwargs.get("verbose", False),
         precompute=kwargs.get("precompute", "auto"),

@@ -29,9 +29,11 @@ from core.helpers import (
     FrameTooLarge,
     allowed_file,
     clean_upload_name,
+    describe_sheet,
     ensure_user_vis_dir,
     estimate_decoded_bytes,
     parser_error_sentence,
+    take_sheet,
     upload_disk_name,
 )
 from core.model_change import file_marks
@@ -57,6 +59,8 @@ from python_scripts.preprocessing.join_tables import (
 from python_scripts.preprocessing.missing_codes import blank_missing_codes, describe_missing_codes
 from python_scripts.preprocessing.past_values import STORE_KEY as PAST_VALUES_KEY
 from python_scripts.preprocessing.past_values import remove_past_columns
+from python_scripts.preprocessing.read_as_number import STORE_KEY as NUMBER_KEY
+from python_scripts.preprocessing.read_as_number import record_after_join
 from python_scripts.reporting.bundle import sha256_file
 
 
@@ -101,6 +105,8 @@ def _read_second_file():
         raise _Refusal("DiGiTerra cannot read this file type. Use a .csv, .tsv, .txt, .xlsx, .xlsm, or .parquet file.")
     stored_filename = upload_disk_name(file.filename)
     filepath = os.path.join(current_app.config["UPLOAD_FOLDER"], stored_filename)
+    # A cleaning program can remove the folder while the application is open.
+    os.makedirs(os.path.dirname(filepath), exist_ok=True)
     file.save(filepath)
     try:
         facts = {
@@ -143,6 +149,7 @@ def _read_second_file():
             os.remove(filepath)
         except OSError:
             logger.debug("Temporary file of the join already removed or unavailable: %s", filepath)
+    facts["sheet_note"] = describe_sheet(*take_sheet(data))
     if data.empty:
         raise _Refusal("The second file has no data rows. Select a file that contains data.")
     if data.columns.duplicated().any():
@@ -330,6 +337,7 @@ def join_apply():
     try:
         first = _first_table(store)
         second, facts, second_codes = _read_second_file()
+        sheet_note = facts.pop("sheet_note", None)
         first_keys = _columns(first, _name_list("firstColumns"), "first")
         second_keys = _columns(second, _name_list("secondColumns"), "second")
         # A rule that the upload request sent applies to the second file as well, so
@@ -406,6 +414,9 @@ def join_apply():
         store.pop(FILE_ROWS_KEY, None)
     else:
         store[FILE_ROWS_KEY] = file_rows
+    # Undo of the type Number puts the cells of the file back, so they follow the rows of the join.
+    if store.get(NUMBER_KEY):
+        store[NUMBER_KEY] = record_after_join(store[NUMBER_KEY], first_positions)
     past = store.pop(PAST_VALUES_KEY, None) or {}
     past_removed = [str(c) for c in past.get("new_columns", [])]
 
@@ -429,7 +440,7 @@ def join_apply():
         "table_file": table_file,
         "file_marks": file_marks(ensure_user_vis_dir(), [table_file] if table_file else []),
     }
-    warnings = []
+    warnings = [sheet_note] if sheet_note else []
     if table_file is None:
         response["table_file_note"] = JOINED_TABLE_NOT_WRITTEN
         warnings.append(JOINED_TABLE_NOT_WRITTEN)

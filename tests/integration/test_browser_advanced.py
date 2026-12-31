@@ -101,6 +101,13 @@ def browser():
     pw.stop()
 
 
+def send_file(page):
+    """Upload the selected file, and replace a table with work on it when the page asks."""
+    page.evaluate("() => document.getElementById('uploadForm').requestSubmit()")
+    if page.locator("#replaceDialog[open]").count():
+        page.click("#replaceDialogReplace")
+
+
 class Session:
     """One page with console-error capture and a /process interceptor."""
 
@@ -142,11 +149,13 @@ class Session:
     # --- flow helpers -------------------------------------------------
     def upload_and_preprocess(self, csv_name, task, indicators, predictors):
         p = self.page
+        before = p.evaluate("() => window.uploadSerial || 0")
         p.evaluate("() => { const b = document.getElementById('startModelingButton'); if (b) b.click(); }")
         p.set_input_files("#file", os.path.join(EXAMPLES, csv_name))
         with p.expect_response(lambda r: r.url.endswith("/upload")) as up:
-            p.evaluate("() => document.getElementById('uploadForm').requestSubmit()")
+            send_file(p)
         assert up.value.status == 200, f"upload failed: {up.value.status}"
+        p.wait_for_function("n => (window.uploadSerial || 0) > n", arg=before)
         p.wait_for_timeout(500)
         p.evaluate("() => { if (window.moveToModelPreprocess) moveToModelPreprocess(); }")
         p.select_option("#outputType1", task)
@@ -156,10 +165,13 @@ class Session:
         with p.expect_response(lambda r: r.url.endswith("/preprocess")) as pre:
             p.click("#narrativeNext")
         assert pre.value.status == 200, f"preprocess failed: {pre.value.status} {pre.value.text()[:300]}"
+        p.wait_for_function("() => document.getElementById('columnSelection').dataset.ready === 'true'")
         p.wait_for_timeout(500)
 
     def select_advanced(self, select_id, model):
         p = self.page
+        # The page opens Modeling after the answer to the settings of Model Preprocessing.
+        p.wait_for_selector("#advancedMode")
         p.check("#advancedMode", force=True)
         p.evaluate("() => { if (window.switchModelingMode) switchModelingMode('advanced'); }")
         p.select_option("#" + select_id, model)
@@ -516,7 +528,7 @@ def test_the_rail_reports_the_model_from_modeling_on(session):
     assert not session.errors, session.errors
 
 
-def test_try_an_example_loads_penguins_and_opens_exploration(session):
+def test_try_an_example_loads_penguins_and_shows_the_table(session):
     """The app has to be usable with no file of one's own."""
     p = session.page
     assert p.query_selector("#tryExampleButton"), "no Try an Example control"
@@ -526,10 +538,12 @@ def test_try_an_example_loads_penguins_and_opens_exploration(session):
     assert up.value.status == 200, f"example upload failed: {up.value.status}"
     p.wait_for_timeout(1200)
     assert p.evaluate("() => uploadedFileName") == "penguins.csv"
-    assert session.visible("columnsection") == "visible", "Data Exploration did not open"
+    assert session.visible("sheetSection") == "visible", "the uploaded table is not on the page"
     # The rail arrives with the data, as it does for a chosen file.
     assert p.evaluate("() => document.getElementById('narrativeRail').offsetParent !== null")
     assert p.inner_text("#narrativeDataCount").strip() == "1"
+    p.click("#narrativeNext")
+    assert session.visible("columnsection") == "visible", "Data Exploration did not open"
     # Evaluate draws the two figures side by side, both in the window.
     with p.expect_response(lambda r: r.url.endswith("/correlationMatrices"), timeout=60000):
         p.click("#columnsection button[type=submit]")
@@ -546,6 +560,7 @@ def test_pairplot_same_column_and_its_errors_stay_in_the_pairplot_panel(session)
         p.click("#tryExampleMenu")
         p.click("#tryExampleButton")
     p.wait_for_timeout(1200)
+    p.click("#narrativeNext")
     with p.expect_response(lambda r: r.url.endswith("/correlationMatrices"), timeout=60000):
         p.click("#columnsection button[type=submit]")
     p.wait_for_selector("#pairplotImage", timeout=60000)
@@ -721,7 +736,7 @@ def test_the_example_path_runs_from_the_welcome_screen_to_a_prediction(live_sess
     p.wait_for_selector("#exampleRowAgreement", timeout=60000)
 
     heights = p.eval_on_selector_all(
-        ".inference-actions button", "(all) => all.map((b) => b.getBoundingClientRect().height)"
+        ".inference-actions > *", "(all) => all.map((b) => b.getBoundingClientRect().height)"
     )
     assert len(heights) == 2 and heights[0] == heights[1], heights
     summary = p.inner_text("#predictedRows")
@@ -774,8 +789,32 @@ def test_the_regression_and_clustering_examples_fill_the_run_in(session, button,
     p.wait_for_timeout(1500)
     assert p.evaluate("() => document.getElementById('outputType1').value") == task
     p.click("#narrativeNext")
+    p.wait_for_timeout(500)
+    p.click("#narrativeNext")
     p.wait_for_timeout(1500)
     p.click("#narrativeNext")
     p.wait_for_timeout(2500)
     assert p.evaluate("(id) => document.getElementById(id).value", select) == model
     assert not session.errors, session.errors
+
+
+def test_a_choice_that_needs_a_target_stays_out_of_a_clustering_run(session):
+    """The choices were hidden and still sent, so the results named settings that nobody could see (2026-12-30)."""
+    session.upload_and_preprocess("diabetes.csv", "Numeric", "A-D", "K")
+    session.select_advanced("advancedNModels", "Ridge")
+    p = session.page
+    p.select_option("#featureSelectionMethod", "SelectFromModel")
+    p.select_option("#hyperparameterSearch", "grid")
+    p.select_option("#advancedCrossValidationType", "ShuffleSplit")
+    sent = session.submit_advanced()
+    assert sent["featureSelectionMethod"] == "SelectFromModel" and sent["featureSelectionK"] is None
+    assert sent["hyperparameterSearch"] == "grid" and sent["crossValidationType"] == "ShuffleSplit"
+    p.select_option("#featureSelectionMethod", "RFE")
+    p.fill("#featureSelectionK", "3")
+    assert session.submit_advanced()["featureSelectionK"] == 3
+    session.upload_and_preprocess("diabetes.csv", "Cluster", "A-D", "")
+    session.select_advanced("advancedClModels", "kmeans")
+    sent = session.submit_advanced()
+    assert sent["featureSelectionMethod"] == "none" and sent["featureSelectionK"] is None
+    assert sent["hyperparameterSearch"] == "none" and sent["crossValidationType"] == "None"
+    assert session.errors == []

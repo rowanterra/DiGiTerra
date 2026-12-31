@@ -66,9 +66,10 @@ def test_the_runs_of_the_session_are_listed_and_the_list_can_be_cleared(browser,
             ".map(r => [...r.cells].map(c => c.textContent))"
         )
         assert [r[0] for r in rows] == ["2", "1"]
-        assert [r[1] for r in rows] == ["Linear regression (Simple)", "Ridge (Simple)"]
+        assert [r[1] for r in rows] == ["Linear (Simple)", "Ridge (Simple)"]
         assert rows[0][3].startswith("R² ") and " to " in rows[0][4]
-        assert rows[0][7].startswith("10 features; 353 training and 89 test rows")
+        settings = page.evaluate("() => document.querySelector('.run-history tbody td:last-child').textContent")
+        assert settings.startswith("10 features; 353 training and 89 test rows")
         assert page.evaluate("() => document.querySelectorAll('.run-history').length") == 1
         shot = os.environ.get("DIGITERRA_SCREENSHOT_DIR")
         if shot:

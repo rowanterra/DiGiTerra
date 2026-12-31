@@ -27,7 +27,7 @@ The page is then at `http://127.0.0.1:5000/digiterra/` and at `http://127.0.0.1:
 
 ## Environment variables
 
-The defaults below are those of `python app.py`. The desktop launcher (`desktop_app.py`) changes six defaults and selects a free port, and the tables show the desktop value where it differs. A boolean variable is on when its value is `1`, `true`, `yes`, or `on`. A limit of `0` turns that limit off. `docs/SECURITY_REVIEW.md` describes the purpose of the limits.
+The defaults below are those of `python app.py`. The desktop launcher (`desktop_app.py`) changes six defaults and selects a free port, also with `--browser` or on a Linux computer without a window library, where it opens the default browser. The tables show the desktop value where it differs. A boolean variable is on when its value is `1`, `true`, `yes`, or `on`. A limit of `0` turns that limit off. `docs/SECURITY_REVIEW.md` describes the purpose of the limits.
 
 Paths and logging
 

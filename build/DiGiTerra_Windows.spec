@@ -3,6 +3,8 @@
 
 from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 import os
+import sys
+from pathlib import Path
 
 # Paths relative to spec file (build/); SPECPATH is the directory containing the spec
 _SPEC_DIR = os.path.abspath(SPECPATH)
@@ -44,6 +46,14 @@ datas = [
     (os.path.join(_PROJECT_ROOT, "examples"), "examples"),
     (os.path.join(_PROJECT_ROOT, "pyproject.toml"), "."),
 ] + _metadata
+
+# The licenses of the packages that the application contains.
+sys.path.insert(0, _SPEC_DIR)
+from collect_licenses import main as _collect_licenses
+
+_LICENSES = Path(workpath) / "licenses"
+_collect_licenses(_LICENSES)
+datas += [(str(_LICENSES), "licenses"), (os.path.join(_PROJECT_ROOT, "LICENSE"), ".")]
 
 block_cipher = None
 

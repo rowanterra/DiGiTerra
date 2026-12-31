@@ -64,6 +64,6 @@ echo.
 echo Build successful!
 echo The executable is located in: dist\DiGiTerra\
 echo.
-echo You can distribute the entire DiGiTerra folder to users.
+echo build\build_windows_setup.bat makes the setup file for distribution.
 echo.
 pause

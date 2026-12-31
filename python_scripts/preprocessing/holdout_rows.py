@@ -260,7 +260,10 @@ def score_ranges(
         "reason": None,
     }
     if n < MIN_ROWS_FOR_RANGE:
-        out["reason"] = f"The test set has {n} rows, and a range is stated for {MIN_ROWS_FOR_RANGE} rows or more."
+        out["reason"] = (
+            f"The test set has {n} {'row' if n == 1 else 'rows'}, and a range is stated for "
+            f"{MIN_ROWS_FOR_RANGE} rows or more."
+        )
         return out
     members = None
     if groups is not None:
@@ -271,7 +274,8 @@ def score_ranges(
         out["group_column"] = str(group_column) if group_column is not None else None
         if len(members) < MIN_GROUPS_FOR_RANGE:
             out["reason"] = (
-                f"The test set has {len(members)} groups. With a grouped split whole groups are resampled, "
+                f"The test set has {len(members)} {'group' if len(members) == 1 else 'groups'}. "
+                f"With a grouped split whole groups are resampled, "
                 f"and a range is stated for {MIN_GROUPS_FOR_RANGE} groups or more."
             )
             return out
@@ -387,7 +391,7 @@ def scores_by_group(rows: HoldoutRows | None, groups: pd.Series | None, column: 
             pick = keep & ~blank & (names == name)
             values = _score(rows.kind, truth[pick], pred[pick], n_classes)
             entry["scores"] = {
-                key: (float(v) if np.isfinite(v) else None)
+                key: (None if np.isnan(v) else float(v))
                 for (key, _label), v in zip(_LABELS[rows.kind], values, strict=True)
                 if key in labels
             }
@@ -549,7 +553,7 @@ def holdout_sheets(summary: dict, digits: int = 3) -> dict[str, pd.DataFrame]:
             line = {str(by_group.get("column") or "Group"): g["group"], "Test rows": g["rows"]}
             for key in keys:
                 value = (g["scores"] or {}).get(key)
-                line[by_group["labels"][key]] = round(value, digits) if value is not None else None
+                line[by_group["labels"][key]] = _sheet_score(value, digits)
             lines.append(line)
         sheets["Scores by Group"] = pd.DataFrame(lines)
     return sheets
@@ -576,6 +580,13 @@ def add_sheets(file_path, sheets: dict[str, pd.DataFrame]) -> None:
         workbook.save(file_path)
     except Exception as e:
         logger.warning("Sheets not added to %s: %s", file_path, e)
+
+
+def _sheet_score(value: float | None, digits: int) -> float | str | None:
+    """A score for a sheet. A workbook has no infinite number, so the score of a fit that diverged is text."""
+    if value is None or np.isfinite(value):
+        return None if value is None else round(value, digits)
+    return "inf" if value > 0 else "-inf"
 
 
 def _plain(value):

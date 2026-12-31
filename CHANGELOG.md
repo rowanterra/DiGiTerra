@@ -3,6 +3,126 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.4.1] - 2026-12-31
+
+### Added
+
+- Upload and View File, the new name of the Upload page, shows the uploaded table as a sheet under the upload area, with the letter, the name and the type of each column. The page stays open after an upload, and a later click on the page shows the sheet again. Before, the application opened Data Exploration, and a click on Upload offered only a restart.
+- The sheet marks the columns and cells that a person can check, such as whole numbers that may be codes, values below a detection limit, -999, dates, mixed text, and blanks. The line under the sheet has the reason.
+- A menu in the header of a column changes its type to Number, Category, or Text, and Undo takes the change back. Number and Category are the category setting of Model Preprocessing, so each page shows a change that was made on the other one. A text column with the type Number keeps the numbers, also with a unit such as "501 gpm", and the page states how many other cells become blank before the table changes. A prediction file and `scripts/score_bundle.py` read the column in the same way.
+- `python desktop_app.py` opens the default browser on a Linux computer that has no window library, such as Red Hat Enterprise Linux. Shared models and the file limits are those of the desktop window. `python desktop_app.py --browser` does so on every system. The README has the install steps for Red Hat Enterprise Linux.
+- `python desktop_app.py --add-to-menu` puts DiGiTerra in the application menu of a Linux desktop.
+- `build/build_redhat.sh` makes an application for Red Hat Enterprise Linux 9 and 10, AlmaLinux, and Rocky Linux that has its own window library. It starts with a double-click, needs no Python and no install, and puts itself in the application menu.
+- On Linux the window has the DiGiTerra icon, and the browser tab of both pages has it on every system.
+- A setup file for Windows, a disk image for macOS, and packages for Red Hat Enterprise Linux and Ubuntu install DiGiTerra without Python. The Windows setup needs no administrator. `docs/BUILD_INSTRUCTIONS.md` has the build scripts, and the workflow Installers builds and checks the files.
+- The application has a square icon on every system: the axe logo in white on the green contour map of the banner. Before, the macOS application had the icon of the build tool.
+- The applications for Windows and macOS contain the licenses of their packages.
+- Inference on New Data shows graphics for a model opened from a model file: the new rows on the training range of each feature, the predictions, and predicted against measured values when the new file has measured values. The model file still has no training rows.
+
+### Changed
+
+These defaults changed, so a run with the settings of the start page can give another result than in 0.4.0. A model file or a run record of an earlier version keeps its own settings.
+
+- The default Alpha of Lasso, Elastic Net, LassoLars and Quantile Regressor is 0.01. The earlier default, 1, set every coefficient to 0 on scaled data, so the model predicted one value for every row. A data warning names this case when a run has it.
+- The guided page has a setting for scaling below the model. It starts with the standard scaler for models that compare or penalize features by size, such as SVM, k-nearest neighbors, Lasso and k-means, and without a scaler for the others. Before, the simple mode of that page never scaled.
+- AutoML keeps all training rows. Outlier removal is a setting beside the intensity and starts at None. Before, Medium and Long removed about 10 percent of the training rows with Isolation Forest, which in a record of river flow were mostly the floods.
+- A feature column with dates, or with text that differs in almost every row, such as a sample name, stays out of the model until its type is changed. Model Preprocessing names the columns that the models skip. Before, each different value became a column of its own. The guided page leaves such columns out of its proposed features.
+- Guided classification keeps about the same proportion of each class in the training and test rows, as the main page does. Before, the split ignored the classes, so the scores of the same settings can differ. Full has the target as the default of Stratify by.
+- The guided page has the header and the sidebar of the main page. The sidebar has the steps, the button that continues, the file, and the choices of the run with an edit link for those on the page. Before, the steps were buttons in a plain header.
+- The Tutorial has a new recording of the Penguins example, with the current pages.
+- The zip button in the sidebar is called Download Latest Results (.zip) and is closer to the button that continues.
+- Blanks and zeros on Data Exploration asks for the action first and then for the columns, and the labels and choices are short enough to fit their boxes.
+- Columns to explore on Data Exploration can be picked from a list, like the columns of Model Preprocessing.
+- The header Δ (Training − Test) of the Performance table stays on one line.
+- The downloads under Performance are on one line, and Share This Model is at the end of the heading.
+- The file of Share This Model says how to open it. The model card in the file starts with the version of DiGiTerra, the steps, the sender code, and the columns that new rows need.
+- The summary in Open a Shared Model shows the note, the target, and the sender. The scores, the columns, and the trusted list open on a click.
+- A line over the downloads of a run says that Download Latest Results (.zip) has all of them except Model ZIP.
+- Model Preprocessing asks for the action for blanks and zeros first and then for the columns, like Data Exploration. The starting settings are the same.
+- Runs of this session has one line for each run, with its settings in the last column. The table scrolls sideways inside the results panel, and the model stays in view.
+- The description of each model in Advanced is one short line, and the explanations of the settings on both pages have plainer wording. C has its meaning in its label, such as C (Error Penalty), and the hidden layers of a neural network are named Layer 1, Layer 2 and Layer 3.
+- A setting is on the page only when it applies. Advanced and the guided page show the number of features, the split column, the number of iterations and the number of folds for the choices that use them. Feature selection, hyperparameter search and cross-validation are not shown for clustering, which does not use them, and a line at the bottom of the card states the reason.
+- Model Preprocessing and Advanced have shorter labels, one label column and one line for each setting, and Target Transform is shown for regression only.
+- Scores by Group is the new name of Scores by Group Column, and the boxes of the split settings start at the same edge as the boxes above them.
+- Units and decimal places in Advanced are always on the page, as in Simple, and the switch above them is gone.
+- Task on the guided page is a list, like Model below it, and the hyperparameters have no frame of their own and a short note under the table.
+- The guided page asks about values below a detection limit only when the uploaded file has some.
+- Runs of this session and the guided page use the model names of the model list, and a list of clustering runs has no empty columns.
+- The data warning about removed rows states the reason, such as a blank in a feature or target column.
+- The choice of the curve in What If is above the chart.
+- Replace, beside the file name, asks about replacing the file and not about a restart.
+- Few removed or duplicate rows are a note in the results, and no longer a data warning. The warning stays when the cleaning removes more than 5 percent of the rows or more than half of one class, and when duplicates could be more than 5 percent of the test rows. The report, the model card and the run record state the counts in both cases.
+- The data warnings of a run are a table on both pages, with the name of each warning in a yellow first column. The table opens from a line with the number of warnings, such as Data warnings (2).
+- The flow chart on the Documentation page has the page names, steps and colors of version 0.4.1.
+
+### Fixed
+
+- The classic page is easier to use with a keyboard and a screen reader. The restart window takes the focus and closes with Escape, Tab stays inside the share window and the enlarged graphic, and a download is one Tab stop. The start, the stages and the end of a run are announced once, and each graphic has a description with the plot, the model and the target. `docs/ACCESSIBILITY.md` lists the gaps that remain.
+- Text and the edges of fields have more contrast on both pages. The headings of Advanced Options were black on dark gray in the dark theme.
+- Data Exploration names the columns that it leaves out because of values below a detection limit, such as <0.01, until a rule on Model Preprocessing replaces the values. Before, the columns were missing with no message on that page.
+- The hint for the example file on Inference on New Data starts below the Upload button, not at the edge of its box.
+- Download Latest Results (.zip) in the sidebar has the font of the button that continues, and the plain buttons of the guided page, such as Back and Predict, are as bold as its other buttons.
+- Share This Model, Open a Shared Model and their part of the Documentation have shorter, plainer wording, with the same content and warnings.
+- The progress of a run in Advanced and AutoML is below the Run button, and the page scrolls until the progress is in view. Before, it was below the whole form, where it was often off the screen.
+- Opening AutoML leaves the cross-validation settings of Advanced as they were. Before, it turned on K-Fold with 5 folds there.
+- The zip button in the sidebar no longer covers Inference on New Data on a page without a button that continues.
+- Bold words in the definitions of Core Concepts stay in their sentence. Before, each one was on a line of its own, like a heading.
+- A long column name in What If: Predict One Row breaks after an underscore. Before, it broke inside a word.
+- The switch for units in Advanced mode keeps its width when it is on, and the unit field is below it.
+- A row of units under the header, such as mg/L, stops a run with a message that names the row. Before, a blank target cell in that row hid the problem, and every measurement was read as a category.
+- Numbers such as -999 that repeat far from the other values are named after an upload, on Model Preprocessing and in the data warnings. A new setting, Codes for missing values, reads them as blanks in the run and in a prediction file. They stay numbers unless this is selected. When the run leaves out rows with a blank in any column, the codes of columns that the model does not read count too. A code in the column that splits, stratifies or groups the rows also counts as a blank.
+- A data warning states that rows with dates were split at random, and names the time-ordered split.
+- The warning on repeated samples also covers whole-number names with uneven counts, such as families of 1 to 10 animals.
+- The page names the sheet that was read when a workbook has more than one sheet.
+- A feature column of whole numbers is a number by default on Model Preprocessing, also when it has 50 or fewer different values. Before, the page read such a column as categories, which lowered the scores of a measurement such as sulfate in a small table, and a change of the features set that choice again. A choice of categories for codes, such as the number of a site, now stays, and the sentence on the page states the choice.
+- Selecting Yes for text columns on Model Preprocessing, after No and a change of the feature columns, fills the field with the text columns. Before, the field stayed empty.
+- A join that leaves out the row of the last value below a detection limit, such as <30, or of the last cell with other text, reads the column as numbers. Before, the column stayed text, and a run left it out or read each number as a category.
+- The column for a stratified split follows a new classification target. Before, the split kept the column of the earlier target.
+- On Windows, DiGiTerra ends when its window is closed in the first moments of a start. Before, it could stay open without a window.
+- The cross-validation table on the results page shows a score of 0. Before, the cell was empty. The scores have the names of the workbook, such as "Precision (weighted)", and the number of decimal places of the run, also in the report.
+- The report shows a cross-validation score without a limit as inf or -inf. Before, the cell was empty.
+- A prediction states how many rows of the file have no prediction, because the training run leaves out rows with a blank or a zero. The predictions file then starts with the column `file_row`, the row in the uploaded file. Before, the rows were missing with no word.
+- The guided page shows the notes of a prediction, such as values outside the training range, and a True/False column goes into the model there. Before, the page left both out.
+- A data warning states that a model stopped at its iteration limit before it converged, and names the limit. Before, only the log had this.
+- The three buttons on the welcome page have one size and one border.
+- A 1 in max_features or max_samples means all features or all rows where the default is 1.0, and the page shows that default as 1.0, also in the Hyperparameters table of the results. Before, the page showed 1, and a typed 1 trained with one feature or one row.
+- The hyperparameter table on the results page names the model inside a run with several targets, such as SVR. Before, that cell was empty.
+- A model that stops because few training rows are left gets a message that states the number of rows. Before, the message had only the words of the library.
+- The cross-validation summary counts a fold with one test row as a fold without R², and not as a fold without a fit.
+- Stop ends the worker processes of a hyperparameter search at once. Before, they went on with every fit that was left, and the next search waited behind them, for an SVM without a scaler up to hours. Two searches at the same time no longer wait for each other, and closing DiGiTerra ends a search too.
+- With past-value columns, a time-ordered split, and a forecast of one step, a training row at the time of the first test row is left out, as with several steps. Before, it stayed in the training rows, although its target was not measured when the first test forecast was made. This concerns files with two or more sites.
+- After Restart in one tab, a graphic or a download that is selected in another tab gives a sentence with the reason. Before, the picture was broken.
+- RANSAC with as many features as training rows states the reason and three remedies. Before, the page showed the text of scikit-learn about `min_samples`.
+- On Linux, the memory of DiGiTerra stays low after many runs. Before, it rose to about 1.8 GB after 30 runs on a small table.
+- A stratified split with fewer test or training rows than groups is made without the column, with a data warning that says so. Before, the run stopped with a message of scikit-learn.
+- When a support vector machine finds no boundary, the message names Nu for NuSVC, and the scaler or C for the other models. Before, it named large values also for a file with scaled columns.
+- In Advanced, the Run button works again only when the run ends. Before, it worked after one second, and a second click removed the progress and the result of the run that was going on.
+- After a new file, a join, or a change of the past-value columns, Data Exploration is empty until Evaluate is selected. Before, it still showed the graphics, tables and downloads of the earlier file.
+- A hyperparameter search of an SVM sets a limit of 10,000,000 iterations for each fit, and a data warning names the remedy when the selected model stopped there. Before, a search without a scaler, also one that AutoML started, could go on for hours with no hint. A fit that converges below the limit is unchanged.
+- A test set of one row gives N/A as the test R², with a data warning that states the reason. Before, the score was "nan". The warning about a small test set counts the rows after the cleaning and the split.
+- A file can be uploaded, joined or used for a prediction after another program removed the folder for uploads. Before, this failed until the next start.
+- Code for This Run removes the same rows as the run when a selected text column that is not encoded has blanks. Before, the code kept these rows and gave other scores.
+- The report leaves out the spread of RMSE and MAE over several targets when one of the scores has no limit. Before, it showed nan.
+- Test Scores by Group shows a score without a limit as inf or -inf. Before, the page said that all measured values of the group are equal.
+- A cluster run with few training rows no longer stops while it calculates the suggested number of clusters.
+- A run with fewer training rows than clusters, or with one class left in training, gets a message that states the reason and what to change.
+- The overfitting warning needs a training R² above 0. A model that follows neither the training rows nor the test rows no longer gets it.
+- The report of Download Results So Far (ZIP) has the uploaded file and its exploration also when the session has an opened shared model. Before, both sections said "Not applicable".
+- The zip of a page that shows a run has that run and the file it read, also when another tab has opened a new file since. Before, the zip was about the new file and had no result of the run.
+- Before a new file or an example replaces a table that has changed types, selected columns, graphics, or model results, a question names them. The table can stay, and the results can be saved first. A first upload, or a table without such work, gets no question.
+- A file that is dropped beside the file field has no effect. Before, a browser could open it in place of the page.
+- The welcome screen, opened with the logo, keeps the table on the page, as its question says. Before, the pages said that no data was loaded.
+- An upload clears the results of the earlier file from the page. Before, the scores and plots of the earlier file stood beside the name of the new one.
+- Run starts when a hidden field of another model has a refused value. Before, the button did nothing and no message showed. A refused value in a closed region opens that region.
+- Messages about Decimal places, the seed, the folds, Test Size and a split without a column use the names on the page.
+- A clustering run leaves out feature selection, hyperparameter search and cross-validation that were selected before for another kind of model. Before, the results named these settings although the page did not show them.
+- The results of Select From Model state no requested number of features, because that method does not use one.
+- A Split Column letter that the file does not have gets a message that names the column. Before, the message was in the words of the library.
+- A Huber or Quantile Regressor model that finds no result, Multinomial or Complement Naive Bayes with negative feature values, Quadratic Discriminant Analysis with a copied feature, and a tree model with a value above about 3.4e38 stop with a message that states the reason and what to change. Before, the page showed the text of scikit-learn.
+- With Matching rows only, the details of the match in Join a second file say that the joined table leaves out the rows with no match, and count the rows of that choice. Before, they said that the added columns are blank in these rows.
+
 ## [0.4.0] - 2026-12-28
 
 ### Changed

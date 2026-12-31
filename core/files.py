@@ -255,6 +255,33 @@ def windows_name_problem(name: str) -> str | None:
 # The messages of a library that name no setting of the page, with the sentence that the page shows.
 _LIBRARY_MESSAGES = (
     (
+        "HuberRegressor convergence failed",
+        "The Huber model found no stable result. The usual cause is a feature with a few values very far from the "
+        "others, such as -9999 for a missing value. Correct the values, set Codes for missing values to Read as "
+        "blanks, or select another scaler or model, then train again.",
+    ),
+    (
+        "Negative values in data passed to MultinomialNB",
+        "Multinomial Naive Bayes takes feature values of 0 or more, and a selected feature has negative values. "
+        "Select a scaler, or select Gaussian Naive Bayes, then train again.",
+    ),
+    (
+        "Negative values in data passed to ComplementNB",
+        "Complement Naive Bayes takes feature values of 0 or more, and a selected feature has negative values. "
+        "Select a scaler, or select Gaussian Naive Bayes, then train again.",
+    ),
+    (
+        "is not full rank",
+        "Quadratic Discriminant Analysis found features that repeat each other, such as a copied or constant column, "
+        "or too few rows in a class. Remove such a feature, or enter a Reg Param above 0, such as 0.1, then train "
+        "again.",
+    ),
+    (
+        "value too large for dtype('float32')",
+        "A feature has a value that is too large for this model, which reads numbers up to about 3.4e38. Correct the "
+        "value, or select the standard scaler, then train again.",
+    ),
+    (
         "array must not contain infs or NaNs",
         "The model gave a value without a limit, so the fit has no result. Features or a target in large units are "
         "the usual cause, for example in Stochastic Gradient Descent. Select a scaler or a smaller learning rate, "
@@ -265,6 +292,12 @@ _LIBRARY_MESSAGES = (
         "The value of Nu is too large for the smallest class. Enter a smaller Nu, then train again.",
     ),
     (
+        "dual coefficients or intercepts are not finite",
+        "The support vector machine found no boundary with these settings. In NuSVC, the usual cause is a Nu that is "
+        "too large for classes that overlap, so enter a smaller Nu or select other features. In the other models, the "
+        "usual cause is values in large units, so select a scaler or enter a smaller C.",
+    ),
+    (
         "covariance is ill defined",
         "Quadratic Discriminant Analysis needs two or more training rows of each class, and a class of the "
         "target has only one. Leave that class out of the file, or select another model.",
@@ -272,12 +305,12 @@ _LIBRARY_MESSAGES = (
     (
         "loss='poisson' requires non-negative y",
         "The Poisson loss takes a target of 0 or more, and the scaled target has negative values. Select None"
-        " or MinMax as the scaler, or select another loss.",
+        " or Quantile as the scaler, or select another loss.",
     ),
     (
         "not allowed for Poisson regression",
         "The Poisson criterion takes a target of 0 or more, and the scaled target has negative values. Select"
-        " None or MinMax as the scaler, or select another criterion.",
+        " None or Quantile as the scaler, or select another criterion.",
     ),
     (
         "solver can be used only when positive=True",
@@ -316,10 +349,37 @@ _LIBRARY_MESSAGES = (
         "The exponential loss works with two classes, and the target has more. Select Log Loss.",
     ),
     (
+        "the resulting train set will be empty",
+        "The split leaves no row for training. Enter a smaller test size, or use a file with more rows.",
+    ),
+    (
         "Ward can only work with euclidean distances",
         "The linkage ward works only with the metric euclidean. Select another linkage, or the metric euclidean.",
     ),
 )
+
+
+# scikit-learn has several texts for one class in the training rows.
+_ONE_CLASS = re.compile(
+    r"number of classes has to be greater than one|needs samples of at least 2 classes|y contains 1 class\b"
+)
+
+
+_QUANTILE_WITHOUT_RESULT = (
+    "The solver of Quantile Regressor found no result. The usual cause is a feature with a few values very far from "
+    "the others. Correct the values, or select the standard scaler, then train again."
+)
+
+
+def _quantile_without_result(error: BaseException) -> bool:
+    """scikit-learn reads the result of the solver also when there is none, so its error names no reason."""
+    text = str(error)
+    if "'NoneType' object is not subscriptable" not in text:
+        return False
+    trace, last = error.__traceback__, ""
+    while trace is not None:
+        last, trace = str(trace.tb_frame.f_globals.get("__name__", "")), trace.tb_next
+    return last == "sklearn.linear_model._quantile" or "_quantile.py" in text  # every fold failed
 
 
 def plain_library_message(text: str) -> str:
@@ -331,6 +391,25 @@ def plain_library_message(text: str) -> str:
     for known, sentence in _LIBRARY_MESSAGES:
         if known in text:
             return sentence
+    too_few = re.search(r"n_samples=(\d+) should be >= n_clusters=(\d+)", text)
+    if too_few:
+        rows, clusters = too_few.groups()
+        return (
+            f"The model makes {clusters} clusters, and only {rows} training rows are left after the split and the "
+            "preprocessing. Enter fewer clusters, or keep more rows for training."
+        )
+    too_many_drawn = re.search(r"`min_samples` may not be larger than number of samples: n_samples = (\d+)", text)
+    if too_many_drawn:
+        return (
+            f"RANSAC draws more rows for each of its trials than the {too_many_drawn.group(1)} training rows that are "
+            "left. Without a number in Min Samples, it draws one row more than there are features. Select fewer "
+            "features, encode fewer category columns, or enter a smaller Min Samples in Advanced."
+        )
+    if _ONE_CLASS.search(text):
+        return (
+            "Only one class of the target is left in the training rows, and a classifier needs two or more. "
+            "Select another split, or change the preprocessing settings that remove rows."
+        )
     if "fits failed" in text:
         reasons = re.findall(r"^[\w.]+(?:Error|Exception): (.+)$", text, flags=re.MULTILINE)
         if reasons:
@@ -340,6 +419,8 @@ def plain_library_message(text: str) -> str:
 
 def error_text(error: BaseException) -> str:
     """The text of an error for the page. The path of an operating system error stays in the log."""
+    if _quantile_without_result(error):
+        return _QUANTILE_WITHOUT_RESULT
     if not isinstance(error, OSError) or error.filename is None:
         return plain_library_message(str(error)) or type(error).__name__
     from python_scripts import config

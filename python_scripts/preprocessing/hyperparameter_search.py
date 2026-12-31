@@ -8,6 +8,8 @@ from sklearn.model_selection import GridSearchCV, GroupKFold, KFold, RandomizedS
 from sklearn.multioutput import MultiOutputClassifier, MultiOutputRegressor
 
 from core.jobs import job_n_jobs
+from python_scripts.preprocessing.guardrails import SVM_SEARCH_ITERATIONS, SVM_WITHOUT_A_LIMIT
+from python_scripts.preprocessing.search_workers import ScoreUnlessStopped
 from python_scripts.preprocessing.splitting import get_split_plan
 
 logger = logging.getLogger(__name__)
@@ -254,6 +256,38 @@ def search_left_out() -> str | None:
     return _LEFT_OUT.get()
 
 
+# The names of these models in the model registry.
+SVM_MODELS = ("SVM", "NuSVR", "SVC_classifier", "NuSVC_classifier")
+
+
+def _is_an_svm(model) -> bool:
+    # An unfitted ensemble has no truth value, because its length is the number of its fitted trees.
+    inner = getattr(model, "estimator", None)
+    return type(model if inner is None else inner).__name__ in SVM_WITHOUT_A_LIMIT
+
+
+def note_for_a_slow_search(model_name: str, x_scaler) -> str:
+    """The sentence for the progress of a run whose searches are slow because the columns have no scaler."""
+    if model_name not in SVM_MODELS or str(x_scaler or "none").lower() != "none":
+        return ""
+    return "Without a scaler, an SVM search can take very long. With the standard scaler it is much shorter."
+
+
+def with_a_limit_for_a_search(model, param_grid: dict):
+    """The model with an iteration limit for each fit of a search, when it is an SVM that has none.
+
+    Without a scaler, a linear SVM on columns of very different size can go on for hours, and a search
+    fits it many times. A fit that converges below the limit is the same with it and without it.
+    """
+    from sklearn.base import clone
+
+    wrapped = isinstance(model, (MultiOutputRegressor, MultiOutputClassifier))
+    name = "estimator__max_iter" if wrapped else "max_iter"
+    if not _is_an_svm(model) or model.get_params()[name] != -1 or name in param_grid:
+        return model
+    return clone(model).set_params(**{name: SVM_SEARCH_ITERATIONS})
+
+
 def apply_hyperparameter_search(
     model,
     X_train,
@@ -355,6 +389,8 @@ def apply_hyperparameter_search(
         model.fit(X_train, y_train_array)
         return model
 
+    model = with_a_limit_for_a_search(model, param_grid)
+
     # Set default scoring
     if scoring is None:
         if problem_type == "regression":
@@ -438,6 +474,9 @@ def apply_hyperparameter_search(
     if scalers != (None, None):
         candidate = ScaledInFold(model, *scalers)
         grid_search, randomized_search = FoldScaledGridSearchCV, FoldScaledRandomizedSearchCV
+
+    if job_n_jobs() == 1:
+        scoring = ScoreUnlessStopped(scoring)
 
     if search_type == "grid":
         search_model = grid_search(candidate, param_grid, cv=cv, scoring=scoring, n_jobs=job_n_jobs(), verbose=1)

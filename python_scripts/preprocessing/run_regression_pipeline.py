@@ -27,7 +27,9 @@ from python_scripts.preprocessing.feature_selection import (
     apply_feature_selection,
     describe_selection_targets,
     get_selection_targets,
+    number_of_features,
 )
+from python_scripts.preprocessing.few_rows import note_training_rows
 from python_scripts.preprocessing.holdout_rows import record_holdout_rows, set_holdout_rows
 from python_scripts.preprocessing.hyperparameter_search import (
     _estimate_param_combinations,
@@ -38,7 +40,7 @@ from python_scripts.preprocessing.outlier_handling import apply_outlier_handling
 from python_scripts.preprocessing.progress_tracker import GraphicsProgress
 from python_scripts.preprocessing.repairs import note_repair, note_split_without_strata
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
-from python_scripts.preprocessing.splitting import get_split_plan, keep_train_groups, split_indices
+from python_scripts.preprocessing.splitting import can_stratify, get_split_plan, keep_train_groups, split_indices
 from python_scripts.preprocessing.target_transform import LogTarget, shap_output_scale
 from python_scripts.preprocessing.uncertainty import record_conformal, set_conformal
 from python_scripts.preprocessing.utilities import (
@@ -202,8 +204,7 @@ def run_regression(
 
         for cand in candidate_cols:
             s = train_data[cand]
-            vc = s.value_counts(dropna=True)
-            if len(vc) >= 2 and (vc.min() >= 2):
+            if can_stratify(s, testSize):
                 strat = s
                 strat_col_used = cand
                 break
@@ -261,6 +262,7 @@ def run_regression(
     )
     # What the training rows looked like, for measuring a new row against them later.
     record_applicability(X_train_s, seed)
+    note_training_rows(len(X_train_s))
 
     refuse_one_feature_for_pursuit(model, X_train_s.shape[1], len(target_variables))
 
@@ -297,9 +299,8 @@ def run_regression(
         # Apply hyperparameter search to baseline if enabled (but no feature selection/outlier handling)
         if hyperparameter_search != "none":
             if progress_tracker:
-                total_combinations = _estimate_param_combinations(model_name, search_n_iter, hyperparameter_search)
                 progress_tracker.update_stage(
-                    "baseline_training", "running", 0, f"Training baseline model ({total_combinations} combinations)..."
+                    "model_training", "running", 20, "Searching the settings of the comparison model..."
                 )
             baseline_model = apply_hyperparameter_search(
                 baseline_model,
@@ -456,6 +457,7 @@ def run_regression(
         X_train_s, X_test_s, outlier_mask = apply_outlier_handling(
             X_train_s, X_test_s, None, outlier_method, outlier_action, seed=seed, binary=binary_columns(X_train_t)
         )
+        note_training_rows(len(X_train_s))
         # Update y_train if outliers were removed
         if outlier_action == "remove":
             # Ensure outlier_mask length matches original y_train_fit length
@@ -522,7 +524,7 @@ def run_regression(
                 "feature_selection",
                 "running",
                 0,
-                f"Selecting {feature_selection_k} features using {feature_selection_method}...",
+                f"Selecting features using {feature_selection_method}...",
             )
         # One target gives a Series. Several targets give a table, and each one counts equally,
         # unless the run selects on the first target only.
@@ -1040,7 +1042,7 @@ def run_regression(
     if feature_selector is not None and selected_features is not None:
         feature_selection_info = {
             "method": feature_selection_method,
-            "k_requested": feature_selection_k,
+            "k_requested": number_of_features(feature_selection_method, feature_selection_k),
             "original_count": int(original_feature_count),
             "selected_count": len(selected_features),
             "selected_features": selected_features,

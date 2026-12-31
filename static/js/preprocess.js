@@ -37,7 +37,7 @@ async function handlePreprocessFormSubmit(e) {
     //Error checking for if using stratify or quantiles/bins
     if ((quantileBins =='quantiles' || quantileBins =='Bins') && stratifyColumn.trim()==""){
         e.preventDefault();
-        showError(stratErrorDiv, 'Enter a stratify variable. Quantiles and bins both need one.', false);
+        showError(stratErrorDiv, 'Enter the column to stratify by. Quantiles and bins both need one.', false);
         // Set aria-invalid on the stratify field
         const stratifyInput = document.getElementById('specificVariableSelect');
         pointToPreprocessField(stratifyInput);
@@ -73,7 +73,7 @@ async function handlePreprocessFormSubmit(e) {
         const stratNum = columnToIndex(stratifyColumn.trim().toUpperCase());
         if (pCols.indexOf(stratNum) !== -1) {
             e.preventDefault();
-            showError(stratErrorDiv, 'Stratifying by the target column leaks target information into the train/test split, so a different stratify column is required.', false);
+            showError(stratErrorDiv, 'Stratifying by the target column leaks target information into the train/test split, so a different column to stratify by is required.', false);
             const stratifyInput = document.getElementById('specificVariableSelect');
             pointToPreprocessField(stratifyInput);
         }
@@ -105,7 +105,12 @@ async function handlePreprocessFormSubmit(e) {
             return;
         }
         const predictorCols = getColumnIndices((predictors || '').toUpperCase().replace(/\s/g, ''));
-        const indicatorCols = getColumnIndices((indicators || '').toUpperCase().replace(/\s/g, ''));
+        await sheetReady();
+        const indicatorCols = featureIndices(indicators);
+        if (indicators && !indicatorCols.length) {
+            showError(stratErrorDiv, NO_FEATURES_LEFT, false);
+            return;
+        }
         stratifyColumnNumber = columnToIndex((stratifyColumn || '').toUpperCase());
 
         const requestData = {
@@ -153,6 +158,8 @@ async function handlePreprocessFormSubmit(e) {
                 return;
             }
 
+            if (requestData.detectionLimitRule) window.showColumnsWithLimits(null, requestData.detectionLimitRule);
+
             // Success: now switch UI to Modeling
             const columnDiv = document.getElementById('columnsection');
             const fileuploaddiv = document.getElementById('fileuploaddiv');
@@ -183,7 +190,7 @@ async function handlePreprocessFormSubmit(e) {
 
             // Displaying what was selected to user
             if (outputType === 'Cluster') {
-                const noteText = `<em>Columns ${escapeHtml((indicators || '').toUpperCase())} are selected as features for ${escapeHtml(outputTypeLabel)} based modeling.</em>`;
+                const noteText = `<em>Columns ${escapeHtml(columnLettersFromIndices(indicatorCols))} are selected as features for ${escapeHtml(outputTypeLabel)} based modeling.</em>`;
                 const simpleNote = document.getElementById('simpleModelingSelectionNote');
                 const advancedNote = document.getElementById('advancedModelingSelectionNote');
                 const automlNote = document.getElementById('automlModelingSelectionNote');
@@ -196,7 +203,7 @@ async function handlePreprocessFormSubmit(e) {
                 </div>`;
             }
             else {
-                const noteText = `<em>Columns ${escapeHtml((indicators || '').toUpperCase())} are selected as features to predict column(s) ${escapeHtml((predictors || '').toUpperCase())} (${escapeHtml(predictorsColNameString)}) by ${escapeHtml(outputTypeLabel)} based modeling.</em>`;
+                const noteText = `<em>Columns ${escapeHtml(columnLettersFromIndices(indicatorCols))} are selected as features to predict column(s) ${escapeHtml((predictors || '').toUpperCase())} (${escapeHtml(predictorsColNameString)}) by ${escapeHtml(outputTypeLabel)} based modeling.</em>`;
                 const simpleNote = document.getElementById('simpleModelingSelectionNote');
                 const advancedNote = document.getElementById('advancedModelingSelectionNote');
                 const automlNote = document.getElementById('automlModelingSelectionNote');
@@ -310,6 +317,8 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
         const zh = document.getElementById('zeroHandle');
         const drop0 = document.getElementById('drop0');
         if (!zh || !drop0) return;
+        // The columns are asked for only when an action is chosen.
+        document.getElementById('zeroScopeInd')?.closest('.cleaning-scope-checkboxes')?.classList.toggle('hidden', zh.value === 'none');
         if (zh.value === 'none') {
             setZeroScopeInputsDisabled(true);
             drop0.value = 'none';
@@ -426,34 +435,16 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
 
     initDataCleaningScopeUi();
 
+    // The columns are asked for only when an action is chosen.
     function refreshExploreCleaningUi() {
-        const missSel = document.getElementById('exploreDropMissing');
-        const imputeStrat = document.getElementById('exploreImputeStrategy');
-        if (imputeStrat && missSel) {
-            imputeStrat.disabled = missSel.value === 'none';
-        }
-        const z0 = document.getElementById('exploreDrop0');
-        const zAct = document.getElementById('exploreZeroActionDiv');
-        const zHandle = document.getElementById('exploreZeroHandle');
-        if (zAct && z0) {
-            if (z0.value === 'none') {
-                zAct.classList.add('hidden');
-                if (zHandle) zHandle.disabled = true;
-            } else {
-                zAct.classList.remove('hidden');
-                if (zHandle) zHandle.disabled = false;
-            }
-        }
+        [['exploreImputeStrategy', 'exploreMissingColumnsDiv'], ['exploreZeroHandle', 'exploreZeroColumnsDiv']].forEach(([action, columns]) => {
+            document.getElementById(columns)?.classList.toggle('hidden', document.getElementById(action)?.value === 'keep');
+        });
     }
 
-    const exploreDropMissingEl = document.getElementById('exploreDropMissing');
-    if (exploreDropMissingEl) {
-        exploreDropMissingEl.addEventListener('change', refreshExploreCleaningUi);
-    }
-    const exploreDrop0El = document.getElementById('exploreDrop0');
-    if (exploreDrop0El) {
-        exploreDrop0El.addEventListener('change', refreshExploreCleaningUi);
-    }
+    ['exploreImputeStrategy', 'exploreZeroHandle'].forEach((id) => {
+        document.getElementById(id)?.addEventListener('change', refreshExploreCleaningUi);
+    });
     refreshExploreCleaningUi();
 
     // Handling displaying the stratifying options of bins or quantiles
@@ -527,7 +518,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
                 alert('Enter the feature columns and the target column first, for example A-D and E.');
                 return;
             }
-            const indicatorIndices = getColumnIndices(indicatorsSelect.value.toUpperCase().replace(/\s/g, ""));
+            const indicatorIndices = featureIndices(indicatorsSelect.value);
             const predictorIndices = isCluster || !predictorsSelect
                 ? []
                 : getColumnIndices(predictorsSelect.value.toUpperCase().replace(/\s/g, ""));
@@ -629,7 +620,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
                 alert('Enter the feature columns first, for example A-D.');
                 return;
             }
-            const indicatorIndices = getColumnIndices(indicatorsSelect.value.toUpperCase().replace(/\s/g, ""));
+            const indicatorIndices = featureIndices(indicatorsSelect.value);
             if (indicatorIndices.length === 0) {
                 alert('DiGiTerra cannot read the feature columns. Use the form "A-D" or "A,B,C".');
                 return;
@@ -667,7 +658,7 @@ document.addEventListener('submit', handlePreprocessFormSubmit, true);
                 alert('Enter the feature columns first, for example A-D.');
                 return;
             }
-            const indicatorIndices = getColumnIndices(indicatorsInput.value.toUpperCase().replace(/\s/g, ""));
+            const indicatorIndices = featureIndices(indicatorsInput.value);
             if (indicatorIndices.length === 0) {
                 alert('DiGiTerra cannot read the feature columns. Use the form "A-D" or "A,B,C".');
                 return;
@@ -922,18 +913,6 @@ Object.values(MODELS_WITH_SETTINGS).flat().concat('outputType1').forEach((id) =>
     }
 
     // Displays or hides non required Ridge hyperparamters
-    // Feature Selection toggle (works for both old and new locations)
-    const featureSelectionMethod = document.getElementById('featureSelectionMethod');
-    const featureSelectionParams = document.getElementById('featureSelectionParams');
-    if (featureSelectionMethod && featureSelectionParams) {
-        featureSelectionMethod.addEventListener('change', function() {
-            if (this.value !== 'none') {
-                featureSelectionParams.classList.remove('hidden');
-            } else {
-                featureSelectionParams.classList.add('hidden');
-            }
-        });
-    }
 
     // Outlier Handling toggle (works for both old and new locations)
     const outlierMethod = document.getElementById('outlierMethod');
@@ -1233,7 +1212,7 @@ Object.values(MODELS_WITH_SETTINGS).flat().concat('outputType1').forEach((id) =>
 /* The blocks each finding sentence reveals. Each set lives in its own panel under
    its sentence (review of 2026-09-27: the text-column controls opened inside the
    blanks panel). Blank and zero findings share the cleaning panel. */
-const CLEANING_BLOCKS = ['dataCleaningMissingWrapper', 'imputeDiv', 'dataCleaningZerosWrapper'];
+const CLEANING_BLOCKS = ['dataCleaningMissingWrapper', 'dataCleaningZerosWrapper'];
 const TRANSFORM_BLOCKS = ['transformerOptionWrapper', 'transformerYes'];
 const FINDING_PANELS = { cleaning: CLEANING_BLOCKS, text: TRANSFORM_BLOCKS };
 
@@ -1270,7 +1249,7 @@ const SETTING_GROUPS = [
         const t = document.getElementById('trainSize');
         const seed = document.getElementById('seedValue');
         const train = t && t.value ? Math.round(Number(t.value) * 100) : 80;
-        const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'No seed is set, so the run takes a random one.';
+        const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'There is no seed, so the run uses a random one.';
         const group = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
         const groupText = group ? ` All rows of one group in column ${group} stay on one side.` : '';
         const by = ((document.getElementById('scoreByColumn') || {}).value || '').trim().toUpperCase();
@@ -1320,7 +1299,6 @@ function buildPreprocessLayout() {
         }
     };
     move(cleaningPanel, 'dataCleaningMissingWrapper', true);
-    move(cleaningPanel, 'imputeDiv', false);           // its own handler shows it for a fill
     move(cleaningPanel, 'dataCleaningZerosWrapper', true);
     if (transformHead && transformHead.tagName === 'H3') {
         transformHead.classList.remove('hidden');
@@ -1328,15 +1306,6 @@ function buildPreprocessLayout() {
     }
     move(textPanel, 'transformerOptionWrapper', true);
     move(textPanel, 'transformerYes', false);           // opens when "Yes" is chosen
-    // A stray "Or" preceded a hidden autodetect button; it is not drawn.
-    const optionWrap = document.getElementById('transformerOptionWrapper');
-    if (optionWrap) {
-        const walker = document.createTreeWalker(optionWrap, NodeFilter.SHOW_TEXT);
-        let node;
-        while ((node = walker.nextNode())) {
-            if (node.textContent.trim().toLowerCase() === 'or') node.textContent = '';
-        }
-    }
 
     // One sentence and one panel per setting group, in the order of the run.
     const lines = document.createElement('div');
@@ -1412,22 +1381,61 @@ function revealPreprocessBlocks(ids) {
     syncPreprocessLinks();
 }
 
+const PREPROCESS_PANEL_NAMES = { cleaning: 'blanks and zeros', text: 'category columns', stratify: 'stratify', scaler: 'scaling', split: 'split and seed' };
+
+/** The words of the link, with the name of its panel and the open state for a screen reader. */
+function writePreprocessLink(link, panel) {
+    const closed = panel.classList.contains('hidden');
+    const name = PREPROCESS_PANEL_NAMES[panel.id.replace('preprocessPanel_', '')] || '';
+    link.textContent = closed ? 'expand ▸' : 'collapse ▾';
+    link.setAttribute('aria-label', `${closed ? 'expand' : 'collapse'} ${name}`.trim());
+    link.setAttribute('aria-expanded', String(!closed));
+    link.setAttribute('aria-controls', panel.id);
+}
+
 /** Every change/done link reads the state of its panel. */
 function syncPreprocessLinks() {
     document.querySelectorAll('#preprocessform .preprocess-change[data-panel]').forEach((link) => {
         const panel = document.getElementById(link.dataset.panel);
-        if (panel) link.textContent = panel.classList.contains('hidden') ? 'expand ▸' : 'collapse ▾';
+        if (panel) writePreprocessLink(link, panel);
     });
     document.querySelectorAll('#preprocessSettingLines .preprocess-setting-line').forEach((wrap) => {
         const panel = wrap.querySelector('.preprocess-panel');
         const link = wrap.querySelector('.preprocess-change');
-        if (panel && link) link.textContent = panel.classList.contains('hidden') ? 'expand ▸' : 'collapse ▾';
+        if (panel && link) writePreprocessLink(link, panel);
     });
 }
 
 /** A finding sentence; `panelKey` names the panel its change link toggles. */
 /* Values such as <0.5 need a replacement rule before the run. The choice starts
    empty, so no rule is applied without a person picking one. */
+/* Numbers such as -999 that often stand for a missing value. They stay numbers until a person selects blanks. */
+let numberCodes = { serial: null, choice: 'number' };
+
+function numberCodesChoice() {
+    const serial = window.uploadSerial || 0;
+    if (numberCodes.serial !== serial) numberCodes = { serial, choice: 'number' };
+    return numberCodes.choice;
+}
+
+function numberCodesLine(note) {
+    const line = document.createElement('div');
+    line.className = 'preprocess-finding detection-limit-line';
+    line.innerHTML = `<p class="line-of-its-own">${columnNamesHtml(note)}</p>
+        <label for="preprocessNumberCodes">Codes for missing values</label>
+        <select id="preprocessNumberCodes" name="numberCodes">
+            <option value="number">Read as numbers</option>
+            <option value="blank">Read as blanks</option>
+        </select>`;
+    const select = line.querySelector('select');
+    select.value = numberCodesChoice();
+    select.addEventListener('change', () => {
+        numberCodes = { serial: window.uploadSerial || 0, choice: select.value };
+        runPreprocessDetection();
+    });
+    return line;
+}
+
 let chosenDetectionLimitRule = '';
 let pendingDetectionLimitError = '';
 window.resetDetectionLimitRule = () => { chosenDetectionLimitRule = ''; pendingDetectionLimitError = ''; };
@@ -1476,7 +1484,7 @@ function preprocessSentence(html, panelKey) {
         link.type = 'button';
         link.className = 'preprocess-change';
         link.dataset.panel = panel.id;
-        link.textContent = panel.classList.contains('hidden') ? 'expand ▸' : 'collapse ▾';
+        writePreprocessLink(link, panel);
         link.addEventListener('click', () => {
             panel.classList.toggle('hidden');
             syncPreprocessLinks();
@@ -1520,14 +1528,17 @@ async function runPreprocessDetection() {
         return;
     }
     const isCluster = (document.getElementById('outputType1') || {}).value === 'Cluster';
-    const indicators = getColumnIndices(document.getElementById('indicators').value.toUpperCase().replace(/\s/g, ''));
+    await sheetReady();
+    const typedFeatures = getColumnIndices(document.getElementById('indicators').value.toUpperCase().replace(/\s/g, ''));
+    const indicators = typedFeatures.filter((i) => !isSkippedFeature(i));
     const target = isCluster ? [] : getColumnIndices(document.getElementById('predictors').value.toUpperCase().replace(/\s/g, ''));
     if (!indicators.length) {
         parkFindingPanels();
-        host.innerHTML = '<p class="narrative-empty">DiGiTerra cannot read the feature columns. Use the form "A-D" or "A,B,C".</p>';
+        host.innerHTML = typedFeatures.length ? `<p class="narrative-empty">${NO_FEATURES_LEFT}</p>`
+            : '<p class="narrative-empty">DiGiTerra cannot read the feature columns. Use the form "A-D" or "A,B,C".</p>';
         return;
     }
-    const body = JSON.stringify({ indicators: indicators, predictors: target });
+    const body = JSON.stringify({ indicators: indicators, predictors: target, numberCodes: numberCodesChoice() });
     const post = (path) => fetch(`${API_ROOT}${path}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body,
     }).then(async (r) => {
@@ -1564,12 +1575,16 @@ async function runPreprocessDetection() {
         found = true;
         host.appendChild(detectionLimitLine());
     }
+    if (clean && clean.number_codes_note) {
+        found = true;
+        host.appendChild(numberCodesLine(clean.number_codes_note));
+    }
     // The defaults are set when the upload, the columns or the task change. A person who
     // opens this page again finds the settings of the last visit. Before 2026-12-22 each
     // visit set the defaults again, and the next run dropped the rows with a blank.
     const defaultsKey = JSON.stringify([
-        window.uploadSerial || 0, window.uploadedColumnNames || [], window.uploadDetectionLimitCount || 0, indicators, target,
-        (document.getElementById('outputType1') || {}).value || '',
+        window.uploadSerial || 0, window.uploadedColumnNames || [], window.uploadDetectionLimitCount || 0, typedFeatures, target,
+        (document.getElementById('outputType1') || {}).value || '', numberCodesChoice(),
     ]);
     const setDefaults = !refusals.size && defaultsKey !== lastPreprocessDefaultsKey;
     if (!refusals.size) lastPreprocessDefaultsKey = defaultsKey;
@@ -1579,6 +1594,11 @@ async function runPreprocessDetection() {
         line.setAttribute('role', 'alert');
         host.appendChild(line);
     });
+    const skipped = typedFeatures.filter(isSkippedFeature);
+    if (skipped.length) {
+        found = true;
+        host.appendChild(skippedFeaturesLine(skipped));
+    }
     if (clean && clean.blank_rows) {
         found = true;
         if (setDefaults) {
@@ -1604,35 +1624,32 @@ async function runPreprocessDetection() {
         const sentence = `The ${one ? 'column' : 'columns'} ${columnListHtml(clean.zero_columns)} ${one ? 'contains' : 'contain'} a zero`;
         host.appendChild(preprocessSentence(`${sentence}, and DiGiTerra will keep the zeros.`, 'cleaning'));
     }
-    if (text && Array.isArray(text.transformer_indices) && text.transformer_indices.length) {
-        found = true;
+    if (text) {
         const names = window.uploadedColumnNames || [];
-        const codes = text.number_code_indices || [];
-        const columnsAre = (indices) => {
-            const one = indices.length === 1;
-            const labels = columnListHtml(indices.map((i) => names[i] || indexToColumn(i)));
-            return { subject: `The ${one ? 'column' : 'columns'} ${labels}`, one };
+        categoryColumns = {
+            serial: window.uploadSerial || 0,
+            features: indicators,
+            text: text.transformer_indices || [],
+            codes: text.number_code_indices || [],
+            nameOf: (index) => names[index] || indexToColumn(index),
         };
-        const inText = text.transformer_indices.filter((i) => !codes.includes(i));
-        if (inText.length) {
-            const { subject, one } = columnsAre(inText);
-            host.appendChild(preprocessSentence(
-                `${subject} ${one ? 'is' : 'are'} in text format, and DiGiTerra will one-hot encode the ${one ? 'column' : 'columns'}.`, 'text'));
-        }
-        if (codes.length) {
-            const { subject, one } = columnsAre(codes);
-            host.appendChild(preprocessSentence(
-                `${subject} ${one ? 'has' : 'have'} few different whole numbers, and DiGiTerra will read the numbers as categories.`, 'text'));
-        }
         if (setDefaults) {
-            setPreprocessDefault('useTransformer', 'Yes');
-            setPreprocessDefault('transformerColumn', text.transformer_indices.map(indexToColumn).join(', '));
+            const encoded = indicators.filter((i) => encodedByDefault(i));
+            setPreprocessDefault('useTransformer', encoded.length ? 'Yes' : 'No');
+            setPreprocessDefault('transformerColumn', encoded.map(indexToColumn).join(', '));
         }
-    }
-    if (setDefaults && text && !(text.transformer_indices || []).length) {
-        // The category columns of an earlier file or of earlier features do not stay in the field.
-        setPreprocessDefault('useTransformer', 'No');
-        setPreprocessDefault('transformerColumn', '');
+        const choices = categoryChoicesOfTheTable();
+        categoryColumns.chosen = indicators.filter((i) => choices.get(i) === true
+            && !categoryColumns.text.includes(i) && !categoryColumns.codes.includes(i));
+        ['text', 'codes', 'chosen'].filter((kind) => categoryColumns[kind].length).forEach((kind) => {
+            found = true;
+            const line = preprocessSentence('', 'text');
+            const words = document.createElement('span');
+            words.dataset.categoryColumns = kind;
+            line.insertBefore(words, line.firstChild);
+            host.appendChild(line);
+        });
+        syncCategorySentences();
     }
     if (!found && !refusals.size) {
         host.appendChild(preprocessSentence('No blanks or zeros in the selected columns.', 'cleaning'));
@@ -1651,6 +1668,143 @@ async function runPreprocessDetection() {
 
 let lastPreprocessDefaultsKey = null;
 
+/* The feature columns of the last detection: the text columns, and the columns of whole
+   numbers with few different values, which can be codes such as the number of a site. */
+let categoryColumns = null;
+
+/* What a person chose for a column against the default, for one uploaded table. The choice
+   stays when the feature columns or the target change (2026-12-29). */
+let categoryChoices = { serial: null, columns: new Map(), skipped: new Map() };
+
+function categoryChoicesOfTheTable() {
+    const serial = window.uploadSerial || 0;
+    if (categoryChoices.serial !== serial) categoryChoices = { serial, columns: new Map(), skipped: new Map() };
+    return categoryChoices.columns;
+}
+
+const NO_FEATURES_LEFT = 'The models skip each of the selected feature columns, because the columns have dates or text that differs in almost every row. The type of a column is on Upload and View File.';
+
+/* The models leave out a feature with dates, or with text that differs in almost every row,
+   until a person selects another type for the column on Upload and View File. */
+function isSkippedFeature(index) {
+    categoryChoicesOfTheTable();
+    const chosen = categoryChoices.skipped.get(index);
+    return chosen === undefined ? sheetSkipsByDefault(index) : chosen;
+}
+
+/** The columns that a person typed as features, without the ones that the models skip. */
+function featureIndices(typed) {
+    return getColumnIndices(String(typed || '').toUpperCase().replace(/\s/g, '')).filter((i) => !isSkippedFeature(i));
+}
+
+function skippedFeaturesLine(indices) {
+    const names = window.uploadedColumnNames || [];
+    const one = indices.length === 1;
+    const labels = columnListHtml(indices.map((i) => names[i] || indexToColumn(i)));
+    const line = preprocessSentence(`The models skip the ${one ? 'column' : 'columns'} ${labels}, because the type is Date or Text. `, null);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'link-button';
+    button.textContent = one ? 'Change the type' : 'Change the types';
+    button.addEventListener('click', () => {
+        showTab('upload');
+        if (sheet && sheet.columns.length) pickSheetColumn(indices[0], true);
+    });
+    line.appendChild(button);
+    return line;
+}
+
+/* Text is encoded and a number stays a number, unless a person chose otherwise. */
+function encodedByDefault(index) {
+    const chosen = categoryChoicesOfTheTable().get(index);
+    return chosen === undefined ? categoryColumns.text.includes(index) : chosen;
+}
+
+function encodedColumnsNow() {
+    if ((document.getElementById('useTransformer') || {}).value !== 'Yes') return [];
+    const typed = (document.getElementById('transformerColumn') || {}).value || '';
+    return getColumnIndices(typed.toUpperCase().replace(/\s/g, ''));
+}
+
+function keepCategoryChoice(event) {
+    if (settingPreprocessDefault || !categoryColumns || categoryColumns.serial !== (window.uploadSerial || 0)) return;
+    // Yes with an empty field takes the text columns, as the page did before the choice of No.
+    const field = document.getElementById('transformerColumn');
+    if (event && event.target.id === 'useTransformer' && event.target.value === 'Yes' && field && !field.value.trim()) {
+        field.value = categoryColumns.features.filter((i) => categoryColumns.text.includes(i)).map(indexToColumn).join(', ');
+    }
+    const encoded = encodedColumnsNow();
+    const choices = categoryChoicesOfTheTable();
+    categoryColumns.features.forEach((index) => {
+        const chosen = encoded.includes(index);
+        if (chosen === categoryColumns.text.includes(index)) choices.delete(index);
+        else choices.set(index, chosen);
+    });
+    // A skipped column that a person types here is a category, so the models use the column.
+    const back = encoded.filter(isSkippedFeature);
+    back.forEach((index) => categoryChoices.skipped.set(index, false));
+    if (back.length) runPreprocessDetection();
+    else syncCategorySentences();
+}
+
+/* The choice of the type menu on Upload and View File. It is the setting of this page, so
+   the fields follow when the column is one of the features. */
+/* eslint-disable-next-line no-unused-vars */
+function chooseColumnType(index, encoded, skipped, isText) {
+    const choices = categoryChoicesOfTheTable();
+    if (encoded === isText) choices.delete(index);
+    else choices.set(index, encoded);
+    if (skipped === sheetSkipsByDefault(index)) categoryChoices.skipped.delete(index);
+    else categoryChoices.skipped.set(index, skipped);
+    if (!categoryColumns || categoryColumns.serial !== (window.uploadSerial || 0)) return;
+    const typed = getColumnIndices(((document.getElementById('indicators') || {}).value || '').toUpperCase().replace(/\s/g, ''));
+    if (!typed.includes(index)) return;
+    const others = encodedColumnsNow().filter((i) => i !== index);
+    const now = encoded && !skipped ? [...others, index].sort((a, b) => a - b) : others;
+    setPreprocessDefault('useTransformer', now.length ? 'Yes' : 'No');
+    setPreprocessDefault('transformerColumn', now.map(indexToColumn).join(', '));
+}
+
+/* The sentences on category columns state the settings that are selected now. */
+function syncCategorySentences() {
+    if (!categoryColumns) return;
+    const encoded = encodedColumnsNow();
+    const sentence = (indices, one, many) => {
+        if (!indices.length) return '';
+        const labels = columnListHtml(indices.map(categoryColumns.nameOf));
+        return indices.length === 1 ? `The column ${labels} ${one}` : `The columns ${labels} ${many}`;
+    };
+    const words = {
+        text: [
+            ['is in text format and will be one-hot encoded.',
+                'are in text format and will be one-hot encoded.'],
+            ['is in text format and will not be one-hot encoded.',
+                'are in text format and will not be one-hot encoded.'],
+        ],
+        codes: [
+            ['has few different whole numbers and will be read as categories.',
+                'have few different whole numbers and will be read as categories.'],
+            ['has few different whole numbers and will be read as numeric.',
+                'have few different whole numbers and will be read as numeric.'],
+        ],
+        chosen: [
+            ['has the type Category and will be one-hot encoded.',
+                'have the type Category and will be one-hot encoded.'],
+            ['has numbers and will be read as numeric.',
+                'have numbers and will be read as numeric.'],
+        ],
+    };
+    document.querySelectorAll('[data-category-columns]').forEach((el) => {
+        const kind = el.dataset.categoryColumns;
+        const isEncoded = (index) => encoded.includes(index);
+        const parts = [
+            sentence(categoryColumns[kind].filter(isEncoded), ...words[kind][0]),
+            sentence(categoryColumns[kind].filter((index) => !isEncoded(index)), ...words[kind][1]),
+        ];
+        el.innerHTML = `${parts.filter(Boolean).join(' ')} `;
+    });
+}
+
 /* The sentence on rows with a blank states the setting that is selected now. */
 function syncBlankRowsSentence() {
     const words = document.getElementById('blankRowsSentence');
@@ -1667,12 +1821,20 @@ function syncBlankRowsSentence() {
     words.textContent = `${rows}, and ${action} `;
 }
 
+/* True while the page itself changes a setting. */
+let settingPreprocessDefault = false;
+
 function setPreprocessDefault(id, value) {
     const el = document.getElementById(id);
     if (!el) return;
     if (el.type === 'checkbox') el.checked = Boolean(value);
     else el.value = value;
-    el.dispatchEvent(new Event('change', { bubbles: true }));
+    settingPreprocessDefault = true;
+    try {
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+    } finally {
+        settingPreprocessDefault = false;
+    }
 }
 
 function indexToColumn(index) {
@@ -1689,6 +1851,8 @@ function indexToColumn(index) {
 /* Stratify defaults to Yes on the target for classification and No for regression.
    Quantiles and bins cut a continuous column into groups, so that control belongs to
    a numeric stratify column and is not drawn for a categorical one. */
+let lastStratifyTarget = '';
+
 function applyStratifyDefault() {
     const task = (document.getElementById('outputType1') || {}).value;
     const toggle = document.getElementById('scalingYesNo');
@@ -1696,9 +1860,13 @@ function applyStratifyDefault() {
     if (!toggle) return;
     if (task === 'Classifier') {
         setPreprocessDefault('scalingYesNo', 'Yes');
-        if (column && !column.value.trim()) {
-            setPreprocessDefault('specificVariableSelect', (document.getElementById('predictors') || {}).value || '');
+        const target = (document.getElementById('predictors') || {}).value || '';
+        const letters = (text) => text.trim().toUpperCase();
+        // The column of the target before this one follows the new target. Another column stays.
+        if (column && (!column.value.trim() || letters(column.value) === letters(lastStratifyTarget))) {
+            setPreprocessDefault('specificVariableSelect', target);
         }
+        lastStratifyTarget = target;
     } else if (task === 'Numeric') {
         setPreprocessDefault('scalingYesNo', 'No');
     }
@@ -1752,6 +1920,10 @@ function initPreprocessPage() {
     });
     const strategy = document.getElementById('imputeStrategy');
     if (strategy) strategy.addEventListener('change', syncBlankRowsSentence);
+    ['useTransformer', 'transformerColumn'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('change', keepCategoryChoice);
+    });
     // The reason for a refused step describes the settings before a change by hand.
     host.addEventListener('change', (event) => {
         const refusal = document.getElementById('stratErrorDiv');
@@ -1785,75 +1957,97 @@ function indicesFromBox(id) {
     return text && isValidColumnSpec(text) ? getColumnIndices(text) : [];
 }
 
-function renderColumnPicker() {
-    const host = document.getElementById('columnPicker');
+/* The lists of columns, one on Model Preprocessing and one on Data Exploration. A role is a
+   column of tick boxes, whose letters go into its text box. */
+const COLUMN_PICKERS = [
+    {
+        host: 'columnPicker',
+        mode: 'columnEntryMode',
+        roles: [
+            { role: 'feature', box: 'indicators', head: 'Feature', use: 'as a feature' },
+            { role: 'target', box: 'predictors', head: 'Target', use: 'as the target' },
+        ],
+        all: 'All other columns as features',
+        none: 'Clear features',
+    },
+    {
+        host: 'exploreColumnPicker',
+        mode: 'exploreEntryMode',
+        roles: [{ role: 'explore', box: 'corrCols', head: 'Explore', use: 'on this page' }],
+        all: 'All columns',
+        none: 'Clear',
+        note: 'With no column selected, the page uses all of them.',
+    },
+];
+
+function renderColumnPicker(picker) {
+    const host = document.getElementById(picker.host);
     const names = window.uploadedColumnNames;
     if (!host) return;
     if (!Array.isArray(names) || !names.length) {
         host.innerHTML = '<p class="narrative-empty">Upload a file to list its columns.</p>';
         return;
     }
-    const features = new Set(indicesFromBox('indicators'));
-    const targets = new Set(indicesFromBox('predictors'));
+    const chosen = picker.roles.map((r) => new Set(indicesFromBox(r.box)));
     const isCluster = (document.getElementById('outputType1') || {}).value === 'Cluster';
     const rows = names.map((name, i) => {
         const letter = getColumnLetter(i);
         const safe = escapeHtml(String(name));
+        const boxes = picker.roles.map((r, k) => `
+            <td><input type="checkbox" data-role="${r.role}" data-index="${i}" aria-label="Use ${safe} ${r.use}" ${chosen[k].has(i) ? 'checked' : ''} ${isCluster && r.role === 'target' ? 'disabled' : ''}></td>`).join('');
         return `<tr>
             <td class="column-picker-letter">${letter}</td>
-            <td class="column-picker-name">${safe}</td>
-            <td><input type="checkbox" data-role="feature" data-index="${i}" aria-label="Use ${safe} as a feature" ${features.has(i) ? 'checked' : ''}></td>
-            <td><input type="checkbox" data-role="target" data-index="${i}" aria-label="Use ${safe} as the target" ${targets.has(i) ? 'checked' : ''} ${isCluster ? 'disabled' : ''}></td>
+            <td class="column-picker-name">${safe}</td>${boxes}
         </tr>`;
     }).join('');
     const search = names.length > 10
         ? `<input type="search" class="column-picker-search" placeholder="Filter ${names.length} columns by name or letter" aria-label="Filter the column list">`
         : '';
     host.innerHTML = `${search}<div class="column-picker-scroll"><table class="column-picker-table">
-        <thead><tr><th>Column</th><th>Name</th><th>Feature</th><th>Target</th></tr></thead>
+        <thead><tr><th>Column</th><th>Name</th>${picker.roles.map((r) => `<th>${r.head}</th>`).join('')}</tr></thead>
         <tbody>${rows}</tbody></table></div>
         <p class="column-picker-count" aria-live="polite"></p>
-        <p class="column-picker-actions"><button type="button" class="link-button" data-action="all">All other columns as features</button>
-        <button type="button" class="link-button" data-action="none">Clear features</button></p>`;
+        <p class="column-picker-actions"><button type="button" class="link-button" data-action="all">${picker.all}</button>
+        <button type="button" class="link-button" data-action="none">${picker.none}</button></p>${picker.note ? `<p class="field-note">${picker.note}</p>` : ''}`;
 }
 
-function writeColumnPicker() {
-    const host = document.getElementById('columnPicker');
+function writeColumnPicker(picker) {
+    const host = document.getElementById(picker.host);
     if (!host) return;
-    const pick = (role) => [...host.querySelectorAll(`input[data-role="${role}"]:checked`)].map((b) => Number(b.dataset.index));
-    const set = (id, value) => {
+    picker.roles.forEach(({ role, box: id }) => {
+        const ticked = [...host.querySelectorAll(`input[data-role="${role}"]:checked`)].map((b) => Number(b.dataset.index));
+        const value = columnLettersFromIndices(ticked);
         const box = document.getElementById(id);
         if (!box || box.value === value) return;
         box.value = value;
         box.dispatchEvent(new Event('input', { bubbles: true }));
         box.dispatchEvent(new Event('change', { bubbles: true }));
-    };
-    set('indicators', columnLettersFromIndices(pick('feature')));
-    set('predictors', columnLettersFromIndices(pick('target')));
+    });
 }
 
-function initColumnPicker() {
-    const host = document.getElementById('columnPicker');
-    const radios = document.querySelectorAll('input[name="columnEntryMode"]');
+function initColumnPicker(picker) {
+    const host = document.getElementById(picker.host);
+    const radios = document.querySelectorAll(`input[name="${picker.mode}"]`);
     if (!host || !radios.length) return;
     const showList = () => {
-        const list = document.querySelector('input[name="columnEntryMode"][value="list"]');
+        const list = document.querySelector(`input[name="${picker.mode}"][value="list"]`);
         const on = !!(list && list.checked);
         host.hidden = !on;
-        ['indicators', 'predictors'].forEach((id) => {
-            const box = document.getElementById(id);
+        picker.roles.forEach((r) => {
+            const box = document.getElementById(r.box);
             if (box) box.readOnly = on;
         });
-        if (on) renderColumnPicker();
+        if (on) renderColumnPicker(picker);
     };
     radios.forEach((r) => r.addEventListener('change', showList));
     host.addEventListener('change', (event) => {
         const box = event.target;
         if (!box.dataset || !box.dataset.role) return;
         // A column is a feature or the target, not both.
-        const other = host.querySelector(`input[data-role="${box.dataset.role === 'feature' ? 'target' : 'feature'}"][data-index="${box.dataset.index}"]`);
-        if (box.checked && other) other.checked = false;
-        writeColumnPicker();
+        if (box.checked) {
+            host.querySelectorAll(`input[data-index="${box.dataset.index}"]`).forEach((b) => { if (b !== box) b.checked = false; });
+        }
+        writeColumnPicker(picker);
     });
     host.addEventListener('input', (event) => {
         if (!event.target.classList.contains('column-picker-search')) return;
@@ -1872,17 +2066,17 @@ function initColumnPicker() {
     host.addEventListener('click', (event) => {
         const action = event.target.dataset && event.target.dataset.action;
         if (!action) return;
-        host.querySelectorAll('input[data-role="feature"]').forEach((b) => {
+        host.querySelectorAll(`input[data-role="${picker.roles[0].role}"]`).forEach((b) => {
             const target = host.querySelector(`input[data-role="target"][data-index="${b.dataset.index}"]`);
             b.checked = action === 'all' && !(target && target.checked);
         });
-        writeColumnPicker();
+        writeColumnPicker(picker);
     });
-    document.addEventListener('digiterra:upload-complete', () => { if (!host.hidden) renderColumnPicker(); });
-    document.addEventListener('digiterra:columns-changed', () => { if (!host.hidden) renderColumnPicker(); });
+    document.addEventListener('digiterra:upload-complete', () => { if (!host.hidden) renderColumnPicker(picker); });
+    document.addEventListener('digiterra:columns-changed', () => { if (!host.hidden) renderColumnPicker(picker); });
     const task = document.getElementById('outputType1');
-    if (task) task.addEventListener('change', () => { if (!host.hidden) renderColumnPicker(); });
+    if (task) task.addEventListener('change', () => { if (!host.hidden) renderColumnPicker(picker); });
 }
 
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initColumnPicker);
-else initColumnPicker();
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => COLUMN_PICKERS.forEach(initColumnPicker));
+else COLUMN_PICKERS.forEach(initColumnPicker);

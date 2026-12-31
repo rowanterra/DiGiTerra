@@ -19,14 +19,15 @@ from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.preprocessing.applicability import record_applicability, set_applicability
 from python_scripts.preprocessing.baseline import classification_baseline
-from python_scripts.preprocessing.feature_selection import apply_feature_selection
+from python_scripts.preprocessing.feature_selection import apply_feature_selection, number_of_features
+from python_scripts.preprocessing.few_rows import note_training_rows
 from python_scripts.preprocessing.holdout_rows import record_holdout_rows, set_holdout_rows
 from python_scripts.preprocessing.hyperparameter_search import apply_hyperparameter_search
 from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, binary_columns, get_cap_bounds
 from python_scripts.preprocessing.progress_tracker import GraphicsProgress
 from python_scripts.preprocessing.repairs import note_split_without_strata
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
-from python_scripts.preprocessing.splitting import get_split_plan, keep_train_groups, split_indices
+from python_scripts.preprocessing.splitting import can_stratify, get_split_plan, keep_train_groups, split_indices
 from python_scripts.preprocessing.uncertainty import set_conformal
 from python_scripts.preprocessing.utilities import (
     _scale_pairs,
@@ -183,8 +184,7 @@ def run_classification(
 
         for cand in candidate_cols:
             s = train_data[cand]
-            vc = s.value_counts(dropna=True)
-            if len(vc) >= 2 and (vc.min() >= 2):
+            if can_stratify(s, testSize):
                 strat = s
                 break
     if stratifyColumn and strat is None:
@@ -261,6 +261,7 @@ def run_classification(
     X_train_s, X_test_s, _, _, X_scaler, _ = _scale_pairs(X_train_t, X_test_t, None, None, X_scaler_type, "none")
     # What the training rows looked like, for measuring a new row against them later.
     record_applicability(X_train_s, seed)
+    note_training_rows(len(X_train_s))
 
     # Apply outlier handling (before feature selection)
     outlier_info = None
@@ -269,6 +270,7 @@ def run_classification(
         X_train_s, X_test_s, outlier_mask = apply_outlier_handling(
             X_train_s, X_test_s, y_train, outlier_method, outlier_action, seed=seed, binary=binary_columns(X_train_t)
         )
+        note_training_rows(len(X_train_s))
         # Update y_train if outliers were removed
         if outlier_action == "remove":
             y_train = y_train[outlier_mask]
@@ -319,7 +321,7 @@ def run_classification(
             selected_features = X_train_s.columns.tolist()
             feature_selection_info = {
                 "method": feature_selection_method,
-                "k_requested": feature_selection_k,
+                "k_requested": number_of_features(feature_selection_method, feature_selection_k),
                 "original_count": int(original_feature_count),
                 "selected_count": len(selected_features),
                 "selected_features": selected_features,

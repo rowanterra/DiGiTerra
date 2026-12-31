@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=DiGiTerra
+Comment=Data exploration and machine learning on tables
+Exec=/opt/DiGiTerra/DiGiTerra
+Icon=digiterra
+Terminal=false
+Categories=Science;
+StartupWMClass=DiGiTerra

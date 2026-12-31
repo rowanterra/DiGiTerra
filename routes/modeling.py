@@ -21,6 +21,7 @@ from python_scripts.preprocessing.progress_tracker import (
     peek_tracker,
     set_result,
 )
+from python_scripts.preprocessing.search_workers import end_workers_of
 
 bp = Blueprint("modeling", __name__)
 logger = logging.getLogger(__name__)
@@ -224,6 +225,7 @@ def _stop_run_in_flight(storage_session_id: str) -> dict:
         # The run is already writing its results; it ends on its own in a moment.
         return {"stopped": False, "running": True, "session_id": run_id}
     set_result(run_id, {"error": STOPPED_MESSAGE, "cancelled": True, "session_id": run_id})
+    end_workers_of(run_id)
     jobs.release_stopped(storage_session_id, run_id)
     logger.info("Run %s stopped at the user's request.", run_id)
     return {"stopped": True, "running": False, "session_id": run_id}

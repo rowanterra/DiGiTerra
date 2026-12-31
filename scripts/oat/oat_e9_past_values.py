@@ -358,10 +358,11 @@ def main():
             str(t["c020_mean_7"]),
         ),
         (
-            # A mean is given from 4 of its 7 readings, so 4 rows at the start of each site are removed.
-            "c021: scores differ from c020 and 8 rows are removed",
+            # A mean is given from 4 of its 7 readings, so 4 rows at the start of each site are removed. The
+            # 119 test rows start inside a day, so the training row of that day at the other site is left out.
+            "c021: scores differ from c020, 8 rows are removed, and 1 training row is left out",
             t["c021_mean_7_feature"]["test_r2"] != t["c020_mean_7"]["test_r2"]
-            and t["c021_mean_7_feature"]["train_n"] + t["c021_mean_7_feature"]["test_n"] == 600 - 8,
+            and t["c021_mean_7_feature"]["train_n"] + t["c021_mean_7_feature"]["test_n"] == 600 - 8 - 1,
             str(t["c021_mean_7_feature"]),
         ),
         (

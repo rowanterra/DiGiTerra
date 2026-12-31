@@ -42,7 +42,7 @@ EXPLAINED_BY_ANOTHER_LABEL = {
 }
 
 WITHOUT_HELP = """() => [...document.querySelectorAll('input, select, textarea')]
-    .filter((c) => c.type !== 'hidden' && c.type !== 'file' && c.name !== 'columnEntryMode')
+    .filter((c) => c.type !== 'hidden' && c.type !== 'file' && !c.name.endsWith('EntryMode'))
     .filter((c) => !c.getAttribute('aria-describedby'))
     .filter((c) => {
         const label = (c.id && document.querySelector('label[for="' + CSS.escape(c.id) + '"]')) || c.closest('label');

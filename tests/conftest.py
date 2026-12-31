@@ -68,3 +68,12 @@ def pytest_make_collect_report(collector):
     if _REQUIRE_BROWSER and report.skipped and _is_browser_test(report.nodeid):
         report.outcome = "failed"
         report.longrepr = f"{report.longrepr}\nDIGITERRA_REQUIRE_BROWSER is set, so a skipped browser test fails."
+
+
+@pytest.fixture(autouse=True)
+def _the_application_is_open_again():
+    """A test that closes the application ends the runs of its own process, and the next test starts without that."""
+    yield
+    workers = sys.modules.get("python_scripts.preprocessing.search_workers")
+    if workers is not None:
+        workers._closing.clear()

@@ -113,3 +113,25 @@ def test_a_class_of_one_row_in_quadratic_discriminant_analysis_has_a_plain_messa
     with pytest.raises(Exception) as error:
         QuadraticDiscriminantAnalysis().fit(rows, [0] * 5 + [1] * 5 + [2])
     assert "only one" in error_text(error.value) and "another model" in error_text(error.value)
+
+
+@pytest.mark.parametrize(
+    "name, key, typed, value",
+    [
+        ("Bagging", "max_samples", "1", 1.0),
+        ("Bagging_classifier", "max_features", 1, 1.0),
+        ("RF", "max_features", "1", 1.0),
+        ("ExtraTrees", "max_features", "1.0", 1.0),
+        ("RF", "max_samples", "1", 1.0),
+        ("Bagging", "max_features", "2", 2),
+        ("RF_classifier", "max_features", "1", 1),
+        ("DecisionTree", "max_features", "1", 1),
+    ],
+)
+def test_one_means_all_where_the_field_shows_one_point_zero(name, key, typed, value):
+    """JavaScript writes the default 1.0 as 1, which scikit-learn reads as one feature or one row."""
+    from python_scripts.estimator_params import planned_estimator
+
+    for form, page in (({key: typed}, None), (None, {key: typed})):
+        got = planned_estimator(name, form, estimator_params=page).get_params()[key]
+        assert got == value and type(got) is type(value)

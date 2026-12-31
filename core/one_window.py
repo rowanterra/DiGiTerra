@@ -32,6 +32,17 @@ _ANSWER = b"DiGiTerra is open"
 _LARGEST_REQUEST = 4096
 
 
+def _tell_the_windows_setup() -> None:
+    """Hold the name that build/windows_setup.iss looks for (AppMutex), until this process ends.
+
+    The setup and the uninstaller then ask the user to close DiGiTerra before they change its files.
+    """
+    if os.name == "nt":
+        import ctypes
+
+        ctypes.windll.kernel32.CreateMutexW(None, False, "DiGiTerra_is_open")
+
+
 class NoAnswer(Exception):
     """Another copy has the lock and did not answer."""
 
@@ -104,6 +115,7 @@ class OneWindow:
                 return False
             raise
         self._lock = lock
+        _tell_the_windows_setup()
         return True
 
     def _listen(self) -> None:
@@ -221,8 +233,28 @@ def _macos_to_front(native) -> None:
 
 
 def _linux_to_front(window, launch: str) -> None:
+    if hasattr(window.native, "windowState"):
+        _qt_to_front(window.native, launch)
+        return
     if launch and hasattr(window.native, "set_startup_id"):
         from gi.repository import GLib
 
         GLib.idle_add(window.native.set_startup_id, launch)
     window.restore()
+
+
+def _qt_to_front(native, launch: str) -> None:
+    from qtpy.QtCore import Qt, QTimer
+
+    def show():
+        if launch:
+            # Qt gives this id to a Wayland desktop with the next request for the focus.
+            os.environ["XDG_ACTIVATION_TOKEN"] = launch
+        # A window that was maximized stays maximized.
+        native.setWindowState(native.windowState() & ~Qt.WindowMinimized | Qt.WindowActive)
+        native.show()
+        native.raise_()
+        native.activateWindow()
+
+    # The request arrives in a thread of its own, and only the thread of the window may change it.
+    QTimer.singleShot(0, native, show)
