@@ -1,8 +1,10 @@
 """E15: one-at-a-time test of the sample map of Data Exploration (PCA and t-SNE).
 
-Purpose: scripts/oat/E15_PLAN.txt. Input: a table made here from numpy seed 20261223, a
+Purpose: check that the coordinates, the share of variance and the text of the map follow each
+input that the map reads, and that the PCA values equal those of scikit-learn.
+Input: a table made here from numpy seed 20261223, a
 noise table from seed 20261224, and examples/penguins.csv. Test: each case changes one item
-of its base case, and the results are compared with the plan and with scikit-learn.
+of its base case, and the results are compared with the expected responses and with scikit-learn.
 Output: cases/, design.csv, values.csv, rate.csv, rate_summary.csv, env.json, NOTEBOOK.txt,
 RESULT_<date>.txt.
 Run: python scripts/oat/oat_e15_sample_map.py --out <folder>

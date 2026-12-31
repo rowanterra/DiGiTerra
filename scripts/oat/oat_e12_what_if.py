@@ -1,6 +1,8 @@
 """E12: one-at-a-time test of What If, the prediction of one typed row.
 
-Purpose: scripts/oat/E12_PLAN.txt. Input: examples/diabetes_example.csv. Test: one Ridge
+Purpose: check that a typed row gets the prediction of a file with the same row, that the
+prediction follows each value the model reads, and that a value out of range is marked.
+Input: examples/diabetes_example.csv. Test: one Ridge
 run; each case changes one item of the /what-if request, and the answer is compared with
 the base answer and with the prediction of a file that has the same row (/predict).
 Output: cases/, fields.json, run_result.json, design.csv, values.csv, env.json,
@@ -355,7 +357,7 @@ def main():
     lines = [
         f"E12 RESULT {date} (UTC). One-at-a-time test of What If, the prediction of one typed row.",
         f"Program commit {commit}, with {len(dirty.splitlines())} changed or new files in the working tree (env.json).",
-        f"Test: scripts/oat/E12_PLAN.txt. Data: examples/{DATA.name}. Values: values.csv.",
+        f"Data: examples/{DATA.name}. Values: values.csv.",
         "",
         "Controls",
         f"  Three base requests, answers equal: {'pass' if control_ok else 'FAIL'}.",
@@ -376,7 +378,7 @@ def main():
         )
     lines += [
         "",
-        f"Result: {len(rows) - len(failures)} of {len(rows)} cases agree with the plan."
+        f"Result: {len(rows) - len(failures)} of {len(rows)} cases agree with the expected responses."
         + (f" Cases that do not: {', '.join(failures)}." if failures else ""),
     ]
     (out / f"RESULT_{date}.txt").write_text("\n".join(lines) + "\n")

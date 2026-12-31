@@ -1,6 +1,8 @@
 """E14: one-at-a-time test of Join a Second File.
 
-Purpose: scripts/oat/E14_PLAN.txt. Input: examples/diabetes.csv, written as a first file
+Purpose: check that a join gives the table of an independent pandas merge, and that each join
+setting changes the table only when the files give the setting something to act on.
+Input: examples/diabetes.csv, written as a first file
 and a second file with the column sample in both. Test: each case changes one item of
 the files or of the join settings; the joined table is compared with a pandas merge that
 the script makes, the counts of the check are compared with counts of the script, and
@@ -627,7 +629,7 @@ def main():
     lines = [
         f"E14 RESULT {date} (UTC). One-at-a-time test of Join a Second File.",
         f"Program commit {commit}, with {len(dirty.splitlines())} changed or new files in the working tree (env.json).",
-        "Test: scripts/oat/E14_PLAN.txt. Data: examples/diabetes.csv as first.csv and second.csv. Values: values.csv.",
+        "Data: examples/diabetes.csv as first.csv and second.csv. Values: values.csv.",
         "",
         "Controls",
         f"  Three base runs, joined table text, counts and scores equal: {'pass' if control_ok else 'FAIL'}.",
@@ -649,7 +651,7 @@ def main():
     total = len(rows) + 1
     lines += [
         "",
-        f"Result: {total - len(failures)} of {total} cases agree with the plan (the reference case included)."
+        f"Result: {total - len(failures)} of {total} cases agree with the expected responses (the reference case included)."
         + (f" Cases that do not: {', '.join(failures)}." if failures else ""),
     ]
     (out / f"RESULT_{date}.txt").write_text("\n".join(lines) + "\n")

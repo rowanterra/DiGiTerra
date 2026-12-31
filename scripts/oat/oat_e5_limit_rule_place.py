@@ -3,7 +3,7 @@
 Purpose: show that the rule gives the same results from /preprocess as from the upload,
 and that a file with such values does not train without a rule.
 Input: none. The script writes the E3 base file (numpy seed 20261221).
-Test: the plan is scripts/oat/E5_PLAN.txt. Three base runs and six cases.
+Test: three base runs and six cases.
 Output: <out>/cases/<case>/ with every response and file, design.csv, values.csv, comparison.csv,
 env.json, NOTEBOOK.txt, RESULT_<date>.txt.
 Run: python scripts/oat/oat_e5_limit_rule_place.py --out <folder>   (about 1 minute)
@@ -201,7 +201,7 @@ def main():
     )
     check("c030: no run started", not (cases_dir / "c030_no_rule" / "result.json").exists())
     text_codes = values["c040_text_at_preprocess"].get("note|data_check_codes", "").split()
-    # Expected response changed on 2026-12-21 (see the correction at the end of E5_PLAN.txt).
+    # Expected response changed on 2026-12-21.
     # A column of numbers with a few text cells is a blocking data check, so the run stops
     # at training and the message names column b and the replacement rule.
     c040 = outcomes["c040_text_at_preprocess"]
@@ -239,7 +239,7 @@ def main():
     passed = sum(1 for _n, ok, _d in checks if ok)
     date = e1.utc()[:10]
     lines = [
-        f"{EXP} RESULT {date} (UTC). Plan: scripts/oat/E5_PLAN.txt.",
+        f"{EXP} RESULT {date} (UTC).",
         f"Program: commit {env['commit'][:7]}, working tree changed {env['working_tree_changed']}. "
         f"Python {env['python']}, scikit-learn {env['scikit_learn']}, {env['platform']}.",
         f"Data: E5_sites.csv md5 {env['E5_sites_md5']}, E5_new_rows.csv md5 {env['E5_new_rows_md5']}.",

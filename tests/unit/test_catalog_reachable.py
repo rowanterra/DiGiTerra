@@ -5,7 +5,7 @@ at all. LassoLars was in that state: trainable, exercised by the sweep, present 
 the hidden legacy selects, and absent from every select a person can reach. The
 registry count and the interface count disagreed by one and no test noticed.
 
-The expected set is read from docs/every_model_sweep_2026-09-25c.json rather than
+The expected set is read from docs/every_model_sweep_2026-12-23.json rather than
 written out here, so an estimator added to the registry and swept, but never put on
 a screen, fails this instead of reaching a reviewer.
 """
@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-SWEEP = ROOT / "docs" / "every_model_sweep_2026-09-25c.json"
+SWEEP = ROOT / "docs" / "every_model_sweep_2026-12-23.json"
 TEMPLATE = ROOT / "templates" / "index.html"
 
 # The selects a person can reach. The header* selects sit inside #headerModelSelection,

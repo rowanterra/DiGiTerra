@@ -3,7 +3,7 @@
 Purpose: show that each network setting changes a run, that a seed repeats a run, that the
 small-table warning follows the row count, and that the model file reads back to the same predictions.
 Input: none. The script writes the base file (numpy seed 20261223). PyTorch must be installed.
-Test: the plan is scripts/oat/E10_PLAN.txt. Three base runs and the cases that design.csv lists.
+Test: three base runs and the cases that design.csv lists.
 Output: <out>/cases/<case>/ with every response and file, design.csv, values.csv, comparison.csv,
 env.json, NOTEBOOK.txt, RESULT_<date>.txt.
 Run: python scripts/oat/oat_e10_network_models.py --out <folder>   (about 10 minutes)
@@ -348,7 +348,7 @@ def main():
     passed = sum(1 for _n, ok, _d in checks if ok)
     date = e1.utc()[:10]
     lines = [
-        f"{EXP} RESULT {date} (UTC). Plan: scripts/oat/E10_PLAN.txt.",
+        f"{EXP} RESULT {date} (UTC).",
         f"Program: commit {env['commit'][:7]}, working tree changed {env['working_tree_changed']}. "
         f"Python {env['python']}, scikit-learn {env['scikit_learn']}, torch {env['torch']}, {env['platform']}.",
         f"Data: E10_base.csv md5 {env['E10_base_md5']}, E10_new_rows.csv md5 {env['E10_new_rows_md5']}.",

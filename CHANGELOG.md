@@ -13,6 +13,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The text of the application, its messages, the README, and the documentation has plainer sentences, and each list has a comma before its last item. No setting, calculation, or file format changed.
 
+### Removed
+
+- Records and notes that nothing in the repository uses: the sweep records of 2026-09-25, the round-trip record of 2026-09-04, the comparison outputs from before the fixes of 2026-09-24, `docs/NOTEBOOK.md`, `docs/RERUN_LOG.md`, the plans in `scripts/oat`, and an unused logo. Tag v0.4.1 has the files.
+
 ## [0.4.1] - 2026-12-31
 
 ### Added

@@ -48,7 +48,7 @@ A new feature needs a test of what the feature does. A fix needs a test that fai
 
 `core.js` defines the API root, fetch wrapper, `showTab`, and shared helpers such as `formatDateTimeForFilename` and `downloadFile`. `upload.js` has the code for upload and exploration, `preprocess.js` the preprocess form, `modeling.js` training and results, `inference.js` prediction and the AutoML and advanced forms, and `app.js` the welcome screen, navigation, and popups.
 
-Training runs in `python_scripts/app_model_training.py`, which looks up the model in `python_scripts/model_registry.py`. Exploration is in `python_scripts/app_exploration.py`, inference in `python_scripts/app_prediction.py`, and paths and the URL prefix in `python_scripts/config.py`. `apply_plot_style()` in `python_scripts/plotting/plot_style.py` applies one style to training and export figures. Tests and scripts refer to the dated records in `docs/` by name. `docs/NOTEBOOK.md`, `docs/RERUN_LOG.md`, and `CHANGELOG.md` are the project records.
+Training runs in `python_scripts/app_model_training.py`, which looks up the model in `python_scripts/model_registry.py`. Exploration is in `python_scripts/app_exploration.py`, inference in `python_scripts/app_prediction.py`, and paths and the URL prefix in `python_scripts/config.py`. `apply_plot_style()` in `python_scripts/plotting/plot_style.py` applies one style to training and export figures. Tests and scripts refer to the dated records in `docs/` by name. `CHANGELOG.md` is the project record.
 
 ## Frontend bundle
 

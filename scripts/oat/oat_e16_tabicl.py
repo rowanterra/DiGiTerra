@@ -5,7 +5,7 @@ outside its range and a table above the row limit stop the run with a message, t
 the training rows follows the model, and that the model file reads back to the same predictions.
 Input: none. The script writes the base file (numpy seed 20261224). The tabicl package and PyTorch
 must be installed, and the weights file must be on the computer or downloadable.
-Test: the plan is scripts/oat/E16_PLAN.txt. Three base runs and the cases that design.csv lists.
+Test: three base runs and the cases that design.csv lists.
 Output: <out>/cases/<case>/ with every response and file, design.csv, values.csv, comparison.csv,
 env.json, NOTEBOOK.txt, RESULT_<date>.txt.
 Run: python scripts/oat/oat_e16_tabicl.py --out <folder>   (about 5 minutes)
@@ -118,7 +118,7 @@ def main():
     os.environ["DIGITERRA_OUTPUT_DIR"] = str(support / "user_visualizations")
     os.environ["DIGITERRA_ALLOW_BUNDLE_IMPORT"] = "1"
     os.environ.setdefault("MPLBACKEND", "Agg")
-    # The SHAP plot is not part of this experiment (E16_PLAN.txt). The limit leaves the plot out.
+    # The SHAP plot is not part of this experiment. The limit leaves the plot out.
     os.environ["DIGITERRA_SHAP_MAX_SECONDS"] = "1"
     sys.path.insert(0, str(repo))
     os.chdir(repo)
@@ -377,7 +377,7 @@ def main():
     passed = sum(1 for _n, ok, _d in checks if ok)
     date = e1.utc()[:10]
     lines = [
-        f"{EXP} RESULT {date} (UTC). Plan: scripts/oat/E16_PLAN.txt.",
+        f"{EXP} RESULT {date} (UTC).",
         f"Program: commit {env['commit'][:7]}, working tree changed {env['working_tree_changed']}. "
         f"Python {env['python']}, scikit-learn {env['scikit_learn']}, torch {env['torch']}, tabicl {env['tabicl']}, "
         f"{env['platform']}.",
