@@ -39,7 +39,7 @@ from python_scripts.helpers import (
 from python_scripts.plotting.plot_feature_map import MAP_FILE, plot_feature_map
 from python_scripts.plotting.plot_predictor_spread import SPREAD_FILE, plot_predictor_spread
 from python_scripts.preprocessing.holdout_rows import file_row
-from python_scripts.preprocessing.utilities import sort_class_labels_numeric_bins
+from python_scripts.preprocessing.utilities import is_text_column, sort_class_labels_numeric_bins
 
 logger = logging.getLogger(__name__)
 
@@ -759,7 +759,7 @@ def _text_in_the_model(name: str, table, text_levels: dict) -> bool:
     """True when the column of the model development table, or of the record of a model file, has text."""
     if table is not None and hasattr(table, "columns") and name in table.columns:
         column = table[name]
-        if isinstance(column, pd.DataFrame) or column.dtype != object:
+        if isinstance(column, pd.DataFrame) or not is_text_column(column):
             return False
         cells = column.dropna()
         return bool(len(cells)) and all(isinstance(c, str) for c in cells.iloc[:200])

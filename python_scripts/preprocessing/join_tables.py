@@ -30,6 +30,8 @@ from decimal import Decimal
 
 import pandas as pd
 
+from python_scripts.preprocessing.utilities import is_text_column
+
 KEEP_RULES = ("all", "matching")
 REPEAT_RULES = ("stop", "first", "all")
 MAX_KEY_COLUMNS = 5
@@ -143,7 +145,7 @@ def numbers_after_a_join(before: pd.Series, after: pd.Series) -> pd.Series:
     are numbers, as they are in a file that never had the cell. A column that was text for
     another reason, such as IDs with zeros in front, stays text.
     """
-    if after.dtype != object:
+    if not is_text_column(after):
         return after
     numbers = _cells_of_numbers(after)
     if numbers is None:

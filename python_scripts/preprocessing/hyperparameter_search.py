@@ -329,8 +329,9 @@ def apply_hyperparameter_search(
         return model
 
     # Convert y_train to array if needed
-    if hasattr(y_train, "values"):
-        y_train_array = y_train.values
+    if hasattr(y_train, "to_numpy"):
+        # to_numpy, because .values of a text column of pandas 3 is not a NumPy array.
+        y_train_array = y_train.to_numpy()
     else:
         y_train_array = y_train
 

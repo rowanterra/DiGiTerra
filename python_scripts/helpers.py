@@ -27,7 +27,12 @@ from sklearn.pipeline import Pipeline
 from python_scripts.config import VIS_DIR
 from python_scripts.preprocessing.split_fill import fold_fill_steps, unfilled_columns, with_target_zeros_replaced
 from python_scripts.preprocessing.uncertainty import interval_bounds
-from python_scripts.preprocessing.utilities import _get_scaler, class_target, make_preprocessor
+from python_scripts.preprocessing.utilities import (
+    _get_scaler,
+    class_target,
+    make_preprocessor,
+    number_column_that_takes,
+)
 from python_scripts.reporting.page_text import CROSS_VALIDATION, OUTLIERS, SCALERS, SELECTION
 from python_scripts.reporting.workbook_style import (
     MAX_WIDTH,
@@ -257,6 +262,7 @@ def preprocess_data(
                 continue
             if pd.isna(repl):
                 repl = 0.0
+            df_clean[col] = number_column_that_takes(df_clean[col], repl)
             df_clean.loc[mask, col] = repl
 
     for col, fill in statistic_fills.items():
@@ -1162,7 +1168,7 @@ def run_cross_validation(
     if plan_column and getattr(split_plan, "method", "") == "group":
         from sklearn.model_selection import GroupKFold
 
-        groups = frame[plan_column].astype(str).values
+        groups = frame[plan_column].astype(str).to_numpy()
         folds = min(folds, len(pd.unique(groups)))
         cv = GroupKFold(n_splits=max(folds, 2))
     elif plan_column and getattr(split_plan, "method", "") == "time":

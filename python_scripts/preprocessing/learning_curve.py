@@ -127,7 +127,7 @@ def learning_curve_values(
     y_values = y_raw.iloc[:, 0] if y_raw.shape[1] == 1 else y_raw
     if problem_type == "classification":
         y_values = class_target(y_values)
-    groups = frame[column].astype(str).values if method == "group" and column else None
+    groups = frame[column].astype(str).to_numpy() if method == "group" and column else None
     splitter, folds, reason = _folds(problem_type, y_values, groups, seed)
     if reason:
         out["reason"] = reason

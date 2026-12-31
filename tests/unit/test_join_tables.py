@@ -789,6 +789,6 @@ def test_a_join_that_leaves_out_the_last_text_cell_gives_a_column_of_numbers():
     assert joined["flow"].dtype == float and joined["flow"].fillna(-1).tolist() == [1.5, -1, 2]
     assert pd.api.types.is_numeric_dtype(joined["lab"])
     assert joined["code"].tolist() == ["007", "7", "8"] and joined["typed"].tolist() == ["2", "3", "4"]
-    assert joined["rock"].dtype == object and joined["note"].dtype == object
+    assert not any(pd.api.types.is_numeric_dtype(joined[name]) for name in ("rock", "note"))
     kept, _record = join_tables(first, second, ["id"], ["id"], keep="all")
-    assert kept["flow"].tolist()[0] == "<30" and kept["code"].dtype == object
+    assert kept["flow"].tolist()[0] == "<30" and not pd.api.types.is_numeric_dtype(kept["code"])

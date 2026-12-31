@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 
+from python_scripts.preprocessing.utilities import number_column_that_takes
+
 _ACTIVE: ContextVar = ContextVar("digiterra_fill_plan", default=None)
 
 
@@ -78,6 +80,7 @@ class FillPlan:
             if col in out.columns:
                 mask = out[col] == 0
                 if mask.any():
+                    out[col] = number_column_that_takes(out[col], v)
                     out.loc[mask, col] = v
         for col, v in self.nan_fills.items():
             if col in out.columns:

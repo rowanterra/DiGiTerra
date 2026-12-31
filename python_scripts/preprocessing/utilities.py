@@ -225,6 +225,21 @@ def _distinct_names(names: list) -> list:
     return out
 
 
+def is_text_column(column) -> bool:
+    """True for a column that can hold text: the type object, and the text type of pandas 3."""
+    return column.dtype == object or pd.api.types.is_string_dtype(column.dtype)
+
+
+def number_column_that_takes(column: pd.Series, value) -> pd.Series:
+    """The column as decimals when value has a fraction and the column has whole numbers.
+
+    pandas 3 refuses 0.01 in a column of whole numbers, and pandas 2 changed the type itself.
+    """
+    if pd.api.types.is_integer_dtype(column.dtype) and float(value) % 1 != 0:
+        return column.astype(float)
+    return column
+
+
 def class_target(y):
     """Class labels that scikit-learn accepts in folds: labels of one kind.
 
@@ -235,7 +250,7 @@ def class_target(y):
     """
     series = pd.Series(y)
     kind = series.dtype
-    if pd.api.types.is_object_dtype(kind):
+    if pd.api.types.is_object_dtype(kind) or pd.api.types.is_string_dtype(kind):
         plain = all(isinstance(v, str) for v in series)
     elif pd.api.types.is_float_dtype(kind):
         plain = bool((series % 1 == 0).all())

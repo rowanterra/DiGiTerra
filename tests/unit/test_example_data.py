@@ -53,7 +53,7 @@ def test_the_shipped_penguins_file_is_the_one_the_docs_describe():
     assert d["species"].value_counts().to_dict() == {"Adelie": 152, "Gentoo": 124, "Chinstrap": 68}
     assert int(d.isna().any(axis=1).sum()) == 11
     # The two columns the tutorial says a transform expands.
-    assert d["island"].dtype == object and d["sex"].dtype == object
+    assert not any(pd.api.types.is_numeric_dtype(d[name]) for name in ("island", "sex"))
 
 
 # --- The rows the inference page offers -----------------------------------

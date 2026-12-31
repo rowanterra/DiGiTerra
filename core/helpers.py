@@ -366,10 +366,12 @@ def zeros_in_front_columns(data) -> list[str]:
     """The text columns of whole numbers in which a cell has a zero in front, such as 007."""
     import pandas as pd
 
+    from python_scripts.preprocessing.utilities import is_text_column
+
     names = []
     for name in data.columns:
         column = data[name]
-        if isinstance(column, pd.DataFrame) or column.dtype != object:
+        if isinstance(column, pd.DataFrame) or not is_text_column(column):
             continue
         cells = column.dropna()
         if not len(cells) or not all(isinstance(c, str) for c in cells.iloc[:50]):

@@ -73,7 +73,7 @@ def _frame(rows=160, seed=3):
 
 def _xy(rows=160):
     frame = _frame(rows)
-    return frame[list("abc")].to_numpy(), frame["y"].to_numpy()
+    return frame[list("abc")].to_numpy(copy=True), frame["y"].to_numpy(copy=True)
 
 
 # --- on every installation ---------------------------------------------------------

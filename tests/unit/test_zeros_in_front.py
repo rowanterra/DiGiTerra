@@ -29,7 +29,7 @@ def _read(tmp_path, text, name="t.csv"):
 def test_a_cell_with_a_zero_in_front_keeps_the_column_as_text(tmp_path):
     frame = _read(tmp_path, "id,n\n007,1\n7,2\n010,3\n,4\n 0012 ,5\n")
     assert frame["id"].tolist()[:3] == ["007", "7", "010"] and frame["id"].iloc[4] == "0012"
-    assert pd.isna(frame["id"].iloc[3]) and frame["id"].dtype == object
+    assert pd.isna(frame["id"].iloc[3]) and pd.api.types.is_string_dtype(frame["id"].dropna())
     assert pd.api.types.is_integer_dtype(frame["n"])
     assert zeros_in_front_columns(frame) == ["id"]
 
