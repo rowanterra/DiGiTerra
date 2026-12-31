@@ -6142,9 +6142,9 @@ body.dark-mode .run-note-warn { background: #2d2818; border-left-color: #b8892f;
 body.dark-mode .run-note-block { background: #2f1f1f; border-left-color: #b25555; }
 body.dark-mode .welcome img.logo,
 body.dark-mode .welcome .logo-inline { filter: brightness(0) invert(0.92); }
-body.dark-mode .welcomesection.logos {
-    background: #f4f2ec; border-radius: 8px; padding: 14px 24px;
-}
+/* The black lettering of these two logos is light in the dark theme; their colors stay. */
+body.dark-mode .welcomesection.logos .ORISE { content: url("ORISELogo_dark.png"); }
+body.dark-mode .welcomesection.logos .bottomlogo { content: url("NETLLogo_dark.png"); }
 body.dark-mode .welcomebutton--secondary { color: var(--app-accent-text); }
 body.dark-mode .narrow-window-note { --app-caution-bg: #2a2718; }
 body.dark-mode { --app-export: #cfb3d9; --app-export-wash: #2f2634; }
@@ -7227,7 +7227,6 @@ body.dark-mode .welcome-cite { padding: 10px 14px 0; }
 /* A short window needs the height for the text of both disclaimers. */
 @media (max-height: 780px) {
     .welcome .welcome-header .logo-inline { height: 96px; }
-    body.dark-mode .welcome .welcomesection.logos { padding-top: 4px; padding-bottom: 4px; }
     body.dark-mode .welcomesection.disclaimer .welcome-disclaimer-box { padding-top: 4px; padding-bottom: 4px; }
     body.dark-mode .welcome-cite { padding-top: 4px; margin-bottom: 4px; }
 }
