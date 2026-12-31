@@ -84,7 +84,8 @@ def test_the_desktop_build_files_exclude_the_optional_libraries():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2]
-    specs = sorted((root / "build").glob("*.spec"))
+    # digiterra.rpm.spec is for the Red Hat package. Windows does not tell capital letters apart in a search for names.
+    specs = sorted(path for path in (root / "build").glob("*.spec") if not path.name.endswith(".rpm.spec"))
     assert len(specs) == 3
     for spec in specs:
         text = spec.read_text(encoding="utf-8")

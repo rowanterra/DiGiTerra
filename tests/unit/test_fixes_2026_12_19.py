@@ -98,6 +98,7 @@ def test_overfit_finding_needs_a_regression_gap_above_the_margin():
     assert overfit_finding("0.90", "0.85", "regression") is None
     assert overfit_finding("0.99", "0.10", "classification") is None
     assert overfit_finding(None, "x", "regression") is None
+    assert overfit_finding("-1.107", "-1.441", "regression") is None, "the training rows are not followed either"
 
 
 def test_repairs_record_keeps_each_message_once():

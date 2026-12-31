@@ -69,11 +69,16 @@ def test_an_empty_number_of_features_selects_ten(method, empty):
     frame = pd.DataFrame(rng.normal(size=(90, 14)), columns=names)
     frame["y"] = frame.x0 + frame.x1 + 0.1 * rng.normal(size=90)
     settings = dict(featureSelectionMethod=method, featureSelectionK=empty, modelingMode="advanced")
-    _, _, result, _ = _run(frame, names, ["y"], **settings)
+    _, _, result, folder = _run(frame, names, ["y"], **settings)
     info = result["feature_selection_info"]
-    assert info["k_requested"] == 10
-    if method != "SelectFromModel":
-        assert info["selected_count"] == 10
+    workbooks = [pd.ExcelFile(path) for path in folder.glob("*.xlsx")]
+    sheet = next(book.parse("Feature Selection") for book in workbooks if "Feature Selection" in book.sheet_names)
+    if method == "SelectFromModel":  # it reads no number, so the results state none
+        assert info["k_requested"] is None and "K requested" not in set(sheet["Property"])
+        assert 0 < info["selected_count"] < 14
+    else:
+        assert info["k_requested"] == info["selected_count"] == 10
+        assert dict(zip(sheet["Property"], sheet["Value"], strict=True))["K requested"] == 10
 
 
 @pytest.mark.parametrize("wrong", [0, -3, "many"])

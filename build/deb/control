@@ -1,0 +1,13 @@
+Package: digiterra
+Version: @VERSION@
+Architecture: amd64
+Maintainer: Rowan Terra <116193188+rowanterra@users.noreply.github.com>
+Installed-Size: @SIZE@
+Section: science
+Priority: optional
+Homepage: https://github.com/rowanterra/DiGiTerra
+Depends: libc6 (>= 2.34), hicolor-icon-theme, libasound2t64 | libasound2, libbrotli1, libdbus-1-3, libegl1, libexpat1, libfontconfig1, libfreetype6, libgbm1, libgl1, libglib2.0-0t64 | libglib2.0-0, libgssapi-krb5-2, libnspr4, libnss3, libudev1, libwayland-client0, libwayland-cursor0, libwayland-egl1, libx11-6, libx11-xcb1, libxcb1, libxcb-dri3-0, libxcb-glx0, libxcb-randr0, libxcb-render0, libxcb-shape0, libxcb-shm0, libxcb-sync1, libxcb-xfixes0, libxcb-xkb1, libxcomposite1, libxdamage1, libxext6, libxfixes3, libxkbcommon0, libxkbcommon-x11-0, libxkbfile1, libxrandr2, libxtst6
+Description: Data exploration and machine learning on tables
+ DiGiTerra is a graphical interface for data exploration and machine learning on
+ tabular data (CSV, delimited text, Excel, and Parquet files). The package has
+ Python and every library that DiGiTerra uses.

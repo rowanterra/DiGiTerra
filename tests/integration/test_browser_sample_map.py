@@ -14,6 +14,7 @@ def _evaluate(page):
         page.click("#tryExampleMenu")
         page.click("#tryExampleButton")
     page.wait_for_timeout(1200)
+    page.click('.tab-button[data-tab="processing"]')
     with page.expect_response(lambda r: r.url.endswith("/sample-map"), timeout=60000) as first:
         page.click("#columnsection button[type=submit]")
     assert first.value.status == 200

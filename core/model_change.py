@@ -13,9 +13,10 @@ from html import escape
 from pathlib import Path
 
 from flask import jsonify, make_response, request
+from werkzeug.exceptions import NotFound
 
 from core import jobs
-from core.constants import HTTP_CONFLICT
+from core.constants import HTTP_CONFLICT, HTTP_NOT_FOUND
 from core.helpers import ensure_user_vis_dir
 from core.state import get_session_id, get_session_storage
 from python_scripts.config import read_run_id
@@ -26,6 +27,10 @@ RUN_HEADER = "X-DiGiTerra-Run"
 EARLIER_MODEL_MESSAGE = (
     "The model of this session has changed, for example in another tab or window, so this page shows an "
     "earlier model. Train the model again on this page, or reload the page to use the new model."
+)
+RESULTS_GONE_MESSAGE = (
+    "The session no longer has the results of this page, for example because DiGiTerra was restarted in another "
+    "tab or window. Reload the page, then upload the file again."
 )
 FILE_MADE_AGAIN_MESSAGE = (
     "DiGiTerra made this file again for a later request, for example in another tab or window, so the file "
@@ -44,6 +49,11 @@ def run_of_session(store) -> str | None:
     return model_token(store) if store.get("model") is not None else None
 
 
+def run_on_the_page() -> str | None:
+    """The run that the page of this request shows, or None for a page without a run and for a script."""
+    return request.headers.get(RUN_HEADER) or request.args.get("run") or None
+
+
 def page_has_an_earlier_model() -> bool:
     """Whether the request comes from a page that shows another model than the session has.
 
@@ -51,7 +61,7 @@ def page_has_an_earlier_model() -> bool:
     before its first file moves and in the session after its model, so both names count. A
     session without a model has its own messages.
     """
-    sent = request.headers.get(RUN_HEADER) or request.args.get("run")
+    sent = run_on_the_page()
     if not sent:
         return False
     names = (read_run_id(ensure_user_vis_dir()), run_of_session(get_session_storage()))
@@ -129,8 +139,13 @@ def _made_again(path) -> bool:
         return False
 
 
+def _results_are_gone() -> bool:
+    """Whether the page shows a run and the session has none, as in a second tab after a restart."""
+    return bool(run_on_the_page()) and run_of_session(get_session_storage()) is None
+
+
 def serves_a_file_of_the_page(view):
-    """`shows_model_of_the_page`, and 409 when the file was written again after the page got its mark."""
+    """`shows_model_of_the_page`, and 409 when the file is gone or was written again after the page got its mark."""
 
     @wraps(view)
     def guarded(filename):
@@ -138,7 +153,12 @@ def serves_a_file_of_the_page(view):
             path = ensure_user_vis_dir() / filename
             if _made_again(path):
                 return _changed(FILE_MADE_AGAIN_MESSAGE)
-            answer = make_response(view(filename))
+            try:
+                answer = make_response(view(filename))
+            except NotFound as missing:
+                answer = missing.get_response()
+            if answer.status_code == HTTP_NOT_FOUND and _results_are_gone():
+                return _changed(RESULTS_GONE_MESSAGE)
             if _made_again(path):
                 answer.close()
                 return _changed(FILE_MADE_AGAIN_MESSAGE)

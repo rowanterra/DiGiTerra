@@ -57,6 +57,17 @@ def test_prediction_temp_file_is_removed(client, monkeypatch):
     assert after - before == set()
 
 
+@pytest.mark.parametrize("route, field", [("/upload", "file"), ("/join/check", "file"), ("/predict", "predictFile")])
+def test_a_file_is_read_after_the_upload_folder_is_gone(client, monkeypatch, tmp_path, route, field):
+    """Each file failed with status 500 until the next start (2026-12-29)."""
+    assert client.post("/upload", data={"file": (_csv_bytes(), "first.csv")}).status_code == 200
+    folder = tmp_path / "support" / "uploads"
+    monkeypatch.setitem(client.application.config, "UPLOAD_FOLDER", str(folder))
+    answer = client.post(route, data={field: (_csv_bytes(), "next.csv"), "leftKeys": "[0]", "rightKeys": "[0]"})
+    assert "See the log" not in answer.get_data(as_text=True)
+    assert answer.status_code < 500 and folder.is_dir() and not list(folder.iterdir())
+
+
 def test_frame_above_the_cell_cap_is_rejected(client, monkeypatch):
     import routes.upload as upload_route
 
@@ -75,10 +86,15 @@ def test_echoed_filename_carries_no_markup(client):
 
 
 @pytest.mark.parametrize(
-    "field, value",
-    [("testSize", "0.99"), ("crossValidationFolds", 500), ("searchCVFolds", 50), ("searchNIter", 100000)],
+    "field, value, label",
+    [
+        ("testSize", "0.99", "Test Size"),
+        ("crossValidationFolds", 500, "Number of Folds"),
+        ("searchCVFolds", 50, "CV Folds for Search"),
+        ("searchNIter", 100000, "Number of Iterations"),
+    ],
 )
-def test_out_of_range_training_values_are_rejected(field, value):
+def test_out_of_range_training_values_are_rejected(field, value, label):
     store = {"data": pd.read_csv("examples/diabetes.csv")}
     n = len(store["data"].columns)
     from python_scripts.app_model_training import run_model_training
@@ -95,7 +111,7 @@ def test_out_of_range_training_values_are_rejected(field, value):
     result = get_result(sid)
     remove_tracker(sid)
     assert result is not None and "error" in result
-    assert field in result["error"]
+    assert label in result["error"]
 
 
 def test_in_range_training_values_still_train():
@@ -172,7 +188,7 @@ def test_out_of_range_value_is_refused_before_a_thread_starts(client):
     payload = dict(BASE, indicators=[0, 1, 2], predictors=[3], models="Linear", searchNIter=100000)
     r = client.post("/process", json=payload)
     assert r.status_code == 400
-    assert "searchNIter" in r.get_json()["error"]
+    assert "Number of Iterations" in r.get_json()["error"]
     assert "session_id" not in r.get_json()
 
 

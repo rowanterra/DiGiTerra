@@ -20,6 +20,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from python_scripts.preprocessing.splitting import can_stratify
 from python_scripts.preprocessing.utilities import scaler_step_for_model, sort_class_labels_numeric_bins
 
 SOURCE_URLS = {
@@ -225,7 +226,7 @@ def _reasons(store: dict, request: dict, problem_type: str, model_name: str, res
     """Settings of the run that have no tested code, in plain words. An empty list means code can be shown."""
     out: list[str] = []
     if problem_type == "cluster":
-        out.append("The run is a clustering run.")
+        out.append("The code export does not include clustering.")
         return out
     if str(request.get("modelingMode", "simple")) == "automl" and not str(request.get("models") or "").strip():
         out.append("The run compared candidate models and trained the best one.")
@@ -253,8 +254,12 @@ def _reasons(store: dict, request: dict, problem_type: str, model_name: str, res
         out.append("The run removed or replaced zeros.")
     if str(request.get("targetTransform") or "none").strip().lower() not in ("none", ""):
         out.append("The target has a log transform.")
+    if store.get("read_as_number"):
+        out.append("A text column was set to the type Number on Upload and View File.")
     if store.get("missing_codes"):
         out.append("The file has cells with a missing-value code, which DiGiTerra read as blanks.")
+    if (store.get("inference_config") or {}).get("number_codes"):
+        out.append("The run read numbers such as -999 as blanks.")
     limits = store.get("detection_limits") or {}
     if limits.get("columns") or store.get("detection_limits_pending"):
         out.append("The file has values below a detection limit.")
@@ -328,13 +333,17 @@ def build_run_code(store: dict, result: dict | None = None) -> dict:
     test_size = float(request.get("testSize") or 0.2)
     fingerprint = store.get("data_fingerprint") or {}
     filename = str(store.get("original_file_name") or fingerprint.get("filename") or "data.csv")
-    drop_all = str(request.get("dropMissing", "none")) == "all"
+    cleaning = str(request.get("dropMissing", "none"))
+    drop_all = cleaning == "all"
+    # The cleaning setting for features also removes a row with a blank in a text column that the model does not read.
+    drop_left_out = bool(left_out) and cleaning in ("indicator", "indicatorAndTarget")
     is_classification = problem_type == "classification"
 
     # The class labels in the order that the run gave them to the model.
     label_map = None
     if is_classification:
-        rows = (df.dropna() if drop_all else df)[used + [target]].dropna()
+        cleaned = df.dropna() if drop_all else df.dropna(subset=left_out) if drop_left_out else df
+        rows = cleaned[used + [target]].dropna()
         labels = rows[target]
         order = sort_class_labels_numeric_bins(list({str(v) for v in labels}))
         natural = [str(v) for v in np.unique(labels.to_numpy())]
@@ -342,19 +351,18 @@ def build_run_code(store: dict, result: dict | None = None) -> dict:
             label_map = order
 
     # The column that the run stratified by. The pipeline stratifies only by a column that the
-    # model reads or by the target, and only when each value has two rows or more.
+    # model reads or by the target, and only when can_stratify allows it.
     stratify = None
     stratify_note = None
     if is_classification and request.get("stratifyBool"):
         raw = request.get("stratifyColumn")
         name = str(df.columns[int(raw)]) if isinstance(raw, (int, np.integer)) else str(raw or "")
-        counts = rows[name].value_counts(dropna=True) if name in rows.columns else None
-        if counts is not None and len(counts) >= 2 and counts.min() >= 2:
+        if name in rows.columns and can_stratify(rows[name], test_size):
             stratify = name
         elif name:
             stratify_note = (
                 f"# The run did not stratify by {name}. The split stratifies by a column that the model"
-                " reads, or by the target, when each value has 2 rows or more."
+                " reads, or by the target, when each value has 2 rows or more and both sets have a row for each value."
             )
 
     sk_imports = {import_line}
@@ -407,6 +415,10 @@ def build_run_code(store: dict, result: dict | None = None) -> dict:
     lines += ["", "# 2. Remove rows that have a blank in a selected column"]
     if drop_all:
         lines.append("data = data.dropna()  # the cleaning setting removes a row with a blank in any column")
+    elif drop_left_out:
+        lines.append("# The cleaning setting removes a row with a blank in any feature, also one that is not read")
+        lines += _name_list(left_out, "columns_not_read")
+        lines.append("data = data.dropna(subset=columns_not_read)")
     lines.append("data = data[feature_columns + [target_column]].dropna()")
     lines.append("X = data[feature_columns]")
     if label_map is not None:

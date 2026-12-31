@@ -407,6 +407,7 @@ def browser_probes():
                 with page.expect_response(lambda r: r.url.endswith("/upload")):
                     page.evaluate("() => document.getElementById('uploadForm').requestSubmit()")
                 page.wait_for_timeout(500)
+                page.evaluate("() => showTab('processing')")
                 with page.expect_response(lambda r: r.url.endswith("/correlationMatrices"), timeout=120000):
                     page.evaluate("() => document.getElementById('corrForm').requestSubmit()")
                 page.wait_for_timeout(800)

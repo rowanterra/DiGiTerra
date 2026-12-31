@@ -26,6 +26,8 @@
   --app-panel-head: #f0f2ee;
   --app-sunken: #f3f4f0;
   --app-border: #d7dbd4;
+  /* The edge of a field or a menu: at least 3 to 1 on every surface (WCAG 1.4.11). */
+  --app-field-border: #868d84;
   --app-rule: #d7dbd4;
   --app-hairline: #e6e9e3;
 
@@ -62,6 +64,7 @@ body.dark-mode {
   --app-panel-head: #2c332e;
   --app-sunken: #1f1f1f;
   --app-border: #3a3a3a;
+  --app-field-border: #8d938e;
   --app-rule: #3a3a3a;
   --app-hairline: #3a3a3a;
 
@@ -206,8 +209,9 @@ p{
 }
 
 .requiredAsterisk{
-  color: red
+  color: #c62828;
 }
+body.dark-mode .requiredAsterisk { color: #ff9a92; }
 
 label{
   font-size: medium;
@@ -666,12 +670,14 @@ input[type="file"] {
 }
 
 /* Webkit scrollbar styling for better visibility */
+.run-rows__scroll::-webkit-scrollbar,
 .stats-table-wrapper::-webkit-scrollbar,
 .model-stats-table-wrapper::-webkit-scrollbar {
   width: 10px;
   height: 10px;
 }
 
+.run-rows__scroll::-webkit-scrollbar-track,
 .stats-table-wrapper::-webkit-scrollbar-track,
 .model-stats-table-wrapper::-webkit-scrollbar-track {
   background: #f0f0f0;
@@ -679,6 +685,7 @@ input[type="file"] {
   margin: 2px;
 }
 
+.run-rows__scroll::-webkit-scrollbar-thumb,
 .stats-table-wrapper::-webkit-scrollbar-thumb,
 .model-stats-table-wrapper::-webkit-scrollbar-thumb {
   background: var(--app-accent);
@@ -687,6 +694,7 @@ input[type="file"] {
   min-height: 30px; /* Make scrollbar thumb more visible */
 }
 
+.run-rows__scroll::-webkit-scrollbar-thumb:hover,
 .stats-table-wrapper::-webkit-scrollbar-thumb:hover,
 .model-stats-table-wrapper::-webkit-scrollbar-thumb:hover {
   background: #2d6543;
@@ -793,11 +801,11 @@ input[type="file"] {
   table-layout: auto;
 }
 
+.performance-table th { white-space: nowrap; }
 .performance-table th.delta-col,
 .performance-table td.delta-col {
-  width: 120px;
-  min-width: 120px;
-  max-width: 120px;
+  width: 150px;
+  min-width: 150px;
 }
 
 .stats-table th,
@@ -1150,7 +1158,7 @@ input[type="file"] {
   border-left: 4px solid var(--app-accent);
 }
 
-.doc-concept-item strong {
+.doc-concept-item > strong {
   display: block;
   color: #2c3e50;
   margin-bottom: 8px;
@@ -1596,6 +1604,10 @@ button:hover {
     gap: 5px; /* Adds space between the label and toggle */
   }
 
+/* The unit field has its own line, so the switch and its label keep their width. */
+.toggle-container:has(> #advancedUnits) { flex-wrap: wrap; }
+#advancedUnits { flex: 0 0 100%; }
+
 .optional-param-label {
     font-weight: 600;
     font-size: 0.95em;
@@ -1605,6 +1617,7 @@ button:hover {
 .switch {
   position: relative;
   display: inline-block;
+  flex: none;
   width: 50px;
   height: 25px;
 }
@@ -2452,7 +2465,7 @@ body.dark-mode .doc-concept-item {
   border-left-color: var(--app-accent);
 }
 
-body.dark-mode .doc-concept-item strong {
+body.dark-mode .doc-concept-item > strong {
   color: #e0e0e0;
 }
 
@@ -2850,6 +2863,69 @@ body.dark-mode h4 {
     border-left-color: #8a2a2a;
     background: #f8ecec;
 }
+/* Data warnings of a run: one row each, with the name in a yellow first column. Notes are lighter. */
+.data-warnings {
+    width: 100%;
+    margin: 0 0 10px 0;
+    border-collapse: collapse;
+    font-size: 0.92rem;
+    line-height: 1.4;
+}
+.data-warnings-region {
+    margin: 0 0 10px 0;
+}
+.data-warnings-region > summary {
+    padding: 7px 10px;
+    cursor: pointer;
+    font-size: 0.95rem;
+    font-weight: 600;
+    background: #f6e3ae;
+    color: #3b2f0c;
+}
+.data-warnings-region--notes > summary {
+    background: #fbf5e3;
+    font-weight: 400;
+}
+.data-warnings-region > summary:focus-visible {
+    outline: 2px solid var(--app-accent);
+    outline-offset: 2px;
+}
+.data-warnings-region .data-warnings {
+    margin: 0;
+}
+.data-warnings__none {
+    margin: 0 0 8px 0;
+    padding: 0 0 6px 0;
+    text-align: left;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--app-ink);
+}
+.data-warnings th,
+.data-warnings td {
+    padding: 6px 10px;
+    border: 0;
+    border-top: 1px solid var(--app-border);
+    border-bottom: 1px solid var(--app-border);
+    background: transparent;
+    text-align: left;
+    vertical-align: top;
+    color: var(--app-ink);
+}
+.data-warnings th {
+    width: 150px;
+    background: #f6e3ae;
+    color: #3b2f0c;
+    font-weight: 600;
+}
+.data-warnings__note th {
+    background: #fbf5e3;
+    font-weight: 400;
+}
+body.dark-mode .data-warnings-region > summary,
+body.dark-mode .data-warnings th { background: #57471a; color: #f6ecd0; }
+body.dark-mode .data-warnings-region--notes > summary,
+body.dark-mode .data-warnings__note th { background: #2d2818; color: #e6dcc0; }
 
 /* ---------------------------------------------------------------------------
    Documentation, in the style of the corrplotpy comparison page: an evergreen
@@ -3060,7 +3136,7 @@ body.dark-mode h4 {
     box-shadow: none;
 }
 .documentation .doc-tip-item strong,
-.documentation .doc-concept-item strong {
+.documentation .doc-concept-item > strong {
     color: var(--doc-heading);
 }
 
@@ -3252,6 +3328,7 @@ body.dark-mode .documentation .doc-warning-content p {
     opacity: 0.55;
     cursor: not-allowed;
 }
+.narrative-views #continueToExplorationButton,
 .narrative-views #continueToPreprocessButton,
 .narrative-views #continueToModelingButton,
 .narrative-views #continueToInferenceButton {
@@ -3833,6 +3910,8 @@ form#uploadPredictDf > h3 {
     border-bottom: 1px solid var(--app-border);
 }
 
+#presetInferenceNote { margin: 10px var(--app-pad) 0; }
+
 .upload-card > .RedoButton > h2,
 #uploadPredictDf > h3,
 #uploadHeader {
@@ -3916,7 +3995,7 @@ button[aria-disabled="true"] {
     font-weight: 600;
 }
 /* --- Documentation flow diagram -------------------------------------------
-   The diagram is Figure 9.1 of the dissertation, loaded as an image from
+   The diagram is Figure 1 of the paper, loaded as an image from
    static/docs/digiterra_run_flow.svg. The dg-band and dg-edge rules below are
    kept for the inline version in older templates. The figure has a white ground,
    so a dark palette shows the figure on a white card. */
@@ -4488,7 +4567,7 @@ body.dark-mode .dg-band--infer   { fill: color-mix(in srgb, var(--doc-panel) 88%
 /* Core concepts and method entries: term, then definition on the next line, tight. */
 .documentation .doc-concept-item,
 .documentation .doc-method-card { margin: 0 0 8px; }
-.documentation .doc-concept-item strong { display: block; }
+.documentation .doc-concept-item > strong { display: block; }
 .documentation .doc-method-card strong { display: inline; }
 .documentation .doc-not-supported-header { font-size: 1.12rem; font-weight: 600; margin: 14px 0 4px; }
 .documentation .doc-action-note { background: none; border: 0; padding: 0; margin: 6px 0 0; color: var(--doc-ink); }
@@ -5231,6 +5310,41 @@ label:has(input[type="radio"][name="modelingMode"]:checked) { background: none; 
 [id$="Fields"] .toggle-container {
     margin: 16px 0 4px;
 }
+/* One line for each hidden layer: its number, then its box. */
+.layer-sizes {
+    display: grid;
+    grid-template-columns: max-content 200px;
+    gap: 6px 12px;
+    align-items: center;
+}
+.layer-sizes label {
+    margin: 0;
+    font-size: 0.92em;
+    font-weight: 500;
+    color: var(--app-soft);
+}
+.narrative-views .layer-sizes input[type="number"] {
+    width: 100%;
+    margin: 0;
+}
+/* Gamma is in a box of its own, because the kernel shows and hides it. */
+[id$="Fields"] > [id$="Gamma"] > label,
+[id$="Fields"] > [id$="GammaContainer"] > label {
+    display: block;
+    margin: 12px 0 4px;
+    font-size: 0.92em;
+    font-weight: 500;
+    color: var(--app-soft);
+}
+[id$="Fields"] > [id$="Gamma"] > input,
+[id$="Fields"] > [id$="GammaContainer"] > input {
+    width: 200px;
+    max-width: 100%;
+    margin: 0;
+}
+[id$="Fields"] > div > div:has(> br:only-child) {
+    display: none;
+}
 
 /* Focus rings drawn inside the control, so a panel that clips its overflow cannot
    cut them off (the Evaluate button sat at a panel edge). Two rings: a white gap
@@ -5616,18 +5730,24 @@ label:has(input[type="radio"][name="modelingMode"]:checked) { background: none; 
 .welcome-header .welcome-text2 { font-size: clamp(2.6rem, 1.2rem + 2.4vw, 4.4rem); }
 .welcomesection h4 { font-size: clamp(1rem, 0.6rem + 0.55vw, 1.45rem); margin-bottom: clamp(20px, 1.6vw, 32px); }
 .welcome-actions { gap: clamp(16px, 1.4vw, 28px); }
+/* One size for the three buttons, wide enough for the longest label. */
 .welcome .welcomebutton,
 .welcome #startModelingButton,
-.welcome #tryExampleMenu {
-    min-width: clamp(200px, 15vw, 300px);
+.welcome #tryExampleMenu,
+.welcome #openSharedModelButton {
+    min-width: clamp(232px, 15vw, 300px);
+    margin: 0;
+    border: 1px solid var(--app-accent);
     font-size: clamp(1.05rem, 0.6rem + 0.6vw, 1.45rem);
     padding: clamp(12px, 0.9vw, 18px) clamp(22px, 1.6vw, 32px);
 }
+.welcome #openSharedModelButton,
 .welcome #tryExampleMenu {
     background: transparent;
     color: var(--app-accent-deep);
     border: 1px solid var(--app-accent);
 }
+.welcome #openSharedModelButton:hover,
 .welcome #tryExampleMenu:hover,
 .welcome #tryExampleMenu[aria-expanded="true"] { background: var(--app-accent-wash); }
 .welcomesection.logos { max-width: clamp(900px, 60vw, 1300px); }
@@ -5695,6 +5815,7 @@ label:has(input[type="radio"][name="modelingMode"]:checked) { background: none; 
 /* Keyboard focus ring on the welcome buttons. Earlier rules set box-shadow: none on
    these ids, so the ring is set here with the same ids. */
 .welcome #startModelingButton:focus-visible,
+.welcome #openSharedModelButton:focus-visible,
 .welcome #tryExampleMenu:focus-visible,
 .welcome #tryExampleButton:focus-visible,
 .welcome #tryPresetButton:focus-visible {
@@ -5703,8 +5824,11 @@ label:has(input[type="radio"][name="modelingMode"]:checked) { background: none; 
     box-shadow: 0 0 0 1px #ffffff;
 }
 .welcome #startModelingButton:focus:not(:focus-visible),
+.welcome #openSharedModelButton:focus:not(:focus-visible),
 .welcome #tryExampleMenu:focus:not(:focus-visible) { outline: none; box-shadow: none; }
+body.dark-mode .welcome #openSharedModelButton,
 body.dark-mode .welcome #tryExampleMenu { color: #cfe8d8; border-color: #5f9f7a; background: transparent; }
+body.dark-mode .welcome #openSharedModelButton:hover,
 body.dark-mode .welcome #tryExampleMenu:hover,
 body.dark-mode .welcome #tryExampleMenu[aria-expanded="true"] { background: rgba(95, 159, 122, 0.18); }
 body.dark-mode .welcome .example-choice:hover { background: rgba(95, 159, 122, 0.18); }
@@ -5794,6 +5918,7 @@ body.dark-mode .welcome .example-choice:hover { background: rgba(95, 159, 122, 0
     box-sizing: border-box;
 }
 .preprocess-card .selectcolumns .cluster-target-message { grid-column: 2; }
+.exploration-card .selectcolumns input[readonly],
 .preprocess-card .selectcolumns input[readonly] { background: var(--app-sunken); color: var(--app-soft); }
 .column-entry-mode {
     grid-column: 1 / -1;
@@ -5841,6 +5966,7 @@ body.dark-mode .welcome .example-choice:hover { background: rgba(95, 159, 122, 0
     cursor: pointer;
     box-shadow: none;
 }
+body.dark-mode .narrative-views .column-picker .link-button { color: var(--app-accent-text); }
 @media (max-width: 700px) {
     .preprocess-card .selectcolumns { grid-template-columns: minmax(0, 1fr); }
     .preprocess-card .selectcolumns .cluster-target-message { grid-column: 1; }
@@ -6131,7 +6257,7 @@ body.dark-mode .run-note.check-fail { border-left-color: #e07a68; }
 .run-rows__file a { color: var(--app-export); }
 .run-rows__table { border-collapse: collapse; margin: 6px 0 10px 0; }
 .run-rows__table th,
-.run-rows__table td { padding: 4px 14px 4px 0; text-align: right; border-bottom: 1px solid var(--app-border); }
+.run-rows__table td { padding: 4px 14px 4px 0; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--app-border); }
 .run-rows__table th { font-weight: 600; color: var(--app-muted); }
 .run-rows__table th:first-child,
 .run-rows__table td:first-child { text-align: left; }
@@ -6139,8 +6265,26 @@ body.dark-mode .run-note.check-fail { border-left-color: #e07a68; }
 .run-rows__table--text th,
 .run-rows__table--text td { text-align: left; vertical-align: top; }
 .run-rows__current td:nth-child(-n+2) { font-weight: 600; }
-.run-rows__nowrap { white-space: nowrap; }
-.run-history .run-rows__table td:last-child { min-width: 220px; }
+.run-history .run-rows__table { width: 100%; }
+/* The name of the model stays in view while the list scrolls sideways. */
+.run-history .run-rows__table thead th:nth-child(2),
+.run-history .run-rows__table tbody th {
+    position: sticky; left: 0; z-index: 1; background: var(--app-panel);
+    box-shadow: 1px 0 0 var(--app-border);
+}
+body.dark-mode .run-history .run-rows__table thead th:nth-child(2) { background: #3a3a3a; }
+body.dark-mode .run-history .run-rows__table tbody th { background: #2d2d2d; }
+.run-history .run-rows__table tbody th { font-weight: 400; color: inherit; }
+.run-history .run-rows__table .run-rows__current th { font-weight: 600; }
+.run-history .run-rows__table th:nth-child(3),
+.run-history .run-rows__table td:nth-child(3) { padding-left: 14px; }
+/* In a narrow panel the name would cover the other columns, so it scrolls with them. */
+.run-history .run-rows__scroll { container-type: inline-size; }
+@container (max-width: 340px) {
+    .run-history .run-rows__table thead th:nth-child(2),
+    .run-history .run-rows__table tbody th { position: static; box-shadow: none; }
+}
+.all-downloads-note { margin: 0 0 8px; }
 .learning-curve__figure { display: block; max-width: min(100%, 640px); height: auto; margin: 6px 0; }
 .learning-curve-check { margin: 0; font-weight: 400; }
 .run-history__clear {
@@ -6177,16 +6321,20 @@ body.dark-mode .run-note.check-fail { border-left-color: #e07a68; }
    both, in plum. The standard properties are left to Firefox alone, because Chromium
    drops the ::-webkit-scrollbar styling when they are set. A fade over the last
    visible row shows that more rows follow; core.js sets .has-more-below. */
+.run-rows__scroll::-webkit-scrollbar-thumb,
 .stats-table-wrapper::-webkit-scrollbar-thumb,
 .model-stats-table-wrapper::-webkit-scrollbar-thumb {
   background: var(--app-plum);
   border: 1px solid var(--app-plum-wash);
 }
+.run-rows__scroll::-webkit-scrollbar-thumb:hover,
 .stats-table-wrapper::-webkit-scrollbar-thumb:hover,
 .model-stats-table-wrapper::-webkit-scrollbar-thumb:hover { background: #4f3457; }
+.run-rows__scroll::-webkit-scrollbar-track,
 .stats-table-wrapper::-webkit-scrollbar-track,
 .model-stats-table-wrapper::-webkit-scrollbar-track { background: var(--app-plum-wash); }
 @supports not selector(::-webkit-scrollbar) {
+  .run-rows__scroll,
   .stats-table-wrapper,
   .model-stats-table-wrapper { scrollbar-width: auto; scrollbar-color: var(--app-plum) var(--app-plum-wash); }
 }
@@ -6203,8 +6351,10 @@ body.dark-mode .run-note.check-fail { border-left-color: #e07a68; }
   pointer-events: none;
   z-index: 2;
 }
+body.dark-mode .run-rows__scroll::-webkit-scrollbar-track,
 body.dark-mode .stats-table-wrapper::-webkit-scrollbar-track,
 body.dark-mode .model-stats-table-wrapper::-webkit-scrollbar-track { background: #3a3340; }
+body.dark-mode .run-rows__scroll::-webkit-scrollbar-thumb,
 body.dark-mode .stats-table-wrapper::-webkit-scrollbar-thumb,
 body.dark-mode .model-stats-table-wrapper::-webkit-scrollbar-thumb { background: var(--app-plum-light); border-color: #3a3340; }
 body.dark-mode .stats-table-wrapper.has-more-below::after,
@@ -6228,6 +6378,9 @@ body.dark-mode .model-stats-table-wrapper.has-more-below::after {
     font-size: 0.85rem !important;
     white-space: nowrap;
 }
+.performance-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 6px; padding-top: 10px; border-top: 1px solid var(--app-hairline); }
+.performance-head h3 { margin: 0 !important; padding: 0 !important; border: 0 !important; }
+.performance-head .export-button { margin: 0; padding: 4px 10px; height: auto; font-size: 0.85rem; white-space: nowrap; }
 
 /* Model Preprocessing: the findings and the setting sentences read as one card under
    "Columns and task". Sentences are split by thin rules; a setting opened with
@@ -6307,6 +6460,15 @@ body.dark-mode .model-stats-table-wrapper.has-more-below::after {
 #preprocessPanel_cleaning #dataCleaningZerosWrapper > .cleaning-scope-checkboxes { grid-column: 1 / -1; margin-bottom: 0 !important; }
 #preprocessPanel_cleaning #imputeDiv > label,
 #preprocessPanel_cleaning #dataCleaningZerosWrapper > label { margin: 0; }
+/* The columns of an action are on the next line, with their name under the name of the action. */
+#preprocessPanel_cleaning #dataCleaningMissingWrapper { display: block !important; }
+#preprocessPanel_cleaning #imputeDiv { margin: 0 0 6px; }
+.cleaning-scope-checkboxes.hidden { display: none !important; }
+.cleaning-scope-name {
+    flex: 0 0 180px;
+    margin-right: 2px;
+    font-size: 1rem;
+}
 
 /* Sidebar headings (Data, Preprocessing, Modeling) in the same type as the rest of
    the page: sentence case, no letter spacing. */
@@ -6430,6 +6592,9 @@ body.dark-mode .model-stats-table-wrapper.has-more-below::after {
     padding: 12px 0 0 !important;
     margin-top: 14px !important;
 }
+#automlLoading { margin-bottom: 12px; }
+/* Browsers scroll by the amount that a box grows. During a run the page scrolls for the progress itself. */
+html:has([aria-label="Run progress"]:not(.hidden)) { overflow-anchor: none; }
 .progress-container { background: transparent !important; box-shadow: none !important; padding: 0 !important; border: 0 !important; }
 .progress-overall {
     background: transparent !important;
@@ -6661,6 +6826,7 @@ body.dark-mode #computerCheckLine.check-pass { background: none; }
 .welcome-header > div { transform: translateX(-20px); }
 .detection-limit-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .detection-limit-line select { width: auto; max-width: 240px; }
+.detection-limit-line > .line-of-its-own { flex: 0 0 100%; margin-bottom: 0; }
 
 /* The zip of the results so far, under the list of pages, where a low window shows it too.
    A rail that is higher than the window scrolls. */
@@ -6673,7 +6839,8 @@ body.dark-mode #computerCheckLine.check-pass { background: none; }
     .narrative-page:not(.is-single) > .narrative-rail { overflow-y: auto; }
 }
 .rail-results.hidden { display: none; }
-.rail-results .export-button { width: 100%; }
+/* The font of the button that continues, which is above it. */
+.rail-results .export-button { width: 100%; font-size: 0.9rem; font-weight: 700; }
 .rail-results p {
     margin: 6px 0 0;
     color: var(--app-rail-ink);
@@ -6782,6 +6949,7 @@ body.dark-mode .save-notice {
 }
 
 /* A run that wrote no graphics PDF shows no button for the file. */
+.no-graphics-pdf a.export-button[href*="visualizations.pdf"],
 .no-graphics-pdf a[href*="visualizations.pdf"] {
     display: none;
 }
@@ -6855,7 +7023,8 @@ body.dark-mode .shared-model .shared-model-block { background: #452525; color: #
 
 
 /* Sender line of a shared model summary, and the trusted list. */
-.shared-model-trust { display: block; margin-top: 6px; }
+.shared-model-part .run-summary { margin-top: 4px; }
+.narrative-views details.shared-model-trust { margin: 4px 0 0; padding: 0; border: 0; }
 .shared-model-trust label { display: inline-block; margin-right: 6px; font-size: 0.9em; }
 .shared-model-trust input { width: 14em; margin-right: 6px; }
 .shared-model-trust .field-note { display: block; margin-top: 4px; }
@@ -6924,7 +7093,7 @@ body.dark-mode .shared-model .shared-model-block { background: #452525; color: #
 .what-if-inputs { max-height: 560px; overflow: auto; border: 1px solid var(--app-hairline); border-radius: 6px; }
 .what-if-row {
     display: grid;
-    grid-template-columns: minmax(5em, 1fr) minmax(90px, 1.4fr) 7.5em minmax(10em, 1.3fr);
+    grid-template-columns: minmax(7em, 1.6fr) minmax(90px, 1fr) 7.5em minmax(8.5em, 1fr);
     gap: 4px 10px;
     align-items: center;
     padding: 6px 10px;
@@ -6935,7 +7104,7 @@ body.dark-mode .shared-model .shared-model-block { background: #452525; color: #
 .what-if-head { position: sticky; top: 0; z-index: 1; background: var(--app-panel-head); font-weight: 700; color: var(--app-heading); }
 .what-if-head span:nth-child(2) { grid-column: 2 / 4; }
 .what-if-head span:nth-child(3), .what-if-head span:nth-child(5) { display: none; }
-.what-if-name { font-weight: 600; overflow-wrap: anywhere; }
+.what-if-name { font-weight: 600; overflow-wrap: break-word; min-width: 0; }
 .what-if-slider { width: 100%; margin: 0; accent-color: var(--app-accent); }
 .what-if-box { width: 100%; box-sizing: border-box; }
 .what-if-select { grid-column: 2 / 4; width: 100%; box-sizing: border-box; }
@@ -7032,6 +7201,12 @@ body.dark-mode .cite-text a { color: inherit; }
     cursor: pointer;
 }
 .cite-copy:hover, .cite-close:hover { background: var(--app-accent-wash); }
+#replaceDialogText { margin: 0 0 8px; line-height: 1.5; }
+.replace-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.replace-actions button { margin: 0; white-space: nowrap; }
+.cite-dialog button.link-button { display: inline; width: auto; min-height: 0; margin: 0; padding: 0; font: inherit; font-weight: 600; color: var(--app-accent); background: none; border: 0; text-decoration: underline; cursor: pointer; }
+body.dark-mode .replace-actions .orangebutton { color: #1d1a10; }
+body.dark-mode .cite-dialog button.link-button { color: var(--app-accent-text); }
 body.dark-mode .welcome-cite { padding: 10px 14px 0; }
 .welcome-cite { margin-bottom: 14px; text-align: left; font-size: 0.88rem; }
 .welcomesection.disclaimer .welcome-cite .cite-text { margin: 4px 0 6px; }
@@ -7054,11 +7229,11 @@ body.dark-mode .welcome-cite { padding: 10px 14px 0; }
 .welcome-cite { margin-bottom: 10px; }
 /* --- Short labels on one line, and the tools for advanced users ------------ */
 .keep-together { white-space: nowrap; }
-/* "Scores by Group Column (optional)" is the longest label of the split settings. */
+/* The split settings start at the same edge as the settings above them. */
 #preprocessSplit .scaling-container,
-#preprocessSeed .scaling-container { grid-template-columns: 15.5rem auto !important; }
+#preprocessSeed .scaling-container { grid-template-columns: 180px auto !important; }
 #preprocessSplit .split-row .scaling-container { flex: 0 0 auto; }
-#preprocessSplit .split-row .scaling-container + .scaling-container { grid-template-columns: 6rem auto !important; }
+#preprocessSplit .split-row .scaling-container + .scaling-container { grid-template-columns: 4.5rem auto !important; }
 #preprocessSplit .scaling-container > label { white-space: nowrap; }
 @media (max-width: 620px) {
     #preprocessSplit .split-row .scaling-container { flex: 1 1 100%; }
@@ -7072,7 +7247,7 @@ body.dark-mode .welcome-cite { padding: 10px 14px 0; }
 .narrative-views details.advanced-tools[open] > summary { margin-bottom: 8px; }
 .advanced-tools > .join-card { min-width: 0; max-width: 100%; box-sizing: border-box; }
 /* The two buttons above the inference results have one height. */
-.narrative-views .inference-actions button.predictionresultButton,
+.narrative-views .inference-actions a.predictionresultButton,
 .narrative-views .inference-actions > button.secondary-button {
     box-sizing: border-box;
     height: 34px !important;
@@ -7084,3 +7259,140 @@ body.dark-mode .welcome-cite { padding: 10px 14px 0; }
 }
 /* The rules of a join are longer than half a card, so each list stands under its label. */
 #joinDetails .scaling-container { grid-template-columns: minmax(0, 1fr); }
+
+/* The uploaded table as a sheet, under the upload area. The box has one size for every table. */
+.sheet-card { box-sizing: border-box; min-width: 0; max-width: 100%; padding: 10px 14px; background: var(--app-panel); border: 1px solid var(--app-border); border-radius: var(--app-radius); }
+.sheet-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 7px; min-height: 28px; }
+.sheet-card .sheet-head h2 { margin: 0; padding: 0; border: 0; font-size: 0.95rem; color: var(--app-heading); overflow-wrap: anywhere; }
+.sheet-shape { font-size: 0.86rem; color: var(--app-muted); }
+.narrative-views button.sheet-next-odd { margin: 0 0 0 auto; padding: 3px 11px; min-height: 0; font-size: 0.84rem; font-weight: 600; color: var(--app-caution-ink); background: var(--app-caution-bg); border: 1px solid var(--app-caution-rule); border-radius: var(--app-radius-sm); }
+.narrative-views button.sheet-next-odd.hidden { display: none; }
+.sheet-box { height: min(300px, 45vh); overflow: scroll; border: 1px solid var(--app-border); background: var(--app-sunken); }
+.sheet-box::-webkit-scrollbar { width: 11px; height: 11px; }
+.sheet-box::-webkit-scrollbar-thumb { background: #9fada3; border-radius: 6px; border: 2px solid var(--app-sunken); }
+.sheet-box::-webkit-scrollbar-track, .sheet-box::-webkit-scrollbar-corner { background: var(--app-sunken); }
+.sheet-box table.sheet-table { table-layout: fixed; border-collapse: separate; border-spacing: 0; margin: 0; font-size: 0.8rem; background: var(--app-panel); }
+.sheet-table th, .sheet-table td { box-sizing: border-box; height: 25px; padding: 0 8px; border: 0; border-right: 1px solid var(--app-hairline); border-bottom: 1px solid var(--app-hairline); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; line-height: 24px; color: var(--app-ink); background: var(--app-panel); }
+.sheet-table td.is-number { text-align: right; font-variant-numeric: tabular-nums; }
+.sheet-table thead th { position: sticky; z-index: 2; background: var(--app-panel-head); font-weight: 600; }
+.sheet-table .sheet-letters th { top: 0; height: 22px; line-height: 21px; text-align: center; color: var(--app-soft); }
+.sheet-table .sheet-names th { top: 22px; height: 52px; padding: 3px 7px 6px; line-height: 1.3; border-bottom-color: var(--app-border); }
+.sheet-column-name { display: block; overflow: hidden; text-overflow: ellipsis; }
+.sheet-table tr > th:first-child { position: sticky; left: 0; z-index: 1; padding: 0 7px; text-align: right; font-weight: 400; color: var(--app-soft); background: var(--app-panel-head); }
+.sheet-table thead tr > th:first-child { z-index: 3; }
+.sheet-table thead th.is-odd { background: #f1e4bd; }
+.sheet-table td.is-odd { background: #f8ecc8; }
+.sheet-table .sheet-names th.is-picked { box-shadow: inset 0 -3px 0 #b07a1a; }
+.sheet-table .sheet-gap td { padding: 0; border: 0; }
+.narrative-views .sheet-table select.sheet-type { display: block; box-sizing: border-box; width: 100%; min-width: 0; height: 22px; min-height: 0; margin: 3px 0 0; padding: 0 1px !important; font: inherit; font-size: 0.76rem; font-weight: 400; color: var(--app-ink); background: var(--app-panel); border: 1px solid var(--app-border); border-radius: 3px; }
+.narrative-views .sheet-table select.sheet-type.is-changed { font-weight: 600; color: var(--app-accent-deep); background: var(--app-accent-wash); border-color: var(--app-accent); }
+.sheet-reason { margin: 8px 0 0; min-height: 1.45em; font-size: 0.88rem; line-height: 1.45; }
+body.dark-mode .sheet-table thead th.is-odd { background: #4a4122; }
+body.dark-mode .sheet-table td.is-odd { background: #3d3720; }
+body.dark-mode .narrative-views .sheet-table select.sheet-type.is-changed { color: var(--app-heading); }
+/* The zip button stands close to the button that continues. The margin belongs to that
+   button, because a page without it, such as Inference, has the list of pages there. */
+.narrative-rail .rail-results { padding-top: 0; border-top: 0; }
+@media (min-width: 901px) {
+    .narrative-page:not(.is-single) > .narrative-rail .narrative-next { margin-bottom: -8px; }
+}
+body.dark-mode .narrative-rail .rail-results .export-button { color: var(--app-accent-text); }
+
+.narrative-views .sheet-reason button.link-button,
+.narrative-views .preprocess-finding button.link-button { display: inline; width: auto; min-height: 0; margin: 0 6px 0 0; padding: 0; font: inherit; font-weight: 600; color: var(--app-accent); background: none; border: 0; text-decoration: underline; cursor: pointer; }
+body.dark-mode .narrative-views .sheet-reason button.link-button, body.dark-mode .narrative-views .preprocess-finding button.link-button { color: var(--app-accent-text); }
+
+/* --- Settings in one form on every page ------------------------------------ */
+/* Model Preprocessing: the names of the settings start at one edge and the boxes at another. */
+#preprocessPanel_text .scaling-container:not(.hidden),
+#preprocessPanel_stratify .scaling-container:not(.hidden) { display: grid; column-gap: 12px; }
+#preprocessPanel_text .scaling-container > .field-note { grid-column: 1 / -1; margin: 0; }
+#preprocessPanel_stratify .stratify-options { margin: 0; }
+.preprocess-panel #bins,
+.preprocess-panel #binsLabel { width: 220px !important; }
+#preprocessSeed > .preprocess-section-title { display: none; }
+#transformerAutodetectMessage:empty { display: none; }
+.required-note { margin: 8px 0 0; }
+.preprocess-card .selectcolumns > .required-note { grid-column: 1 / -1; }
+/* Advanced: the name above, the box below, both as wide as the longest choice. */
+.advanced-options .scaling-container {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
+    margin: 0 0 10px;
+}
+.advanced-options .scaling-container.hidden { display: none; }
+#advancedModelingSection .advanced-options .scaling-container select,
+#advancedModelingSection .advanced-options .scaling-container input {
+    width: 100%;
+    max-width: 320px;
+    margin: 0;
+    box-sizing: border-box;
+}
+#advancedModelingSection .advanced-options .scaling-container input[type="number"] { max-width: 120px; }
+/* The arrow of a secondary button points back, and this button does not go back. */
+.narrative-views #usePenguinRowsButton { padding-left: 14px; }
+.narrative-views #usePenguinRowsButton::before { display: none; }
+.predict-example .field-note { max-width: 300px; }
+.predict-example > button { align-self: flex-start; }
+.narrative-replace { margin-left: 0; }
+.narrative-views #computerCheckLine { margin-top: 10px; }
+.narrative-views .join-add { padding-left: 0; }
+.join-card .selectcolumns input[type="file"] { margin: 0; padding: 0; }
+.sample-map-weights caption { padding: 6px 8px; }
+/* Advanced: units and decimal places are two boxes side by side with a gap. */
+#advancedModelingSection #advancedUnits .scaling-container input[type="text"],
+#advancedModelingSection #advancedUnits .scaling-container input[type="number"] {
+    min-width: 0;
+    width: 100% !important;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+/* The two buttons of the prediction file have one height. */
+.predict-actions > button,
+.predict-example > button { min-height: 34px; }
+
+/* Contrast and keyboard focus (WCAG 2.2 AA): the edges of fields, the text that was too faint
+   in the dark theme, and a light focus ring on the dark banner. */
+.narrative-views input[type="text"],
+.narrative-views input[type="number"],
+.narrative-views input[type="search"],
+.narrative-views select,
+.narrative-views .sheet-table select.sheet-type:not(.is-changed),
+.share-box textarea,
+.share-box input[type="text"],
+body.dark-mode input[type="text"],
+body.dark-mode input[type="number"],
+body.dark-mode input[type="file"],
+body.dark-mode select,
+body.dark-mode textarea { border-color: var(--app-field-border) !important; }
+body.dark-mode :is(.narrative-views, .popup-box) :is(a, button, input, select, textarea, summary):focus-visible,
+body.dark-mode .narrative-views .nonreqHyperparams .switch input:focus-visible + .slider { outline-color: var(--app-heading); }
+body.dark-mode ::placeholder { color: #b4b9b4; opacity: 1; }
+body.dark-mode .preprocess-change,
+body.dark-mode .preprocess-change:hover,
+body.dark-mode .narrative-views .nonreqHyperparams .slider,
+body.dark-mode .modeling-mode-option.is-selected strong,
+body.dark-mode .narrative-views label:has(input[type="radio"][name="modelingMode"]:checked) strong { color: var(--app-heading); }
+body.dark-mode .documentation .doc-method-badge { color: #c3c8c1 !important; }
+.header .documentation-button:focus-visible,
+#headerLogo:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
+
+/* A window over the page, as a dialog element: the keyboard stays inside, and Escape closes it. */
+.popup-dialog { padding: 0; border: 0; border-radius: 10px; background: transparent; color: inherit; max-width: 94vw; }
+.popup-dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+.popup-dialog .popup-box { max-width: 100%; box-sizing: border-box; }
+
+/* A download is one link that looks like the buttons beside it. */
+a.export-button,
+.narrative-views a.export-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    border-radius: var(--app-radius-sm);
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+}
+.narrative-views a.export-button { color: var(--app-export); }

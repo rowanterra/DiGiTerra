@@ -1,5 +1,6 @@
 from sklearn.linear_model import QuantileRegressor
 
+from python_scripts.models.regression_models.penalty import PENALTY_ALPHA
 from python_scripts.preprocessing.run_regression_pipeline import run_regression
 
 
@@ -33,7 +34,7 @@ def train_quantile_regressor(
 
     model = QuantileRegressor(
         quantile=kwargs.get("quantile", 0.5),
-        alpha=kwargs.get("alpha", 1.0),
+        alpha=kwargs.get("alpha", PENALTY_ALPHA),
         fit_intercept=kwargs.get("fit_intercept", True),
         solver=kwargs.get("solver", "highs"),
         solver_options=kwargs.get("solver_options", None),

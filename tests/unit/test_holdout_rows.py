@@ -410,4 +410,4 @@ def test_a_grouped_split_states_the_scores_of_the_groups_without_a_named_column(
 
 def test_a_column_that_the_file_does_not_have_ends_the_run_with_a_message(client):
     result = _run(client, _frame(), [0, 1, 2], [3], "Linear", seedValue=4, scoreByColumn=40, expect_error=True)
-    assert "scoreByColumn 40 is not a column of the uploaded file" in result["error"]
+    assert "Scores by Group names column AO, which the file does not have" in result["error"]

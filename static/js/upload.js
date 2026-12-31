@@ -20,12 +20,99 @@ function forgetColumnLetters() {
     });
 }
 
+/** The charts, tables and downloads of Data Exploration describe the table before a change. */
+function clearDataExploration() {
+    ['explorationOutput', 'dataExploration'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = '';
+    });
+}
+
+/* The column selections that a person types. The fields for categories are not in the list,
+   because the page fills them. */
+const TYPED_COLUMN_FIELDS = COLUMN_LETTER_FIELDS.filter((id) => !['transformerColumn', 'specificVariableSelect'].includes(id));
+
+// The selections that an example or a known header row filled in, which are nobody's work.
+let filledInSelections = {};
+
+const typedSelections = () => Object.fromEntries(TYPED_COLUMN_FIELDS.map((id) => {
+    const field = document.getElementById(id);
+    return [id, field ? field.value.trim() : ''];
+}));
+
+/** What a new file removes from the page, in words. An empty list needs no question. */
+function workOnTheTable() {
+    if (!window.uploadSerial || !window.uploadedColumnNames) return [];
+    const work = [];
+    const selections = typedSelections();
+    const types = categoryChoicesOfTheTable().size > 0 || categoryChoices.skipped.size > 0
+        || Boolean(sheet && sheet.serial === window.uploadSerial && sheet.columns.some((c) => c.read_as_number));
+    if (types) work.push('the changed column types');
+    if (TYPED_COLUMN_FIELDS.some((id) => selections[id] && selections[id] !== filledInSelections[id])) work.push('the selected columns (unless the new file has the same column names)');
+    if (uploadedJoinedFiles.length) work.push('the joined file');
+    if (window.pastValuesTimeColumn !== null) work.push('the past-value columns');
+    if (['explorationOutput', 'dataExploration'].some((id) => (document.getElementById(id) || {}).innerHTML)) work.push('the graphics and tables of Data Exploration');
+    if (runsOfPage.results) work.push('the model results');
+    return work;
+}
+
+/** Ask before a new file removes work. The answer is true when the new file can replace the table. */
+function mayReplaceTable(newName) {
+    const work = workOnTheTable();
+    const dialog = document.getElementById('replaceDialog');
+    if (!work.length || !dialog) return Promise.resolve(true);
+    const last = work.pop();
+    const list = work.length ? `${work.join(', ')}${work.length > 1 ? ',' : ''} and ${last}` : last;
+    document.getElementById('replaceDialogText').innerHTML = `The file ${columnNameHtml(newName)} replaces `
+        + `${columnNameHtml(uploadedFileName)} and removes ${list}.`;
+    document.getElementById('replaceDialogSave').classList.toggle('hidden', !runsOfPage.results);
+    return new Promise((resolve) => {
+        dialog.returnValue = '';
+        // Escape closes the dialog without a value, so the table stays.
+        dialog.addEventListener('close', () => resolve(dialog.returnValue === 'replace'), { once: true });
+        dialog.showModal();
+        document.getElementById('replaceDialogKeep').focus();
+    });
+}
+
+// A file that is dropped beside a file field would open in place of the page, and the work
+// would be gone. A drop on the field selects the file, and Upload asks as for a chosen file.
+['dragover', 'drop'].forEach((type) => window.addEventListener(type, (event) => {
+    const files = event.dataTransfer && [...event.dataTransfer.types].includes('Files');
+    if (!files || (event.target.closest && event.target.closest('input[type="file"]'))) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'none';
+}));
+
+document.getElementById('replaceDialogZip').addEventListener('click', () => downloadResultsSoFar());
+
+/* A column with values such as <0.5 is text until a rule replaces the values, so the graphics
+   and tables of Data Exploration leave it out. The line on that page names these columns. */
+let columnsWithLimits = {};
+window.showColumnsWithLimits = (columns, rule = '') => {
+    if (columns) columnsWithLimits = columns;
+    const note = document.getElementById('exploreLimitNote');
+    if (!note) return;
+    // The order of the file. The answer of the server has the names in alphabetical order.
+    const names = (window.uploadedColumnNames || []).filter((n) => Object.hasOwn(columnsWithLimits, n));
+    const one = names.length === 1;
+    const hide = !names.length || (rule !== '' && rule !== 'text');
+    const kinds = ['below', 'above'].filter((k) => names.some((n) => columnsWithLimits[n][`${k}_limit`]));
+    // The sheet marks each of the columns, so a long list is cut here.
+    const list = names.length > 8
+        ? `${names.slice(0, 7).map(columnNameHtml).join(', ')}, and ${names.length - 7} more`
+        : columnListHtml(names);
+    note.innerHTML = hide ? '' : `<p class="run-note run-note-warn">The ${one ? 'column' : 'columns'} ${list} ${one ? 'has' : 'have'} values ${kinds.join(' or ') || 'below'} a detection limit, so this page leaves ${one ? 'it' : 'them'} out until a rule on Model Preprocessing replaces the values.</p>`;
+    note.classList.toggle('hidden', hide);
+};
+
 /**
  * Put a table that the server read on the page: the file name, the shape, the column
  * names and the notes. An upload and a join both end here.
  */
 function applyUploadedTable(data, fileName) {
     uploadedFileName = fileName;
+    clearDataExploration();
     // The shape the server measured, kept for the Data panel of the modeling page.
     uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
     // The rail names the column behind a letter, so it needs the header row.
@@ -40,6 +127,7 @@ function applyUploadedTable(data, fileName) {
     window.uploadDetectionLimitCount = Number(data.detection_limit_count) || 0;
     // A new file starts with no rule chosen.
     if (window.resetDetectionLimitRule) window.resetDetectionLimitRule();
+    window.showColumnsWithLimits(data.detection_limit_columns || {});
 
     // show the divs for preprocessing and selecting targets, indicators, output type, etc
     let columnDiv = document.getElementById('columnsection');
@@ -47,29 +135,19 @@ function applyUploadedTable(data, fileName) {
 
     columnSelection.dataset.ready = 'false';
     columnSelection.style.display = 'none';
-    setActiveTab('processing');
     // Anything that has to run once the columns are on the page listens for this.
+    const selectionsBefore = typedSelections();
     document.dispatchEvent(new CustomEvent('digiterra:upload-complete', { detail: { ok: true, joined: uploadedJoinedFiles.length > 0 } }));
+    const selectionsAfter = typedSelections();
+    TYPED_COLUMN_FIELDS.forEach((id) => {
+        if (selectionsAfter[id] !== selectionsBefore[id]) filledInSelections[id] = selectionsAfter[id];
+    });
 
     // getting names of the first and last columns and their letter index
     indicatorsSelect.innerHTML = '';
     predictorsSelect.innerHTML = '';
     let lastColVal = getColumnLetter(data.numcols - 1)
     const columnList = document.getElementById('columnList');
-    const uploadHeader = document.getElementById('uploadHeader');
-    if (uploadHeader) {
-        uploadHeader.textContent = 'Data Exploration';
-        // Make the upload-card look like section-header (skinnier white block)
-        const uploadCard = uploadHeader.closest('.upload-card');
-        if (uploadCard) {
-            uploadCard.classList.add('section-header');
-            // Hide the upload form when showing Data Exploration
-            const uploadForm = uploadCard.querySelector('#uploadForm');
-            if (uploadForm) {
-                uploadForm.style.display = 'none';
-            }
-        }
-    }
     const shortFileName = data.filename.length > 20
         ? `${data.filename.slice(0, 20)}…`
         : data.filename
@@ -112,25 +190,29 @@ function applyUploadedTable(data, fileName) {
         ${warningsHtml}
     `
 
-    // The card of #columnList is not drawn, so the notes of the upload have a block of their own.
-    const uploadNotes = document.getElementById('uploadNotes');
-    if (uploadNotes) {
+    // The card of #columnList is not drawn, so the notes have a block of their own. After an
+    // upload the block is above the sheet, and the sheet itself marks the columns that a note
+    // of one column would name. After a join the block is on Data Exploration.
+    const joined = uploadedJoinedFiles.length > 0;
+    ['uploadNotes', 'sheetNotes'].forEach((id) => {
+        const uploadNotes = document.getElementById(id);
+        if (!uploadNotes) return;
         const notes = [];
-        if (data.detection_limits_note) notes.push(String(data.detection_limits_note));
+        // The columns that wait for a rule have their own line on Data Exploration.
+        const waiting = joined && window.uploadDetectionLimitCount > 0;
+        if (joined && !waiting && data.detection_limits_note) notes.push(String(data.detection_limits_note));
+        const shown = waiting ? [data.detection_limits_note] : joined ? [] : [data.detection_limits_note, data.missing_codes_note, data.zeros_in_front_note, data.number_codes_note].filter(Boolean);
         (Array.isArray(data.warnings) ? data.warnings : []).forEach((w) => {
             const text = String(w || '').trim();
-            if (text && !notes.includes(text)) notes.push(text);
+            if (text && !notes.includes(text) && !shown.some((s) => text.startsWith(s))) notes.push(text);
         });
+        if (joined !== (id === 'uploadNotes')) notes.length = 0;
         uploadNotes.innerHTML = notes.map((n) => `<p class="run-note run-note-warn">${columnNamesHtml(n)}</p>`).join('');
         uploadNotes.classList.toggle('hidden', notes.length === 0);
-    }
+    });
 
-    let redobutton = document.getElementById("redobutton")
-    redobutton.classList.remove("hidden")
-
-    //hide upload form/button
-    let uploadForm = document.getElementById("uploadForm")
-    uploadForm.classList.add("hidden")
+    // After an upload the page stays and shows the sheet. A join starts and ends on Data Exploration.
+    showTab(joined ? 'processing' : 'upload');
     if (typeof narrativeSync === 'function') narrativeSync();
 }
 
@@ -150,6 +232,15 @@ uploadForm.addEventListener('submit', async (e) => {
     const accepted = ['.csv', '.tsv', '.txt', '.xlsx', '.xlsm', '.parquet'];
     if (!accepted.some(ext => fileName.endsWith(ext))) {
         alert('Accepted file types are .csv, .tsv, .txt, .xlsx, .xlsm, and .parquet.');
+        return;
+    }
+
+    // A form that is sent again behind the open question has the same answer.
+    if (document.getElementById('replaceDialog').open) return;
+    if (!await mayReplaceTable(fileInput.files[0].name)) {
+        // The field no longer names the refused file, and an example fills in nothing.
+        fileInput.value = '';
+        document.dispatchEvent(new CustomEvent('digiterra:upload-complete', { detail: { ok: false } }));
         return;
     }
     
@@ -177,6 +268,9 @@ uploadForm.addEventListener('submit', async (e) => {
         
         const data = await response.json();
 
+        // The results on the page are of the earlier file, and the page would show them beside the name of the new one.
+        clearModelResults();
+        runsOfPage.results = '';
         // A new file has no join.
         uploadedJoinedFiles = [];
         // A new file has no past-value columns.
@@ -211,6 +305,7 @@ function resetPastValues() {
 
 /** The page state that follows the columns of the table, after columns are added or removed. */
 function applyTableColumns(data) {
+    clearDataExploration();
     uploadedShape = { rows: data.rows || null, columns: data.numcols || null };
     window.uploadedColumnNames = Array.isArray(data.columns) ? data.columns : null;
     // Model Preprocessing sets its defaults again, because the column letters changed.
@@ -315,12 +410,10 @@ corrForm.addEventListener('submit', async(e) => {
     const requestData = {
         filename: uploadedFileName,
         colsIgnore: corrColsIndices,
-        dropMissing: document.getElementById('exploreDropMissing').value,
-        imputeStrategy: document.getElementById('exploreImputeStrategy').value,
-        dropZero: document.getElementById('exploreDrop0').value,
-        zeroHandle: document.getElementById('exploreZeroHandle')?.value || 'drop',
+        ...exploreCleaning(),
     };
 
+    const uploadAtStart = window.uploadSerial;
     try {
         // sends to correlation matrices route to get the pdf and excel file generated
         const response = await fetch('/correlationMatrices', {
@@ -331,6 +424,8 @@ corrForm.addEventListener('submit', async(e) => {
             body: JSON.stringify(requestData),
         });
         let data = await response.json();
+        // The table changed while the server calculated, so the answer is of the earlier table.
+        if (window.uploadSerial !== uploadAtStart) return;
         if (!response.ok) {
             throw new Error(data.error || 'The upload failed.');
         }
@@ -345,12 +440,8 @@ corrForm.addEventListener('submit', async(e) => {
         const pdfHref = `${withApiRoot('/download/correlation_matrices.pdf')}?download_name=${encodeURIComponent(pdfDownloadName)}${fileQuery('correlation_matrices.pdf')}`
         const xlsxHref = `${withApiRoot('/download/correlation_matrices.xlsx')}?download_name=${encodeURIComponent(xlsxDownloadName)}${fileQuery('correlation_matrices.xlsx')}`
         dataExploration.innerHTML = `
-            <a href="${pdfHref}" onclick="return downloadFile('correlation_matrices.pdf', '${pdfDownloadName}')">
-                <button type="button" class="export-button">Graphics PDF</button>
-            </a>
-            <a href="${xlsxHref}" onclick="return downloadFile('correlation_matrices.xlsx', '${xlsxDownloadName}')">
-                <button type="button" class="export-button">Stats XLSX</button>
-            </a>
+            <a class="export-button" href="${pdfHref}" onclick="return downloadFile('correlation_matrices.pdf', '${pdfDownloadName}')">Graphics PDF</a>
+            <a class="export-button" href="${xlsxHref}" onclick="return downloadFile('correlation_matrices.xlsx', '${xlsxDownloadName}')">Stats XLSX</a>
         `
 
         const explorationOutput = document.getElementById('explorationOutput')
@@ -398,6 +489,12 @@ corrForm.addEventListener('submit', async(e) => {
         ].filter((option) => correlationImages[option.key])
         const initialKey = correlationOptions[0]?.key
         const initialSrc = initialKey ? correlationImages[initialKey] : data.correlation_image
+        // The descriptions of the two graphics, for a screen reader.
+        const correlationText = (key) => {
+            const option = correlationOptions.find((o) => o.key === key);
+            return `${option ? `${option.label} correlation` : 'Correlation'} matrix of ${numericColumns.length} columns${numericColumns.length <= 12 ? `: ${numericColumns.join(', ')}` : ''}`;
+        };
+        const pairplotText = (x, y) => (x && y ? `Pairplot of ${x} and ${y}: a histogram of each column and scatter plots of the two` : 'Pairplot');
         const pairplotOptions = numericColumns
             .map((column) => `<option value="${escapeHtml(column)}">${escapeHtml(column)}</option>`)
             .join('')
@@ -414,7 +511,7 @@ corrForm.addEventListener('submit', async(e) => {
                                 .join('')}
                         </select></span>
                     </div>
-                    <img id="correlationMatrixImage" src="${withCacheBust(initialSrc)}" alt="Correlation matrix heatmap">
+                    <img id="correlationMatrixImage" src="${withCacheBust(initialSrc)}" alt="${escapeHtml(correlationText(initialKey))}">
                 </div>
                 <div class="exploration-graphic pairplot-graphic">
                     <div class="matrix-heading">
@@ -429,7 +526,7 @@ corrForm.addEventListener('submit', async(e) => {
                         </select></span>
                     </div>
                     <div id="pairplotError" class="hidden"></div>
-                    <img id="pairplotImage" src="${withCacheBust(pairplotImage)}" alt="Pairplot preview">
+                    <img id="pairplotImage" src="${withCacheBust(pairplotImage)}" alt="${escapeHtml(pairplotText(numericColumns[0], numericColumns[1]))}">
                 </div>
             </div>
             ${sampleMapPanelHtml()}
@@ -446,6 +543,7 @@ corrForm.addEventListener('submit', async(e) => {
             matrixSelect.addEventListener('change', (event) => {
                 const selectedKey = event.target.value
                 matrixImage.src = withCacheBust(correlationImages[selectedKey])
+                matrixImage.alt = correlationText(selectedKey)
             })
         }
 
@@ -490,6 +588,7 @@ corrForm.addEventListener('submit', async(e) => {
                 pairplotImageEl.dataset.pending = 'false';
                 const requestId = String(Number(pairplotImageEl.dataset.request || 0) + 1);
                 pairplotImageEl.dataset.request = requestId;
+                const drawn = { x: pairplotXSelect.value, y: pairplotYSelect.value };
                 if (pairplotErrorEl) {
                     pairplotErrorEl.innerHTML = '';
                     hideElement(pairplotErrorEl);
@@ -510,13 +609,9 @@ corrForm.addEventListener('submit', async(e) => {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
-                            x: pairplotXSelect.value,
-                            y: pairplotYSelect.value,
+                            ...drawn,
                             colsIgnore: colsIgnore,
-                            dropMissing: document.getElementById('exploreDropMissing')?.value || 'none',
-                            imputeStrategy: document.getElementById('exploreImputeStrategy')?.value || 'none',
-                            dropZero: document.getElementById('exploreDrop0')?.value || 'none',
-                            zeroHandle: document.getElementById('exploreZeroHandle')?.value || 'drop',
+                            ...exploreCleaning(),
                         }),
                     });
                     
@@ -556,6 +651,7 @@ corrForm.addEventListener('submit', async(e) => {
                             requestAnimationFrame(() => {
                                 // Set the new src
                                 currentImg.src = newSrc;
+                                currentImg.alt = pairplotText(drawn.x, drawn.y);
                                 currentImg.style.display = '';
                                 
                                 // Wait for image to actually load
@@ -628,4 +724,17 @@ function formatStatCell(key, value) {
     const field = document.getElementById('sigfig');
     const places = field && field.value !== '' ? Math.max(0, Math.min(10, parseInt(field.value, 10) || 0)) : 3;
     return number.toFixed(places);
+}
+
+/** The choices of Blanks and zeros as the server reads them: "none" keeps the blanks or the zeros. */
+function exploreCleaning() {
+    const value = (id, other) => document.getElementById(id)?.value || other;
+    const blanks = value('exploreImputeStrategy', 'keep');
+    const zeros = value('exploreZeroHandle', 'keep');
+    return {
+        dropMissing: blanks === 'keep' ? 'none' : value('exploreDropMissing', 'indicator'),
+        imputeStrategy: blanks === 'keep' ? 'none' : blanks,
+        dropZero: zeros === 'keep' ? 'none' : value('exploreDrop0', 'indicator'),
+        zeroHandle: zeros === 'keep' ? 'drop' : zeros,
+    };
 }

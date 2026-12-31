@@ -146,7 +146,8 @@ function joinRenderCheck() {
     table.appendChild(body);
     box.appendChild(table);
     // The first sentence repeats the second row of the table.
-    const notes = (check.messages || []).slice(1).filter((text) => String(text || '').trim());
+    const sentences = joinEl('joinKeep').value === 'matching' ? check.messages_matching : check.messages;
+    const notes = (sentences || []).slice(1).filter((text) => String(text || '').trim());
     const renamed = Object.entries(check.renamed_columns || {});
     if (renamed.length) {
         const shown = renamed.slice(0, 5).map(([from, to]) => `${from} is added as ${to}`).join(', ');
@@ -235,11 +236,6 @@ async function joinApply() {
         const data = await joinPost('/join/apply', form);
         uploadedJoinedFiles.push(data.second_filename || 'second file');
         joinResetForm();
-        // The charts and tables of Data Exploration describe the table before the join.
-        ['explorationOutput', 'dataExploration'].forEach((id) => {
-            const el = joinEl(id);
-            if (el) el.innerHTML = '';
-        });
         applyUploadedTable(data, uploadedFileName);
         if (data.past_values_removed && typeof resetPastValues === 'function') {
             // The join removed the past-value columns, so the page state of those columns ends.
@@ -272,11 +268,8 @@ function joinShowDownload(fileName) {
     link.addEventListener('click', (event) => {
         if (!downloadFile(fileName, downloadName)) event.preventDefault();
     });
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'export-button';
-    button.textContent = 'Joined Table CSV';
-    link.appendChild(button);
+    link.className = 'export-button';
+    link.textContent = 'Joined Table CSV';
     box.appendChild(link);
 }
 
@@ -306,7 +299,7 @@ function joinWire() {
     joinEl('joinApply').addEventListener('click', joinApply);
     // A new upload starts with no join.
     document.addEventListener('digiterra:upload-complete', (event) => {
-        if (event.detail && event.detail.joined) return;
+        if (event.detail && (event.detail.joined || event.detail.ok === false)) return;
         joinResetForm();
         const done = joinEl('joinDone');
         done.textContent = '';

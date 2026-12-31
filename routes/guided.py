@@ -22,11 +22,13 @@ from core.helpers import with_prefix
 from core.state import get_session_storage
 from python_scripts import config
 from python_scripts.estimator_params import RUN_SEED, built_estimator
-from python_scripts.model_registry import _PASSTHROUGH_CLASSIFIERS, MODEL_REGISTRY, NN_MODELS
+from python_scripts.model_registry import _PASSTHROUGH_CLASSIFIERS, MODEL_REGISTRY, NN_MODELS, page_name
 from python_scripts.models.addon_boosting import ADDON_MODELS, addon_status
 from python_scripts.models.addon_boosting import INSTALL_COMMAND as BOOST_INSTALL_COMMAND
 from python_scripts.nn import INSTALL_COMMAND
 from python_scripts.nn.trainers import NN_MODEL_INFO, SMALL_TABLE_ROWS, TABICL_MODELS, estimator_module
+from python_scripts.preprocessing.column_view import SKIPPED_KINDS
+from routes.table_view import columns_of_the_table
 
 bp = Blueprint("guided", __name__)
 
@@ -117,7 +119,7 @@ _SKLEARN_CLASS.update({name: (estimator_module(name), info[1]) for name, info in
 _NN_PARAM_HELP = {
     "n_layers": "Number of hidden layers of the dense network, or of residual blocks of the residual network.",
     "layer_width": "Number of units in each hidden layer.",
-    "dropout": "Share of units set to zero at random in each training step, from 0 to below 1. "
+    "dropout": "Share of units left out at random in each training step, from 0 to below 1. "
     "A larger value reduces overfitting.",
     "learning_rate": "Step size of the AdamW optimizer.",
     "weight_decay": "Penalty on large weights in the AdamW optimizer. A larger value reduces overfitting.",
@@ -126,7 +128,7 @@ _NN_PARAM_HELP = {
     "max_epochs": "Largest number of passes over the fitting rows.",
     "patience": "The fit stops when the validation loss has not improved for this number of passes, "
     "and keeps the weights of the best pass.",
-    "validation_fraction": "Share of the training rows set aside and used to choose the stopping pass. "
+    "validation_fraction": "Share of the training rows held out and used to choose the stopping pass. "
     "The test rows are not used for this.",
     "n_estimators": "Number of passes over the table, each with another order of the columns and another "
     "scaling. The prediction is the mean of the passes. A larger number takes more time. From 1 to 32. "
@@ -137,7 +139,7 @@ _NN_PARAM_HELP = {
 _TABICL_NOTE = (
     "TabICL 2 is a pretrained model. DiGiTerra does not train its weights on the table. "
     "The first run downloads the weights file, about 110 MB, from huggingface.co. "
-    "The model file of a run contains the training rows. A blank field keeps the default shown."
+    "The model file of a run contains the training rows. Default values are shown in gray."
 )
 
 
@@ -161,7 +163,7 @@ def models():
         # The networks are offered on the Advanced form of the full page only.
         if train_fn is None or name in NN_MODELS:
             continue
-        out[task].append({"name": name, "editable": name in _SKLEARN_CLASS})
+        out[task].append({"name": name, "label": page_name(name), "editable": name in _SKLEARN_CLASS})
     return jsonify(out)
 
 
@@ -215,16 +217,21 @@ def column_types():
         return jsonify({"error": "Upload a file first."}), HTTP_BAD_REQUEST
     cols = []
     n = len(df)
+    kinds = columns_of_the_table(store)
     for i, c in enumerate(df.columns):
         s = df[c]
-        numeric = bool(pd.api.types.is_numeric_dtype(s))
+        # pandas counts True and False as numbers, and a model reads them as two categories.
+        true_false = bool(pd.api.types.is_bool_dtype(s))
+        numeric = bool(pd.api.types.is_numeric_dtype(s)) and not true_false
         distinct = int(s.nunique(dropna=True))
         cols.append(
             {
                 "index": i,
                 "name": str(c),
                 "numeric": numeric,
+                "true_false": true_false,
                 "distinct": distinct,
+                "skipped": kinds[i]["kind"] in SKIPPED_KINDS,
                 "missing": int(s.isna().sum()),
                 # A numeric column with few distinct values reads as a class label;
                 # the page proposes classification for it and regression otherwise.

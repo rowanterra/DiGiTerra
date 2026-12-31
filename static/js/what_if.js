@@ -166,6 +166,7 @@ function whatIfChart(options) {
     let busy = false;
     let again = false;
     let resultHost = null;
+    let curveHost = null;
     let statusLine = null;
     let curveSelect = null;
     // A server profile limits the requests of one address in a minute.
@@ -210,6 +211,7 @@ function whatIfChart(options) {
         if (statusLine) { statusLine.textContent = text; statusLine.classList.toggle('hidden', !text); }
         // A prediction under an error would read as the prediction of the typed row.
         if (text && resultHost) resultHost.textContent = '';
+        if (text && curveHost) curveHost.textContent = '';
     };
 
     const outputLabel = (entry, problem) => (problem === 'cluster' ? 'Cluster' : `Predicted ${entry.name}`);
@@ -217,6 +219,7 @@ function whatIfChart(options) {
     const drawResult = (data) => {
         if (!resultHost) return;
         resultHost.textContent = '';
+        curveHost.textContent = '';
         const problem = data.problem_type;
         const units = fields.units ? ` ${fields.units}` : '';
         (data.outputs || []).forEach((entry, index) => {
@@ -340,7 +343,7 @@ function whatIfChart(options) {
             }
             caption += ' The shaded sides are outside the range of the model development file.';
             figure.appendChild(whatIfElement('figcaption', 'field-note', caption));
-            resultHost.appendChild(figure);
+            curveHost.appendChild(figure);
         });
     };
 
@@ -411,7 +414,12 @@ function whatIfChart(options) {
     const inputRow = (field, index) => {
         const row = whatIfElement('div', 'what-if-row');
         const id = `whatIfValue${index}`;
-        const label = whatIfElement('label', 'what-if-name', field.name);
+        const label = whatIfElement('label', 'what-if-name');
+        // A long name such as flipper_length_mm breaks after an underscore, not inside a word.
+        (field.name.match(/[^_./-]+[_./-]*|[_./-]+/g) || []).forEach((part, i) => {
+            if (i) label.appendChild(document.createElement('wbr'));
+            label.appendChild(document.createTextNode(part));
+        });
         label.htmlFor = id;
         row.appendChild(label);
         const c = { field, row };
@@ -572,6 +580,8 @@ function whatIfChart(options) {
             curveSelect = null;
             curveColumn = null;
         }
+        curveHost = whatIfElement('div', 'what-if-curve');
+        side.appendChild(curveHost);
         grid.appendChild(side);
         body.appendChild(grid);
         toStart();

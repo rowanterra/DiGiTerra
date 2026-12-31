@@ -38,7 +38,7 @@ A network run uses the same steps as a run of another model: the data checks, th
 
 ## Settings
 
-Advanced mode shows the settings of the selected network. A blank field keeps the default.
+Advanced mode shows the settings of the selected network. Default values are shown in gray.
 
 | Setting | Default | Meaning |
 |---------|---------|---------|

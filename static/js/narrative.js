@@ -136,7 +136,7 @@ function narrativeBuildShell() {
     rail.innerHTML = `
         <nav class="narrative-nav" id="narrativeNav" aria-label="Main navigation"></nav>
         <section class="rail-results hidden" id="railResults">
-            <button type="button" class="export-button" id="railResultsButton">Download Results So Far (ZIP)</button>
+            <button type="button" class="export-button" id="railResultsButton">Download Latest Results (.zip)</button>
             <p>Includes the most recent settings and results, not everything explored.</p>
         </section>
         <section class="narrative-panel" id="narrativeDataPanel">
@@ -189,12 +189,15 @@ function narrativeBuildShell() {
     return true;
 }
 
-/** The zip with the report and the files of every step. The link names the run that the page
-    shows, so the server refuses the zip after another tab trained a model. */
+/** The zip with the report and the files of every step. The link names the run of the page,
+    so the server refuses the zip after another tab trained a model. `results=1` says that the
+    page shows the results of the run, and the zip then has them also after another tab has
+    opened a new file. */
 function downloadResultsSoFar() {
     const run = runsOfPage.results || runsOfPage.model;
     const link = document.createElement('a');
-    link.href = withApiRoot('/download/results.zip') + (run ? `?run=${encodeURIComponent(run)}` : '');
+    link.href = withApiRoot('/download/results.zip') + (run ? `?run=${encodeURIComponent(run)}` : '')
+        + (runsOfPage.results ? '&results=1' : '');
     link.hidden = true;
     document.body.appendChild(link);
     link.click();
@@ -271,6 +274,7 @@ function narrativeMoveNav() {
 // a proxy for it: same label, same enabled state, same click. The page keeps its
 // own button as the thing that holds the behaviour; the rail only repeats it.
 const NEXT_SOURCE = {
+    upload: 'continueToExplorationButton',
     processing: 'continueToPreprocessButton',
     'model-preprocessing': 'continueToModelingButton',
     modeling: 'continueToInferenceButton',
@@ -432,8 +436,9 @@ function narrativeColumnLine() {
     };
     const parts = [];
     if (target) parts.push(`Target ${target.trim().toUpperCase()}${named(target)}`);
-    if (indicators) parts.push(`features ${indicators.trim().toUpperCase()}`);
-    return parts.join(', ');
+    if (indicators) parts.push(`features ${columnLettersFromIndices(featureIndices(indicators)) || 'none'}`);
+    // A short part such as "features A-J" stays on one line.
+    return parts.map((part) => (part.length <= 24 ? `<span class="keep-together">${escapeHtml(part)}</span>` : escapeHtml(part))).join(', ');
 }
 
 /** The record of a model opened from a file, or null. inference.js sets it. */
@@ -454,7 +459,7 @@ function narrativeModelItemHtml(summary, withTable) {
             <div>
                 <strong>${escapeHtml(name)}</strong>
                 <p>Model from a file. ${escapeHtml(predicts)}${count ? ` from ${count} feature columns` : ''}.</p>
-                ${withTable ? '<p class="narrative-selection">Make Predictions uses this model until a new run ends.</p>' : ''}
+                ${withTable ? '<p class="narrative-selection">Inference on New Data uses this model until a new run ends.</p>' : ''}
             </div>
         </div>`;
 }
@@ -487,7 +492,7 @@ function narrativeRefreshData() {
                 <button type="button" class="narrative-replace" id="narrativeReplaceFile">Replace</button>
                 ${shape ? `<p>${escapeHtml(shape)}</p>` : ''}
                 ${joined ? `<p class="narrative-selection narrative-file-name" title="${escapeHtml(joined)}">${escapeHtml(joined)}</p>` : ''}
-                ${columns ? `<p class="narrative-selection">${escapeHtml(columns)}</p>` : ''}
+                ${columns ? `<p class="narrative-selection">${columns}</p>` : ''}
             </div>
         </div>
         ${narrativeChoicesHtml()}
@@ -581,7 +586,7 @@ function narrativeChoicesHtml() {
         if (!rows.length) return;
         html += `<li class="narrative-choice-page">${escapeHtml(page.label)}</li>`;
         rows.forEach(({ it, value }) => {
-            html += `<li><strong>${escapeHtml(it.name)}</strong> ${escapeHtml(value)}<button type="button" class="narrative-choice-change" data-tab="${page.tab}" data-ids="${(typeof it.ids === 'function' ? it.ids() : it.ids).join(',')}">edit</button></li>`;
+            html += `<li><strong>${escapeHtml(it.name)}</strong> ${escapeHtml(value)}<button type="button" class="narrative-choice-change" aria-label="edit ${escapeHtml(it.name)}" data-tab="${page.tab}" data-ids="${(typeof it.ids === 'function' ? it.ids() : it.ids).join(',')}">edit</button></li>`;
         });
     });
     return html ? `<ul class="narrative-choices" aria-label="Choices for this run">${html}</ul>` : '';
@@ -597,7 +602,9 @@ document.addEventListener('click', (e) => {
     const first = ids.map((id) => document.getElementById(id)).find((el) => el);
     if (first) {
         first.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        const ctl = first.matches('select, input, textarea') ? first : first.querySelector('select, input:not([type=hidden]), textarea');
+        const fields = first.matches('select, input, textarea') ? [first] : [...first.querySelectorAll('select, input:not([type=hidden]), textarea')];
+        // Some lists of columns keep a hidden select beside the picker, which takes no focus.
+        const ctl = fields.find((el) => !el.disabled && el.tabIndex >= 0 && !el.closest('[aria-hidden="true"]') && el.getClientRects().length);
         if (ctl) ctl.focus({ preventScroll: true });
     }
 });
@@ -649,7 +656,7 @@ function narrativeWire() {
     if (dataBody) {
         dataBody.addEventListener('click', (e) => {
             if (!e.target.closest('#narrativeReplaceFile')) return;
-            if (typeof openResetPopup === 'function') openResetPopup();
+            if (typeof openResetPopup === 'function') openResetPopup(true);
         });
     }
 

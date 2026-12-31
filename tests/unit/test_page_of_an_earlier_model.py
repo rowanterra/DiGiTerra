@@ -246,3 +246,13 @@ def test_what_if_waits_for_the_record_of_a_run_that_has_written_its_model(two_ta
     assert [field["kind"] for field in fields["inputs"]] == ["number"] * 3
     assert fields["start_from"] != "middle_table_changed"
     assert "error" not in _finish(client, started)
+
+
+@pytest.mark.parametrize("path", ["/user-visualizations/target_plot_1.png", "/download/model_performance.xlsx"])
+def test_a_page_whose_session_was_restarted_gets_the_reason(two_models, path):
+    client, _, second = two_models
+    assert client.post("/restart-session").status_code == 200
+    for answer in _ask(client, "get", path, second):
+        assert _refused(answer, model_change.RESULTS_GONE_MESSAGE)
+    # A page without a run, and a script, get the plain answer.
+    assert client.get(path).status_code == 404

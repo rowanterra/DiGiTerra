@@ -36,10 +36,12 @@ def test_the_page_counts_the_matches_and_joins_the_files(browser, base_url, tmp_
         with page.expect_response(lambda r: r.url.endswith("/upload")):
             page.evaluate("() => document.getElementById('uploadForm').requestSubmit()")
         page.wait_for_timeout(500)
+        page.click('.tab-button[data-tab="processing"]')
         # The two tools for advanced users are last on the page, under one closed line.
         assert page.evaluate("() => document.getElementById('advancedToolsDetails').open") is False
         assert page.evaluate("() => document.getElementById('joinDetails').open") is False
 
+        page.click('.tab-button[data-tab="processing"]')
         page.click("#advancedToolsDetails > summary")
         page.click("#joinDetails > summary")
         with page.expect_response(lambda r: r.url.endswith("/join/check")) as check:
@@ -66,10 +68,14 @@ def test_the_page_counts_the_matches_and_joins_the_files(browser, base_url, tmp_
         assert _table(page)["Rows of the joined table"] == "468"
         page.select_option("#joinKeep", "matching")
         assert _table(page)["Rows of the joined table"] == "416"
+        notes = page.text_content(".join-notes")
+        assert "The joined table leaves out these rows." in notes and "keeps every match has 416 rows" in notes
+        assert "columns are blank" not in notes
         page.select_option("#joinRepeated", "first")
         assert _table(page)["Rows of the joined table"] == "292"
         page.select_option("#joinKeep", "all")
         assert _table(page)["Rows of the joined table"] == "344"
+        assert "The added columns are blank in these rows." in page.text_content(".join-notes")
         assert page.is_enabled("#joinApply")
 
         with page.expect_response(lambda r: r.url.endswith("/join/apply")) as apply:
@@ -81,7 +87,7 @@ def test_the_page_counts_the_matches_and_joins_the_files(browser, base_url, tmp_
         rail = page.inner_text("#narrativeDataBody")
         assert "344 × 10" in rail and "Joined with islands.csv" in rail
         assert session.visible("joinSettings").startswith("hidden")
-        assert page.inner_text("#joinDownload button") == "Joined Table CSV"
+        assert page.inner_text("#joinDownload a") == "Joined Table CSV"
         saved = page.request.get(base_url + "/download/joined_table.csv")
         assert saved.status == 200 and saved.text().splitlines()[0].endswith("area_km2,station,sex (file 2)")
 
@@ -110,6 +116,7 @@ def test_a_second_file_with_no_matching_column_leaves_the_join_off(browser, base
         with page.expect_response(lambda r: r.url.endswith("/upload")):
             page.evaluate("() => document.getElementById('uploadForm').requestSubmit()")
         page.wait_for_timeout(500)
+        page.click('.tab-button[data-tab="processing"]')
         page.click("#advancedToolsDetails > summary")
         page.click("#joinDetails > summary")
         with page.expect_response(lambda r: r.url.endswith("/join/check")):
@@ -159,6 +166,7 @@ def test_the_join_card_fits_a_narrow_window_and_lists_no_empty_note(browser, bas
         with page.expect_response(lambda r: r.url.endswith("/upload")):
             page.evaluate("() => document.getElementById('uploadForm').requestSubmit()")
         page.wait_for_timeout(500)
+        page.click('.tab-button[data-tab="processing"]')
         page.click("#advancedToolsDetails > summary")
         page.click("#joinDetails > summary")
         with page.expect_response(lambda r: r.url.endswith("/join/check")):
@@ -205,8 +213,8 @@ def _upload(page, path):
     page.wait_for_timeout(500)
 
 
-def test_the_note_of_an_upload_is_on_the_page(browser, base_url, tmp_path):  # noqa: F811
-    """The server named the column with 007 and the page drew the note in a card that is never shown."""
+def test_the_reason_of_a_column_is_on_the_page_once(browser, base_url, tmp_path):  # noqa: F811
+    """The server names the column with 007, and the sheet has the reason at the column."""
     first = tmp_path / "sites.csv"
     rows = "".join(f"{i:03d},{6 + (i % 7) / 10},{i * 2}\n" for i in range(1, 296))
     first.write_text("site,ph,flow\n" + rows, encoding="utf-8")
@@ -214,21 +222,18 @@ def test_the_note_of_an_upload_is_on_the_page(browser, base_url, tmp_path):  # n
     try:
         page = session.page
         _upload(page, first)
-        assert page.is_visible("#uploadNotes")
-        note = page.inner_text("#uploadNotes")
-        assert "The column site is in text format" in note and "007" in note
-        box = page.eval_on_selector(
-            "#uploadNotes", "e => { const r = e.getBoundingClientRect(); return [r.width, r.height]; }"
-        )
-        assert box[0] > 200 and box[1] > 10
-
+        assert page.is_hidden("#sheetNotes") and page.is_hidden("#uploadNotes")
+        page.click("#sheetNextOdd")
+        assert page.inner_text("#sheetReason").startswith("site has numbers with a zero in front, such as 001")
     finally:
         session.close()
-    # A file without a note leaves no block on the page.
+    # A file with nothing to check has no button and no reason.
     session = Session(browser, base_url, intercept=False)
     try:
         _upload(session.page, os.path.join(EXAMPLES, "penguins.csv"))
-        assert session.page.is_hidden("#uploadNotes")
+        session.page.wait_for_selector("#sheetBox tbody td")
+        assert session.page.is_hidden("#sheetNotes") and session.page.is_hidden("#sheetNextOdd")
+        assert session.page.inner_text("#sheetReason") == ""
     finally:
         session.close()
 
@@ -240,6 +245,7 @@ def test_the_rule_for_repeated_values_is_hidden_when_no_value_repeats(browser, b
     try:
         page = session.page
         _upload(page, os.path.join(EXAMPLES, "penguins.csv"))
+        page.click('.tab-button[data-tab="processing"]')
         page.click("#advancedToolsDetails > summary")
         page.click("#joinDetails > summary")
         # No value of the second file is known yet, so the rule is not on the page.

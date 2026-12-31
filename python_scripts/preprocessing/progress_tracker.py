@@ -5,6 +5,10 @@ import time
 
 STOPPED_MESSAGE = "The run was stopped."
 
+# The stages that fit the model of a hyperparameter search. The learning curve is part of the graphics.
+STAGES_THAT_SEARCH = ("model_training", "hyperparameter_search", "cross_validation")
+SLOW_SEARCH_SECONDS = 30
+
 
 class RunCancelled(BaseException):
     """Raised inside a run that the user stopped.
@@ -50,6 +54,10 @@ class ProgressTracker:
         # Progress of the visualization stage when the graphics of the pipeline are done.
         # Below 100 when a learning curve follows them.
         self.graphics_end = 100.0
+        # A sentence for a run whose searches can be slow for a reason that a person can change,
+        # and the time from which it counts. See note_a_slow_search.
+        self.slow_search_note = ""
+        self.slow_search_since = 0.0
 
     def start(self):
         """Mark the start of processing."""
@@ -80,6 +88,26 @@ class ProgressTracker:
             if self.cancelled:
                 raise RunCancelled(STOPPED_MESSAGE)
             self.committed = True
+
+    def note_a_slow_search(self, sentence: str) -> None:
+        """Add a sentence to the messages of the steps that search, from half a minute after this call.
+
+        The search runs also for the comparison model, in the folds of cross-validation and in the
+        learning curve, which send no update until they end.
+        """
+        with self.lock:
+            self.slow_search_note = sentence
+            self.slow_search_since = time.time()
+
+    def _stages_with_note(self) -> dict:
+        stages = {name: dict(entry) for name, entry in self.stages.items()}
+        entry = stages.get(self.current_stage)
+        if not self.slow_search_note or entry is None or entry["status"] != "running":
+            return stages
+        searches = self.current_stage in STAGES_THAT_SEARCH or entry["message"].startswith("Learning curve")
+        if searches and time.time() - self.slow_search_since >= SLOW_SEARCH_SECONDS:
+            entry["message"] += " " + self.slow_search_note
+        return stages
 
     def finish_graphics(self) -> None:
         """State that the graphics of the pipeline are done."""
@@ -168,7 +196,7 @@ class ProgressTracker:
                 "error": self.error,
                 "overall_progress": round(self.overall_progress, 1),
                 "current_stage": self.current_stage,
-                "stages": self.stages.copy(),
+                "stages": self._stages_with_note(),
                 "estimated_time_remaining": self.estimated_time_remaining,
                 "elapsed_time": time.time() - self.start_time if self.start_time else 0,
                 "seconds_in_step": time.time() - self.last_change_time if self.last_change_time else 0,

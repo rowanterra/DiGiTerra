@@ -169,6 +169,8 @@ def test_an_empty_form_fits_scikit_learns_defaults(client):
     """
     import importlib
 
+    from core.json_text import readable
+    from python_scripts.models.regression_models.penalty import PENALTY_ALPHA
     from routes.guided import _SKLEARN_CLASS, _display
 
     for name, (fn, _) in MODEL_REGISTRY.items():
@@ -179,7 +181,11 @@ def test_an_empty_form_fits_scikit_learns_defaults(client):
         for row in client.get(f"/model-defaults/{name}").get_json()["params"]:
             if row["name"] == "random_state":
                 continue
-            assert row["default"] == _display(row["name"], library[row["name"]]), (name, row["name"])
+            # An alpha of 1 sets every coefficient to 0 on scaled data.
+            if row["name"] == "alpha" and name in ("Lasso", "ElasticNet", "LassoLars", "Quantile"):
+                assert row["default"] == PENALTY_ALPHA, name
+                continue
+            assert row["default"] == readable(_display(row["name"], library[row["name"]])), (name, row["name"])
     rows = {p["name"]: p for p in client.get("/model-defaults/gradient_boosting").get_json()["params"]}
     assert rows["loss"]["default"] == "squared_error" and rows["random_state"]["default"] == "run seed"
 

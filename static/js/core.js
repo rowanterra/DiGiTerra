@@ -139,6 +139,35 @@ function rewritePrefixedAssetUrls(root = document) {
     rewrite('img[src^="/user-visualizations/"]', 'src');
 }
 
+/* The browser checks every field of a form, also the fields in the panels of other models. A value
+   that it refuses in a hidden field stopped the run with no message. The page therefore checks the
+   fields that the person can reach, and opens the closed region of a field that needs a change. */
+function firstRefusedField(form) {
+    return [...form.elements].find((field) => {
+        if (!field.willValidate || field.checkValidity()) return false;
+        const closed = [];
+        for (let node = field.parentElement; node && node !== form; node = node.parentElement) {
+            if (node.tagName === 'DETAILS' && !node.open) closed.push(node);
+        }
+        closed.forEach((node) => { node.open = true; });
+        const reachable = field.getClientRects().length > 0;
+        if (!reachable) closed.forEach((node) => { node.open = false; });
+        return reachable;
+    });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('form').forEach((form) => { form.noValidate = true; });
+});
+
+document.addEventListener('submit', (event) => {
+    const refused = event.target instanceof HTMLFormElement && firstRefusedField(event.target);
+    if (!refused) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    refused.reportValidity();
+}, true);
+
 const nativeFetch = window.fetch.bind(window);
 window.fetch = (resource, init) => {
     if (typeof resource === 'string') {
@@ -313,6 +342,23 @@ function announceToScreenReader(message, priority = 'polite') {
     setTimeout(() => announcement.remove(), 1000);
 }
 
+/** Tab goes round inside an open window that is not a dialog element, and not to the page behind it. */
+function keepTabInside(box) {
+    document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Tab' || !box.getClientRects().length) return;
+        const stops = [...box.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex="0"]')]
+            .filter((el) => !el.disabled && el.getClientRects().length);
+        if (!stops.length) return;
+        const first = stops[0];
+        const last = stops[stops.length - 1];
+        const at = document.activeElement;
+        if (!box.contains(at) || at === (event.shiftKey ? first : last)) {
+            event.preventDefault();
+            (event.shiftKey ? last : first).focus();
+        }
+    });
+}
+
 // Focus management utility
 function _manageFocus(element) {
     if (element) {
@@ -466,15 +512,6 @@ function switchModelingMode(mode) {
     
     // Update AutoML settings display when AutoML mode is selected
     if (mode === 'automl') {
-        // Explicitly set AutoML cross-validation defaults (don't inherit from advanced mode)
-        const cvTypeSelect = getCachedElement('advancedCrossValidationType');
-        const cvFoldsSelect = getCachedElement('advancedCrossValidationFolds');
-        if (cvTypeSelect) {
-            cvTypeSelect.value = 'KFold';
-        }
-        if (cvFoldsSelect) {
-            cvFoldsSelect.value = '5';
-        }
         updateAutomlSettingsDisplay();
     }
     
@@ -622,6 +659,8 @@ function setupHeaderModelSelectorSync() {
             updateAutomlSettingsDisplay();
         });
     }
+    const automlOutliers = document.getElementById('automlOutlierMethod');
+    if (automlOutliers) automlOutliers.addEventListener('change', updateAutomlSettingsDisplay);
 }
 
 // Initialize header model selector sync when DOM is ready
@@ -1091,6 +1130,10 @@ function showTab(tabName) {
     if (columnDiv && !hasDataForProcessing) {
         columnDiv.classList.add('hidden');
     }
+    // The upload area and the sheet belong to Upload and View File alone.
+    const uploadCard = document.querySelector('#fileuploaddiv .upload-card');
+    if (uploadCard) uploadCard.classList.toggle('hidden', tabName !== 'upload');
+    showSheet(tabName === 'upload' && checkHasDataForExploration());
     const redobutton = document.getElementById('redobutton');
     // Don't hide redobutton here - it will be shown/hidden based on tab and data state below
 
@@ -1492,31 +1535,30 @@ function updateAutomlSettingsDisplay() {
     // AutoML settings based on intensity level
     // Rationale: AutoML should focus on core optimization (hyperparameters, model selection)
     // Feature selection and outlier detection are optional and may not always help
-    let cvFolds, featureSelection, outlierHandling, hyperparameterSearch, crossValidation;
+    let cvFolds, featureSelection, hyperparameterSearch, crossValidation;
     
     if (intensity === 'quick') {
         // Quick: Minimal preprocessing, focus on fast hyperparameter search
         cvFolds = '3';
         featureSelection = 'None (let model handle features)';
-        outlierHandling = 'None (preserve all data)';
         hyperparameterSearch = 'Randomized (20 iterations, 3 CV folds)';
         crossValidation = `KFold (${cvFolds} folds, inside the search)`;
     } else if (intensity === 'long') {
         // Long: Comprehensive preprocessing + thorough search
         cvFolds = '10';
         featureSelection = 'RFE (10 features at most)';
-        outlierHandling = 'Isolation Forest (remove)';
         hyperparameterSearch = 'Grid Search (exhaustive, 10 CV folds)';
         crossValidation = `KFold (${cvFolds} folds, inside the search)`;
     } else {
         // Medium: Balanced approach with moderate preprocessing
         cvFolds = '5';
         featureSelection = 'RFE (10 features at most)';
-        outlierHandling = 'Isolation Forest (remove)';
         hyperparameterSearch = 'Randomized (50 iterations, 5 CV folds)';
         crossValidation = `KFold (${cvFolds} folds, inside the search)`;
     }
     
+    const outlierHandling = automlOutlierMethod() === 'none' ? 'None' : 'Isolation Forest (remove)';
+
     // Clustering has no target, so these three have nothing to score against.
     if (outputType.value === 'Cluster') {
         featureSelection = 'Not used for clustering';
@@ -1546,6 +1588,12 @@ function updateAutomlSettingsDisplay() {
     setSettingDetail(hyperparameterDisplay, hyperparameterSearch);
     setSettingDetail(cvDisplay, crossValidation);
     updateSelectionTargets();
+}
+
+/* AutoML keeps every training row unless the person selects outlier removal. An extreme
+   row can be the event of interest, such as a flood in a record of river flow. */
+function automlOutlierMethod() {
+    return (document.getElementById('automlOutlierMethod') || {}).value || 'none';
 }
 
 /* Feature selection with several regression targets reads all of them or the first one.
@@ -1719,16 +1767,6 @@ if (tabButtons && tabButtons.length > 0) {
         button.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            if (button.dataset.tab === 'upload') {
-                const columnDiv = document.getElementById('columnsection');
-                const hasSessionData = Boolean(uploadedFileName)
-                    || (columnSelection && columnSelection.dataset.ready === 'true')
-                    || (columnDiv && !columnDiv.classList.contains('hidden'));
-                if (hasSessionData) {
-                    openResetPopup();
-                    return;
-                }
-            }
             showTab(button.dataset.tab);
         });
     });
@@ -2069,14 +2107,14 @@ const HEADER_PRESETS = [
         columns: ['Study', 'Site', 'pH', 'log10_Fe_ugL', 'log10_Mn_ugL', 'log10_SO4_ugL', 'log10_Al_ugL', 'log10_REE_ugL'],
         fields: { outputType1: 'Numeric', indicators: 'C-G', predictors: 'H', corrCols: 'C-H', seedValue: '42', scaler: 'none' },
         model: { select: 'simpleNModels', value: 'ExtraTrees' },
-        inferenceNote: 'For inference, upload AMD_REE_backvalidation_inflow_2026-09-27.csv: the 36 field inflow samples with the same five columns and the measured value beside them.',
+        inferenceNote: 'For inference, upload AMD_REE_backvalidation_inflow_2026-09-27.csv: the 36 field inflow samples with the same five columns and the measured value.',
     },
     {
         name: 'rare earth classes',
         columns: ['Study', 'Site', 'pH', 'log10_Fe_ugL', 'log10_Mn_ugL', 'log10_SO4_ugL', 'log10_Al_ugL', 'REE_class'],
         fields: { outputType1: 'Classifier', indicators: 'C-G', predictors: 'H', corrCols: 'C-G', seedValue: '42', scaler: 'none', scalingYesNo: 'Yes', specificVariableSelect: 'H' },
         model: { select: 'simpleClassModels', value: 'RF_classifier' },
-        inferenceNote: 'For inference, upload AMD_REE_backvalidation_inflow_classes_2026-09-27.csv: the 36 field inflow samples with the measured class beside them.',
+        inferenceNote: 'For inference, upload AMD_REE_backvalidation_inflow_classes_2026-09-27.csv: the 36 field inflow samples with the measured class.',
     },
 ];
 
@@ -2238,8 +2276,29 @@ else initPlotViewer();
 // Scrollable tables: mark a table wrapper that has rows below the visible area, so
 // the stylesheet can fade the last visible row. Updated on scroll, on resize and
 // whenever results are drawn into the page.
-const SCROLL_HINT_SELECTOR = '.stats-table-wrapper, .model-stats-table-wrapper';
+const SCROLL_HINT_SELECTOR = '.stats-table-wrapper, .model-stats-table-wrapper, .run-rows__scroll';
+// The heading above a table names its scrolling box.
+function headingAbove(el) {
+    return [...document.querySelectorAll('h2, h3, h4')].filter((h) => h.getClientRects().length
+        && h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).pop();
+}
+// Safari and the macOS window give a scrolling box no keyboard focus of its own.
+function letKeyboardScroll(el) {
+    const scrolls = el.scrollHeight - el.clientHeight > 2 || el.scrollWidth - el.clientWidth > 2;
+    if (!scrolls) {
+        ['tabindex', 'role', 'aria-label'].forEach((name) => el.removeAttribute(name));
+        return;
+    }
+    if (el.tabIndex === 0 && el.hasAttribute('aria-label')) return;
+    // A table in a closed region has the name of the region.
+    const region = el.closest('details');
+    const heading = (region && region.querySelector(':scope > summary')) || headingAbove(el);
+    el.tabIndex = 0;
+    el.setAttribute('role', 'region');
+    el.setAttribute('aria-label', `${heading ? heading.textContent.trim() : 'Results'}, table`);
+}
 function updateScrollHint(el) {
+    letKeyboardScroll(el);
     const more = el.scrollHeight - el.clientHeight - el.scrollTop > 2;
     el.classList.toggle('has-more-below', more);
 }
@@ -2260,7 +2319,7 @@ document.addEventListener('scroll', (e) => {
 }, true);
 window.addEventListener('resize', queueScrollHints);
 document.addEventListener('DOMContentLoaded', () => {
-    new MutationObserver(queueScrollHints).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(queueScrollHints).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'open'] });
     queueScrollHints();
 });
 
@@ -2279,6 +2338,7 @@ function graphicViewer() {
     viewer.setAttribute('aria-label', 'Enlarged graphic');
     viewer.innerHTML = '<div class="graphic-viewer__frame"><button type="button" class="graphic-viewer__close" aria-label="Close the enlarged graphic">&times;</button><img alt=""></div>';
     document.body.appendChild(viewer);
+    keepTabInside(viewer);
     const close = () => {
         viewer.classList.add('hidden');
         if (viewer.returnFocus) viewer.returnFocus.focus();

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Ubuntu 22.04 has no such restriction and cannot read the profile, so it gets none.
+set -e
+if [ "$1" = configure ] && [ -e /etc/apparmor.d/abi/4.0 ]; then
+    cp /usr/share/digiterra/apparmor /etc/apparmor.d/digiterra
+    if command -v aa-enabled >/dev/null && aa-enabled --quiet 2>/dev/null; then
+        apparmor_parser --replace --write-cache /etc/apparmor.d/digiterra ||
+            echo "The web view of DiGiTerra has no permission for its sandbox. DiGiTerra opens in the browser."
+    fi
+fi

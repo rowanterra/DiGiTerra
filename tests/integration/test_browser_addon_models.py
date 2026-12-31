@@ -49,7 +49,10 @@ def test_a_lightgbm_run_from_the_advanced_page_draws_its_fields_and_a_result(bro
         page.wait_for_selector("#advancedEstimator_num_leaves", state="attached", timeout=20000)
         _run(page, "#advancedOptimizationSubmitButton", "AdvancedNumericResultDiv")
         text = page.evaluate("() => document.getElementById('AdvancedNumericResultDiv').innerText")
-        assert "test R²" in text
+        assert "on the test set, and the model scores" in text
+        # The sentence with both scores is in the closed list of data warnings.
+        assert "Data warnings (1)" in text and "test R²" not in text
+        assert "test R²" in page.text_content("#AdvancedNumericResultDiv")
         run = page.evaluate(
             "() => document.querySelector('#AdvancedNumericResultDiv .run-history tbody tr').cells[1].textContent"
         )

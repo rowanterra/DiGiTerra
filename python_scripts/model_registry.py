@@ -257,6 +257,86 @@ MODEL_REGISTRY: dict[str, tuple[Callable | None, str]] = {
     "optics": (train_optics, "cluster"),
 }
 
+
+# The name of each model in the lists of the pages.
+MODEL_NAMES = {
+    "Linear": "Linear",
+    "Polynomial": "Polynomial Regression",
+    "Ridge": "Ridge",
+    "Lasso": "Lasso",
+    "ElasticNet": "Elastic Net",
+    "RF": "Random Forest",
+    "gradient_boosting": "Gradient Boosting",
+    "SVM": "Support Vector Machine (SVR)",
+    "MLP": "Multi-Layer Perceptron",
+    "K-Nearest": "K-Nearest Neighbors",
+    "ExtraTrees": "Extra Trees",
+    "AdaBoost": "AdaBoost Regressor",
+    "ARDRegression": "ARD Regression",
+    "Bagging": "Bagging Regressor",
+    "BayesianRidge": "Bayesian Ridge",
+    "DecisionTree": "Decision Tree Regressor",
+    "ElasticNetCV": "Elastic Net CV",
+    "HistGradientBoosting": "Histogram Gradient Boosting",
+    "Huber": "Huber Regressor",
+    "LARS": "LARS",
+    "LARSCV": "LARS CV",
+    "LassoCV": "Lasso CV",
+    "LassoLars": "Lasso Lars",
+    "LinearSVR": "Linear SVR",
+    "NuSVR": "Nu-SVR",
+    "OMP": "Orthogonal Matching Pursuit",
+    "PassiveAggressive": "Passive Aggressive Regressor",
+    "Quantile": "Quantile Regressor",
+    "RadiusNeighbors": "Radius Neighbors Regressor",
+    "RANSAC": "RANSAC Regressor",
+    "RidgeCV": "Ridge CV",
+    "SGD": "SGD Regressor",
+    "TheilSen": "Theil-Sen Regressor",
+    "Logistic_classifier": "Logistic Classifier",
+    "Perceptron": "Perceptron",
+    "RF_classifier": "Random Forest Classifier",
+    "SVC_classifier": "SVC Classifier",
+    "MLP_classifier": "MLP Classifier",
+    "ExtraTrees_classifier": "Extra Trees Classifier",
+    "SGD_classifier": "SGD Classifier",
+    "AdaBoost_classifier": "AdaBoost Classifier",
+    "GradientBoosting_classifier": "Gradient Boosting Classifier",
+    "KNeighbors_classifier": "K-Neighbors Classifier",
+    "GaussianNB_classifier": "Gaussian Naive Bayes",
+    "BernoulliNB_classifier": "Bernoulli Naive Bayes",
+    "CategoricalNB_classifier": "Categorical Naive Bayes",
+    "ComplementNB_classifier": "Complement Naive Bayes",
+    "MultinomialNB_classifier": "Multinomial Naive Bayes",
+    "Bagging_classifier": "Bagging Classifier",
+    "DecisionTree_classifier": "Decision Tree Classifier",
+    "HistGradientBoosting_classifier": "Histogram Gradient Boosting",
+    "LDA_classifier": "Linear Discriminant Analysis",
+    "LinearSVC_classifier": "Linear SVC",
+    "NuSVC_classifier": "Nu-SVC",
+    "PassiveAggressive_classifier": "Passive Aggressive Classifier",
+    "QDA_classifier": "Quadratic Discriminant Analysis",
+    "Ridge_classifier": "Ridge Classifier",
+    "kmeans": "K-Means",
+    "dbscan": "DBSCAN",
+    "agglo": "Agglomerative",
+    "gmm": "Gaussian Mixture",
+    "spectral": "Spectral Clustering",
+    "birch": "BIRCH",
+    "affinity_propagation": "Affinity Propagation",
+    "bisecting_kmeans": "Bisecting K-Means",
+    "hdbscan": "HDBSCAN",
+    "meanshift": "Mean Shift",
+    "minibatch_kmeans": "Mini-Batch K-Means",
+    "optics": "OPTICS",
+}
+
+
+def page_name(name: str) -> str:
+    """The name that the model lists of the pages show for a registry name."""
+    return MODEL_NAMES.get(name) or str(name).replace("_classifier", "").replace("_", " ")
+
+
 # The optional neural networks (requirements-nn.txt). Without PyTorch the set is empty
 # and the registry has the 69 scikit-learn models.
 _NN_ENTRIES = _nn_registry_entries()

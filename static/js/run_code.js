@@ -68,8 +68,7 @@ function runCodeRegion(data) {
         const lead = document.createElement('strong');
         lead.textContent = 'No code is shown for this run.';
         note.appendChild(lead);
-        note.appendChild(document.createTextNode(
-            ' The code export does not cover:'));
+        note.appendChild(document.createTextNode((data.reasons || []).length > 1 ? ' Reasons:' : ' Reason:'));
         const list = document.createElement('ul');
         (data.reasons || []).forEach((reason) => {
             const item = document.createElement('li');
@@ -97,11 +96,8 @@ function runCodeRegion(data) {
     link.addEventListener('click', (event) => {
         if (!downloadFile(RUN_CODE_FILE, downloadName)) event.preventDefault();
     });
-    const save = document.createElement('button');
-    save.type = 'button';
-    save.className = 'export-button';
-    save.textContent = 'Download Code (.py)';
-    link.appendChild(save);
+    link.className = 'export-button';
+    link.textContent = 'Download Code (.py)';
     actions.appendChild(link);
     actions.appendChild(source);
     body.appendChild(actions);

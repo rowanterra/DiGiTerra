@@ -543,11 +543,17 @@ def test_a_forecast_of_several_steps_leaves_a_gap_before_the_test_rows(client):
     assert "forecasts 7 d ahead" in far["split_note"]
     rows = 2 * (200 - 8)
     assert int(far["train_n"]) == rows - 77 - 13
-    # One step ahead needs no gap.
+    # One step ahead with 99 test rows: the other site of the first test day was not yet measured.
     client.post("/past-values", json=PAST)
     columns = client.post("/past-values", json={**PAST, "meanOver": ""}).get_json()["columns"]
-    near = _train(client, columns, PAST_FEATURES, "y", splitMethod="time", splitColumn="date")
-    assert "left out" not in near["split_note"]
+    near = _train(client, columns, PAST_FEATURES, "y", splitMethod="time", splitColumn="date", testSize="0.25")
+    assert "1 training row just before the test rows was left out" in near["split_note"]
+    assert "forecasts 1 d ahead" in near["split_note"]
+    # With one site no training row has the time of a test row.
+    assert _upload(client, frame[frame["site"] == "A"]).status_code == 200
+    columns = client.post("/past-values", json={**PAST, "meanOver": ""}).get_json()["columns"]
+    alone = _train(client, columns, PAST_FEATURES, "y", splitMethod="time", splitColumn="date")
+    assert "left out" not in alone["split_note"]
 
 
 def test_the_gap_of_the_time_split_removes_only_rows_inside_the_forecast_distance():

@@ -39,6 +39,7 @@ STE_JS = (
     "static/js/column_names.js",
     "static/js/core.js",
     "static/js/upload.js",
+    "static/js/sheet.js",
     "static/js/sample_map.js",
     "static/js/join.js",
     "static/js/preprocess.js",

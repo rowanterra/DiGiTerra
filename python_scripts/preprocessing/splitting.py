@@ -59,6 +59,8 @@ class SplitPlan:
     date_order: str | None = None
     # The note of that reading: empty unless no cell of the column settles the order.
     date_note: str = ""
+    # The numbers such as -999 of the split column that the run read as blanks, in one sentence.
+    blank_note: str = ""
 
     def __post_init__(self):
         self.method = (self.method or "random").strip().lower()
@@ -85,6 +87,18 @@ def reset_split_plan(token) -> None:
 
 def get_split_plan() -> SplitPlan | None:
     return _ACTIVE.get()
+
+
+def can_stratify(values: pd.Series, test_size) -> bool:
+    """Whether a random split can keep the mix of a column.
+
+    Each group needs two rows, and the training rows and the test rows each need one row for every group.
+    """
+    counts = values.value_counts(dropna=True)
+    if len(counts) < 2 or counts.min() < 2:
+        return False
+    n_test = _test_count(len(values), test_size)
+    return len(counts) <= min(n_test, len(values) - n_test)
 
 
 def _test_count(n: int, test_size) -> int:
@@ -206,7 +220,8 @@ def _split_indices(ddf, test_size, seed, strat=None, plan=None, source=None, fea
     else:
         raise ValueError(f"Split column '{column}' is not in the data.")
     if values.isna().any():
-        raise ValueError(f"Split column '{column}' has missing values in {int(values.isna().sum())} rows.")
+        codes = f" {plan.blank_note} The run read these cells as blanks." if plan.blank_note else ""
+        raise ValueError(f"Split column '{column}' has missing values in {int(values.isna().sum())} rows.{codes}")
 
     n_test = _test_count(n, test_size)
     feature_note = ""
@@ -223,7 +238,7 @@ def _split_indices(ddf, test_size, seed, strat=None, plan=None, source=None, fea
         pct = round(100 * n_test / n)
         gap_note = ""
         if plan.gap and plan.gap > 0:
-            # A forecast of several steps reads values from that many steps before its
+            # A forecast reads values from one or more steps before its
             # time. A training row closer than that to the first test row has a target
             # that was not yet measured when the first test forecast was made.
             from python_scripts.preprocessing.past_values import time_keys
@@ -234,9 +249,10 @@ def _split_indices(ddf, test_size, seed, strat=None, plan=None, source=None, fea
             if left_out and keep.any():
                 train_pos = train_pos[keep]
                 gap_note = (
-                    f" {left_out:,} training rows just before the test rows were left out, because the model "
+                    f" {left_out:,} training {'row' if left_out == 1 else 'rows'} just before the test rows "
+                    f"{'was' if left_out == 1 else 'were'} left out, because the model "
                     f"forecasts {plan.gap_text or 'more than one step'} ahead and the first test forecast "
-                    "was made before these rows were measured."
+                    f"was made before {'this row was' if left_out == 1 else 'these rows were'} measured."
                 )
         from python_scripts.preprocessing.dates import number_dates, read_dates
 

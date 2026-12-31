@@ -20,6 +20,5 @@ echo
 echo "Build successful!"
 echo "The app bundle is located in: dist/DiGiTerra.app"
 echo
-echo "To create a .dmg for distribution:"
-echo "  hdiutil create -volname DiGiTerra -srcfolder dist/DiGiTerra.app -ov -format UDZO dist/DiGiTerra.dmg"
+echo "build/build_macos_dmg.sh makes the disk image for distribution."
 echo

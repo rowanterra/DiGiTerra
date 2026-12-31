@@ -323,6 +323,11 @@ def _report_block_name(key: str) -> str:
     return name if name == key else name.capitalize()
 
 
+def score_names(summary) -> dict[str, str]:
+    """The name of each score of the cross-validation summary, for the page and the report."""
+    return {str(row["Metric"]): _score_name(str(row["Metric"])) for row in summary or []}
+
+
 def _score_table(summary) -> pd.DataFrame:
     """The cross-validation summary with the names of its scores."""
     table = pd.DataFrame(summary).copy()
@@ -369,6 +374,8 @@ def _write_cv_and_selection(writer, cross_validation_summary, feature_selection_
                 else "not available",
             ],
         }
+        if feature_selection_info.get("k_requested") is None:  # Select From Model
+            del fs_data["Property"][1], fs_data["Value"][1]
         if feature_selection_info.get("targets"):
             fs_data["Property"].insert(1, "Targets")
             fs_data["Value"].insert(1, feature_selection_info["targets"])
@@ -968,8 +975,12 @@ def _build_cv_summary(results: dict, scoring: dict | None = None) -> tuple[pd.Da
     """
     fold_df = pd.DataFrame(results)
     summary_rows = []
-    failed_folds = 0
     scoring = scoring or {}
+    # A fold whose fit failed has no score at all. A fold that did fit can still lack one score.
+    # The usual case is R², which needs two test rows.
+    missing = {key: np.isnan(np.array(v, dtype=float)) for key, v in results.items() if key.startswith("test_")}
+    no_fit = np.logical_and.reduce(list(missing.values())) if missing else np.zeros(0, dtype=bool)
+    failed_folds = int(no_fit.sum())
     for key, values in results.items():
         if not key.startswith("test_"):
             continue
@@ -992,7 +1003,6 @@ def _build_cv_summary(results: dict, scoring: dict | None = None) -> tuple[pd.Da
                 "Std": float(np.nanstd(metric_values)),
             }
         )
-        failed_folds = max(failed_folds, int(np.isnan(metric_values).sum()))
     if failed_folds:
         logger.warning("Cross-validation: %d of %d folds did not fit.", failed_folds, len(fold_df))
         summary_rows.append(
@@ -1002,6 +1012,18 @@ def _build_cv_summary(results: dict, scoring: dict | None = None) -> tuple[pd.Da
                 "Std": "",
             }
         )
+    for key, blank in missing.items():
+        without = int((blank & ~no_fit).sum())
+        if without:
+            name = _score_name(key.removeprefix("test_").removeprefix("neg_"))
+            reason = ", which needs two or more test rows" if name == "R²" else ""
+            summary_rows.append(
+                {
+                    "Metric": f"Folds without {name}{reason}, left out of its Mean and Std (of {len(fold_df)} folds)",
+                    "Mean": without,
+                    "Std": "",
+                }
+            )
     summary_df = pd.DataFrame(summary_rows)
     return summary_df, fold_df
 

@@ -123,7 +123,7 @@ def test_a_page_gets_nothing_of_the_model_of_another_tab(browser, base_url):  # 
         page.select_option("#regressionVisualSelector", index=2)
         _wait_for_notice(page)
         for button in ("Performance XLSX", "Graphics PDF", "Model ZIP", "Share This Model"):
-            page.click(f'#NumericResultDiv button:has-text("{button}")')
+            page.click(f'#NumericResultDiv .export-button:has-text("{button}")')
             _wait_for_notice(page)
         assert page.evaluate("() => document.getElementById('sharePopup').style.display") != "flex"
         assert page.evaluate("() => location.pathname") == "/"

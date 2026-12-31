@@ -27,6 +27,21 @@ gave no expression; the full license text of each package is in its own distribu
 | skops | 0.14.0 | MIT | https://github.com/skops-dev/skops |
 | cryptography | 51.0.1 | Apache-2.0 OR BSD-3-Clause | https://github.com/pyca/cryptography |
 
+The application for Red Hat Enterprise Linux (`build/build_redhat.sh`) also contains its window library, which the
+source install and the other builds do not include. License read from the package metadata on 2026-12-28.
+
+| Package | Version | License | Source |
+| --- | --- | --- | --- |
+| PySide6 with Qt and Qt WebEngine | 6.12.1 | LGPL-3.0-only (or GPL) | https://pyside.org |
+| QtPy | 2.4.3 | MIT | https://github.com/spyder-ide/qtpy |
+| XCB utility libraries | those of AlmaLinux 9 | MIT | https://xcb.freedesktop.org |
+
+DiGiTerra keeps its MIT license and uses Qt under the LGPL version 3. The Qt libraries are unchanged and stay separate
+files in `_internal/PySide6`, so a user can replace them. The folder `licenses` of the application has the license texts,
+the licenses of all packages, and the addresses of the Qt source code. Qt offers some of its parts, such as Qt Virtual
+Keyboard, under the GPL only. `build/DiGiTerra_Linux.spec` names the parts that go into the application, and those are
+not among them.
+
 The optional network models and TabICL 2 (`requirements-nn.txt`, `docs/NEURAL_NETWORKS.md`) use two more packages,
 which the base install does not include. The tabicl package installs huggingface-hub (Apache-2.0),
 tokenizers (Apache-2.0), einops (MIT), psutil (BSD-3-Clause), and tqdm (MPL-2.0 and MIT) at the versions that pip

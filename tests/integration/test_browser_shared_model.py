@@ -119,6 +119,20 @@ def _page(browser, url):  # noqa: F811
     return page, errors
 
 
+@pytest.mark.parametrize("width", [1920, 1280, 390])
+def test_the_three_buttons_of_the_welcome_page_have_one_size(browser, two_apps, width):  # noqa: F811
+    page, _ = _page(browser, two_apps[1])
+    page.set_viewport_size({"width": width, "height": 860})
+    page.wait_for_selector("#openSharedModelButton", state="visible")
+    found = page.evaluate(
+        "() => ['startModelingButton', 'tryExampleMenu', 'openSharedModelButton'].map(id => {"
+        " const e = document.getElementById(id), box = e.getBoundingClientRect(), look = getComputedStyle(e);"
+        " return [Math.round(box.width), Math.round(box.height), look.borderTopWidth, look.fontSize].join(' '); })"
+    )
+    assert len(set(found)) == 1, found
+    page.context.close()
+
+
 def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_apps, tmp_path):  # noqa: F811
     sender_url, recipient_url = two_apps
 
@@ -147,14 +161,20 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     )
     code = stated.split("Sender code of this copy: ")[1][:24]
     assert len(code.replace("-", "")) == 20
+    needs = page.inner_text("#shareNeeds")
+    assert needs.startswith("The recipient needs DiGiTerra ") and "model_card.html" in needs
     with page.expect_download() as download:
-        page.click("#shareDownloadLink button")
+        page.click("#shareDownloadLink")
     path = tmp_path / "shared.zip"
     download.value.save_as(path)
     assert download.value.suggested_filename == "digiterra_Linear_shared_model.zip"
     with zipfile.ZipFile(path) as z:
         assert sorted(z.namelist()) == ["manifest.json", "model.skops", "model_card.html", "model_card.json"]
         assert json.loads(z.read("manifest.json"))["share"]["note"] == "Progression score. For teaching."
+        card = z.read("model_card.html").decode("utf-8")
+    assert (
+        code in card and "How to open this model" in card and "age, sex, bmi, bp, tc, ldl, hdl, tch, ltg, glu" in card
+    )
 
     # In the desktop window the Save dialog of the app saves the file and answers the page.
     page.evaluate(
@@ -162,11 +182,11 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
         window.pywebview = { api: { save_file: (...names) => {
             window.calls.push(names.slice(0, 2)); return Promise.resolve(window.answers.shift()); } } }; }"""
     )
-    page.click("#shareDownloadLink button")
+    page.click("#shareDownloadLink")
     page.wait_for_function("() => window.calls.length === 1")
     page.wait_for_timeout(200)
     assert page.is_visible("#sharePopup"), "a cancelled save leaves the dialog open"
-    page.click("#shareDownloadLink button")
+    page.click("#shareDownloadLink")
     page.wait_for_selector("#sharePopup", state="hidden")
     assert page.inner_text("#saveNotice .save-notice-text") == "The model file was saved."
     assert page.evaluate("() => window.calls") == [["model_bundle.zip", "digiterra_Linear_shared_model.zip"]] * 2
@@ -211,6 +231,12 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     assert page.is_hidden("#uploadPredictDf")
     page.set_input_files("#bundleFile", str(path))
     page.wait_for_selector("#openSharedModelConfirm")
+    # The note, the target and the sender are in view, and the other parts open on a click.
+    short = page.inner_text("#sharedModelPreview")
+    assert "Progression score. For teaching." in short and "Not confirmed, because sender code" in short
+    assert "R² (test set)" not in short and "18 to 42.2" not in short
+    for part in page.locator("#sharedModelPreview details > summary").all():
+        part.click()
     text = page.inner_text("#sharedModelPreview")
     assert "Progression score. For teaching." in text
     assert "progression (score), a number for each new row" in text
@@ -219,11 +245,11 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     assert page.locator(".shared-model-columns tbody tr").count() == 10
     assert "18 to 42.2" in page.inner_text(".shared-model-columns")
     # The sender code in the summary is the code that the sender's dialog showed.
-    assert f"Sender code {code}" in text and "Name in the file: Field lab." in text
+    assert f"sender code {code}" in text and "The file gives the name Field lab," in text
     page.fill("#trustSenderName", "Rowan at the field lab")
     page.click("#trustSenderButton")
     page.wait_for_function(
-        "() => document.getElementById('sharedModelPreview').innerText.includes(', on the trusted list (code')"
+        "() => document.getElementById('sharedModelPreview').innerText.includes('is on the trusted list')"
     )
     assert "Rowan at the field lab" in page.inner_text("#sharedModelPreview")
     page.click("#trustedSendersDetails > summary")
@@ -247,8 +273,25 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     page.click("#uploadPredictDFButton button[type=submit]")
     page.wait_for_selector("#predictionResults:not(.hidden)")
     results = page.inner_text("#predictionResults")
-    assert "20 rows of diabetes_new.csv predicted (regression)" in results
-    assert "does not contain the training rows" in results
+    assert "Of the 20 predicted rows of diabetes_new.csv, 1 is unlike the model development data." in results
+    # The model file has no training rows. The graphics use the ranges of the record and the new rows.
+    assert "The model file has no training rows, so no graphic shows them." in results
+    assert page.eval_on_selector_all("#inferenceGraphicSelect option", "o => o.map(x => x.value)") == [
+        "ranges",
+        "predictions",
+        "measured",
+    ]
+    shots = os.environ.get("DIGITERRA_SCREENSHOT_DIR")
+    for key in ("ranges", "predictions", "measured"):
+        page.select_option("#inferenceGraphicSelect", key)
+        page.wait_for_function(
+            "k => { const i = document.getElementById('inferenceGraphic');"
+            " return i.src.includes('file_model_' + k) && i.complete && i.naturalWidth > 0 && i.alt.length > 20 }",
+            arg=key,
+        )
+        assert len(page.inner_text("#inferenceGraphicNote")) > 20
+        if shots:
+            page.locator("#predictionResults").screenshot(path=os.path.join(shots, f"file_model_{key}.png"))
     # A reload keeps the loaded model and its summary.
     page.reload()
     page.wait_for_load_state("networkidle")
@@ -285,3 +328,126 @@ def test_a_copy_without_the_switch_shows_the_summary_and_does_not_open_the_file(
         assert not errors
     finally:
         closed.kill()
+
+
+def _share(page, tmp_path, name):
+    """Write the model file of the run of `page` through Share This Model."""
+    page.evaluate(
+        "() => { const b = document.createElement('button'); b.className = 'export-button share-model-button';"
+        " b.textContent = 'Share This Model'; document.body.appendChild(b); b.click(); }"
+    )
+    page.wait_for_selector("#sharePopup", state="visible")
+    with page.expect_download() as download:
+        page.click("#shareDownloadLink")
+    path = tmp_path / name
+    download.value.save_as(path)
+    return path
+
+
+def _open_and_predict(page, model_file, rows_file):
+    """Open a model file in the recipient page, predict a file, and return the graphics of the page."""
+    page.evaluate("() => showTab('historic')")
+    page.wait_for_selector("#sharedModelPanel", state="visible")
+    if not page.evaluate("() => document.getElementById('sharedModelDetails').open"):
+        page.click("#sharedModelDetails > summary")
+    page.set_input_files("#bundleFile", str(model_file))
+    page.wait_for_selector("#openSharedModelConfirm")
+    page.click("#openSharedModelConfirm")
+    page.wait_for_function(
+        "f => (document.getElementById('loadedModelCard').textContent || '').length > 0"
+        " && !document.getElementById('openSharedModelConfirm')",
+        arg=str(model_file),
+    )
+    page.wait_for_selector("#uploadPredictDf:not(.hidden)")
+    return _predict_rows(page, rows_file)
+
+
+def _predict_rows(page, rows_file):
+    if page.is_hidden("#uploadPredictDFButton button[type=submit]"):
+        page.click("#predictionResults button:has-text('Predict another file')")
+    page.evaluate("() => { const r = document.getElementById('predictionResults'); r.innerHTML = ''; }")
+    page.set_input_files("#predictFile", str(rows_file))
+    page.click("#uploadPredictDFButton button[type=submit]")
+    page.wait_for_selector("#inferenceGraphicSelect")
+    out = {}
+    shots = os.environ.get("DIGITERRA_SCREENSHOT_DIR")
+    for key in page.eval_on_selector_all("#inferenceGraphicSelect option", "o => o.map(x => x.value)"):
+        page.select_option("#inferenceGraphicSelect", key)
+        page.wait_for_function(
+            "k => { const i = document.getElementById('inferenceGraphic');"
+            " return i.src.includes('file_model_' + k) && i.complete && i.naturalWidth > 0 }",
+            arg=key,
+        )
+        out[key] = (
+            page.get_attribute("#inferenceGraphic", "alt"),
+            page.inner_text("#inferenceGraphicNote"),
+            page.inner_text("#inferenceGraphicSelect option:checked"),
+        )
+        if shots:
+            stem = os.path.splitext(os.path.basename(str(rows_file)))[0]
+            page.locator("#predictionResults").screenshot(path=os.path.join(shots, f"{stem}_{key}.png"))
+    assert "The model file has no training rows, so no graphic shows them." in page.inner_text("#predictionResults")
+    return out
+
+
+def test_class_and_cluster_models_from_a_file_draw_graphics_on_the_page(browser, two_apps, tmp_path):  # noqa: F811
+    """A classifier and a cluster model trained in one copy, opened one after the other in a second copy."""
+    import pandas as pd
+
+    sender_url, recipient_url = two_apps
+    files = {}
+    for kind, button, request in (
+        (
+            "classes",
+            "#tryExampleButton",
+            dict(REQUEST, filename="penguins.csv", indicators=[2, 3, 4, 5], predictors=[0], units="",
+                 models="Logistic_classifier", outputType="Classifier"),
+        ),
+        (
+            "clusters",
+            "#tryClusteringExample",
+            dict(REQUEST, filename="iris_clustering_example.csv", indicators=[0, 1, 2, 3], predictors=[], units="",
+                 models="kmeans", outputType="Cluster"),
+        ),
+    ):  # fmt: skip
+        page, errors = _page(browser, sender_url)
+        page.click("#tryExampleMenu")
+        page.click(button)
+        page.wait_for_function("() => typeof uploadedFileName === 'string' && uploadedFileName.length > 0")
+        assert page.evaluate(TRAIN, request) == [200, 202], kind
+        _wait_for_the_run(page)
+        files[kind] = _share(page, tmp_path, f"{kind}.zip")
+        assert not errors, errors
+        page.context.close()
+
+    new = pd.read_csv(os.path.join(EXAMPLES, "penguins_new.csv"))
+    key = pd.read_csv(os.path.join(EXAMPLES, "penguins_new_key.csv"))
+    with_classes = tmp_path / "penguins_with_species.csv"
+    new.merge(key, on="row_id").to_csv(with_classes, index=False)
+    far = tmp_path / "penguins_far.csv"
+    new.assign(body_mass_g=new["body_mass_g"] * 3).to_csv(far, index=False)
+
+    page, errors = _page(browser, recipient_url)
+    page.click("#openSharedModelButton")
+    drawn = _open_and_predict(page, files["classes"], os.path.join(EXAMPLES, "penguins_new.csv"))
+    assert list(drawn) == ["ranges", "predictions"], drawn
+    assert "training range of 4 features" in drawn["ranges"][0]
+    assert "for each value of Predicted species" in drawn["predictions"][0]
+    drawn = _predict_rows(page, with_classes)
+    assert list(drawn) == ["ranges", "predictions", "measured"], drawn
+    assert drawn["measured"][2] == "Predicted and measured classes"
+    assert f"Count of {len(new)} new rows by measured and predicted species" == drawn["measured"][0]
+    drawn = _predict_rows(page, far)
+    assert list(drawn) == ["ranges", "predictions"], (
+        "the table of an earlier file is not shown for a file without classes"
+    )
+    assert f"{len(new)} new rows have a value outside a training range" in drawn["ranges"][0]
+    assert "red diamond" in drawn["ranges"][1]
+
+    # A second model file in the same session: the graphics are of the cluster model.
+    drawn = _open_and_predict(page, files["clusters"], os.path.join(EXAMPLES, "iris_clustering_new.csv"))
+    assert list(drawn) == ["ranges", "predictions"], drawn
+    assert "training range of 4 features" in drawn["ranges"][0]
+    assert "for each value of Predicted cluster" in drawn["predictions"][0]
+    assert page.request.get(recipient_url + "/user-visualizations/file_model_measured.png").status == 404
+    assert not errors, errors

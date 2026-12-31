@@ -167,6 +167,45 @@ def test_a_build_replaces_an_earlier_build():
 
 def test_the_page_says_which_model_predicts_and_what_a_stopped_run_leaves():
     narrative = (ROOT / "static/js/narrative.js").read_text(encoding="utf-8")
-    assert "Make Predictions uses this model until a new run ends." in narrative
+    assert "Inference on New Data uses this model until a new run ends." in narrative
     bundle = (ROOT / "static/js/app.bundle.js").read_text(encoding="utf-8")
     assert "A model of an earlier finished run stays in the session." in bundle
+
+
+@pytest.mark.parametrize("test_size", ["0.1", "0.9"])
+@pytest.mark.parametrize("bins", [False, True])
+def test_a_set_with_fewer_rows_than_groups_is_split_without_them(client, test_size, bins):
+    """20 rows with a test size of 0.1 have 2 test rows, and the 3 groups stopped the run (2026-12-29)."""
+    draw = np.random.default_rng(0)
+    frame = pd.DataFrame({"a": np.tile([0.1, 0.5, 0.9, 0.95], 5), "b": draw.normal(size=20)})
+    frame["kind"] = np.resize(["x", "y", "z"], 20)
+    frame["y"] = draw.normal(size=20)
+    settings = dict(stratifyBool=True, testSize=test_size)
+    if bins:
+        settings.update(
+            stratifyColumn=0, quantileBinDict={"quantile": 0, "bin": "0,0.3,0.6,1", "binsLabel": "low,mid,high"}
+        )
+        result = _run(client, frame, [0, 1], [3], "Ridge", **settings)
+    else:
+        result = _run(client, frame, [0, 1], [2], "RF_classifier", stratifyColumn=2, **settings)
+    assert not result.get("error"), result.get("error")
+    assert "split_without_strata" in [w["code"] for w in result["data_checks"]["warnings"]]
+
+
+def test_the_rule_for_a_stratified_split_is_the_rule_of_scikit_learn():
+    from sklearn.model_selection import train_test_split
+
+    from python_scripts.preprocessing.splitting import can_stratify
+
+    for rows in range(4, 25):
+        for groups in (2, 3, 5):
+            values = pd.Series(np.resize(list("vwxyz")[:groups], rows))
+            for size in (0.05, 0.1, 0.25, 0.5, 0.8, 0.9):
+                if not 0 < int(np.ceil(rows * size)) < rows:
+                    continue
+                try:
+                    train_test_split(values, test_size=size, stratify=values, random_state=0)
+                    works = True
+                except ValueError:
+                    works = False
+                assert can_stratify(values, size) == works, (rows, groups, size)

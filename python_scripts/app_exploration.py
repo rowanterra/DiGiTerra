@@ -99,14 +99,15 @@ def handle_auto_detect_transformers(store: dict, data: dict):
                 if col_data.dropna().dtype in [np.int64, np.int32, np.int16, np.int8]:
                     if unique_count <= max_cardinality and col_data.min() >= 0:
                         is_integer_like = True
-            if is_object_type or (is_low_cardinality and is_integer_like):
+            if is_object_type:
                 categorical_indices.append(col_idx)
-                if not is_object_type:
-                    number_code_indices.append(col_idx)
+            elif is_low_cardinality and is_integer_like:
+                number_code_indices.append(col_idx)
         return (
             {
                 "transformer_indices": categorical_indices,
-                # Numeric columns of the list above: whole numbers with few different values.
+                # Whole numbers with few different values. They stay numbers unless a person names
+                # the column as a category column, such as the number of a site.
                 "number_code_indices": number_code_indices,
                 "message": f"Found {len(categorical_indices)} categorical column(s) to transform.",
             },
@@ -143,6 +144,12 @@ def handle_auto_detect_nan_zeros(store: dict, data: dict):
         except (KeyError, IndexError, TypeError):
             col_names = [df.columns[i] for i in indices]
         cols_df = df[col_names]
+        # Numbers such as -999 count as blanks here when the page has that choice.
+        from python_scripts.preprocessing.missing_codes import blank_number_codes, describe_number_codes, number_codes
+
+        codes = number_codes(cols_df)
+        if data.get("numberCodes") == "blank":
+            cols_df, _cells = blank_number_codes(cols_df, {c: info["codes"] for c, info in codes.items()})
         needs_missing_handling = cols_df.isna().any().any()
         numeric_cols = cols_df.select_dtypes(include=[np.number])
         needs_zero_handling = (numeric_cols == 0).any().any() if not numeric_cols.empty else False
@@ -172,6 +179,8 @@ def handle_auto_detect_nan_zeros(store: dict, data: dict):
                 "needs_zero_handling": bool(needs_zero_handling),
                 "blank_rows": blank_rows,
                 "zero_columns": zero_columns,
+                "number_codes": codes,
+                "number_codes_note": describe_number_codes(codes),
                 "numeric_columns": numeric_indices,
                 "message": message,
                 "ok": not (needs_missing_handling or needs_zero_handling),

@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
-from tests.integration.test_browser_advanced import EXAMPLES, base_url, browser, session  # noqa: E402, F401
+from tests.integration.test_browser_advanced import EXAMPLES, base_url, browser, send_file, session  # noqa: E402, F401
 
 
 def _change(page, field, value):
@@ -71,7 +71,7 @@ def test_a_file_with_other_columns_empties_the_column_letters(session):  # noqa:
     def upload(name):
         page.set_input_files("#file", os.path.join(EXAMPLES, name))
         with page.expect_response(lambda r: r.url.endswith("/upload")):
-            page.evaluate("() => document.getElementById('uploadForm').requestSubmit()")
+            send_file(page)
         page.wait_for_timeout(500)
 
     upload("penguins.csv")

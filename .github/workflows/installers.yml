@@ -1,0 +1,219 @@
+# Build the setup file for Windows, the disk image for macOS, and the packages for Red Hat
+# Enterprise Linux and Ubuntu, install each one on a clean system, and keep the files for 30 days
+# under Artifacts on the page of the run. A person attaches them to a release.
+name: Installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows setup file
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install the packages
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python -m pip install -r requirements.txt pyinstaller
+      - name: Install Inno Setup when the runner has none
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --version=6.7.1 -y --no-progress }
+      - name: Build the application
+        shell: cmd
+        run: build\build_windows.bat < nul
+      - name: Build the setup file
+        shell: cmd
+        run: build\build_windows_setup.bat
+      - name: Install, start, update and remove it for one user
+        shell: powershell
+        run: build\check_windows_setup.ps1 (Get-Item dist\*-Windows-Setup.exe).FullName
+      - name: Install, start, update and remove it for all users
+        shell: powershell
+        run: build\check_windows_setup.ps1 (Get-Item dist\*-Windows-Setup.exe).FullName -AllUsers
+      - name: Print the SHA-256 sum
+        run: Get-FileHash dist\*-Windows-Setup.exe | Format-List
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Windows
+          path: dist/*-Windows-Setup.exe
+          compression-level: 0
+          retention-days: 30
+
+  macos:
+    name: macOS disk image
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install the packages
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt pyinstaller
+      - name: Build the application and the disk image
+        run: |
+          ./build/build_macos.sh
+          ./build/build_macos_dmg.sh
+      - name: Copy the application out of the image and start it
+        run: ./build/check_macos_dmg.sh dist/*.dmg
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: macOS
+          path: dist/*.dmg
+          compression-level: 0
+          retention-days: 30
+
+  redhat:
+    name: Red Hat package
+    runs-on: ubuntu-latest
+    container: almalinux:9
+    timeout-minutes: 60
+    steps:
+      - name: Install the system packages
+        run: |
+          dnf install -y epel-release
+          dnf install -y git python3-pip binutils xz rpm-build xcb-util xcb-util-cursor xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm \
+            alsa-lib dbus-libs fontconfig libglvnd-egl libglvnd-glx libX11-xcb libxkbcommon-x11 libxkbfile mesa-libgbm nss
+      - uses: actions/checkout@v7
+      - name: Install the packages
+        run: |
+          python3 -m pip install uv
+          uv venv --seed --managed-python --python 3.12 .venv
+          .venv/bin/python -m pip install -r requirements.txt -r build/requirements_qt.txt pyinstaller
+      - name: Build the application and the package
+        run: |
+          ./build/build_redhat.sh
+          ./build/build_rpm.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RedHat
+          path: dist/*.rpm
+          compression-level: 0
+          retention-days: 30
+
+  redhat-install:
+    name: Red Hat package on ${{ matrix.system }}
+    needs: redhat
+    runs-on: ubuntu-latest
+    container: ${{ matrix.system }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: "almalinux:9"
+          - system: "almalinux:10"
+          - system: "redhat/ubi9"
+            almalinux: "9"
+          - system: "redhat/ubi10"
+            almalinux: "10"
+    steps:
+      # The free images of Red Hat have the system but not every desktop library: the full
+      # repositories need a subscription. A library that is not there comes from AlmaLinux.
+      - name: Add the desktop libraries that the free Red Hat image lacks
+        if: matrix.almalinux
+        run: |
+          for part in BaseOS AppStream; do
+            printf '%s\n' "[almalinux-$part]" "name=AlmaLinux $part" "priority=200" "gpgcheck=1" \
+              "baseurl=https://repo.almalinux.org/almalinux/${{ matrix.almalinux }}/$part/x86_64/os/" \
+              "gpgkey=https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-${{ matrix.almalinux }}" \
+              >> /etc/yum.repos.d/almalinux.repo
+          done
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: RedHat
+          path: dist
+      - name: Install the package, start DiGiTerra, and remove it
+        run: ./build/check_rpm.sh dist/*.rpm
+
+  ubuntu:
+    name: Ubuntu package
+    needs: redhat
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: RedHat
+          path: redhat
+      # The application is the same on both systems, so it comes out of the Red Hat package.
+      - name: Build the package
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm2cpio cpio
+          (cd redhat && rpm2cpio ./*.rpm | cpio -idm --quiet)
+          ./build/build_deb.sh redhat/opt/DiGiTerra
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Ubuntu
+          path: dist/*.deb
+          compression-level: 0
+          retention-days: 30
+
+  ubuntu-install:
+    name: Ubuntu package on ${{ matrix.system }}
+    needs: ubuntu
+    runs-on: ubuntu-latest
+    container: ${{ matrix.system }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ["ubuntu:22.04", "ubuntu:24.04", "ubuntu:26.04"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: Ubuntu
+          path: dist
+      - name: Install the package, start DiGiTerra, and remove it
+        run: ./build/check_deb.sh dist/*.deb
+
+  # A container has no AppArmor of its own, so the sandbox of the web view needs a full system.
+  ubuntu-window:
+    name: Ubuntu window on ${{ matrix.system }}
+    needs: ubuntu
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-22.04, ubuntu-24.04]
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Ubuntu
+          path: dist
+      - name: Install the package
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./dist/*.deb xvfb
+      - name: Turn on the limit that Ubuntu 24.04 sets for sandboxes
+        if: matrix.system != 'ubuntu-22.04'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          sudo grep '^digiterra ' /sys/kernel/security/apparmor/profiles
+      - name: Load a page in the window library as a normal user
+        run: xvfb-run -a digiterra --check-window

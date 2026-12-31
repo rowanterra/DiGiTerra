@@ -19,6 +19,7 @@ import pytest
 from core.files import error_text
 from python_scripts.app_model_training import MODEL_REGISTRY
 from python_scripts.estimator_params import planned_estimator
+from python_scripts.models.regression_models.penalty import PENALTY_ALPHA
 from python_scripts.preprocessing.utilities import NON_NEGATIVE_MODELS
 
 from .test_browser_advanced import Session, base_url, browser  # noqa: F401
@@ -50,6 +51,7 @@ SIMPLE_WITH_SETTINGS = {
 
 # Starting values that are written in another way than the default of scikit-learn 1.9 and
 # give the same fit. "deprecated" and "warn" are markers for a parameter left alone.
+SMALLER_PENALTY = ("Lasso", "ElasticNet", "LassoLars", "Quantile")
 SAME_FIT = {
     "criterion": ("friedman_mse", "deprecated"),
     "penalty": ("l2", "deprecated"),
@@ -104,11 +106,18 @@ class Form(Session):
     def choose_model(self, select, model):
         self.page.select_option("#" + select, model)
         self.page.wait_for_timeout(120)
+        # The page draws the fields of some models from an answer of the server, which can come later.
+        self.page.wait_for_function(
+            "() => !ESTIMATOR_FIELD_MODELS.includes(advancedSelectedModel())"
+            " || document.getElementById('advancedEstimatorFields').childElementCount"
+        )
 
     def set(self, field, value):
         self.page.evaluate(SET, [field, value])
 
     def run(self):
+        # The page starts no run before the last one has ended.
+        self.page.wait_for_function("() => !aRunIsGoingOn()", timeout=10000)
         before = len(self.payloads)
         form = {"simple": "processForm", "advanced": "advancedOptimizationForm", "automl": "automlForm"}[self.mode]
         self.page.evaluate("(id) => document.getElementById(id).requestSubmit()", form)
@@ -135,6 +144,9 @@ def _same(a, b):
 
 def _other_than_default(payload):
     params, defaults = _params(payload)
+    # The alpha of 1 sets every coefficient to 0 on scaled data, so these models start with a smaller one.
+    if params.get("alpha") == PENALTY_ALPHA and payload["models"] in SMALLER_PENALTY:
+        params = {name: value for name, value in params.items() if name != "alpha"}
     return {
         name: (value, defaults[name])
         for name, value in params.items()

@@ -1,17 +1,21 @@
 """
-Desktop launcher: Flask in a thread + pywebview window.
+Desktop launcher: Flask in a thread + pywebview window, or the default browser.
 Save-file dialogs via js_api (DesktopApi). See docs/CONFIGURATION.md.
 """
 
 import errno
+import functools
 import logging
 import os
 import re
 import socket
+import subprocess
 import sys
 import threading
 import time
 import traceback
+import webbrowser
+from importlib.util import find_spec
 from pathlib import Path
 
 import webview
@@ -24,6 +28,7 @@ from core.files import (
     windows_name_problem,
 )
 from core.flask_app import create_app
+from core.linux_menu import add_to_the_menu, installed_for_all_users, remove_the_entry_of_an_earlier_copy
 from core.model_change import refusal_of_a_saved_file
 from core.one_window import bring_to_front
 from python_scripts import config
@@ -374,6 +379,10 @@ def _show_error_window(message: str, title: str = "DiGiTerra could not start") -
       </body>
     </html>
     """
+    if not window_library_is_ready():
+        # The log goes to the terminal too, and a computer with no window library has no other place.
+        logging.error("%s. %s The log is %s.", title, message, LOG_FILE)
+        return
     webview.create_window("DiGiTerra Error", html=html)
     webview.start()
 
@@ -449,6 +458,36 @@ def install_macos_close_question() -> bool:
         return False
 
 
+def let_windows_close_a_window_without_a_page() -> bool:
+    """On Windows, end the application also when the window is closed before its web view has started.
+
+    The window library asks the web view for its browser process and then ends the application.
+    Before the web view has started there is no such process, the question raises an error, and
+    DiGiTerra would stay open without a window. Returns False when nothing was changed.
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        webview.initialize()
+        from webview.platforms.edgechromium import EdgeChrome
+    except Exception as error:
+        logging.warning("The close of the window keeps the behavior of the library: %s", error)
+        return False
+    EdgeChrome.clear_user_data = without_an_error(EdgeChrome.clear_user_data)
+    return True
+
+
+def without_an_error(clear_user_data):
+    @functools.wraps(clear_user_data)
+    def clear(self):
+        try:
+            clear_user_data(self)
+        except Exception as error:
+            logging.warning("The window closed before its web view had started: %s", error)
+
+    return clear
+
+
 def give_the_linux_dialog_a_folder() -> bool:
     """Let a file dialog of the window library on Linux open without a named folder.
 
@@ -514,19 +553,134 @@ def show_open_copy_without_answer() -> None:
     )
 
 
-def main(one_window=None):
-    """Open the window. one_window is the lock of this copy (core/one_window.py), taken before the imports."""
-    if one_window is not None:
+def window_library_is_ready() -> bool:
+    """False on a Linux computer that has no screen, or no GTK or Qt for the window library.
+
+    Windows and macOS get their part of the library with the install.
+    """
+    if not sys.platform.startswith("linux"):
+        return True
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        return False
+    if _qt_comes_first() and not _qt_starts():
+        return False
+    # The library writes the trace of each import that fails, which is no error here.
+    library_log = logging.getLogger("pywebview")
+    before, library_log.disabled = library_log.disabled, True
+    try:
+        webview.initialize()
+    except webview.WebViewException:
+        return False
+    finally:
+        library_log.disabled = before
+    return True
+
+
+def _qt_comes_first() -> bool:
+    """True when the window library starts Qt here. It takes GTK first when that is installed, except on KDE."""
+    if find_spec("qtpy") is None:
+        return False
+    return (
+        os.environ.get("PYWEBVIEW_GUI", "").lower() == "qt"
+        or "KDE_FULL_SESSION" in os.environ
+        or find_spec("gi") is None
+    )
+
+
+def _qt_starts() -> bool:
+    """Open a page in a process of its own (core/window_check.py), before Qt starts in this one.
+
+    Qt ends its process when a system library is missing, and no error can be caught here.
+    """
+    program = [sys.executable]
+    if not getattr(sys, "frozen", False):
+        program.append(str(Path(__file__).resolve().parent.parent / "desktop_app.py"))
+    # Without this name a built application that starts itself does not find its own libraries,
+    # such as libxcb-cursor, because it takes over the settings of this process.
+    environment = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+    try:
+        check = subprocess.run([*program, "--check-window"], capture_output=True, timeout=120, env=environment)
+    except (OSError, subprocess.SubprocessError) as error:
+        logging.warning("The check of the window did not end: %s", error)
+        return False
+    if check.returncode != 0:
+        words = check.stderr.decode("utf-8", "replace").strip()[-2000:]
+        logging.warning(
+            "No window can open, so the browser is used. The check ended with %s. %s", check.returncode, words
+        )
+    return check.returncode == 0
+
+
+def add_the_built_application_to_the_menu() -> None:
+    """A built application in a folder has no installer on Linux, so its start writes or corrects the menu entry.
+
+    The package for Red Hat Enterprise Linux brings an entry for all users.
+    """
+    if not (sys.platform.startswith("linux") and getattr(sys, "frozen", False)):
+        return
+    try:
+        done = remove_the_entry_of_an_earlier_copy() if installed_for_all_users() else add_to_the_menu()
+    except (OSError, UnicodeDecodeError) as error:
+        logging.warning("The menu entry could not be written: %s", error)
+    else:
+        if done:
+            logging.info(done)
+
+
+def add_this_copy_to_the_menu() -> int:
+    """The option --add-to-menu. Prints what it did and returns the exit code."""
+    if not sys.platform.startswith("linux"):
+        print("--add-to-menu is for Linux. On this system a shortcut to DiGiTerra does the same.")
+        return 1
+    try:
+        done = add_to_the_menu(terminal=not window_library_is_ready())
+    except OSError as error:
+        print(f"The menu entry could not be written: {error}")
+        return 1
+    print(done or "DiGiTerra is in the application menu already.")
+    print("Open the menu and search for DiGiTerra. After the folder is moved, run this command again.")
+    return 0
+
+
+def main(one_window=None, browser: bool = False):
+    """Open DiGiTerra in its window, or in the default browser when asked or when no window can open.
+
+    one_window is the lock of this copy (core/one_window.py), taken before the imports.
+    """
+    if one_window is not None and not browser:
         one_window.on_later_start = show_the_open_window
     try:
-        _open_window()
+        _open_window(one_window, browser)
     finally:
         # The window has closed. The process can need a moment to end, and a new start does not wait for it.
         if one_window is not None:
             one_window.close()
+        end_the_workers_of_a_search()
 
 
-def _open_window():
+def end_the_workers_of_a_search() -> None:
+    """End the worker processes of a hyperparameter search, for which Python would wait before it ends."""
+    workers = sys.modules.get("python_scripts.preprocessing.search_workers")
+    if workers is not None:
+        workers.close()
+
+
+def _stay_in_the_browser(url: str, server_thread, one_window) -> None:
+    """Open the default browser and keep the server until Ctrl+C. A later start opens the page again."""
+    if one_window is not None:
+        one_window.on_later_start = lambda launch="": webbrowser.open(url)
+    print(f"DiGiTerra is open in the browser at {url}", flush=True)
+    print("Press Ctrl+C in this terminal to close DiGiTerra. A model run in progress ends too.", flush=True)
+    try:
+        if not webbrowser.open(url):
+            print("No browser opened by itself. Open the address above in a browser.", flush=True)
+        while server_thread.is_alive():
+            server_thread.join(1.0)
+    except KeyboardInterrupt:
+        print("DiGiTerra is closed.", flush=True)
+
+
+def _open_window(one_window=None, browser: bool = False):
     debug = os.environ.get("DIGITERRA_DEBUG") == "1"
     _configure_logging(debug)
 
@@ -537,6 +691,7 @@ def _open_window():
     # the program holds nothing for the user, and in a built app its name is _internal.
     os.chdir(default_save_directory())
     remove_leftovers()
+    add_the_built_application_to_the_menu()
     output_dir.mkdir(parents=True, exist_ok=True)
     os.environ["DIGITERRA_OUTPUT_DIR"] = str(output_dir)
 
@@ -558,6 +713,10 @@ def _open_window():
         if not _wait_for_server(host, port, thread=server_thread):
             raise RuntimeError("Failed to start DiGiTerra server.")
 
+        if browser or not window_library_is_ready():
+            _stay_in_the_browser(f"http://{host}:{port}", server_thread, one_window)
+            return
+
         window = webview.create_window(
             "DiGiTerra",
             f"http://{host}:{port}",
@@ -575,11 +734,14 @@ def _open_window():
         _window_has_opened.set()
         window.events.closing += lambda: ask_before_close_during_run(window)
         install_macos_close_question()
+        let_windows_close_a_window_without_a_page()
         give_the_linux_dialog_a_folder()
         # Fallback for Save: let the web view hand a download to the system when
         # the js_api bridge is not available.
         webview.settings["ALLOW_DOWNLOADS"] = True
-        webview.start(debug=debug)
+        # Linux takes the icon of the window from here. The other systems have it in the application.
+        icon = str(base_dir / "static" / "app_icon_256.png") if sys.platform.startswith("linux") else None
+        webview.start(debug=debug, icon=icon)
     except Exception as error:
         _log_exception("Desktop app failed to launch", error)
         _show_error_window("The app encountered an unexpected error while launching.")

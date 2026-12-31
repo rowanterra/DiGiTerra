@@ -522,6 +522,18 @@ def test_the_sentences_of_the_check_agree_in_number():
     assert " row of the first file have " not in text
 
 
+def test_the_sentences_follow_the_rows_to_keep():
+    first = pd.DataFrame({"k": ["a", "b", "c", None], "v": [1, 2, 3, 4]})
+    second = pd.DataFrame({"k": ["a", "a", "z"], "w": [1, 2, 3]})
+    report = jt.check_join(first, second, ["k"], ["k"])
+    every, matching = " ".join(report["messages"]), " ".join(report["messages_matching"])
+    assert "The added columns are blank in these rows." in every and "leaves out" not in every
+    assert "The joined table leaves out these rows." in matching and "columns are blank" not in matching
+    for keep, text in (("all", every), ("matching", matching)):
+        joined, _ = jt.join_tables(first, second, ["k"], ["k"], keep=keep, repeated="all")
+        assert f"A join that keeps every match has {len(joined):,} rows." in text
+
+
 def _train_on(client, features, target):
     """Train Linear on columns by position (1 for the first column) and return the result."""
     r = client.post("/preprocess", json={"indicators": features, "predictors": [target], "stratify": 0})
@@ -757,3 +769,26 @@ def test_every_saved_record_of_a_run_names_the_joined_file(client, model, target
     assert "sites.csv" in client.get(result["model_card_url"]).get_data(as_text=True)
     with zipfile.ZipFile(io.BytesIO(client.get("/export-bundle").data)) as z:
         assert "sites.csv" in z.read("manifest.json").decode() and "sites.csv" in z.read("model_card.html").decode()
+
+
+def test_a_join_that_leaves_out_the_last_text_cell_gives_a_column_of_numbers():
+    """The column stayed text, and each number became a category (2026-12-29)."""
+    from python_scripts.preprocessing.join_tables import join_tables
+
+    first = pd.DataFrame(
+        {
+            "id": ["a", "b", "c", "d"],
+            "flow": ["<30", "1.5", None, "2"],
+            "code": ["x", "007", "7", "8"],
+            "typed": ["1", "2", "3", "4"],
+            "rock": ["1", "2", "shale", "4"],
+        }
+    )
+    second = pd.DataFrame({"id": ["b", "c", "d", "e"], "lab": ["1", "2", "3", "ND"], "note": ["1", "2", "x", "y"]})
+    joined, _record = join_tables(first, second, ["id"], ["id"], keep="matching")
+    assert joined["flow"].dtype == float and joined["flow"].fillna(-1).tolist() == [1.5, -1, 2]
+    assert pd.api.types.is_numeric_dtype(joined["lab"])
+    assert joined["code"].tolist() == ["007", "7", "8"] and joined["typed"].tolist() == ["2", "3", "4"]
+    assert joined["rock"].dtype == object and joined["note"].dtype == object
+    kept, _record = join_tables(first, second, ["id"], ["id"], keep="all")
+    assert kept["flow"].tolist()[0] == "<30" and kept["code"].dtype == object

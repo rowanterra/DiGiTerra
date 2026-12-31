@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <!-- DiGiTerra UI: single-page app. Tabs = Upload, Data Exploration, Model Preprocessing, Modeling, Inference. Logic in static/js/*.js (or app.bundle.js when DIGITERRA_USE_JS_BUNDLE=1). See CONTRIBUTING.md. -->
+    <!-- DiGiTerra UI: single-page app. Tabs = Upload and View File, Data Exploration, Model Preprocessing, Modeling, Inference. Logic in static/js/*.js (or app.bundle.js when DIGITERRA_USE_JS_BUNDLE=1). See CONTRIBUTING.md. -->
     <!--
     Accessibility Features:
     The interface includes ARIA attributes (roles, labels, live regions),
@@ -14,7 +14,7 @@
     <title>DiGiTerra</title>
     <script>try{if(localStorage.getItem('digiterra-theme')==='dark')document.documentElement.classList.add('dark-mode');}catch(e){}</script>
     <link rel="stylesheet" href="{{ static_root }}/style.css">
-    <link rel="icon" type="image/png" href="{{ static_root }}/Terra_Axe_Logo.png">
+    <link rel="icon" type="image/png" href="{{ static_root }}/app_icon_32.png">
     {% if use_js_bundle %}
     {% else %}
     <script src="{{ static_root }}/js/init.js?v=6"></script>
@@ -23,12 +23,12 @@
 <body>
     <a href="#main-content" class="skip-link">Skip to main content</a>
     <header class="header">
-        <div class="left" id="headerLogo" style="cursor: pointer;" role="button" tabindex="0" aria-label="Return to welcome screen">
+        <div class="left" id="headerLogo" style="cursor: pointer;" role="button" tabindex="0" aria-label="DiGiTerra, return to the first page">
             <img src='{{ static_root }}/Terra_Axe_Logo.png' class="logo" alt="DiGiTerra logo">
             <h1 class="title">DiGiTerra</h1>
         </div>
         <nav id="appTabs" class="app-tabs hidden" role="navigation" aria-label="Main navigation">
-            <button type="button" class="tab-button" data-tab="upload">Upload</button>
+            <button type="button" class="tab-button" data-tab="upload">Upload and View File</button>
             <button type="button" class="tab-button" data-tab="processing">Data Exploration</button>
             <button type="button" class="tab-button" data-tab="model-preprocessing">Model Preprocessing</button>
             <button type="button" class="tab-button" data-tab="modeling">Modeling</button>
@@ -131,10 +131,11 @@
             <p>DiGiTerra is a browser tool for exploring a tabular dataset, training a machine learning model on the dataset, and reviewing the results.</p>
                     <p>An <em>estimator</em> is a method picked from the model list, such as Random Forest. A <em>model</em> is an estimator after training on the uploaded data.</p>
                 <figure class="dg-flow-figure">
-                  <img class="dg-flow" src="{{ static_root }}/docs/digiterra_run_flow.svg" alt="Flow chart of one DiGiTerra run in 19 steps, in two lanes, User and DiGiTerra, across colored bands for the pages Upload, Data Exploration, Model Preprocessing, Modeling, and Inference on New Data. A run with no free training slot is queued, a blocking problem in the data stops the run, and a prediction file whose columns do not match is refused.">
-                  <figcaption>DiGiTerra front end (left) and back end (right). Each colored band represents one page of the application.</figcaption>
+                  <img class="dg-flow" src="{{ static_root }}/docs/digiterra_run_flow.svg" alt="Flow chart of one DiGiTerra run in 19 steps, with user steps on the left and DiGiTerra steps on the right, across the pages Upload and View File, Data Exploration, Model Preprocessing, Modeling, and Inference on New Data. The user uploads a file, selects columns and clicks Evaluate, chooses feature and target columns, scaling, and the train/test split, then chooses a mode and runs the model. A run waits in the queue when no training slot is free. DiGiTerra checks the data and does not train the model if a problem blocks the run. Otherwise it splits the data, trains the model, compares it with a baseline, and saves the model, manifest, and model card. The user can then upload new data and download predictions if the columns match.">
+                  <figcaption>User steps are on the left, and DiGiTerra steps are on the right. File symbols show data going in or coming out. N (no) or Y (yes) is the condition required for the result to its right.</figcaption>
                 </figure>
-            <p>DiGiTerra has five pages: Upload, Data Exploration, Model Preprocessing, Modeling, and Inference on New Data. After upload, the left sidebar lists the pages in that order.</p>
+            <p>DiGiTerra has five pages: Upload and View File, Data Exploration, Model Preprocessing, Modeling, and Inference on New Data. After upload, the left sidebar lists the pages in that order.</p>
+            <p>Upload and View File shows the uploaded table as a sheet, with a menu for the type of each column. A yellow column has something to check, and a click on its name shows the reason under the sheet. The type Category one-hot encodes the column, as the setting on Model Preprocessing does. The models skip a feature with the type Date or Text until the type is changed. The type Number turns a cell that is not a number into a blank.</p>
             <div class="doc-warning-content welcome-disclaimer-box">
                 <p class="caution-note"><strong>Disclaimer:</strong> DiGiTerra is an exploration tool and is not intended for production use. Results from the application are not claimed to be reliable for decision making. A statistician should check the model assumptions, performance in context, and interpretation of the findings. DiGiTerra is intended to support expert analysis.</p>
             </div>
@@ -151,22 +152,22 @@
                 </summary>
                 <div class="doc-section-body">
                     <figure class="doc-demo">
-                        <img src="{{ static_root }}/docs/penguins_example.gif" alt="Screen recording of the Penguins example: Try an Example, Data Exploration and Evaluate, Model Preprocessing, Run This Model, the results, and predictions for the example rows with the feature-space map." loading="lazy" width="800" height="500">
-                        <figcaption>The Penguins example from the welcome screen to the predictions, at 1.5 times real speed.</figcaption>
+                        <img src="{{ static_root }}/docs/penguins_example.gif" alt="Screen recording of the Penguins example: Try an Example, the table on Upload and View File, Data Exploration with Evaluate and the sample map colored by species, Model Preprocessing, Run This Model, the results, and predictions for the example rows with the feature-space map." loading="lazy" width="800" height="500">
+                        <figcaption>The Penguins example from the welcome screen to the predictions, at 1.5 times real speed. Most of the wait during the run is left out.</figcaption>
                     </figure>
                     <p>The tutorial trains a classifier on <code>examples/penguins.csv</code>, 344 penguins in 7 columns, with species as the target.</p>
 
 
                     <h4>1. Load the file</h4>
-                    <p class="doc-step">Click <strong>Try an Example</strong>.</p>
+                    <p class="doc-step">Click <strong>Try an Example</strong>, then <strong>Classification</strong>.</p>
                     <p class="doc-note">DiGiTerra fills in the task, columns, cleaning, split, and seed, and all fields can be changed.</p>
 
                     <h4>2. Explore the data</h4>
-                    <p class="doc-step">Click <strong>Data Exploration</strong> in the rail, then <strong>Evaluate</strong>.</p>
-                    <p class="doc-note">A correlation heat map and summary statistics appear for the four measurements. The sample map below the two figures plots each penguin as a point, and with <strong>Color by</strong> set to species, the Gentoo penguins are a separate group.</p>
+                    <p class="doc-step">Click <strong>Data Exploration</strong> in the sidebar, then <strong>Evaluate</strong>.</p>
+                    <p class="doc-note">A correlation heat map and summary statistics appear for the four measurements. The sample map below the two figures plots each penguin as a point, and with species selected in <strong>Color by</strong>, the Gentoo penguins are a separate group.</p>
 
                     <h4>3. Review preprocessing</h4>
-                    <p class="doc-step">Click <strong>Model Preprocessing</strong> in the rail.</p>
+                    <p class="doc-step">Click <strong>Model Preprocessing</strong> in the sidebar.</p>
                     <p class="doc-note">DiGiTerra removes the 11 rows with blanks, one-hot encodes island and sex, and uses a stratified split. The <strong>expand</strong> link beside a sentence opens that setting.</p>
 
                     <h4>4. Train the model</h4>
@@ -183,20 +184,20 @@
                         <li><strong>PCA</strong> plots the two directions with the largest variance. <strong>More about this map</strong> opens a table with the weight of each column on each axis.</li>
                         <li><strong>t-SNE</strong> plots similar samples close together, but the distance between two groups and the size of a group have no meaning on a t-SNE map. t-SNE uses at most 5,000 rows, selected at random from a larger file.</li>
                         <li>A t-SNE map changes with the <strong>Perplexity</strong> and with a <strong>Seed</strong>. A group that stays together for several values is more likely a property of the data. With an empty Seed, the same data gives the same map.</li>
-                        <li><strong>Color by</strong> colors the points by one column and does not move a point. <strong>Columns to explore</strong> sets the columns of the map. A text column with more than 20 values draws no color.</li>
+                        <li><strong>Color by</strong> colors the points by one column and does not move a point. The map uses the columns in <strong>Columns to explore</strong>. A text column with more than 20 values draws no color.</li>
                     </ul>
 
                     <h4>Share a model</h4>
-                    <p class="doc-note">Share This Model saves a trained model as one file. The recipient opens the file in another copy of DiGiTerra and predicts on new rows without the model development file.</p>
-                    <p class="doc-step">Sender: on the results page, click <strong>Share This Model</strong>, then <strong>Save the Model File</strong>.</p>
-                    <p class="doc-step">Recipient: on the welcome screen, click <strong>Open a Shared Model</strong>, choose the file, read the summary, and click <strong>Open This Model</strong>. Then upload a file of new rows.</p>
+                    <p class="doc-note">Share This Model puts a trained model into one file. With that file, a colleague who has DiGiTerra can predict on new rows and never needs the model development file.</p>
+                    <p class="doc-step">To send a model, click <strong>Share This Model</strong> on the results page, then <strong>Save the Model File</strong>. The file has a page, model_card.html, that states what the recipient needs and how to open the model.</p>
+                    <p class="doc-step">If you are the recipient of a model, click <strong>Open a Shared Model</strong> on the welcome screen and choose the file. If the summary looks right, click <strong>Open This Model</strong> and upload a file of new rows.</p>
                     <ul class="doc-list">
-                        <li>The summary shows the target and units, the scores, the baseline, the data warnings, and each column that a prediction file needs. <strong>Download a blank template</strong> saves a CSV with the column names.</li>
-                        <li>The file contains the name and row count of the model development file, the column names, and the range of each column. The Share This Model dialog has the full list, with the settings of a join or of past values.</li>
-                        <li>The file has no copy of the uploaded table. Some model types keep rows of the training data inside the model: K-Nearest, Radius Neighbors, SVM, NuSVR, SVC, NuSVC, DBSCAN, HDBSCAN, and Affinity Propagation. The dialog states the count for these models. Linear, tree, and boosting models keep no rows.</li>
-                        <li>DiGiTerra refuses a model type outside its allowed list, and refuses a file that was changed after the file was signed.</li>
-                        <li>The sender code identifies the copy of DiGiTerra that signed the file. The code does not show who uses that copy, so the sender and the recipient compare the code by phone or in person. <strong>Trust This Sender</strong> then adds the sender to the trusted list, and later files from the sender show the name.</li>
-                        <li>The Inference page shows no map of the training rows for an opened model.</li>
+                        <li>The summary lists the target and units, scores, baseline, data warnings, and each column that a prediction file needs. Once the model is open, <strong>Download a blank template</strong> saves a CSV with those column names.</li>
+                        <li>The recipient also gets the name and row count of the model development file, the column names, and the range of each column. The Share This Model window lists everything, including any join or past-value settings.</li>
+                        <li>The uploaded table is not copied into the file, and linear, tree, and boosting models keep no training rows. K-Nearest, Radius Neighbors, SVM, NuSVR, SVC, NuSVC, DBSCAN, HDBSCAN, and Affinity Propagation do keep some inside the model, and the window states how many.</li>
+                        <li>DiGiTerra refuses a file that was changed after signing, and any model type outside its allowed list.</li>
+                        <li>The sender code identifies the copy of DiGiTerra that signed the file, not the person who uses that copy. Compare the code with the sender by phone or in person before clicking <strong>Trust This Sender</strong>. Later files from a sender on the trusted list show the name.</li>
+                        <li>An opened model has no map of the training rows on the Inference page.</li>
                     </ul>
 
                     <h4>Columns in the prediction file</h4>
@@ -219,8 +220,9 @@
                     </ul>
 
                     <h4>Data warnings</h4>
-                    <p>Before and after training, DiGiTerra checks the data and the scores. The results list what it finds under <strong>Data warning</strong>. A blocking problem, such as a feature that is a copy of the target, stops the run, and the message identifies the column. The desktop build can override a check under <strong>Advanced</strong>, <strong>Data Warnings</strong>, with a written reason, and the run is then recorded as less valid for conclusion making.</p>
+                    <p>Before and after training, DiGiTerra checks the data and the scores. The results list what it finds under <strong>Data warnings</strong>, a line with the number of warnings that opens on a click. A blocking problem, such as a feature that is a copy of the target, stops the run, and the message identifies the column. The desktop build can override a check under <strong>Advanced</strong>, <strong>Data Warnings</strong>, with a written reason, and the run is then recorded as less valid for conclusion making.</p>
                     <p>Other checks display a warning and do not stop the run. One warning appears when the test R² is 0.95 or more, or the test accuracy is 0.99 or more. Such a score is uncommon for measured data, and the warning lists the columns and the split as items to check. A good model can also produce the score. A second warning appears when a column looks like the site or sample name of repeated rows, and the warning names the <strong>Group Column</strong> under <strong>Train/Test Split</strong>.</p>
+                    <p>A few removed or duplicate rows are listed as a note below the warnings, in a lighter yellow. Removed rows become a warning when they are more than 5 percent of the file or more than half of one class. Duplicates become a warning when they could be more than 5 percent of the test rows.</p>
                 </div>
             </details>
         </div>
@@ -311,7 +313,7 @@
             </table>
             <p><strong>Score ranges.</strong> Each test score of a regression or classification run has a range. The range contains 95 percent of the scores of 2,000 resamples of the test rows. A wide range shows that the score depends on which rows are in the test set. The model is not fitted again, so the range does not include the effect of other training rows. With a Group Column, whole groups are resampled. A test set needs 10 rows or 5 groups for a range.</p>
             <p><strong>Test rows.</strong> The results list the test rows with the largest errors, or with a wrong class. File rows are numbered as in a spreadsheet, with the header in row 1. A link downloads all test rows with measured and predicted values, and the workbook has the same tables.</p>
-            <p><strong>Scores by group.</strong> Scores by Group Column on Model Preprocessing takes a column letter. The results then have the test scores for each value of that column, such as each site. The column does not change the model or the split. A value with fewer than 3 test rows is counted and not scored. Classification runs have the accuracy alone, because an F1 score depends on which classes a value has. With a Group Column and an empty field, the groups are scored.</p>
+            <p><strong>Scores by Group.</strong> This setting on Model Preprocessing takes a column letter. The results then have the test scores for each value of that column, such as each site. The column does not change the model or the split. A value with fewer than 3 test rows is counted and not scored. Classification runs have the accuracy alone, because an F1 score depends on which classes a value has. With a Group Column and an empty field, the groups are scored.</p>
             <p><strong>Learning curve.</strong> Learning Curve on Model Preprocessing plots the cross-validated score for 5 sizes of the training set. The score is R² or accuracy in 5 folds of the training rows. A score that still rises at the largest size in all 5 folds suggests that more samples would raise the score. No curve is plotted for a time-ordered split or for fewer than 30 training rows. Feature selection, outlier handling, and hyperparameter search are not repeated inside the folds.</p>
             <p><strong>Runs of this session.</strong> The results have a table of the finished runs of the session, and a link downloads the list with all settings. Scores are comparable between runs with the same file, targets, seed, and test size. Clear the list empties the table, and Restart starts a session with no runs.</p>
             
@@ -335,7 +337,7 @@
                 <div class="doc-section-body">
                     <p>DiGiTerra includes 69 trainable estimators, with 33 for regression, 24 for classification, and 12 for clustering. The optional boosting add-on (<code>pip install -r requirements-boost.txt</code>) adds LightGBM and CatBoost for regression and for classification to the Advanced model lists as the group Boosting Add-on. The optional network install (<code>pip install -r requirements-nn.txt</code>, PyTorch) adds a dense network, a residual network, and the pretrained model TabICL 2, for regression and for classification. The Advanced model lists show these models as the group Neural Networks and TabICL. Simple mode, AutoML mode, the guided page, and the desktop applications list the 69 estimators only. <code>docs/NEURAL_NETWORKS.md</code> has the settings of the network models.</p>
             <p>The Modeling page offers three modes for regression, classification, and clustering.</p>
-            <p><strong>AutoML</strong> selects and tunes the model. The intensity is the one setting. AutoML chooses an estimator or uses the selected one. At Medium and Long, AutoML selects features by recursive feature elimination and removes outliers with Isolation Forest. At every intensity, AutoML tunes hyperparameters by a randomized or grid search, which scores each combination by cross-validation in the training rows. For clustering, AutoML fits the selected method, or K-Means, with its default settings. Medium and Long also remove outliers. Feature selection, hyperparameter search, and cross-validation need a target and are not used.</p>
+            <p><strong>AutoML</strong> selects and tunes the model. The settings are the intensity and outlier removal. AutoML chooses an estimator or uses the selected one. At Medium and Long, AutoML selects features by recursive feature elimination. AutoML keeps all training rows, unless Isolation Forest is selected under Outlier Removal. At every intensity, AutoML tunes hyperparameters by a randomized or grid search, which scores each combination by cross-validation in the training rows. For clustering, AutoML fits the selected method, or K-Means, with its default settings. Feature selection, hyperparameter search, and cross-validation need a target and are not used.</p>
             <p><strong>Simple Modeling</strong> fits one selected estimator with its main hyperparameters and compares the score with a baseline.</p>
             <p><strong>Advanced Modeling</strong> includes the Simple settings and adds manual settings for feature selection, outlier handling, hyperparameter search, and cross-validation.</p>
         </div>
@@ -360,8 +362,8 @@
                     <p>Output columns to predict</p>
                 </div>
                 <div class="doc-concept-item">
-                    <strong>Transformers</strong>
-                    <p>Encode non-numeric columns for modeling</p>
+                    <strong>Category columns</strong>
+                    <p>Columns with text or codes, which are one-hot encoded for the model</p>
                 </div>
                 <div class="doc-concept-item">
                     <strong>Data Cleaning</strong>
@@ -373,12 +375,15 @@
                 </div>
                 <div class="doc-concept-item">
                     <strong>Seed</strong>
-                    <p>Sets the split. Metrics change with the seed, so compare models at more than one seed.</p>
+                    <p>The seed decides which rows are in the test set. Metrics change with the seed, so compare models at more than one seed.</p>
+                </div>
+                <div class="doc-concept-item">
+                    <strong>Download Latest Results (.zip)</strong>
+                    <p>The button in the sidebar saves the workbooks, tables, plots and code of the most recent settings and results, but not everything that was explored. The zip has a report in one PDF (<code>report.pdf</code>) with a section for each page of the app, and the LaTeX source of the report (<code>report.tex</code>). The uploaded file is not in the zip, but the predictions file has the rows of the file that was predicted. The button works when no run is in progress.</p>
                 </div>
                 <div class="doc-concept-item">
                     <strong>Code for this run</strong>
-                    <p><strong>Download Results So Far (ZIP)</strong> in the left sidebar saves the workbooks, tables, plots and code of the most recent settings and results, but not everything that was explored. The zip has a report in one PDF (<code>report.pdf</code>) with a section for each page of the app, and the LaTeX source of the report (<code>report.tex</code>). The uploaded file is not in the zip, but the predictions file has the rows of the file that was predicted. The button works when no run is in progress.</p>
-                    <p>A region at the end of the results has Python code for the run, written with pandas and scikit-learn. <strong>Copy code</strong> copies the code, and <strong>Download Code (.py)</strong> saves the code as <code>run_code.py</code> with the date and time in the name. The code reads the model development file, removes rows with a blank, splits, scales, fits, and scores. The code leaves out the data warnings, plots, SHAP values, prediction intervals, score ranges, scores by group column, learning curve, and model file. For a run with a setting that the code does not cover, the region lists the setting.</p>
+                    <p>A region at the end of the results has Python code for the run, written with pandas and scikit-learn. <strong>Copy All Code</strong> copies the code, and <strong>Download Code (.py)</strong> saves the code as <code>run_code.py</code> with the date and time in the name. The code reads the model development file, removes rows with a blank, splits, scales, fits, and scores. The code leaves out the data warnings, plots, SHAP values, prediction intervals, score ranges, scores by group column, learning curve, and model file. For a run with a setting that the code does not cover, the region lists the setting.</p>
                 </div>
             </div>
         </div>
@@ -399,13 +404,13 @@
                 <div class="doc-feature-card">
                     <div>
                         <h4>Cross-Validation</h4>
-                        <p>K-Fold, Stratified K-Fold, Repeated K-Fold, and Repeated Stratified K-Fold.</p>
+                        <p>K-Fold, Stratified K-Fold, Repeated K-Fold, Repeated Stratified K-Fold, Shuffle Split, and Stratified Shuffle Split.</p>
                     </div>
                 </div>
                 <div class="doc-feature-card">
                     <div>
                         <h4>Data Preprocessing</h4>
-                        <p>Scaler choice, imputation (mean, median, drop), and zero handling. Zeros are handled first, and blanks get their mean, median, or mode after that. New rows on the Inference page get the same values in the same order. The zero setting does not change the target of a classification run or an encoded feature. A class or category number such as 0 is a name. A column with the measured target stays as it is in the prediction file.</p>
+                        <p>The settings are the scaler, the action for blanks, and the action for zeros. Zeros are handled first, and blanks are filled after that. New rows on the Inference page get the same values in the same order. The zero setting does not change the target of a classification run or an encoded feature. A class or category number such as 0 is a name. A column with the measured target stays as it is in the prediction file.</p>
                     </div>
                 </div>
                 <div class="doc-feature-card">
@@ -457,7 +462,7 @@
                 <h4 class="doc-subsection-header">
                     Feature Selection
                 </h4>
-                <p class="doc-subsection-intro">Feature selection keeps a subset of the feature columns. With several targets, one subset is selected for all of them. Each target counts equally, or the selection reads the first target only. Targets for Feature Selection sets this choice in Advanced and AutoML. An empty Number of Features (K) keeps 10 columns.</p>
+                <p class="doc-subsection-intro">Feature selection keeps a subset of the feature columns. With several targets, one subset is selected for all of them. Each target counts equally, or the selection reads the first target only. The choice is under Targets for Feature Selection in Advanced and AutoML. An empty Number of Features (K) keeps 10 columns.</p>
                 <div class="doc-method-grid">
                     <div class="doc-method-card">
                         <strong>Select K Best</strong>
@@ -511,7 +516,7 @@
                 <h4 class="doc-subsection-header">
                     Hyperparameter Search
                 </h4>
-                <p class="doc-subsection-intro">A hyperparameter search replaces the values set by hand. It scores each combination in folds of the training rows, and each fold fits the scaler on its own part of these rows. Feature selection and outlier handling run once before the search, on all training rows.</p>
+                <p class="doc-subsection-intro">A hyperparameter search replaces the values typed by hand. It scores each combination in folds of the training rows, and each fold fits the scaler on its own part of these rows. Feature selection and outlier handling run once before the search, on all training rows.</p>
                 <div class="doc-method-grid">
                     <div class="doc-method-card">
                         <strong>Grid Search</strong>
@@ -544,7 +549,7 @@
             <h2 id="uploadHeader" class="hidden">Upload Data</h2>
             <div id="redobutton" class="hidden"></div>
             <form id="uploadForm" enctype="multipart/form-data">
-                <input type="file" name="file" id="file" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.parquet" required>
+                <input type="file" name="file" id="file" aria-label="Data file" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.parquet" required>
 
                 <div><br></div>
                 <div id="uploadButton">
@@ -553,6 +558,18 @@
             </form>
             <p id="computerCheckLine" class="run-note field-note computer-check hidden" role="status" aria-live="polite"></p>
         </div>
+        <!-- The uploaded table as a sheet, with the type of each column (sheet.js) -->
+        <section id="sheetSection" class="sheet-card hidden" aria-labelledby="sheetName">
+            <div id="sheetNotes" class="upload-notes hidden" role="status" aria-live="polite"></div>
+            <div class="sheet-head">
+                <h2 id="sheetName"></h2>
+                <span id="sheetShape" class="sheet-shape"></span>
+                <button type="button" id="sheetNextOdd" class="sheet-next-odd hidden"></button>
+            </div>
+            <div id="sheetBox" class="sheet-box" tabindex="0" role="region" aria-labelledby="sheetName"></div>
+            <p id="sheetReason" class="sheet-reason" role="status" aria-live="polite"></p>
+            <button type="button" class="success-button" id="continueToExplorationButton">Continue to Data Exploration</button>
+        </section>
 <!-- The preprocessing form is below -->
         <div id="columnsection" class="columnSection hidden">
             <div class="processing-layout">
@@ -567,6 +584,8 @@
                     </div>
                     <!-- Notes of the upload, such as a column that stays text because of 007. -->
                     <div id="uploadNotes" class="upload-notes hidden" role="status" aria-live="polite"></div>
+                    <!-- Columns with values such as <0.5, which are text until a rule replaces the values. -->
+                    <div id="exploreLimitNote" class="upload-notes hidden" role="status" aria-live="polite"></div>
 
                     <!-- Correleation Matrices Section -->
                     <form id="corrForm">
@@ -575,44 +594,48 @@
                             <div class="selectcolumns">
                                 <label for ="corrCols">Columns to explore</label>
                                 <input type="text" id="corrCols" name="corrCols" placeholder="Ex: A-D, Y, Z">
+                                <div class="column-entry-mode" role="radiogroup" aria-label="Column entry">
+                                    <label><input type="radio" name="exploreEntryMode" value="letters" checked> Type letters</label>
+                                    <label><input type="radio" name="exploreEntryMode" value="list"> Pick from list</label>
+                                </div>
+                                <div id="exploreColumnPicker" class="column-picker" hidden></div>
                             </div>
                             <details class="app-details">
                                 <summary>Blanks and zeros</summary>
-                                <p class="field-note">Cleaned before the correlation, pairplot, or sample map.</p>
-                                <div class="scaling-container">
-                                    <label for="exploreDropMissing">Handle missing values in:</label>
-                                    <select name="exploreDropMissing" id="exploreDropMissing">
-                                        <option value="none">Don't apply</option>
-                                        <option value="indicator">Selected columns only</option>
-                                        <option value="all">All columns</option>
-                                    </select>
-                                </div>
+                                <p class="field-note">These choices apply to this page only, not to the model.</p>
                                 <div class="scaling-container" id="exploreImputeDiv">
                                     <label for="exploreImputeStrategy">Action for blanks</label>
                                     <select name="exploreImputeStrategy" id="exploreImputeStrategy">
-                                        <option value="none">Remove rows with blanks</option>
-                                        <option value="mean">Fill with column mean</option>
-                                        <option value="median">Fill with column median</option>
+                                        <option value="keep">Keep blanks</option>
+                                        <option value="none">Remove rows</option>
+                                        <option value="mean">Fill with mean</option>
+                                        <option value="median">Fill with median</option>
                                         <option value="0">Fill with 0</option>
                                         <option value="0.01">Fill with 0.01</option>
                                     </select>
                                 </div>
-                                <div class="scaling-container">
-                                    <label for="exploreDrop0">Treat zeros in:</label>
-                                    <select name="exploreDrop0" id="exploreDrop0">
-                                        <option value="none">Don't apply</option>
-                                        <option value="indicator">Selected columns only</option>
+                                <div class="scaling-container hidden" id="exploreMissingColumnsDiv">
+                                    <label for="exploreDropMissing">Look for blanks in</label>
+                                    <select name="exploreDropMissing" id="exploreDropMissing">
+                                        <option value="indicator">Selected columns</option>
                                         <option value="all">All columns</option>
                                     </select>
                                 </div>
-                                <div class="scaling-container hidden" id="exploreZeroActionDiv">
+                                <div class="scaling-container" id="exploreZeroActionDiv">
                                     <label for="exploreZeroHandle">Action for zeros</label>
                                     <select name="exploreZeroHandle" id="exploreZeroHandle">
-                                        <option value="drop">Remove rows with zeros (in scope)</option>
-                                        <option value="mean">Replace zeros with column mean</option>
-                                        <option value="median">Replace zeros with column median</option>
-                                        <option value="0">Replace zeros with 0</option>
-                                        <option value="0.01">Replace zeros with 0.01</option>
+                                        <option value="keep">Keep zeros</option>
+                                        <option value="drop">Remove rows</option>
+                                        <option value="mean">Fill with mean</option>
+                                        <option value="median">Fill with median</option>
+                                        <option value="0.01">Fill with 0.01</option>
+                                    </select>
+                                </div>
+                                <div class="scaling-container hidden" id="exploreZeroColumnsDiv">
+                                    <label for="exploreDrop0">Look for zeros in</label>
+                                    <select name="exploreDrop0" id="exploreDrop0">
+                                        <option value="indicator">Selected columns</option>
+                                        <option value="all">All columns</option>
                                     </select>
                                 </div>
                             </details>
@@ -689,12 +712,12 @@
                                     <input type="text" id="pastStepsBack" name="pastStepsBack" value="1, 2, 3">
                                 </div>
                                 <div class="selectcolumns">
-                                    <label for="pastMeanOver" data-help="The mean of this many earlier readings, such as 7 and 30 for daily readings. Each mean ends at the smallest number of steps back.">Mean over (steps, optional)</label>
+                                    <label for="pastMeanOver" data-help="The mean of this many earlier readings (steps), such as 7 and 30 for daily readings. Each mean ends at the smallest number of steps back.">Mean over (optional)</label>
                                     <input type="text" id="pastMeanOver" name="pastMeanOver" placeholder="Ex: 7, 30">
                                 </div>
                                 <div class="corr-actions">
-                                    <button type="submit" id="pastValuesAdd">Add past-value columns</button>
-                                    <button type="button" id="pastValuesRemove" class="hidden">Remove past-value columns</button>
+                                    <button type="submit" id="pastValuesAdd">Add Past-Value Columns</button>
+                                    <button type="button" id="pastValuesRemove" class="hidden">Remove Past-Value Columns</button>
                                 </div>
                                 <p id="pastValuesError" class="error-message" role="alert"></p>
                                 <div id="pastValuesResult" class="field-note" aria-live="polite"></div>
@@ -726,7 +749,7 @@
                     <div class="preprocess-card">
                         <h2>Columns and task</h2>
                         <div class="selectcolumns">
-                            <label for="outputType1">Modeling Task Type<span class="requiredAsterisk">*</span></label>
+                            <label for="outputType1">Modeling Task Type <span class="requiredAsterisk">*</span></label>
                             <select name="outputType1" id="outputType1" required>
                                 <option value="" disabled selected>-- Select an option --</option>
                                 <option value="Numeric">Regression</option>
@@ -749,17 +772,17 @@
                                 <label><input type="radio" name="columnEntryMode" value="list"> Pick from list</label>
                             </div>
                             <div id="columnPicker" class="column-picker" hidden></div>
+                            <p class="field-note required-note"><span class="requiredAsterisk">*</span> Required field</p>
                         </div>
 
                         <h3 class="preprocess-section-title">Category columns</h3>
                         <div id="transformerOptionWrapper">
-                        <div class="scaling-container" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
-                            <label for="useTransformer">Are any columns non-numeric?</label>
+                        <div class="scaling-container">
+                            <label for="useTransformer">Encode category columns</label>
                             <select name="useTransformer" id="useTransformer">
                                 <option value="No">No</option>
                                 <option value="Yes">Yes</option>
                             </select>
-                            <span>Or</span>
                             <button type="button" id="autoDetectTransformersTop" class="button-secondary" style="padding: 6px 14px; font-size: 0.9em;" hidden>Run autodetect</button>
                         </div>
                         <div id="transformerAutodetectMessage" class="field-note" style="margin-top: 4px; margin-bottom: 8px; min-height: 1.2em;" aria-live="polite"></div>
@@ -767,12 +790,12 @@
                         <br>
                         <div id="transformerYes" class="hidden">
                             <div class="scaling-container">
-                                <label for="transformerColumn">Which column(s)</label>
+                                <label for="transformerColumn">Columns to encode</label>
                                 <div style="display: flex; gap: 8px; align-items: center;">
                                     <input type="text" id="transformerColumn" name="transformerColumn" placeholder="Ex: A-D" style="flex: 1;">
                                     <button type="button" id="autoDetectTransformers" class="button-secondary" style="white-space: nowrap; padding: 8px 16px; font-size: 0.9em;" hidden>Auto-detect</button>
                                 </div>
-                                <small style="display: block; margin-top: 4px; font-size: 0.85em;">Selects text columns and numeric columns with few different values</small>
+                                <p class="field-note">Text columns, and number columns whose values are codes, such as site numbers.</p>
                             </div>
                         </div>
                     </div>
@@ -787,8 +810,19 @@
                         </div>
                         <div id="dataCleaningAutodetectMessage" class="field-note" style="margin-bottom: 12px; min-height: 1.2em;" aria-live="polite"></div>
                         <div id="dataCleaningMissingWrapper" class="scaling-container">
-                            <div class="field-label-block" style="margin-bottom: 6px; font-weight: 600;"><span data-help="The columns in which blanks take the action below. A box that is not ticked leaves the blanks of its columns as they are.">Missing values (blanks)</span></div>
+                            <div class="field-label-block" style="margin-bottom: 6px; font-weight: 600;"><span data-help="The columns whose blanks are removed or filled. A box that is not ticked leaves the blanks of its columns as they are.">Missing values (blanks)</span></div>
+                            <div class="scaling-container" id="imputeDiv">
+                                <label for="imputeStrategy">Action for blanks</label>
+                                <select name="imputeStrategy" id="imputeStrategy">
+                                    <option value="none">Remove rows with blanks</option>
+                                    <option value="mean">Fill with column mean</option>
+                                    <option value="median">Fill with column median</option>
+                                    <option value="0">Fill with 0</option>
+                                    <option value="0.01">Fill with 0.01</option>
+                                </select>
+                            </div>
                             <div class="cleaning-scope-checkboxes" style="display: flex; flex-wrap: nowrap; gap: 10px; align-items: center; margin-bottom: 8px; font-size: 0.82rem; white-space: nowrap;">
+                                <span class="cleaning-scope-name">Look for blanks in</span>
                                 <label style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="missScopeInd"> Features</label>
                                 <label id="missScopeTgtLabel" style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="missScopeTgt"> Targets</label>
                                 <label style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="missScopeAll"> All columns of the file</label>
@@ -801,32 +835,22 @@
                                 <option value="all">All columns</option>
                             </select>
                         </div>
-                        <div class="scaling-container" id="imputeDiv">
-                            <label for="imputeStrategy">Action for blanks</label>
-                            <select name="imputeStrategy" id="imputeStrategy">
-                                <option value="none">Remove rows with blanks</option>
-                                <option value="mean">Fill with column mean</option>
-                                <option value="median">Fill with column median</option>
-                                <option value="0">Fill with 0</option>
-                                <option value="0.01">Fill with 0.01</option>
-                            </select>
-                        </div>
                         <div id="dataCleaningZerosWrapper" class="scaling-container" style="margin-top: 8px;">
-                            <div class="field-label-block" style="margin-bottom: 6px; font-weight: 600;"><span data-help="The columns in which zeros take the action below. A box that is not ticked leaves the zeros of its columns as they are. The class column of a classification run and the encoded features always stay as they are.">Zeros</span></div>
+                            <div class="field-label-block" style="margin-bottom: 6px; font-weight: 600;"><span data-help="The columns whose zeros are removed or filled. A box that is not ticked leaves the zeros of its columns as they are. The class column of a classification run and the encoded features always stay as they are.">Zeros</span></div>
+                            <label for="zeroHandle">Action for zeros</label>
+                            <select name="zeroHandle" id="zeroHandle">
+                                <option value="none">Keep zeros</option>
+                                <option value="drop">Remove rows with zeros</option>
+                                <option value="mean">Replace zeros with column mean</option>
+                                <option value="median">Replace zeros with column median</option>
+                                <option value="0.01">Replace zeros with 0.01</option>
+                            </select>
                             <div class="cleaning-scope-checkboxes" style="display: flex; flex-wrap: nowrap; gap: 10px; align-items: center; margin-bottom: 8px; font-size: 0.82rem; white-space: nowrap;">
+                                <span class="cleaning-scope-name">Look for zeros in</span>
                                 <label style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="zeroScopeInd"> Features</label>
                                 <label id="zeroScopeTgtLabel" style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="zeroScopeTgt"> Targets</label>
                                 <label style="margin: 0; flex-shrink: 0;"><input type="checkbox" id="zeroScopeAll"> All numeric</label>
                             </div>
-                            <label for="zeroHandle">Action for zeros</label>
-                            <select name="zeroHandle" id="zeroHandle">
-                                <option value="none">Don't apply</option>
-                                <option value="drop">Remove rows with zeros (in selected columns)</option>
-                                <option value="mean">Replace zeros with column mean</option>
-                                <option value="median">Replace zeros with column median</option>
-                                <option value="0">Replace zeros with 0</option>
-                                <option value="0.01">Replace zeros with 0.01</option>
-                            </select>
                             <select name="drop0" id="drop0" class="sr-only" aria-hidden="true" tabindex="-1">
                                 <option value="none">Don't apply</option>
                                 <option value="indicatorAndTarget">Feature and target columns</option>
@@ -844,8 +868,8 @@
                         <h2>Split, scaling and seed</h2>
                         <!-- Stratifying Section  -->
                         <h3 class="preprocess-section-title">Stratify</h3>
-                        <div id="scalingQuestion">
-                            <label for="scalingYesNo">Stratify the model's splitting by a specific variable?</label>
+                        <div id="scalingQuestion" class="scaling-container">
+                            <label for="scalingYesNo">Stratify the split</label>
                             <select name="scalingYesNo" id="scalingYesNo">
                                 <option value="No">No</option>
                                 <option value="Yes">Yes</option>
@@ -855,33 +879,34 @@
 
                         <div id="scalingYes" class="hidden stratify-options"> 
                             <div class="scaling-container">
-                                <label for="specificVariableSelect">Which column to stratify by?</label>
+                                <label for="specificVariableSelect">Column to stratify by</label>
                                 <input type="text" id="specificVariableSelect" name="specificVariableSelect" placeholder="Ex: A">
                             </div>
                             <div><br></div>
                             <div class="scaling-container">
-                                <label for="quantileBins">Quantiles or Bins?</label>
+                                <label for="quantileBins">Group the values by</label>
                                 <select name="quantileBins" id="quantileBins" required>
-                                    <option value="None">Neither</option>
+                                    <option value="None">None</option>
                                     <option value="quantiles">Quantiles</option>
                                     <option value="Bins">Bins</option>
                                 </select>
                             </div>
 
 
-                            <div id="quantileInput" class="hidden">
-                                <br>
-                                <label for="quantiles">Quantile Number (2-20)</label>
+                            <div id="quantileInput" class="scaling-container hidden">
+                                <label for="quantiles">Quantiles (2-20)</label>
                                 <input type="number" min=2 max=20 id="quantiles" name="quantiles" placeholder="Ex: 4">
                             </div>
 
                             <div id="binInput" class="hidden">
-                                <br>
-                                <label for="bins">Bin thresholds (comma-separated, use inf for infinity)</label>
-                                <input type="text" id="bins" name="bins" placeholder="0,49,99,199,299,499,999,inf">
-                                <div><br></div>
-                                <label for="binsLabel">Bin labels (comma-separated, text OK)</label>
-                                <input type="text" id="binsLabel" name="binsLabel" placeholder="First Bins,25-99,100-199,200-299,Over 300">
+                                <div class="scaling-container">
+                                    <label for="bins">Bin thresholds</label>
+                                    <input type="text" id="bins" name="bins" placeholder="Ex: 0, 50, 100, inf">
+                                </div>
+                                <div class="scaling-container">
+                                    <label for="binsLabel">Bin labels</label>
+                                    <input type="text" id="binsLabel" name="binsLabel" placeholder="Ex: low, medium, high">
+                                </div>
                             </div>
 
                         </div>
@@ -896,6 +921,7 @@
                                 <option value="none">None</option>
                             </select>
                         </div>
+                        <div data-show-when="outputType1:Numeric">
                         <div class="scaling-container">
                             <label for="targetTransform" data-help="Log fits the base 10 logarithm of the target. Use Log for a positive target that covers several orders of magnitude, such as a concentration. Results stay in the units of the data.">Target Transform</label>
                             <select name="targetTransform" id="targetTransform">
@@ -903,11 +929,12 @@
                                 <option value="log">Log (base 10)</option>
                             </select>
                         </div>
-                        <p class="field-note">The target transform applies to regression, and the metrics, figures and predictions stay in the units of the data.</p>
+                        <p class="field-note">The metrics, figures and predictions stay in the units of the data.</p>
+                        </div>
 
                         </div><div id="preprocessSeed" class="preprocess-setting"><h3 class="preprocess-section-title">Seed</h3>
                         <div class="scaling-container">
-                            <label for="seedValue">Select Seed</label>
+                            <label for="seedValue">Seed</label>
                             <input type="number" id="seedValue" name="seedValue" value="33" placeholder="Ex: 33">
                         </div>
 
@@ -928,14 +955,13 @@
                         </div>
                         <p class="field-note">Type the column letter of the site or sample ID, or leave the field empty for a random split.</p>
                         <div class="scaling-container">
-                            <label for="scoreByColumn" data-help="Adds the test scores for each value of this column, such as each site or season. The column does not change the model or the split. With a Group Column and an empty field, the groups are scored.">Scores by Group Column (optional)</label>
+                            <label for="scoreByColumn" data-help="Adds the test scores for each value of this column, such as each site or season. The column does not change the model or the split. With a Group Column and an empty field, the groups are scored.">Scores by Group (optional)</label>
                             <input type="text" id="scoreByColumn" name="scoreByColumn" placeholder="Ex: C" maxlength="3" autocomplete="off">
                         </div>
                         <div class="scaling-container">
                             <label for="learningCurve" data-help="Plots the cross-validated score for 5 sizes of the training set, to show if the score still rises with more rows. The model is fitted 25 more times, so the run takes longer. The test scores do not change.">Learning Curve (optional)</label>
                             <label class="learning-curve-check"><input type="checkbox" id="learningCurve" name="learningCurve"> Plot the curve</label>
                         </div>
-                        <p class="field-note"><span class="requiredAsterisk">*</span> Required field</p>
                         <div id="stratErrorDiv"></div>
                     </div>
                 </div>
@@ -982,7 +1008,7 @@
             <!-- Simple Mode Model Selection -->
             <div id="headerNumericModels" class="hidden">
                 <label for="headerNModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Regression Model</label>
-                <select name="headerNModels" id="headerNModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                <select name="headerNModels" id="headerNModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                     <option value="" disabled selected>-- Select an option --</option>
                     <optgroup label="Most Common">
                         <option value="Linear">Linear</option>
@@ -1025,7 +1051,7 @@
             
             <div id="headerClusterModels" class="hidden">
                 <label for="headerClModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Clustering Model</label>
-                <select name="headerClModels" id="headerClModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                <select name="headerClModels" id="headerClModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                     <option value="" disabled selected>-- Select an option --</option>
                     <optgroup label="Most Common">
                         <option value="kmeans">K-Means</option>
@@ -1048,7 +1074,7 @@
             
             <div id="headerClassifierModels" class="hidden">
                 <label for="headerClassModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Classification Model</label>
-                <select name="headerClassModels" id="headerClassModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                <select name="headerClassModels" id="headerClassModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                     <option value="" disabled selected>-- Select an option --</option>
                     <optgroup label="Most Common">
                         <option value="Logistic_classifier">Logistic Classifier</option>
@@ -1085,7 +1111,7 @@
             <!-- Advanced Mode Model Selection -->
             <div id="headerAdvancedNumericModels" class="hidden">
                 <label for="headerAdvancedNModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Regression Model</label>
-                <select name="headerAdvancedNModels" id="headerAdvancedNModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                <select name="headerAdvancedNModels" id="headerAdvancedNModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                     <option value="" disabled selected>-- Select an option --</option>
                     <optgroup label="Most Common">
                         <option value="Linear">Linear</option>
@@ -1128,7 +1154,7 @@
             
             <div id="headerAdvancedClusterModels" class="hidden">
                 <label for="headerAdvancedClModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Clustering Model</label>
-                <select name="headerAdvancedClModels" id="headerAdvancedClModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                <select name="headerAdvancedClModels" id="headerAdvancedClModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                     <option value="" disabled selected>-- Select an option --</option>
                     <optgroup label="Most Common">
                         <option value="kmeans">K-Means</option>
@@ -1151,7 +1177,7 @@
             
             <div id="headerAdvancedClassifierModels" class="hidden">
                 <label for="headerAdvancedClassModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Classification Model</label>
-                <select name="headerAdvancedClassModels" id="headerAdvancedClassModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                <select name="headerAdvancedClassModels" id="headerAdvancedClassModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                     <option value="" disabled selected>-- Select an option --</option>
                     <optgroup label="Most Common">
                         <option value="Logistic_classifier">Logistic Classifier</option>
@@ -1187,8 +1213,8 @@
             
             <!-- AutoML Mode Model Selection -->
             <div id="headerAutomlNumericModels" class="hidden">
-                <label for="headerAutomlNModels" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="Optional. Left blank, nine candidates are compared by cross-validation and the best is trained.">Regression Model</label>
-                <select name="headerAutomlNModels" id="headerAutomlNModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                <label for="headerAutomlNModels" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="Optional. If no model is selected, nine candidates are compared by cross-validation and the best is trained.">Regression Model</label>
+                <select name="headerAutomlNModels" id="headerAutomlNModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                     <option value="" selected>Let AutoML choose</option>
                     <optgroup label="Most Common">
                         <option value="Linear">Linear</option>
@@ -1231,7 +1257,7 @@
             
             <div id="headerAutomlClusterModels" class="hidden">
                 <label for="headerAutomlClModels" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="KMeans unless another is chosen. Candidates are not compared for clustering.">Clustering Model</label>
-                <select name="headerAutomlClModels" id="headerAutomlClModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                <select name="headerAutomlClModels" id="headerAutomlClModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                     <option value="" selected>Default (KMeans)</option>
                     <optgroup label="Most Common">
                         <option value="kmeans">K-Means</option>
@@ -1253,8 +1279,8 @@
             </div>
             
             <div id="headerAutomlClassifierModels" class="hidden">
-                <label for="headerAutomlClassModels" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="Optional. Left blank, seven candidates are compared by cross-validation and the best is trained.">Classification Model</label>
-                <select name="headerAutomlClassModels" id="headerAutomlClassModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                <label for="headerAutomlClassModels" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="Optional. If no model is selected, seven candidates are compared by cross-validation and the best is trained.">Classification Model</label>
+                <select name="headerAutomlClassModels" id="headerAutomlClassModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                     <option value="" selected>Let AutoML choose</option>
                     <optgroup label="Most Common">
                         <option value="Logistic_classifier">Logistic Classifier</option>
@@ -1308,7 +1334,7 @@
                 <!-- Simple Mode Model Selection -->
                 <div id="simpleNumericModels" class="hidden">
                     <label for="simpleNModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Regression Model</label>
-                    <select name="simpleNModels" id="simpleNModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                    <select name="simpleNModels" id="simpleNModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                         <option value="" disabled selected>-- Select an option --</option>
                         <optgroup label="Most Common">
                             <option value="Linear">Linear</option>
@@ -1352,7 +1378,7 @@
                 
                 <div id="simpleClusterModels" class="hidden">
                     <label for="simpleClModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Clustering Model</label>
-                    <select name="simpleClModels" id="simpleClModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                    <select name="simpleClModels" id="simpleClModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                         <option value="" disabled selected>-- Select an option --</option>
                         <optgroup label="Most Common">
                             <option value="kmeans">K-Means</option>
@@ -1375,7 +1401,7 @@
                 
                 <div id="simpleClassifierModels" class="hidden">
                     <label for="simpleClassModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Classification Model</label>
-                    <select name="simpleClassModels" id="simpleClassModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                    <select name="simpleClassModels" id="simpleClassModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                         <option value="" disabled selected>-- Select an option --</option>
                         <optgroup label="Most Common">
                             <option value="Logistic_classifier">Logistic Classifier</option>
@@ -1470,7 +1496,7 @@
                         <label for="RidgeTol">Tol (float >0):</label>
                         <input type="number" value=.0001 placeholder=.0001 min="0.0000001" step="any" id="RidgeTol" name="RidgeTol">
                         <!-- <div><br></div>
-                        <label for="RidgeRandomState">Random State (an integar or leave blank for None):</label>
+                        <label for="RidgeRandomState">Random State (an integer or leave blank for None):</label>
                         <input type="number" step=1 id="RidgeRandomState" name="RidgeRandomState"> -->
                     </div>
                 </div>
@@ -1478,7 +1504,7 @@
             
             <div id="lassoFields" class="hidden">
                 <label for="LassoAlpha">Alpha - regularization strength (float >=0):</label>
-                <input type="number" step="any" value=1 min=0 placeholder=1 id="LassoAlpha" name="alpha" >
+                <input type="number" step="any" value=0.01 min=0 placeholder=0.01 id="LassoAlpha" name="alpha" >
                 
                 <div class="nonreqHyperparams">
                     <div><br></div>
@@ -1579,7 +1605,7 @@
                         </select>
                         <div><br></div>
 
-                        <label for="CLogistic">C - Regularization (float >0):</label>
+                        <label for="CLogistic" data-name="C (Inverse Penalty)">C (float >0):</label>
                         <input type="number" value=1 placeholder=1.0 min="0.0000001" step="any" id="CLogistic" name="CLogistic">
                         <div><br></div>
                         <label for="penalty">Penalty:</label>
@@ -1624,14 +1650,14 @@
 
             <div id="elasticNetFields" class="hidden">
                 <label for="ENAlpha">Alpha - regularization strength (float >=0):</label>
-                <input type="number" step="any" value=1 placeholder=1 min=0 id="ENAlpha" name="alpha" >
+                <input type="number" step="any" value=0.01 placeholder=0.01 min=0 id="ENAlpha" name="alpha" >
                 <div><br></div>
-                <label for="l1_ratio">l1 Ratio - ratio between lasso and ridge penalties <br>      (float [0.0, 1.0]):</label>
+                <label for="l1_ratio">L1 Ratio - ratio between lasso and ridge penalties <br>      (float [0.0, 1.0]):</label>
                 <input type="number" value=.5 placeholder=.5 min="0.0000001" step="any" max=1 id="l1_ratio" name="l1_ratio">
             </div>
 
             <div id="SVMFields" class="hidden">
-                <label for="C">C - Regularization (float >0):</label>
+                <label for="C" data-name="C (Error Penalty)">C (float >0):</label>
                 <input type="number" value=1 placeholder=1 min="0.0000001" step="any" placeholder=1.0 id="C" name="C">
                 <div><br></div>
                 <label for="kernel">Kernel:</label>
@@ -1676,7 +1702,7 @@
                         <label for="SVMcoef0">coef0 (float):</label>
                         <input type="number" step="any" value=0 placeholder="0" id="SVMcoef0" name="SVMcoef0">
                         <div><br></div>
-                        <label for="SVMtol">tol(float):</label>
+                        <label for="SVMtol">Tol (float):</label>
                         <input type="number" step="any" value=.001 placeholder=.001 id="SVMtol" name="SVMtol">
                         <div><br></div>
                         <label for="SVMCacheSize">Cache Size (float):</label>
@@ -1713,7 +1739,7 @@
                             <option value="true">True</option>
                             <option value="false">False</option>
                         </select>
-                        <label for="RFoobScore">oob Score:</label>
+                        <label for="RFoobScore">OOB Score:</label>
                         <select name="RFoobScore" id="RFoobScore">
                             <option value="false">False</option>
                             <option value="true">True</option>
@@ -1817,10 +1843,10 @@
                         <label for="PerceptronVerbose">Verbose (int):</label>
                         <input type="number" step="1" value=0 placeholder=0 id="PerceptronVerbose" name="PerceptronVerbose">
                         <div><br></div>
-                        <label for="PerceptronNJobs">N Jobs (an integer or or leave blank for None):</label>
+                        <label for="PerceptronNJobs">N Jobs (an integer or leave blank for None):</label>
                         <input type="number" step="1" id="PerceptronNJobs" name="PerceptronNJobs">
                         <div><br></div>
-                        <!-- <label for="PerceptronRandomState">Random State (an integer or or leave blank for None):</label>
+                        <!-- <label for="PerceptronRandomState">Random State (an integer or leave blank for None):</label>
                         <input type="number" step="1" id="PerceptronRandomState" name="PerceptronRandomState">
                         <div><br></div> -->
                         <label for="PerceptronValidationFraction">Validation Fraction (float):</label>
@@ -1838,10 +1864,14 @@
 
             <div id="MLPFields" class="hidden">
                 <label for="hidden_layer_sizes1">Hidden Layer Sizes - neurons in each hidden layer (ints):</label>
-                <br>
-                <input type="number" id="hidden_layer_sizes1" step=1 value="100" name="hidden_layer_sizes1">
-                <input type="number" id="hidden_layer_sizes2" aria-label="Neurons in the second hidden layer" step=1 value="" name="hidden_layer_sizes2">
-                <input type="number" id="hidden_layer_sizes3" aria-label="Neurons in the third hidden layer" step=1 value="" name="hidden_layer_sizes3">
+                <div class="layer-sizes">
+                    <label for="hidden_layer_sizes1">Layer 1</label>
+                    <input type="number" id="hidden_layer_sizes1" step=1 value="100" name="hidden_layer_sizes1">
+                    <label for="hidden_layer_sizes2">Layer 2</label>
+                    <input type="number" id="hidden_layer_sizes2" step=1 value="" name="hidden_layer_sizes2">
+                    <label for="hidden_layer_sizes3">Layer 3</label>
+                    <input type="number" id="hidden_layer_sizes3" step=1 value="" name="hidden_layer_sizes3">
+                </div>
                 <div><br></div>
                 <label for="activation">Activation:</label>
                 <select name="activation" id="activation">
@@ -2110,7 +2140,7 @@
                         </select>
                         <div><br></div>
 
-                        <label for="Class_CLogistic">C - Regularization (float >0):</label>
+                        <label for="Class_CLogistic" data-name="C (Inverse Penalty)">C (float >0):</label>
                         <input type="number" value=1 placeholder=1.0 min="0.0000001" step="any" id="Class_CLogistic" name="Class_CLogistic">
                         <div><br></div>
                         <label for="Class_Logistic_penalty">Penalty:</label>
@@ -2150,10 +2180,14 @@
 
             <div id="MLP_classifierFields" class="hidden">
                 <label for="Class_hidden_layer_sizes1">Hidden Layer Sizes - neurons in each hidden layer (ints):</label>
-                <br>
-                <input type="number" id="Class_hidden_layer_sizes1" step=1 value="100" name="Class_hidden_layer_sizes1">
-                <input type="number" id="Class_hidden_layer_sizes2" aria-label="Neurons in the second hidden layer" step=1 value="" name="Class_hidden_layer_sizes2">
-                <input type="number" id="Class_hidden_layer_sizes3" aria-label="Neurons in the third hidden layer" step=1 value="" name="Class_hidden_layer_sizes3">
+                <div class="layer-sizes">
+                    <label for="Class_hidden_layer_sizes1">Layer 1</label>
+                    <input type="number" id="Class_hidden_layer_sizes1" step=1 value="100" name="Class_hidden_layer_sizes1">
+                    <label for="Class_hidden_layer_sizes2">Layer 2</label>
+                    <input type="number" id="Class_hidden_layer_sizes2" step=1 value="" name="Class_hidden_layer_sizes2">
+                    <label for="Class_hidden_layer_sizes3">Layer 3</label>
+                    <input type="number" id="Class_hidden_layer_sizes3" step=1 value="" name="Class_hidden_layer_sizes3">
+                </div>
                 <div><br></div>
 
                 <label for="Class_activation">Activation:</label>
@@ -2278,7 +2312,7 @@
                             <option value="true">True</option>
                             <option value="false">False</option>
                         </select>
-                        <label for="Class_RFoobScore">oob Score:</label>
+                        <label for="Class_RFoobScore">OOB Score:</label>
                         <select name="Class_RFoobScore" id="Class_RFoobScore">
                             <option value="false">False</option>
                             <option value="true">True</option>
@@ -2329,7 +2363,7 @@
             <div id="SVC_classifierFields" class="hidden">
 
 
-                <label for="SVC_C">C - Regularization (float >0):</label>
+                <label for="SVC_C" data-name="C (Error Penalty)">C (float >0):</label>
                 <input type="number" value=1 placeholder=1 min="0.0000001" step="any" placeholder=1.0 id="SVC_C" name="SVC_C">
                 <div><br></div>
                 <label for="Class_kernel">Kernel:</label>
@@ -2386,7 +2420,7 @@
                         <label for="SVCcoef0">coef0 (float):</label>
                         <input type="number" step="any" value=0 placeholder="0" id="SVCcoef0" name="SVCcoef0">
                         <div><br></div>
-                        <label for="SVCtol">tol(float):</label>
+                        <label for="SVCtol">Tol (float):</label>
                         <input type="number" step="any" value=.001 placeholder=.001 id="SVCtol" name="SVCtol">
                         <div><br></div>
                         <label for="SVCCacheSize">Cache Size (float):</label>
@@ -2598,7 +2632,7 @@
                 <button class='processButton processButton--compact' type="submit" id="processButton">Run This Model</button>
                 <button type="button" class='secondary-button' id="stopSimpleButton" style="display: none; padding: 12px 24px;">Stop Model</button>
             </div>
-            <div id="loading" class="hidden" role="status" aria-live="polite" aria-atomic="true" aria-label="Loading status">
+            <div id="loading" class="hidden" role="group" tabindex="-1" aria-label="Run progress">
             </div>
 
 
@@ -2640,7 +2674,7 @@
                             
                             <div id="advancedNumericModels" class="hidden">
                                 <label for="advancedNModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Regression Model</label>
-                                <select name="advancedNModels" id="advancedNModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                                <select name="advancedNModels" id="advancedNModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                                     <option value="" disabled selected>-- Select an option --</option>
                                     <optgroup label="Most Common">
                                         <option value="Linear">Linear</option>
@@ -2684,7 +2718,7 @@
                             
                             <div id="advancedClusterModels" class="hidden">
                                 <label for="advancedClModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Clustering Model</label>
-                                <select name="advancedClModels" id="advancedClModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                                <select name="advancedClModels" id="advancedClModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                                     <option value="" disabled selected>-- Select an option --</option>
                                     <optgroup label="Most Common">
                                         <option value="kmeans">K-Means</option>
@@ -2707,7 +2741,7 @@
                             
                             <div id="advancedClassifierModels" class="hidden">
                                 <label for="advancedClassModels" style="display: block; margin-bottom: 8px; font-weight: 600;">Classification Model</label>
-                                <select name="advancedClassModels" id="advancedClassModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                                <select name="advancedClassModels" id="advancedClassModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                                     <option value="" disabled selected>-- Select an option --</option>
                                     <optgroup label="Most Common">
                                         <option value="Logistic_classifier">Logistic Classifier</option>
@@ -2756,8 +2790,8 @@
 
                             <!-- Linear Hyperparameters -->
                             <div id="advancedLinearFields" class="hidden">
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Linear fits ordinary least squares with no penalty. The standard scaler centers the target, and the intercept setting then leaves the fit unchanged.</p>
-                                <label for="advancedLinearFitIntercept">Fit Intercept:</label>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Ordinary least squares regression, with no penalty.</p>
+                                <label for="advancedLinearFitIntercept" data-about="With the standard scaler, the setting does not change the fit.">Fit Intercept:</label>
                                 <select name="advancedLinearFitIntercept" id="advancedLinearFitIntercept">
                                     <option value="true">True</option>
                                     <option value="false">False</option>
@@ -2777,7 +2811,7 @@
 
                             <!-- Ridge Hyperparameters -->
                             <div id="advancedRidgeFields" class="hidden">
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Ridge adds an L2 penalty, and alpha scales the penalty.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Ridge adds an L2 penalty, and the penalty is scaled by alpha.</p>
                                 <label for="advancedRidgeAlpha">Alpha - regularization strength (float >=0):</label>
                                 <input type="number" step="any" value=1.0 placeholder=1 min=0 id="advancedRidgeAlpha" name="advancedRidgeAlpha">
                                 <div class="nonreqHyperparams">
@@ -2829,9 +2863,9 @@
                             
                             <!-- Lasso Hyperparameters -->
                             <div id="advancedLassoFields" class="hidden">
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Lasso adds an L1 penalty, which can set coefficients to zero.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Lasso adds an L1 penalty, which can reduce coefficients to zero.</p>
                                 <label for="advancedLassoAlpha">Alpha - regularization strength (float >=0):</label>
-                                <input type="number" step="any" value=1 min=0 placeholder=1 id="advancedLassoAlpha" name="advancedLassoAlpha">
+                                <input type="number" step="any" value=0.01 min=0 placeholder=0.01 id="advancedLassoAlpha" name="advancedLassoAlpha">
                                 <div class="nonreqHyperparams">
                                     <div><br></div>
                                     <div class="toggle-container">
@@ -2886,11 +2920,11 @@
                             
                             <!-- Elastic Net Hyperparameters -->
                             <div id="advancedElasticNetFields" class="hidden">
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Elastic Net mixes the L1 penalty of Lasso with the L2 penalty of Ridge.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Elastic Net combines L1 and L2 penalties.</p>
                                 <label for="advancedENAlpha">Alpha - regularization strength (float >=0):</label>
-                                <input type="number" step="any" value=1 min=0 placeholder=1 id="advancedENAlpha" name="advancedENAlpha">
+                                <input type="number" step="any" value=0.01 min=0 placeholder=0.01 id="advancedENAlpha" name="advancedENAlpha">
                                 <div><br></div>
-                                <label for="advancedL1_ratio">l1 Ratio - ratio between lasso and ridge penalties (float [0.0, 1.0]):</label>
+                                <label for="advancedL1_ratio">L1 Ratio - ratio between lasso and ridge penalties (float [0.0, 1.0]):</label>
                                 <input type="number" value=.5 placeholder=.5 min="0.0000001" step="any" max=1 id="advancedL1_ratio" name="advancedL1_ratio">
                             </div>
 
@@ -2930,7 +2964,7 @@
                                             <option value="true">True</option>
                                         </select>
                                         <div><br></div>
-                                        <label for="advancedCLogistic">C - Regularization (float >0):</label>
+                                        <label for="advancedCLogistic" data-name="C (Inverse Penalty)">C (float >0):</label>
                                         <input type="number" value=1 placeholder=1.0 min="0.0000001" step="any" id="advancedCLogistic" name="advancedCLogistic">
                                         <div><br></div>
                                         <label for="advancedPenalty">Penalty:</label>
@@ -2967,7 +3001,7 @@
                             
                             <!-- SVM Hyperparameters -->
                             <div id="advancedSVMFields" class="hidden">
-                                <label for="advancedC">C - Regularization (float >0):</label>
+                                <label for="advancedC" data-name="C (Error Penalty)">C (float >0):</label>
                                 <input type="number" value=1 placeholder=1 min="0.0000001" step="any" id="advancedC" name="advancedC">
                                 <div><br></div>
                                 <label for="advancedKernel">Kernel:</label>
@@ -3011,7 +3045,7 @@
                                         <label for="advancedSVMcoef0">coef0 (float):</label>
                                         <input type="number" step="any" value=0 placeholder="0" id="advancedSVMcoef0" name="advancedSVMcoef0">
                                         <div><br></div>
-                                        <label for="advancedSVMtol">tol(float):</label>
+                                        <label for="advancedSVMtol">Tol (float):</label>
                                         <input type="number" step="any" value=.001 placeholder=.001 id="advancedSVMtol" name="advancedSVMtol">
                                         <div><br></div>
                                         <label for="advancedSVMCacheSize">Cache Size (float):</label>
@@ -3026,7 +3060,7 @@
                             
                             <!-- Random Forest Hyperparameters -->
                             <div id="advancedRFFields" class="hidden">
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Random Forest averages decision trees fit on bootstrap samples, and run time increases with the tree count.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Random Forest averages the predictions of many decision trees.</p>
                                 <label for="advancedRFn_estmators">N Estimators - # of trees (integer >=1):</label>
                                 <input type="number" step=1 value=100 placeholder="100" min=1 id="advancedRFn_estmators" name="advancedRFn_estmators">
                                 <div class="nonreqHyperparams">
@@ -3044,7 +3078,7 @@
                                             <option value="true">True</option>
                                             <option value="false">False</option>
                                         </select>
-                                        <label for="advancedRFoobScore">oob Score:</label>
+                                        <label for="advancedRFoobScore">OOB Score:</label>
                                         <select name="advancedRFoobScore" id="advancedRFoobScore">
                                             <option value="false">False</option>
                                             <option value="true">True</option>
@@ -3137,7 +3171,7 @@
                                         <label for="advancedPerceptronVerbose">Verbose (int):</label>
                                         <input type="number" step="1" value=0 placeholder=0 id="advancedPerceptronVerbose" name="advancedPerceptronVerbose">
                                         <div><br></div>
-                                        <label for="advancedPerceptronNJobs">N Jobs (an integer or or leave blank for None):</label>
+                                        <label for="advancedPerceptronNJobs">N Jobs (an integer or leave blank for None):</label>
                                         <input type="number" step="1" id="advancedPerceptronNJobs" name="advancedPerceptronNJobs">
                                         <div><br></div>
                                         <label for="advancedPerceptronValidationFraction">Validation Fraction (float):</label>
@@ -3154,12 +3188,16 @@
                             
                             <!-- MLP Non-Essential Hyperparameters -->
                             <div id="advancedMLPFields" class="hidden">
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Multi-Layer Perceptron regressor, with the hidden layer sizes and the learning rate set below.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Neural network with one to three hidden layers.</p>
                                 <label for="advancedHidden_layer_sizes1">Hidden Layer Sizes - neurons in each hidden layer (ints):</label>
-                                <br>
-                                <input type="number" id="advancedHidden_layer_sizes1" step=1 value="100" name="advancedHidden_layer_sizes1">
-                                <input type="number" id="advancedHidden_layer_sizes2" aria-label="Neurons in the second hidden layer" step=1 value="" name="advancedHidden_layer_sizes2">
-                                <input type="number" id="advancedHidden_layer_sizes3" aria-label="Neurons in the third hidden layer" step=1 value="" name="advancedHidden_layer_sizes3">
+                                <div class="layer-sizes">
+                                    <label for="advancedHidden_layer_sizes1">Layer 1</label>
+                                    <input type="number" id="advancedHidden_layer_sizes1" step=1 value="100" name="advancedHidden_layer_sizes1">
+                                    <label for="advancedHidden_layer_sizes2">Layer 2</label>
+                                    <input type="number" id="advancedHidden_layer_sizes2" step=1 value="" name="advancedHidden_layer_sizes2">
+                                    <label for="advancedHidden_layer_sizes3">Layer 3</label>
+                                    <input type="number" id="advancedHidden_layer_sizes3" step=1 value="" name="advancedHidden_layer_sizes3">
+                                </div>
                                 <div><br></div>
                                 <label for="advancedActivation">Activation:</label>
                                 <select name="advancedActivation" id="advancedActivation">
@@ -3302,7 +3340,7 @@
                             
                             <!-- Gradient Boosting Hyperparameters -->
                             <div id="advancedGradientBoostingFields" class="hidden">
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Gradient Boosting fits each tree to the residuals of the previous trees.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Gradient Boosting fits each tree to the errors of earlier trees.</p>
                                 <label for="advancedGBn_estimators">N Estimators - Trees (integer >=1):</label>
                                 <input type="number" step=1 value=100 placeholder=100 min=1 id="advancedGBn_estimators" name="advancedGBn_estimators">
                                 <div><br></div>
@@ -3374,7 +3412,7 @@
                             
                             <!-- Classifier Non-Essential Hyperparameters -->
                             <div id="advancedLogistic_classifierFields" class="hidden">
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Logistic regression computes class probabilities from a linear function through the logistic link.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Logistic regression predicts the probability of each class.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
                                         <span class="optional-param-label">More options</span>
@@ -3409,7 +3447,7 @@
                                             <option value="true">True</option>
                                         </select>
                                         <div><br></div>
-                                        <label for="advancedClass_CLogistic">C - Regularization (float >0):</label>
+                                        <label for="advancedClass_CLogistic" data-name="C (Inverse Penalty)">C (float >0):</label>
                                         <input type="number" value=1 placeholder=1.0 min="0.0000001" step="any" id="advancedClass_CLogistic" name="advancedClass_CLogistic">
                                         <div><br></div>
                                         <label for="advancedClass_Logistic_penalty">Penalty:</label>
@@ -3445,12 +3483,16 @@
                             </div>
                             
                             <div id="advancedMLP_classifierFields" class="hidden">
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Multi-Layer Perceptron classifier, with the hidden layer sizes and the learning rate set below.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Neural network with one to three hidden layers.</p>
                                 <label for="advancedClass_hidden_layer_sizes1">Hidden Layer Sizes - neurons in each hidden layer (ints):</label>
-                                <br>
-                                <input type="number" id="advancedClass_hidden_layer_sizes1" step=1 value="100" name="advancedClass_hidden_layer_sizes1">
-                                <input type="number" id="advancedClass_hidden_layer_sizes2" aria-label="Neurons in the second hidden layer" step=1 value="" name="advancedClass_hidden_layer_sizes2">
-                                <input type="number" id="advancedClass_hidden_layer_sizes3" aria-label="Neurons in the third hidden layer" step=1 value="" name="advancedClass_hidden_layer_sizes3">
+                                <div class="layer-sizes">
+                                    <label for="advancedClass_hidden_layer_sizes1">Layer 1</label>
+                                    <input type="number" id="advancedClass_hidden_layer_sizes1" step=1 value="100" name="advancedClass_hidden_layer_sizes1">
+                                    <label for="advancedClass_hidden_layer_sizes2">Layer 2</label>
+                                    <input type="number" id="advancedClass_hidden_layer_sizes2" step=1 value="" name="advancedClass_hidden_layer_sizes2">
+                                    <label for="advancedClass_hidden_layer_sizes3">Layer 3</label>
+                                    <input type="number" id="advancedClass_hidden_layer_sizes3" step=1 value="" name="advancedClass_hidden_layer_sizes3">
+                                </div>
                                 <div><br></div>
                                 <label for="advancedClass_activation">Activation:</label>
                                 <select name="advancedClass_activation" id="advancedClass_activation">
@@ -3547,7 +3589,7 @@
                             </div>
                             
                             <div id="advancedRF_classifierFields" class="hidden">
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Random Forest votes across decision trees fit on bootstrap samples, and run time increases with the tree count.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Random Forest averages the predictions of many decision trees.</p>
                                 <label for="advancedClass_RFn_estmators">N Estimators - # of trees (integer >=1):</label>
                                 <input type="number" step=1 value=100 placeholder="100" min=1 id="advancedClass_RFn_estmators" name="advancedClass_RFn_estmators">
                                 <div class="nonreqHyperparams">
@@ -3564,7 +3606,7 @@
                                             <option value="true">True</option>
                                             <option value="false">False</option>
                                         </select>
-                                        <label for="advancedClass_RFoobScore">oob Score:</label>
+                                        <label for="advancedClass_RFoobScore">OOB Score:</label>
                                         <select name="advancedClass_RFoobScore" id="advancedClass_RFoobScore">
                                             <option value="false">False</option>
                                             <option value="true">True</option>
@@ -3603,8 +3645,8 @@
                             </div>
                             
                             <div id="advancedSVC_classifierFields" class="hidden">
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Support Vector Classifier fits a maximum-margin boundary in the kernel space.</p>
-                                <label for="advancedSVC_C">C - Regularization (float >0):</label>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">SVC separates the classes with the widest possible margin.</p>
+                                <label for="advancedSVC_C" data-name="C (Error Penalty)">C (float >0):</label>
                                 <input type="number" value=1 placeholder=1 min="0.0000001" step="any" placeholder=1.0 id="advancedSVC_C" name="advancedSVC_C">
                                 <div><br></div>
                                 <label for="advancedClass_kernel">Kernel:</label>
@@ -3659,7 +3701,7 @@
                                         <label for="advancedSVCcoef0">coef0 (float):</label>
                                         <input type="number" step="any" value=0 placeholder="0" id="advancedSVCcoef0" name="advancedSVCcoef0">
                                         <div><br></div>
-                                        <label for="advancedSVCtol">tol(float):</label>
+                                        <label for="advancedSVCtol">Tol (float):</label>
                                         <input type="number" step="any" value=.001 placeholder=.001 id="advancedSVCtol" name="advancedSVCtol">
                                         <div><br></div>
                                         <label for="advancedSVCCacheSize">Cache Size (float):</label>
@@ -3834,7 +3876,7 @@
                                 <!-- Field groups relocated from the legacy #advancedOptimization panel, which is never displayed. -->
                             <div id="advancedAdaBoostFields" class="hidden">
                                 <h3>AdaBoost Regressor Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">AdaBoost fits weak learners in sequence and reweights rows the previous learners mispredicted.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">AdaBoost gives more weight to rows with poor predictions.</p>
                                 <label for="advancedAdaBoostNEstimators">N Estimators - Number of estimators (integer >=1):</label>
                                 <input type="number" step=1 value=50 placeholder=50 min=1 id="advancedAdaBoostNEstimators" name="advancedAdaBoostNEstimators">
                                 <div><br></div>
@@ -3861,7 +3903,7 @@
                             </div>
                             <div id="advancedBaggingFields" class="hidden">
                                 <h3>Bagging Regressor Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Bagging fits estimators on random subsets and averages the predictions.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Bagging averages models fit on random subsets of the rows.</p>
                                 <label for="advancedBaggingNEstimators">N Estimators - Number of base estimators (integer >=1):</label>
                                 <input type="number" step=1 value=10 placeholder=10 min=1 id="advancedBaggingNEstimators" name="advancedBaggingNEstimators">
                                 <div class="nonreqHyperparams">
@@ -3912,10 +3954,10 @@
                             </div>
                             <div id="advancedDecisionTreeFields" class="hidden">
                                 <h3>Decision Tree Regressor Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Decision tree splits rows recursively on feature thresholds.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">A decision tree splits the rows by feature values.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
-                                        <span><h3>Edit Hyperparameters?</h3></span>
+                                        <span><span class="optional-param-label">More options</span></span>
                                         <label class="switch">
                                             <input type="checkbox" id="advancedNonreqDecisionTreeSlider">
                                             <span class="slider"></span>
@@ -4061,7 +4103,7 @@
                             </div>
                             <div id="advancedHistGradientBoostingFields" class="hidden">
                                 <h3>Histogram Gradient Boosting Regressor Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Gradient boosting with histogram-binned features, which is faster than Gradient Boosting on large tables.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Gradient boosting on binned features, faster for large tables.</p>
                                 <label for="advancedHistGBLearningRate">Learning Rate (float >0):</label>
                                 <input type="number" value=0.1 placeholder=0.1 min="0.0000001" step="any" id="advancedHistGBLearningRate" name="advancedHistGBLearningRate">
                                 <div><br></div>
@@ -4131,7 +4173,7 @@
                             </div>
                             <div id="advancedHuberFields" class="hidden">
                                 <h3>Huber Regressor Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Huber loss regression, which is less sensitive to outliers than squared loss.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Linear regression that is less sensitive to outliers.</p>
                                 <label for="advancedHuberEpsilon">Epsilon - Outlier threshold (float >1.0):</label>
                                 <input type="number" value=1.35 placeholder=1.35 min="1.0000001" step="any" id="advancedHuberEpsilon" name="advancedHuberEpsilon">
                                 <div><br></div>
@@ -4169,12 +4211,12 @@
                             </div>
                             <div id="advancedQuantileFields" class="hidden">
                                 <h3>Quantile Regressor Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Predicts a conditional quantile rather than the mean.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Linear model that predicts a quantile, such as the median.</p>
                                 <label for="advancedQuantileQuantile">Quantile (float (0,1)):</label>
                                 <input type="number" value=0.5 placeholder=0.5 min="0.0000001" max=0.999999 step="any" id="advancedQuantileQuantile" name="advancedQuantileQuantile">
                                 <div><br></div>
                                 <label for="advancedQuantileAlpha">Alpha - Regularization strength (float >=0):</label>
-                                <input type="number" value=1.0 placeholder=1.0 min=0 step="any" id="advancedQuantileAlpha" name="advancedQuantileAlpha">
+                                <input type="number" value=0.01 placeholder=0.01 min=0 step="any" id="advancedQuantileAlpha" name="advancedQuantileAlpha">
                                 <div class="nonreqHyperparams">
                                     <div><br></div>
                                     <div class="toggle-container">
@@ -4204,7 +4246,7 @@
                             <div id="advancedLinearSVRFields" class="hidden">
                                 <h3>Linear SVR Settings</h3>
                                 <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Linear Support Vector Regression.</p>
-                                <label for="advancedLinearSVRC">C - Regularization parameter (float >0):</label>
+                                <label for="advancedLinearSVRC" data-name="C (Error Penalty)">C (float >0):</label>
                                 <input type="number" value=1.0 placeholder=1.0 min="0.0000001" step="any" id="advancedLinearSVRC" name="advancedLinearSVRC">
                                 <div><br></div>
                                 <label for="advancedLinearSVREpsilon">Epsilon - Margin tolerance (float >=0):</label>
@@ -4258,7 +4300,7 @@
                                 <label for="advancedNuSVRNu">Nu - Upper bound on fraction of margin errors (float (0,1)):</label>
                                 <input type="number" value=0.5 placeholder=0.5 min="0.0000001" max=0.999999 step="any" id="advancedNuSVRNu" name="advancedNuSVRNu">
                                 <div><br></div>
-                                <label for="advancedNuSVRC">C - Regularization parameter (float >0):</label>
+                                <label for="advancedNuSVRC" data-name="C (Error Penalty)">C (float >0):</label>
                                 <input type="number" value=1.0 placeholder=1.0 min="0.0000001" step="any" id="advancedNuSVRC" name="advancedNuSVRC">
                                 <div><br></div>
                                 <label for="advancedNuSVRKernel">Kernel:</label>
@@ -4312,8 +4354,8 @@
                             </div>
                             <div id="advancedPassiveAggressiveFields" class="hidden">
                                 <h3>Passive Aggressive Regressor Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Passive Aggressive updates the weights only when the loss exceeds the margin.</p>
-                                <label for="advancedPassiveAggressiveC">C - Regularization strength (float >0):</label>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Linear model that updates only on rows with a large error.</p>
+                                <label for="advancedPassiveAggressiveC" data-name="C (Largest Update)">C (float >0):</label>
                                 <input type="number" value=1.0 placeholder=1.0 min="0.0000001" step="any" id="advancedPassiveAggressiveC" name="advancedPassiveAggressiveC">
                                 <div><br></div>
                                 <label for="advancedPassiveAggressiveEpsilon">Epsilon - Margin tolerance (float >0):</label>
@@ -4384,7 +4426,7 @@
                             </div>
                             <div id="advancedRANSACFields" class="hidden">
                                 <h3>RANSAC Regressor Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">RANSAC fits the base estimator on random inlier subsets and keeps the fit with the most inliers.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">RANSAC fits random subsets of rows and leaves out outliers.</p>
                                 <label for="advancedRANSACMaxTrials">Max Trials - Maximum iterations (int >=1):</label>
                                 <input type="number" step=1 value=100 placeholder=100 min=1 id="advancedRANSACMaxTrials" name="advancedRANSACMaxTrials">
                                 <div class="nonreqHyperparams">
@@ -4422,10 +4464,10 @@
                             </div>
                             <div id="advancedTheilSenFields" class="hidden">
                                 <h3>Theil-Sen Regressor Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Theil-Sen takes the spatial median of least-squares fits on subsets.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Theil-Sen takes the median of fits on subsets of the rows.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
-                                        <span><h3>Edit Hyperparameters?</h3></span>
+                                        <span><span class="optional-param-label">More options</span></span>
                                         <label class="switch">
                                             <input type="checkbox" id="advancedNonreqTheilSenSlider">
                                             <span class="slider"></span>
@@ -4463,8 +4505,8 @@
                             </div>
                             <div id="advancedRadiusNeighborsFields" class="hidden">
                                 <h3>Radius Neighbors Regressor Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Predicts the mean of the training rows within the radius, measured on scaled features. A row with no training row inside the radius takes the value of its nearest training row.</p>
-                                <label for="advancedRadiusNeighborsRadius">Radius - Neighbor search radius (float >0):</label>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Predicts the mean of the training rows within the radius.</p>
+                                <label for="advancedRadiusNeighborsRadius" data-about="A row with no neighbor takes the value of its nearest training row.">Radius - Neighbor search radius (float >0):</label>
                                 <input type="number" value=1.0 placeholder=1.0 min="0.0000001" step="any" id="advancedRadiusNeighborsRadius" name="advancedRadiusNeighborsRadius">
                                 <div class="nonreqHyperparams">
                                     <div><br></div>
@@ -4506,10 +4548,10 @@
                             </div>
                             <div id="advancedOMPFields" class="hidden">
                                 <h3>Orthogonal Matching Pursuit Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Sparse regression using orthogonal matching pursuit algorithm.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Sparse regression with orthogonal matching pursuit.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
-                                        <span><h3>Edit Hyperparameters?</h3></span>
+                                        <span><span class="optional-param-label">More options</span></span>
                                         <label class="switch">
                                             <input type="checkbox" id="advancedNonreqOMPSlider">
                                             <span class="slider"></span>
@@ -4542,7 +4584,7 @@
                                 <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Least Angle Regression.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
-                                        <span><h3>Edit Hyperparameters?</h3></span>
+                                        <span><span class="optional-param-label">More options</span></span>
                                         <label class="switch">
                                             <input type="checkbox" id="advancedNonreqLARSSlider">
                                             <span class="slider"></span>
@@ -4590,10 +4632,10 @@
                             </div>
                             <div id="advancedLARSCVFields" class="hidden">
                                 <h3>LARS CV Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">LARS with cross-validation for automatic parameter selection.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">LARS with alpha selected by cross-validation.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
-                                        <span><h3>Edit Hyperparameters?</h3></span>
+                                        <span><span class="optional-param-label">More options</span></span>
                                         <label class="switch">
                                             <input type="checkbox" id="advancedNonreqLARSCVSlider">
                                             <span class="slider"></span>
@@ -4641,10 +4683,10 @@
                             </div>
                             <div id="advancedLassoCVFields" class="hidden">
                                 <h3>Lasso CV Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Lasso with cross-validation for automatic alpha selection.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Lasso with alpha selected by cross-validation.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
-                                        <span><h3>Edit Hyperparameters?</h3></span>
+                                        <span><span class="optional-param-label">More options</span></span>
                                         <label class="switch">
                                             <input type="checkbox" id="advancedNonreqLassoCVSlider">
                                             <span class="slider"></span>
@@ -4707,7 +4749,7 @@
                             </div>
                             <div id="advancedElasticNetCVFields" class="hidden">
                                 <h3>ElasticNet CV Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">ElasticNet with cross-validation for automatic parameter selection.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Elastic Net with alpha selected by cross-validation.</p>
                                 <label for="advancedElasticNetCVL1Ratio">L1 Ratio - Mixing parameter (float [0,1]):</label>
                                 <input type="number" value=0.5 placeholder=0.5 min=0 max=1 step="any" id="advancedElasticNetCVL1Ratio" name="advancedElasticNetCVL1Ratio">
                                 <div class="nonreqHyperparams">
@@ -4773,10 +4815,10 @@
                             </div>
                             <div id="advancedRidgeCVFields" class="hidden">
                                 <h3>Ridge CV Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Ridge with cross-validation for automatic alpha selection.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Ridge with alpha selected by cross-validation.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
-                                        <span><h3>Edit Hyperparameters?</h3></span>
+                                        <span><span class="optional-param-label">More options</span></span>
                                         <label class="switch">
                                             <input type="checkbox" id="advancedNonreqRidgeCVSlider">
                                             <span class="slider"></span>
@@ -4818,7 +4860,7 @@
                             </div>
                             <div id="advancedAdaBoost_classifierFields" class="hidden">
                                 <h3>AdaBoost Classifier Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">AdaBoost combines multiple weak classifiers sequentially, with each focusing on previous errors.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">AdaBoost gives more weight to rows in the wrong class.</p>
                                 <label for="advancedAdaBoostClassifierNEstimators">N Estimators - Number of estimators (integer >=1):</label>
                                 <input type="number" step=1 value=50 placeholder=50 min=1 id="advancedAdaBoostClassifierNEstimators" name="advancedAdaBoostClassifierNEstimators">
                                 <div><br></div>
@@ -4840,7 +4882,7 @@
                             </div>
                             <div id="advancedBagging_classifierFields" class="hidden">
                                 <h3>Bagging Classifier Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Bagging trains multiple classifiers on random subsets of data and votes on predictions.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Bagging combines classifiers fit on random subsets of rows.</p>
                                 <label for="advancedBaggingClassifierNEstimators">N Estimators - Number of base estimators (integer >=1):</label>
                                 <input type="number" step=1 value=10 placeholder=10 min=1 id="advancedBaggingClassifierNEstimators" name="advancedBaggingClassifierNEstimators">
                                 <div class="nonreqHyperparams">
@@ -4891,10 +4933,10 @@
                             </div>
                             <div id="advancedDecisionTree_classifierFields" class="hidden">
                                 <h3>Decision Tree Classifier Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Decision trees split data recursively based on feature values to make class predictions.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">A decision tree splits the rows by feature values.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
-                                        <span><h3>Edit Hyperparameters?</h3></span>
+                                        <span><span class="optional-param-label">More options</span></span>
                                         <label class="switch">
                                             <input type="checkbox" id="advancedNonreqDecisionTreeClassifierSlider">
                                             <span class="slider"></span>
@@ -4944,7 +4986,7 @@
                             </div>
                             <div id="advancedGradientBoosting_classifierFields" class="hidden">
                                 <h3>Gradient Boosting Classifier Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Gradient Boosting fits each tree to the residuals of the previous trees.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Gradient Boosting fits each tree to the errors of earlier trees.</p>
                                 <label for="advancedGradientBoostingClassifierNEstimators">N Estimators - Trees (integer >=1):</label>
                                 <input type="number" step=1 value=100 placeholder=100 min=1 id="advancedGradientBoostingClassifierNEstimators" name="advancedGradientBoostingClassifierNEstimators">
                                 <div><br></div>
@@ -5018,7 +5060,7 @@
                             </div>
                             <div id="advancedHistGradientBoosting_classifierFields" class="hidden">
                                 <h3>Histogram Gradient Boosting Classifier Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Gradient boosting with histogram-binned features, which is faster than Gradient Boosting on large tables.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Gradient boosting on binned features, faster for large tables.</p>
                                 <label for="advancedHistGradientBoostingClassifierLearningRate">Learning Rate (float >0):</label>
                                 <input type="number" value=0.1 placeholder=0.1 min="0.0000001" step="any" id="advancedHistGradientBoostingClassifierLearningRate" name="advancedHistGradientBoostingClassifierLearningRate">
                                 <div><br></div>
@@ -5081,7 +5123,7 @@
                             </div>
                             <div id="advancedKNeighbors_classifierFields" class="hidden">
                                 <h3>K-Neighbors Classifier Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Votes across the k nearest neighbors.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">The class is predicted by a vote of the k nearest neighbors.</p>
                                 <label for="advancedKNeighborsClassifierNNeighbors">N Neighbors - Number of neighbors (int >=1):</label>
                                 <input type="number" step=1 value=5 placeholder=5 min=1 id="advancedKNeighborsClassifierNNeighbors" name="advancedKNeighborsClassifierNNeighbors">
                                 <div class="nonreqHyperparams">
@@ -5124,10 +5166,10 @@
                             </div>
                             <div id="advancedLDA_classifierFields" class="hidden">
                                 <h3>Linear Discriminant Analysis Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Linear Discriminant Analysis fits a linear boundary from class means and a shared covariance.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Linear boundary from class means and a shared covariance.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
-                                        <span><h3>Edit Hyperparameters?</h3></span>
+                                        <span><span class="optional-param-label">More options</span></span>
                                         <label class="switch">
                                             <input type="checkbox" id="advancedNonreqLDAClassifierSlider">
                                             <span class="slider"></span>
@@ -5164,7 +5206,7 @@
                             <div id="advancedLinearSVC_classifierFields" class="hidden">
                                 <h3>Linear SVC Settings</h3>
                                 <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Linear Support Vector Classification.</p>
-                                <label for="advancedLinearSVCC">C - Regularization parameter (float >0):</label>
+                                <label for="advancedLinearSVCC" data-name="C (Error Penalty)">C (float >0):</label>
                                 <input type="number" value=1.0 placeholder=1.0 min="0.0000001" step="any" id="advancedLinearSVCC" name="advancedLinearSVCC">
                                 <div class="nonreqHyperparams">
                                     <div><br></div>
@@ -5296,8 +5338,8 @@
                             </div>
                             <div id="advancedPassiveAggressive_classifierFields" class="hidden">
                                 <h3>Passive Aggressive Classifier Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Passive Aggressive updates the weights only when the loss exceeds the margin.</p>
-                                <label for="advancedPassiveAggressiveClassifierC">C - Regularization strength (float >0):</label>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Linear model that updates only on rows with a large error.</p>
+                                <label for="advancedPassiveAggressiveClassifierC" data-name="C (Largest Update)">C (float >0):</label>
                                 <input type="number" value=1.0 placeholder=1.0 min="0.0000001" step="any" id="advancedPassiveAggressiveClassifierC" name="advancedPassiveAggressiveClassifierC">
                                 <div class="nonreqHyperparams">
                                     <div><br></div>
@@ -5358,10 +5400,10 @@
                             </div>
                             <div id="advancedQDA_classifierFields" class="hidden">
                                 <h3>Quadratic Discriminant Analysis Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Quadratic classifier that models each class with its own covariance matrix.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Quadratic boundary with a covariance matrix for each class.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
-                                        <span><h3>Edit Hyperparameters?</h3></span>
+                                        <span><span class="optional-param-label">More options</span></span>
                                         <label class="switch">
                                             <input type="checkbox" id="advancedNonreqQDAClassifierSlider">
                                             <span class="slider"></span>
@@ -5387,7 +5429,7 @@
                             </div>
                             <div id="advancedRidge_classifierFields" class="hidden">
                                 <h3>Ridge Classifier Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Ridge regression adapted for classification, with L2 regularization.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Ridge regression adapted for classification.</p>
                                 <label for="advancedRidgeClassifierAlpha">Alpha - Regularization strength (float >=0):</label>
                                 <input type="number" value=1.0 placeholder=1.0 min=0 step="any" id="advancedRidgeClassifierAlpha" name="advancedRidgeClassifierAlpha">
                                 <div class="nonreqHyperparams">
@@ -5446,7 +5488,7 @@
                                 <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Naive Bayes for binary features.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
-                                        <span><h3>Edit Hyperparameters?</h3></span>
+                                        <span><span class="optional-param-label">More options</span></span>
                                         <label class="switch">
                                             <input type="checkbox" id="advancedNonreqBernoulliNBSlider">
                                             <span class="slider"></span>
@@ -5472,7 +5514,7 @@
                                 <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Naive Bayes for categorical features.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
-                                        <span><h3>Edit Hyperparameters?</h3></span>
+                                        <span><span class="optional-param-label">More options</span></span>
                                         <label class="switch">
                                             <input type="checkbox" id="advancedNonreqCategoricalNBSlider">
                                             <span class="slider"></span>
@@ -5495,10 +5537,10 @@
                             </div>
                             <div id="advancedComplementNB_classifierFields" class="hidden">
                                 <h3>Complement Naive Bayes Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Complement Naive Bayes, a Multinomial variant for imbalanced classes.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Naive Bayes for count features and imbalanced classes.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
-                                        <span><h3>Edit Hyperparameters?</h3></span>
+                                        <span><span class="optional-param-label">More options</span></span>
                                         <label class="switch">
                                             <input type="checkbox" id="advancedNonreqComplementNBSlider">
                                             <span class="slider"></span>
@@ -5527,7 +5569,7 @@
                                 <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Naive Bayes for count features.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
-                                        <span><h3>Edit Hyperparameters?</h3></span>
+                                        <span><span class="optional-param-label">More options</span></span>
                                         <label class="switch">
                                             <input type="checkbox" id="advancedNonreqMultinomialNBSlider">
                                             <span class="slider"></span>
@@ -5550,10 +5592,10 @@
                             </div>
                             <div id="advancedAffinityPropagationFields" class="hidden">
                                 <h3>Affinity Propagation Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Affinity Propagation passes messages between rows and sets the cluster count from the data.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Affinity Propagation finds the number of clusters itself.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
-                                        <span><h3>Edit Hyperparameters?</h3></span>
+                                        <span><span class="optional-param-label">More options</span></span>
                                         <label class="switch">
                                             <input type="checkbox" id="advancedNonreqAffinityPropagationSlider">
                                             <span class="slider"></span>
@@ -5641,7 +5683,7 @@
                             </div>
                             <div id="advancedHDBSCANFields" class="hidden">
                                 <h3>HDBSCAN Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">HDBSCAN is density based, accepts clusters of different densities, and labels noise as -1.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Density-based clusters, with noise rows labeled -1.</p>
                                 <label for="advancedHDBSCANMinClusterSize">Min Cluster Size (int >=2):</label>
                                 <input type="number" step=1 value=5 placeholder=5 min=2 id="advancedHDBSCANMinClusterSize" name="advancedHDBSCANMinClusterSize">
                                 <div class="nonreqHyperparams">
@@ -5705,10 +5747,10 @@
                             </div>
                             <div id="advancedMeanshiftFields" class="hidden">
                                 <h3>Mean Shift Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Mean Shift moves centroids to density modes and sets the cluster count from the data.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Mean Shift moves cluster centers toward the densest areas.</p>
                                 <div class="nonreqHyperparams">
                                     <div class="toggle-container">
-                                        <span><h3>Edit Hyperparameters?</h3></span>
+                                        <span><span class="optional-param-label">More options</span></span>
                                         <label class="switch">
                                             <input type="checkbox" id="advancedNonreqMeanshiftSlider">
                                             <span class="slider"></span>
@@ -5790,7 +5832,7 @@
                             </div>
                             <div id="advancedOPTICSFields" class="hidden">
                                 <h3>OPTICS Settings</h3>
-                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">OPTICS orders rows by reachability distance and accepts clusters of different densities.</p>
+                                <p class="field-note" style="margin-bottom: 12px; margin-top: 0;">Density-based clusters that can differ in density.</p>
                                 <label for="advancedOPTICSMinSamples">Min Samples (int >=1):</label>
                                 <input type="number" step=1 value=5 placeholder=5 min=1 id="advancedOPTICSMinSamples" name="advancedOPTICSMinSamples">
                                 <div class="nonreqHyperparams">
@@ -5852,20 +5894,21 @@
                             </div>
                             
                             <!-- Advanced Options Section -->
-                            <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e5e5e5;">
+                            <div class="advanced-options" style="margin-top: 12px;">
                                 <h3 style="margin-top: 0; margin-bottom: 16px; font-size: 1.2em; font-weight: 600;">Advanced Options</h3>
                                 
-                                <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: #000000;">Feature Selection</h4>
+                                <div data-show-when="outputType1:Numeric Classifier">
+                                <h4 style="margin-top: 0; margin-bottom: 12px; font-size: 1.1em; font-weight: 600; color: var(--app-ink);">Feature Selection</h4>
                                                                 <div class="scaling-container">
-                                    <label for="featureSelectionMethod" data-help="Keeps a subset of the feature columns.">Feature Selection Method</label>
-                                    <select name="featureSelectionMethod" id="featureSelectionMethod">
+                                    <label for="featureSelectionMethod" data-help="Keeps a subset of the feature columns.">Method</label>
+                                    <select aria-label="Feature Selection Method" name="featureSelectionMethod" id="featureSelectionMethod">
                                         <option value="none">None</option>
                                         <option value="SelectKBest">Select K Best (Filter)</option>
                                         <option value="RFE">Recursive Feature Elimination (Wrapper)</option>
                                         <option value="SelectFromModel">Select From Model (Model-based)</option>
                                     </select>
                                 </div>
-                                <div class="scaling-container hidden" id="featureSelectionParams">
+                                <div class="scaling-container hidden" id="featureSelectionParams" data-show-when="featureSelectionMethod:SelectKBest RFE">
                                     <label for="featureSelectionK">Number of Features (K)</label>
                                     <input type="number" min="1" id="featureSelectionK" name="featureSelectionK" placeholder="10">
                                 </div>
@@ -5876,10 +5919,11 @@
                                         <option value="first">First target only</option>
                                     </select>
                                 </div>
+                                </div>
 
-                                <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: #000000;">Outlier Handling</h4>
+                                <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: var(--app-ink);">Outlier Handling</h4>
                                                                 <div class="scaling-container">
-                                    <label for="outlierMethod" data-help="Removes or caps outlier rows in the training data.">Outlier Detection Method</label>
+                                    <label for="outlierMethod" data-help="Removes or caps outlier rows in the training data.">Detection Method</label>
                                     <select name="outlierMethod" id="outlierMethod">
                                         <option value="none">None</option>
                                         <option value="IQR">Interquartile Range (IQR)</option>
@@ -5896,7 +5940,7 @@
                                     </select>
                                 </div>
 
-                                <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: #000000;">Train/Test Split</h4>
+                                <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: var(--app-ink);">Train/Test Split</h4>
                                                                 <div class="scaling-container">
                                     <label for="advancedSplitMethod" data-help="A grouped or time-ordered split fits rows that share a site or sample, or that are ordered in time.">Split Method</label>
                                     <select name="advancedSplitMethod" id="advancedSplitMethod">
@@ -5905,31 +5949,32 @@
                                         <option value="group">Grouped holdout</option>
                                     </select>
                                 </div>
-                                <div class="scaling-container">
+                                <div class="scaling-container hidden" data-show-when="advancedSplitMethod:time group">
                                     <label for="advancedSplitColumn" data-help="Column letter of the date column for a time-ordered holdout, or of the site, well, or sample ID for a grouped holdout. Stratification is not applied by these two methods.">Split Column</label>
                                     <input type="text" id="advancedSplitColumn" name="advancedSplitColumn" placeholder="Ex: A">
                                 </div>
 
-                                <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: #000000;"><span data-help="Before training, the columns are checked for a feature that duplicates the target, constant or identifier columns, heavy missingness, duplicate rows, class imbalance, numbers stored as text, and too few rows for the requested split. A blocking finding stops the run. After training, the scores are checked for a near-perfect value and for a large difference between training rows and test rows.">Data Warnings</span></h4>
+                                <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: var(--app-ink);"><span data-help="Before training, the columns are checked for a feature that duplicates the target, constant or identifier columns, heavy missingness, duplicate rows, class imbalance, numbers stored as text, and too few rows for the requested split. A blocking problem stops the run. After training, the scores are checked for a near-perfect value and for a large difference between training rows and test rows.">Data Warnings</span></h4>
                                 {% if allow_unsafe_override %}
                                 <div class="scaling-container">
-                                    <label for="advancedAllowUnsafe" data-help="Trains the model although a check found a blocking problem in the data. The result, the run record and the model card then state that the result is less valid for conclusion making.">Run Despite Blocking Findings</label>
+                                    <label for="advancedAllowUnsafe" data-help="Trains the model although a check found a blocking problem in the data. The result, the run record and the model card then state that the result is less valid for conclusion making.">Run Past a Blocking Problem</label>
                                     <select name="advancedAllowUnsafe" id="advancedAllowUnsafe">
                                         <option value="no">No (stop the run)</option>
-                                        <option value="yes">Yes (train anyway and label the result less valid for conclusion making)</option>
+                                        <option value="yes">Yes (train and mark the result)</option>
                                     </select>
                                 </div>
-                                <div class="scaling-container">
+                                <div class="scaling-container hidden" data-show-when="advancedAllowUnsafe:yes">
                                     <label for="advancedAllowUnsafeReason" data-help="Required with the override. The reason is recorded in the result, the manifest, and the model card.">Reason for Overriding</label>
-                                    <input type="text" id="advancedAllowUnsafeReason" name="advancedAllowUnsafeReason" placeholder="Ex: the marked column is a known proxy kept for a sensitivity check" maxlength="500">
+                                    <input type="text" id="advancedAllowUnsafeReason" name="advancedAllowUnsafeReason" placeholder="Ex: known proxy, kept as a check" maxlength="500">
                                 </div>
                                 {% else %}
-                                <p class="field-note">This deployment has no override, so a blocking finding stops the run.</p>
+                                <p class="field-note">This installation has no override, so a blocking problem stops the run.</p>
                                 {% endif %}
 
-                                <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: #000000;">Hyperparameter Search</h4>
+                                <div data-show-when="outputType1:Numeric Classifier">
+                                <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: var(--app-ink);">Hyperparameter Search</h4>
                                                                 <div class="scaling-container">
-                                    <label for="hyperparameterSearch" data-help="Searches hyperparameter values in place of the manual settings. The grid is generated for the selected model; run time increases with its size.">Enable Hyperparameter Search</label>
+                                    <label for="hyperparameterSearch" data-help="Searches for hyperparameter values and does not use the manual settings. The grid is generated for the selected model, and a larger grid takes longer.">Search Method</label>
                                     <select name="hyperparameterSearch" id="hyperparameterSearch">
                                         <option value="none">None (use manual settings)</option>
                                         <option value="grid">Grid Search</option>
@@ -5940,14 +5985,16 @@
                                 <div class="scaling-container hidden" id="hyperparameterSearchParams">
                                     <label for="searchCVFolds">CV Folds for Search</label>
                                     <input type="number" min="2" max="10" value="5" id="searchCVFolds" name="searchCVFolds">
-                                    <label for="searchNIter">Number of Iterations (Randomized/Bayesian)</label>
+                                </div>
+                                <div class="scaling-container hidden" data-show-when="hyperparameterSearch:randomized bayesian">
+                                    <label for="searchNIter">Number of Iterations</label>
                                     <input type="number" min="10" max="100" value="50" id="searchNIter" name="searchNIter">
                                 </div>
 
-                                <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: #000000;">Cross-Validation</h4>
+                                <h4 style="margin-top: 24px; margin-bottom: 12px; padding-top: 16px; border-top: 1px solid #e5e5e5; font-size: 1.1em; font-weight: 600; color: var(--app-ink);">Cross-Validation</h4>
                                                                 <div class="scaling-container">
-                                    <label for="advancedCrossValidationType" data-help="Scores the model on repeated splits and reports the mean and spread.">Cross-Validation Type</label>
-                                    <select name="advancedCrossValidationType" id="advancedCrossValidationType">
+                                    <label for="advancedCrossValidationType" data-help="Scores the model on repeated splits and reports the mean and spread.">Method</label>
+                                    <select aria-label="Cross-Validation Method" name="advancedCrossValidationType" id="advancedCrossValidationType">
                                         <option value="None">None</option>
                                         <option value="KFold">K-Fold</option>
                                         <option value="StratifiedKFold">Stratified K-Fold</option>
@@ -5957,31 +6004,27 @@
                                         <option value="StratifiedShuffleSplit">Stratified Shuffle Split</option>
                                     </select>
                                 </div>
-                                <div class="scaling-container">
+                                <div class="scaling-container" data-show-when="advancedCrossValidationType:KFold StratifiedKFold RepeatedKFold RepeatedStratifiedKFold ShuffleSplit StratifiedShuffleSplit">
                                     <label for="advancedCrossValidationFolds">Number of Folds (2-20)</label>
                                     <input type="number" value="5" min="2" max="20" id="advancedCrossValidationFolds" name="advancedCrossValidationFolds" placeholder="2-20">
+                                </div>
                                 </div>
                             </div>
                             
                             <!-- Units and Decimal Places Section -->
-                            <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e5e5e5;">
+                            <div style="margin-top: 12px;">
                                 <h3 style="margin-top: 0; margin-bottom: 16px; font-size: 1.2em; font-weight: 600;">Output Formatting</h3>
                                 
-                                <div class="toggle-container" style="margin-bottom: 16px;">
-                                    <h4 style="margin: 0; font-size: 1.1em; font-weight: 600;">Does Output Have Units?</h4>
-                                    <label class="switch">
-                                        <input type="checkbox" id="advancedUnitToggle">
-                                        <span class="slider"></span>
-                                    </label>
-                                    <div id="advancedUnits" class="hidden" style="margin-top: 12px;">
-                                        <label for="advancedUnitName">Enter Unit (u* for µ):</label>
-                                        <input type="text" id="advancedUnitName" name="advancedUnitName" style="max-width: 200px;">
+                                <input type="checkbox" id="advancedUnitToggle" class="hidden" checked>
+                                <div id="advancedUnits" class="model-run-row">
+                                    <div class="scaling-container">
+                                        <label for="advancedUnitName">Units (optional, u* for &micro;)</label>
+                                        <input type="text" id="advancedUnitName" name="advancedUnitName" placeholder="Ex: mm">
                                     </div>
-                                </div>
-                                
-                                <div class="scaling-container">
-                                    <label for="advancedSigfig">Decimal places</label>
-                                    <input type="number" id="advancedSigfig" name="advancedSigfig" value="3" placeholder="3" min="1" max="10" style="max-width: 100px;">
+                                    <div class="scaling-container">
+                                        <label for="advancedSigfig">Decimal places</label>
+                                        <input type="number" id="advancedSigfig" name="advancedSigfig" value="3" placeholder="3" min="1" max="10">
+                                    </div>
                                 </div>
                             </div>
                             
@@ -5991,9 +6034,11 @@
                                     <button type="submit" class='processButton processButton--compact' id="advancedOptimizationSubmitButton">Run Model with Advanced Options</button>
                                     <button type="button" class='secondary-button' id="stopAdvancedButton" style="display: none; padding: 12px 24px;">Stop Model</button>
                                 </div>
-                                <p class="field-note caution-note" style="margin-top: 12px; margin-bottom: 0;">
+                                <div id="advancedLoading" class="hidden" role="group" tabindex="-1" aria-label="Run progress"></div>
+                                <p data-show-when="outputType1:Numeric Classifier" class="field-note caution-note" style="margin-top: 12px; margin-bottom: 0;">
                                     <strong>Warning:</strong> Hyperparameter search, feature selection, and cross-validation can run for hours on a large table.
                                 </p>
+                                <p id="advancedClusterNote" class="field-note hidden" data-show-when="outputType1:Cluster" style="margin-top: 12px; margin-bottom: 0;">Clustering has no target, so feature selection, hyperparameter search and cross-validation do not apply.</p>
                                 <p id="advancedRunEstimate" class="run-note field-note run-estimate hidden" aria-live="polite"></p>
                                 <div id="advancedErrorDiv" class="mode-error"></div>
                             </div>
@@ -6015,9 +6060,6 @@
                     </div>
                 </div>
             </div>
-            
-            <!-- Loading div outside model-layout to preserve grid structure -->
-            <div id="advancedLoading" class="hidden" style="margin-top: 20px; max-width: 35%;" role="status" aria-live="polite" aria-atomic="true" aria-label="Advanced modeling loading status"></div>
         </div>
         
         <!-- AutoML Section -->
@@ -6035,8 +6077,8 @@
                             <h3>Select Model</h3>
                             
                             <div id="automlNumericModels" class="hidden">
-                                <label for="automlNModels" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="Optional. Left blank, nine candidates are compared by cross-validation and the best is trained.">Regression Model</label>
-                                <select name="automlNModels" id="automlNModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                                <label for="automlNModels" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="Optional. If no model is selected, nine candidates are compared by cross-validation and the best is trained.">Regression Model</label>
+                                <select name="automlNModels" id="automlNModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                                     <option value="" selected>Let AutoML choose</option>
                                     <optgroup label="Most Common">
                                         <option value="Linear">Linear</option>
@@ -6080,7 +6122,7 @@
                             
                             <div id="automlClusterModels" class="hidden">
                                 <label for="automlClModels" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="KMeans unless another is chosen. Candidates are not compared for clustering.">Clustering Model</label>
-                                <select name="automlClModels" id="automlClModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                                <select name="automlClModels" id="automlClModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                                     <option value="" selected>Default (KMeans)</option>
                                     <optgroup label="Most Common">
                                         <option value="kmeans">K-Means</option>
@@ -6102,8 +6144,8 @@
                             </div>
                             
                             <div id="automlClassifierModels" class="hidden">
-                                <label for="automlClassModels" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="Optional. Left blank, seven candidates are compared by cross-validation and the best is trained.">Classification Model</label>
-                                <select name="automlClassModels" id="automlClassModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                                <label for="automlClassModels" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="Optional. If no model is selected, seven candidates are compared by cross-validation and the best is trained.">Classification Model</label>
+                                <select name="automlClassModels" id="automlClassModels" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                                     <option value="" selected>Let AutoML choose</option>
                                     <optgroup label="Most Common">
                                         <option value="Logistic_classifier">Logistic Classifier</option>
@@ -6143,16 +6185,23 @@
                             <h2>AutoML Configuration</h2>
                             
                             <div class="scaling-container" style="margin-bottom: 20px;">
-                                <label for="automlIntensity" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="AutoML selects the model, searches hyperparameters with cross-validation, and runs feature selection and outlier handling. Quick runs the hyperparameter search, with no feature selection and no outlier removal. Medium adds feature selection and outlier removal, with a randomized search. Long uses a grid search and is the slowest.">Intensity</label>
-                                <select name="automlIntensity" id="automlIntensity" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                                <label for="automlIntensity" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="AutoML selects the model and searches hyperparameters with cross-validation. Quick runs the hyperparameter search with no feature selection. Medium adds feature selection, with a randomized search. Long uses a grid search and is the slowest.">Intensity</label>
+                                <select name="automlIntensity" id="automlIntensity" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                                     <option value="quick">Quick</option>
                                     <option value="medium" selected>Medium</option>
                                     <option value="long">Long</option>
                                 </select>
                             </div>
+                            <div class="scaling-container" style="margin-bottom: 20px;">
+                                <label for="automlOutlierMethod" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="Isolation Forest removes about 10 percent of the training rows, the ones that differ most from the others. Extreme rows can be the events of interest, such as floods in a record of river flow, so AutoML keeps all rows unless this is selected.">Outlier Removal</label>
+                                <select name="automlOutlierMethod" id="automlOutlierMethod" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
+                                    <option value="none" selected>None</option>
+                                    <option value="IsolationForest">Isolation Forest (removes about 10% of training rows)</option>
+                                </select>
+                            </div>
                             <div class="scaling-container hidden" id="automlFeatureSelectionTargetsRow" style="margin-bottom: 20px;">
                                 <label for="automlFeatureSelectionTargets" style="display: block; margin-bottom: 8px; font-weight: 600;" data-help="Applies to a regression run with several targets. One subset of features is selected for all of them. All targets equally gives each target the same weight. First target only selects the subset on the first target and does not read the others.">Targets for Feature Selection</label>
-                                <select name="automlFeatureSelectionTargets" id="automlFeatureSelectionTargets" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                                <select name="automlFeatureSelectionTargets" id="automlFeatureSelectionTargets" style="width: 100%; max-width: 400px; padding: 8px; border: 1px solid var(--app-field-border); border-radius: 4px;">
                                     <option value="all" selected>All targets equally</option>
                                     <option value="first">First target only</option>
                                 </select>
@@ -6165,7 +6214,7 @@
                                     <dt>Model</dt><dd id="automlDisplayModel">-</dd>
                                     <dt>Scaler</dt><dd id="automlDisplayScaler">-</dd>
                                     <dt>Feature selection</dt><dd id="automlDisplayFeatureSelection">RFE (10 features at most)</dd>
-                                    <dt>Outlier handling</dt><dd id="automlDisplayOutlier">Isolation Forest (remove)</dd>
+                                    <dt>Outlier handling</dt><dd id="automlDisplayOutlier">None</dd>
                                     <dt>Hyperparameter search</dt><dd id="automlDisplayHyperparameter">Randomized (50 iterations, 5 CV folds)</dd>
                                     <dt>Cross-validation</dt><dd id="automlDisplayCrossValidation">KFold (5 folds, inside the search)</dd>
                                 </dl>
@@ -6192,6 +6241,7 @@
                                     <button type="submit" class='processButton processButton--compact' id="automlSubmitButton">Run AutoML</button>
                                     <button type="button" class='secondary-button' id="stopAutomlButton" style="display: none; padding: 12px 24px;">Stop AutoML</button>
                                 </div>
+                                <div id="automlLoading" class="hidden" role="group" tabindex="-1" aria-label="Run progress"></div>
                                 <p class="field-note caution-note" style="margin: 0;">AutoML can run for hours on a large table.</p>
                                 <p id="automlRunEstimate" class="run-note field-note run-estimate hidden" aria-live="polite"></p>
                                 <div id="automlErrorDiv" class="mode-error"></div>
@@ -6214,9 +6264,6 @@
                     </div>
                 </div>
             </div>
-            
-            <!-- Loading div outside model-layout to preserve grid structure -->
-            <div id="automlLoading" class="hidden app-panel app-panel--status" role="status" aria-live="polite" aria-atomic="true" aria-label="AutoML loading status"></div>
         </div>
     </div>
     
@@ -6233,10 +6280,10 @@
     <div id="sharePopup" class="popup-container" role="dialog" aria-modal="true" aria-labelledby="sharePopupTitle">
         <div class="popup-box share-box">
             <h2 id="sharePopupTitle">Share This Model</h2>
-            <p>The recipient opens the file with Open a Shared Model and predicts on new rows. The file contains the model, column names and ranges, scores, and run settings.</p>
+            <p>This saves the trained model as one file, which someone else can open with Open a Shared Model to predict on new rows. Column names and ranges, scores, and run settings go along with the model.</p>
             <div id="shareRowsWarning" class="share-warning hidden" role="alert"></div>
             <details class="app-details share-contents">
-                <summary>Full list of the contents</summary>
+                <summary>Everything in the file</summary>
                 <ul id="shareReveals" class="share-reveals"></ul>
             </details>
             <label for="shareNote">Note for the recipient (optional)</label>
@@ -6244,24 +6291,24 @@
             <label for="shareSender">Sender name (optional)</label>
             <input type="text" id="shareSender" maxlength="80" autocomplete="off">
             <p id="shareSenderCode" class="field-note"></p>
+            <p id="shareNeeds" class="field-note"></p>
             <label class="share-check" id="sharePlotsLabel"><input type="checkbox" id="sharePlots"> Include the graphics PDF, which plots training and test rows</label>
             <div class="share-actions">
-                <a id="shareDownloadLink" href="/export-bundle?share=1" download><button type="button" class="export-button">Save the Model File</button></a>
+                <a id="shareDownloadLink" class="export-button" href="/export-bundle?share=1" download>Save the Model File</a>
                 <button type="button" id="shareCloseButton">Close</button>
             </div>
         </div>
     </div>
 
-    <div id="resetPopup" class="popup-container">
+    <dialog id="resetPopup" class="popup-dialog" aria-labelledby="resetPopupTitle" aria-describedby="resetPopupText">
         <div class="popup-box">
-            <h2>Restart and discard the session?</h2>
-            <p>Restart clears the uploaded data and every result. A run in progress is stopped.</p>
-            <button onclick="closeResetPopup()">Cancel</button> 
+            <h2 id="resetPopupTitle">Restart and discard the session?</h2>
+            <p id="resetPopupText">Restart clears the uploaded data and every result. A run in progress is stopped.</p>
+            <button type="button" onclick="closeResetPopup()">Cancel</button>
             &nbsp; &nbsp;
-            <button class='orangebutton' onclick="fileUploadPage()">Restart</button> 
-            
+            <button type="button" class="orangebutton" id="resetPopupConfirm" onclick="fileUploadPage()">Restart</button>
         </div>
-    </div>
+    </dialog>
 
 <!-- Advanced Modeling Page (legacy full-page panel; kept for DOM clone source — unified advanced UI is #advancedModelingSection) -->
 
@@ -6270,7 +6317,7 @@
         <section id="sharedModelPanel" class="shared-model hidden" aria-labelledby="sharedModelHeading">
             <details id="sharedModelDetails">
                 <summary><h3 id="sharedModelHeading">Open a Shared Model</h3></summary>
-                <p class="field-note">A model file (.zip) is saved from the results page with Share This Model or Model ZIP. An opened model replaces the model of this session.</p>
+                <p class="field-note">Choose a .zip that was saved with Share This Model or Model ZIP on the results page. Opening the model replaces the one in this session.</p>
                 <form id="importBundleForm" enctype="multipart/form-data">
                     <label for="bundleFile" class="shared-model-label">Model file</label>
                     <input type="file" name="bundle" id="bundleFile" accept=".zip">
@@ -6279,7 +6326,7 @@
                 <div id="sharedModelPreview"></div>
                 <details id="trustedSendersDetails" class="trusted-senders">
                     <summary>Trusted senders</summary>
-                    <p class="field-note">The summary of a file shows the name of a sender on this list, and a file from another sender still opens.</p>
+                    <p class="field-note">Files from these senders show the name listed here. A file from anyone else still opens, but the sender is not confirmed.</p>
                     <ul id="trustedSendersList"></ul>
                 </details>
             </details>
@@ -6287,7 +6334,7 @@
         </section>
         <p id="noModelNote" class="field-note hidden">This session has no model, so train a model on the Modeling page or open a model file.</p>
         <form id="uploadPredictDf" enctype="multipart/form-data">
-            <h3 id="predictFileHeading">Upload New Data File to Predict With</h3>
+            <h3 id="predictFileHeading">Upload a File to Predict</h3>
             <input type="file" name="predictFile" id="predictFile" aria-labelledby="predictFileHeading" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.parquet" required>
             <div id="uploadPredictDFButton" class="predict-actions">
                 <button type="submit">Upload</button>
@@ -6315,30 +6362,45 @@
 
 
     </main>
+    <!-- The start, the stages and the end of a run, for a screen reader. -->
+    <div id="runAnnouncement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
     {% include "_cite_dialog.html" %}
+    <dialog id="replaceDialog" class="cite-dialog" aria-labelledby="replaceDialogTitle" aria-describedby="replaceDialogText">
+        <form method="dialog">
+            <h2 id="replaceDialogTitle">Replace the table?</h2>
+            <p id="replaceDialogText"></p>
+            <p id="replaceDialogSave" class="cite-note">The results can be saved first. <button type="button" id="replaceDialogZip" class="link-button">Download Latest Results (.zip)</button></p>
+            <div class="replace-actions">
+                <button type="submit" id="replaceDialogKeep" value="keep">Keep the current table</button>
+                <button type="submit" id="replaceDialogReplace" class="orangebutton" value="replace">Replace</button>
+            </div>
+        </form>
+    </dialog>
     <script>
         window.API_ROOT = "{{ api_root }}";
         window.STATIC_ROOT = "{{ static_root }}";
     </script>
     {% if use_js_bundle %}
-    <script src="{{ static_root }}/js/app.bundle.js?v=23"></script>
+    <script src="{{ static_root }}/js/app.bundle.js?v=27"></script>
     {% else %}
     <script src="{{ static_root }}/js/column_names.js?v=2"></script>
-    <script src="{{ static_root }}/js/core.js?v=8"></script>
-    <script src="{{ static_root }}/js/upload.js?v=9"></script>
-    <script src="{{ static_root }}/js/sample_map.js?v=5"></script>
-    <script src="{{ static_root }}/js/join.js?v=3"></script>
-    <script src="{{ static_root }}/js/preprocess.js?v=7"></script>
-    <script src="{{ static_root }}/js/modeling.js?v=9"></script>
+    <script src="{{ static_root }}/js/core.js?v=10"></script>
+    <script src="{{ static_root }}/js/upload.js?v=12"></script>
+    <script src="{{ static_root }}/js/sheet.js?v=1"></script>
+    <script src="{{ static_root }}/js/sample_map.js?v=6"></script>
+    <script src="{{ static_root }}/js/join.js?v=5"></script>
+    <script src="{{ static_root }}/js/preprocess.js?v=9"></script>
+    <script src="{{ static_root }}/js/modeling.js?v=11"></script>
     <script src="{{ static_root }}/js/model_card.js?v=1"></script>
     <script src="{{ static_root }}/js/cite.js?v=1"></script>
     <script src="{{ static_root }}/js/keep_together.js?v=1"></script>
-    <script src="{{ static_root }}/js/narrative.js?v=5"></script>
-    <script src="{{ static_root }}/js/inference.js?v=10"></script>
-    <script src="{{ static_root }}/js/run_code.js?v=4"></script>
+    <script src="{{ static_root }}/js/show_when.js?v=1"></script>
+    <script src="{{ static_root }}/js/narrative.js?v=7"></script>
+    <script src="{{ static_root }}/js/inference.js?v=11"></script>
+    <script src="{{ static_root }}/js/run_code.js?v=5"></script>
     <script src="{{ static_root }}/js/what_if.js?v=6"></script>
     <script src="{{ static_root }}/js/system_check.js?v=1"></script>
-    <script src="{{ static_root }}/js/app.js?v=7"></script>
+    <script src="{{ static_root }}/js/app.js?v=9"></script>
     {% endif %}
 </body>
 </html>

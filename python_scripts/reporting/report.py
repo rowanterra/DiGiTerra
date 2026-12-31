@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from core.model_change import file_mark, run_of_session
+from python_scripts.helpers import score_names
 
 logger = logging.getLogger(__name__)
 
@@ -172,7 +173,7 @@ def show(value) -> str:
     if isinstance(value, bool):
         return "Yes" if value else "No"
     if isinstance(value, float):
-        return f"{value:.6g}" if math.isfinite(value) else ""
+        return "" if math.isnan(value) else f"{value:.6g}"
     if isinstance(value, dict):
         return ", ".join(f"{k}: {show(v)}" for k, v in value.items())
     if isinstance(value, (list, tuple)):
@@ -185,7 +186,17 @@ def _places(value, digits) -> str:
         number = float(value)
     except (TypeError, ValueError):
         return show(value)
-    return f"{number:.{digits}f}" if math.isfinite(number) else ""
+    if math.isnan(number):
+        return ""
+    # A score of a fit that diverged can have hundreds of digits.
+    return f"{number:.{digits}f}" if abs(number) < 1e15 else f"{number:.6g}"
+
+
+def _cv_cells(row: dict, digits: int) -> list[str]:
+    """Mean and Std of a cross-validation row. A row that counts folds has a whole number and no Std."""
+    if row.get("Std") == "":
+        return [show(row.get("Mean")), ""]
+    return [_places(row.get("Mean"), digits), _places(row.get("Std"), digits)]
 
 
 def _digits(request: dict) -> int:
@@ -410,6 +421,7 @@ def _preprocessing_section(run: dict | None) -> Section:
             ("Outlier method", _named(_OUTLIERS, request.get("outlierMethod"))),
             ("Outlier rows", _outlier_text(request, outliers)),
             ("Detection limits", result.get("detection_limits_note")),
+            ("Codes for missing values", result.get("number_codes_note")),
             ("Joined files", result.get("join_note")),
             ("Past values", result.get("past_values_note")),
         ],
@@ -423,6 +435,7 @@ def _preprocessing_section(run: dict | None) -> Section:
             ("Rows in the run", checks.get("n_rows")),
             ("Training rows", result.get("train_n")),
             ("Test rows", result.get("test_n") or (result.get("score_ranges") or {}).get("rows")),
+            *[(show(n.get("title")), show(n.get("message"))) for n in checks.get("notes") or []],
         ],
     )
     warnings = [show(w.get("message")) for w in [*(checks.get("blocking") or []), *(checks.get("warnings") or [])] if w]
@@ -462,7 +475,7 @@ def _score_tables(run: dict) -> list[Table]:
                 ("MAE", "trainmae", "valmae"),
                 ("MAE std", "trainmaestd", "valmaestd"),
             )
-            if show(result.get(test)) not in ("", "N/A")
+            if label == "R²" or show(result.get(test)) not in ("", "N/A")
         ]
         tables = [Table(rows, title="Scores", head=["Score", "Training", "Test"], align="lrr")]
     elif kind == "cluster":
@@ -558,7 +571,8 @@ def _modeling_section(run: dict | None, folder: Path, stale, tried: list[dict]) 
         )
     section.tables += _pairs("Repeating the last value", [("Result", (result.get("last_value") or {}).get("sentence"))])
     if result.get("cross_validation_summary"):
-        rows = [[show(r.get(k)) for k in ("Metric", "Mean", "Std")] for r in result["cross_validation_summary"]]
+        names = score_names(result["cross_validation_summary"])
+        rows = [[names[str(r["Metric"])], *_cv_cells(r, _digits(request))] for r in result["cross_validation_summary"]]
         section.tables.append(Table(rows, title="Cross-validation", head=["Metric", "Mean", "Std"], align="lrr"))
     comparison = result.get("model_comparison") or {}
     if comparison.get("summary"):
@@ -832,8 +846,12 @@ def _files(folder: Path, exploration, run, prediction, stale) -> list[tuple[str,
     return out
 
 
-def build_report(store, folder: Path, now: datetime | None = None) -> Report:
-    """The report of what the session has now: the upload, its exploration, the model and its predictions."""
+def build_report(store, folder: Path, now: datetime | None = None, run_with_results: str | None = None) -> Report:
+    """The report of what the session has now: the upload, its exploration, the model and its predictions.
+
+    `run_with_results` names the run whose results the page shows. That page gets its run and the file of the run also
+    after another tab has uploaded a file.
+    """
     from core.citation import citation
     from python_scripts.config import stale_outputs
     from python_scripts.reporting.bundle import package_versions
@@ -844,12 +862,15 @@ def build_report(store, folder: Path, now: datetime | None = None) -> Report:
     if loaded or (run and run.get("run_id") != store.get("run_id")):
         run = None
     has_table = store.get("data") is not None and bool(store.get("data_fingerprint"))
-    # A run belongs to the file that it read. After an upload of another file, the report is about that file.
+    # A run belongs to the file that it read. After an upload of another file, the report is about that file,
+    # except on the page that still shows the run.
     if run and has_table and run["upload"] != current:
-        run = None
+        if run_with_results and run_with_results == run.get("run_id"):
+            current = run["upload"]
+        else:
+            run = None
     record = (run or {}).get("file") or (store.get("data_fingerprint") if has_table else None)
-    if loaded:
-        record = None
+    # The session keeps its own file and exploration when a shared model is opened, before or after the upload.
     exploration = store.get(EXPLORATION_KEY) or None
     if not record or not exploration or exploration.get("upload") != current:
         exploration = None
@@ -867,7 +888,7 @@ def build_report(store, folder: Path, now: datetime | None = None) -> Report:
         trained=bool(run),
         sections=[
             _upload_section(record),
-            _exploration_section(exploration, store.get("data_fingerprint"), folder),
+            _exploration_section(exploration, record, folder),
             _preprocessing_section(run),
             _modeling_section(run, folder, stale, store.get(HISTORY_KEY) or []),
             _inference_section(prediction, digits, folder),

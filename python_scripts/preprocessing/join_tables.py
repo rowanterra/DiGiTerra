@@ -124,6 +124,36 @@ def key_series(frame: pd.DataFrame, columns, ignore_case: bool = False) -> pd.Se
     return pd.Series(keys, index=frame.index, dtype=object)
 
 
+def _cells_of_numbers(column: pd.Series):
+    """The numbers of a text column, or None when a cell has other text or zeros in front, such as 007."""
+    text = column.dropna().astype(str).str.strip()
+    text = text[text != ""]
+    if text.empty or text.str.match(_LEADING_ZEROS).any():
+        return None
+    numbers = pd.to_numeric(text, errors="coerce")
+    if not numbers.abs().lt(float("inf")).all():
+        return None
+    return numbers.reindex(column.index)
+
+
+def numbers_after_a_join(before: pd.Series, after: pd.Series) -> pd.Series:
+    """The joined column as numbers when the join left out its last cell with other text.
+
+    A cell such as "<30" makes a column of measurements text. Without that row the cells
+    are numbers, as they are in a file that never had the cell. A column that was text for
+    another reason, such as IDs with zeros in front, stays text.
+    """
+    if after.dtype != object:
+        return after
+    numbers = _cells_of_numbers(after)
+    if numbers is None:
+        return after
+    text = before.dropna().astype(str).str.strip()
+    text = text[text != ""]
+    was_numbers = pd.to_numeric(text, errors="coerce").notna().all()
+    return after if was_numbers or text.str.match(_LEADING_ZEROS).any() else numbers
+
+
 def _shown(key: str) -> str:
     return " | ".join(key.split(_SEPARATOR))
 
@@ -231,7 +261,9 @@ def check_join(first, second, first_keys, second_keys, ignore_case: bool = False
                 cells = column.dropna().astype(str).str.strip()
                 zeros.extend(cells[cells.str.match(_LEADING_ZEROS)].unique()[:MAX_EXAMPLES].tolist())
     report["leading_zero_values"] = list(dict.fromkeys(zeros))[:MAX_EXAMPLES]
+    # The page shows the sentences of the selected rows to keep without a second check.
     report["messages"] = describe_check(report)
+    report["messages_matching"] = describe_check(report, keep="matching")
     return report
 
 
@@ -247,8 +279,11 @@ def _examples(values) -> str:
     return ", ".join(str(v) for v in values)
 
 
-def describe_check(report: dict) -> list[str]:
-    """Sentences for the page: each count of the check that a reader has to act on."""
+def describe_check(report: dict, keep: str = "all") -> list[str]:
+    """Sentences for the page: each count of the check that a reader has to act on.
+
+    keep is a rule of KEEP_RULES. It sets what becomes of a first-file row with no match.
+    """
     out = []
     first, second = report["first_rows"], report["second_rows"]
     out.append(
@@ -261,14 +296,11 @@ def describe_check(report: dict) -> list[str]:
         examples = report["examples"]["first_unmatched"]
         if examples:
             text += f" (values such as {_examples(examples)})"
-        out.append(
-            text
-            + (
-                ". The added columns are blank in this row."
-                if count == 1
-                else ". The added columns are blank in these rows."
-            )
-        )
+        rows = "this row" if count == 1 else "these rows"
+        if keep == "matching":
+            out.append(f"{text}. The joined table leaves out {rows}.")
+        else:
+            out.append(f"{text}. The added columns are blank in {rows}.")
     if report["first_rows_blank"]:
         out.append(
             f"{_n(report['first_rows_blank'], 'row')} of the first file {_have(report['first_rows_blank'])} "
@@ -305,7 +337,7 @@ def describe_check(report: dict) -> list[str]:
             text += f" (values such as {_examples(examples)})"
         text += (
             f". The largest count is {report['second_largest_repeat']:,} rows for one value. A join that keeps "
-            f"every match has {report['rows_if_all_repeats']['all']:,} rows."
+            f"every match has {report['rows_if_all_repeats'][keep]:,} rows."
         )
         out.append(text)
     elif report["second_repeated_values"]:
@@ -378,6 +410,12 @@ def join_tables(
     # For each row of the joined table, the position of its row in the first table.
     first_positions = joined[position].to_numpy(dtype="int64")
     joined = joined.drop(columns=[key_name, position]).reset_index(drop=True)
+    sources = [(c, left[c]) for c in first.columns] + [(new, second[old]) for old, new in names.items()]
+    for column, before in sources:
+        cells = joined[column]
+        numbers = numbers_after_a_join(before, cells)
+        if numbers is not cells:
+            joined[column] = numbers
     if len(joined) != rows:
         raise RuntimeError(f"The join has {len(joined)} rows and the check counted {rows}.")
     record = {

@@ -516,6 +516,30 @@ def _keep_true_and_false_excel(data, filepath, sheet: int):
     return data
 
 
+# The attribute of a table read from a workbook that holds the name of its sheet.
+SHEET_KEY = "digiterra_sheet"
+
+
+def take_sheet(data):
+    """Remove the sheet facts from a table and return (sheet name, names of the sheets not read)."""
+    facts = data.attrs.pop(SHEET_KEY, None) or {}
+    return facts.get("name"), list(facts.get("others") or [])
+
+
+def describe_sheet(name, others, limit: int = 3) -> str | None:
+    """One sentence on the sheet that was read, or None when the workbook has no other sheet."""
+    if not name or not others:
+        return None
+    shown = ", ".join(f"'{other}'" for other in others[:limit])
+    if len(others) > limit:
+        shown += f" and {len(others) - limit} more"
+    noun = "sheet" if len(others) == 1 else "sheets"
+    return (
+        f"DiGiTerra read the sheet '{name}' of the workbook and not the {noun} {shown}. "
+        "If the data are in another sheet, move that sheet to the first place, then upload the file again."
+    )
+
+
 def _read_excel(filepath, max_cells: int, max_decoded_bytes: int = 0):
     """Read the first sheet of a workbook, after the sheet About This File of a DiGiTerra workbook.
 
@@ -543,6 +567,9 @@ def _read_excel(filepath, max_cells: int, max_decoded_bytes: int = 0):
         filled = [i for i, v in enumerate(first or ()) if v is not None]
         n_cols = filled[-1] + 1 if filled else 0
         n_sheets = len(book.worksheets)
+        sheet_name = sheet.title
+        # Sheets that a person may have meant. The sheet About This File is not one of them.
+        other_sheets = [s.title for i, s in enumerate(book.worksheets) if i > place]
     finally:
         book.close()
     if n_cols == 0 and n_sheets > 1:
@@ -552,13 +579,17 @@ def _read_excel(filepath, max_cells: int, max_decoded_bytes: int = 0):
         )
     _check_width(n_cols, max_cells)
     if not max_cells:
-        return _as_the_cells_are(pd.read_excel(filepath, sheet_name=place, engine="openpyxl"), filepath, place)
+        data = _as_the_cells_are(pd.read_excel(filepath, sheet_name=place, engine="openpyxl"), filepath, place)
+        data.attrs[SHEET_KEY] = {"name": sheet_name, "others": other_sheets}
+        return data
     max_rows = max(1, max_cells // n_cols)
     data = pd.read_excel(filepath, sheet_name=place, engine="openpyxl", nrows=max_rows + 1)
     if len(data) > max_rows:
         del data
         raise _too_many_rows(max_rows, n_cols, max_cells)
-    return _as_the_cells_are(data, filepath, place)
+    data = _as_the_cells_are(data, filepath, place)
+    data.attrs[SHEET_KEY] = {"name": sheet_name, "others": other_sheets}
+    return data
 
 
 def _read_parquet(filepath, max_cells: int, max_decoded_bytes: int = 0):

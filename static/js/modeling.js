@@ -7,6 +7,8 @@ let stratifyBool = false;
 let quantileBinDict = {};
 processForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    // A second request would be refused, and the page would lose the progress of the run.
+    if (aRunIsGoingOn()) return;
 
     if (typeof window.commitDataCleaningFormToHiddenSelects === 'function') {
         window.commitDataCleaningFormToHiddenSelects();
@@ -34,6 +36,19 @@ processForm.addEventListener('submit', async (e) => {
     
     if (runButton) runButton.disabled = true;
     if (stopButton) stopButton.style.display = 'inline-block';
+    // A check on the page refused the run before it started.
+    const runRefused = () => {
+        if (runButton) {
+            runButton.disabled = false;
+            if (currentMode === 'automl') runButton.textContent = 'Run AutoML';
+        }
+        if (stopButton) stopButton.style.display = 'none';
+        const automlLoading = document.getElementById('automlLoading');
+        if (currentMode === 'automl' && automlLoading) {
+            automlLoading.classList.add('hidden');
+            automlLoading.innerHTML = '';
+        }
+    };
 
     const indicators = indicatorsSelect.value
     const predictors = predictorsSelect.value
@@ -66,7 +81,7 @@ processForm.addEventListener('submit', async (e) => {
     const isAdvancedPage = currentMode === 'advanced' || currentMode === 'automl';
     // The cross-validation fields are on the Advanced form. An AutoML run cross-validates
     // each candidate inside its hyperparameter search.
-    const crossValidationType = currentMode === 'advanced'
+    const crossValidationType = currentMode === 'advanced' && outputType.value !== 'Cluster'
         ? (getCachedElement('advancedCrossValidationType')?.value || '')
         : 'None';
     const crossValidationFolds = currentMode === 'advanced'
@@ -101,8 +116,7 @@ processForm.addEventListener('submit', async (e) => {
     let selectedOutputType = outputType.value
     if (!indicators.length || (!predictors.length && selectedOutputType !== 'Cluster')) {
         showError(NumericResultDiv, 'At least one feature column and one target column are required.');
-        if (runButton) runButton.disabled = false;
-        if (stopButton) stopButton.style.display = 'none';
+        runRefused();
         return;
     }
 
@@ -120,8 +134,7 @@ processForm.addEventListener('submit', async (e) => {
             const errDiv = getCachedElement('errorDiv');
             if (errDiv) showError(errDiv, 'A model must be selected from the dropdown before the run.');
             else showError(NumericResultDiv, 'A model must be selected from the dropdown before the run.');
-            if (runButton) runButton.disabled = false;
-            if (stopButton) stopButton.style.display = 'none';
+            runRefused();
             return;
         }
     }
@@ -151,6 +164,7 @@ processForm.addEventListener('submit', async (e) => {
     } else {
         loadingDiv = loading;
     }
+    const pressedToRun = document.activeElement;
     if (loadingDiv) {
         loadingDiv.classList.remove('hidden');
         const modeText = currentMode === 'automl' ? 'AutoML' : (currentMode === 'advanced' ? 'Advanced Modeling' : 'Modeling');
@@ -166,7 +180,7 @@ processForm.addEventListener('submit', async (e) => {
 
     //setting variables to send to the back end
     const predictorCols = getColumnIndices(predictors.toUpperCase().replace(/\s/g, ""));
-    const indicatorCols = getColumnIndices(indicators.toUpperCase().replace(/\s/g, ""));
+    const indicatorCols = featureIndices(indicators);
 
     if (stratifyColumn !== ''){
         stratifyColumnNumber = columnToIndex(stratifyColumn.toUpperCase())
@@ -188,8 +202,7 @@ processForm.addEventListener('submit', async (e) => {
         predictorCols.indexOf(stratifyColumnNumber) !== -1
     ) {
         showError(NumericResultDiv, 'Stratifying by the target column leaks target information into the train/test split, so a different stratify column is required.', false);
-        const processButton = getCachedElement('processButton');
-        if (processButton) processButton.disabled = false;
+        runRefused();
         if (loadingDiv) loadingDiv.classList.add('hidden');
         return;
     }
@@ -2085,31 +2098,27 @@ processForm.addEventListener('submit', async (e) => {
         // Quick and Long use the settings listed below.
         const intensitySelect = document.getElementById('automlIntensity');
         const intensity = intensitySelect ? intensitySelect.value : 'medium';
+        outlierMethod = automlOutlierMethod();
+        outlierAction = 'remove';
         
         if (intensity === 'quick') {
-            // Quick: no feature selection or outlier removal; randomized search, 3 folds, 20 candidates
+            // Quick: no feature selection; randomized search, 3 folds, 20 candidates
             featureSelectionMethod = 'none';
             featureSelectionK = '';
-            outlierMethod = 'none';
-            outlierAction = 'remove';
             hyperparameterSearch = 'randomized';
             searchCVFolds = 3;
             searchNIter = 20;
         } else if (intensity === 'long') {
-            // Long: RFE to 10 features, Isolation Forest outlier removal; grid search, 10 folds
+            // Long: RFE to 10 features; grid search, 10 folds
             featureSelectionMethod = 'RFE';
             featureSelectionK = '10';
-            outlierMethod = 'IsolationForest';
-            outlierAction = 'remove';
             hyperparameterSearch = 'grid';
             searchCVFolds = 10;
             searchNIter = 100;
         } else {
-            // Medium: RFE to 10 features, Isolation Forest outlier removal; randomized search, 5 folds, 50 candidates
+            // Medium: RFE to 10 features; randomized search, 5 folds, 50 candidates
             featureSelectionMethod = 'RFE';
             featureSelectionK = '10';
-            outlierMethod = 'IsolationForest';
-            outlierAction = 'remove';
             hyperparameterSearch = 'randomized';
             searchCVFolds = 5;
             searchNIter = 50;
@@ -2125,6 +2134,12 @@ processForm.addEventListener('submit', async (e) => {
         outlierAction = getCachedElement('outlierAction')?.value || 'remove';
     }
     // Simple mode: all remain 'none' (defaults above)
+    // Clustering has no target. A choice made before for another kind of model is off the page, so it stays out of the run.
+    if (selectedOutputType === 'Cluster') {
+        hyperparameterSearch = 'none';
+        featureSelectionMethod = 'none';
+    }
+    if (!['SelectKBest', 'RFE'].includes(featureSelectionMethod)) featureSelectionK = '';
     
     // Split method and column are Advanced-mode controls. The column is a
     // column letter, converted to a 0-based index like stratifyColumn; the server
@@ -2193,6 +2208,7 @@ processForm.addEventListener('submit', async (e) => {
         imputeStrategy: imputeStrategy,
         dropZero: dropZero,
         zeroHandle: zeroHandle,
+        numberCodes: numberCodesChoice(),
         quantileBinDict: quantileBinDict,
         useTransformer: useTransformer,
         transformerCols: transformerCols,
@@ -2453,6 +2469,7 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
                 currentLoadingDiv = getCachedElement('loading');
             }
             
+            announceRun('The page lost the connection to the server, but the run may still be going on.');
             // Show error message in loading div
             if (currentLoadingDiv) {
                 currentLoadingDiv.innerHTML = `
@@ -2474,6 +2491,11 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
         if (!container || !progress) return;
         
         const stages = progress.stages || {};
+        const stageNow = Object.keys(stages).find((name) => stages[name].status === 'running');
+        if (stageNow && stageNow !== announcedStage) {
+            announcedStage = stageNow;
+            announceRun(`Running: ${stageNow.replace(/_/g, ' ')}.`);
+        }
         const overallProgress = progress.overall_progress || 0;
         const elapsedTime = progress.elapsed_time || 0;
         const _estimatedTimeRemaining = progress.estimated_time_remaining || 0;
@@ -2543,11 +2565,22 @@ function replaceErrorWhenASlotIsFree(errorDiv) {
                 </div>
             </div>
         `;
+        if (!isComplete) keepProgressInView(runOnPage);
     }
     
     let isAsyncProcessing = false;
-    const run = { mode: currentMode, outputType: selectedOutputType };
+    const run = { mode: currentMode, outputType: selectedOutputType, model: modelTextOfForm(currentMode, selectedOutputType) };
     runOnPage = run;
+    announcedStage = '';
+    announceRun('The run has started.');
+    // The button is off during the run, so the focus goes to the progress.
+    if (loadingDiv && pressedToRun && /^(processButton|advancedOptimization\w*SubmitButton|automlSubmitButton)$/.test(pressedToRun.id)) {
+        run.focused = true;
+        run.button = pressedToRun;
+        loadingDiv.focus({ preventScroll: true });
+    }
+    run.box = loadingDiv;
+    keepProgressInView(run);
     // The mode stays fixed from here, also before the server has answered.
     runStarting = true;
     syncRunLock();
@@ -2759,6 +2792,22 @@ function readColumnLetter(id) {
     return /^[A-Z]{1,3}$/.test(letter) ? columnToIndex(letter) : '';
 }
 
+// A closed region with the number of data warnings in its line, and one row for each warning inside,
+// with its name in a yellow first column. Notes, such as few removed rows, follow in a lighter yellow.
+function findingsTable(warnings, notes, html) {
+    const line = (kind) => (f) => `<tr class="data-warnings__${kind}"><th scope="row">${escapeHtml(f.title || 'Warning')}</th><td>${html(f.message)}</td></tr>`;
+    const count = `Data warnings (${warnings.length})${notes.length ? `, notes (${notes.length})` : ''}`;
+    return `<details class="data-warnings-region${warnings.length ? '' : ' data-warnings-region--notes'}"><summary>${count}</summary>`
+        + `<table class="data-warnings"><tbody>${warnings.map(line('warn')).join('')}${notes.map(line('note')).join('')}</tbody></table></details>`;
+}
+
+// The data warnings of a run. With no warning and no note it is one line.
+function dataWarningTable(checks, warnings, blocking) {
+    const notes = Array.isArray(checks.notes) ? checks.notes : [];
+    if (warnings.length || notes.length) return findingsTable(warnings, notes, columnNamesHtml);
+    return blocking.length ? '' : `<p class="data-warnings__none">Data warnings: none for ${escapeHtml(String(checks.n_rows))} rows and ${escapeHtml(String(checks.n_features))} feature columns</p>`;
+}
+
 // Run notes shown above every result. Problems (blocked runs or data warnings, a
 // model not kept, a model no better than the baseline) keep their shaded boxes.
 // Everything else is one short line per item in a two-column list: no data warnings,
@@ -2776,15 +2825,10 @@ function renderRunNotes(data) {
             const reason = checks.override_reason ? ` Reason given: ${escapeHtml(checks.override_reason)}` : '';
             boxes.push(`<p class="run-note run-note-block"><strong>Less valid for conclusion making. A problem in the data blocked this run and the override trained it anyway.</strong> ${columnNamesHtml(blocking.map(f => f.message).join(' '))}${reason}</p>`);
         }
-        if (warnings.length > 0) {
-            boxes.push(`<p class="run-note run-note-warn"><strong>Data warning${warnings.length > 1 ? 's' : ''}.</strong> ${columnNamesHtml(warnings.map(f => f.message).join(' '))}</p>`);
-        }
+        boxes.push(dataWarningTable(checks, warnings, blocking));
         const repairs = Array.isArray(checks.repairs) ? checks.repairs : [];
         if (repairs.length > 0) {
             boxes.push(`<p class="run-note run-note-warn"><strong>Values changed by DiGiTerra.</strong> ${columnNamesHtml(repairs.join(' '))}</p>`);
-        }
-        if (blocking.length === 0 && warnings.length === 0) {
-            row('Data warnings', `None for ${escapeHtml(String(checks.n_rows))} rows and ${escapeHtml(String(checks.n_features))} feature columns`);
         }
     }
     const base = data && data.baseline;
@@ -2819,6 +2863,9 @@ function renderRunNotes(data) {
     }
     if (data && data.detection_limits_note) {
         row('Detection limits', columnNamesHtml(data.detection_limits_note));
+    }
+    if (data && data.number_codes_note) {
+        row('Codes for missing values', columnNamesHtml(data.number_codes_note));
     }
     if (data && data.join_note) {
         row('Joined files', columnNamesHtml(data.join_note));
@@ -2919,6 +2966,10 @@ function runHistoryHtml(runs, file) {
     if (!Array.isArray(runs) || runs.length === 0) return '';
     const cell = (v) => `<td>${escapeHtml(v === null || v === undefined ? '' : String(v))}</td>`;
     const newest = runs[runs.length - 1].run;
+    // Clustering runs have no target and no score range, so a list of them has no empty columns.
+    const withTargets = runs.some((r) => (r.targets || []).length);
+    const withRanges = runs.some((r) => r.score_range);
+    const columns = ['Run', 'Model', withTargets && 'Targets', 'Test score', withRanges && 'Range', 'Other scores', 'Seed', 'Settings'].filter(Boolean);
     const body = runs.slice().reverse().map((r) => {
         const scores = Array.isArray(r.scores) ? r.scores : [];
         // Every score but the training score is a test score, which the column heads state.
@@ -2936,11 +2987,11 @@ function runHistoryHtml(runs, file) {
             r.cross_validation ? `cross-validation ${r.cross_validation}` : '',
             r.trained_past_blocking_check ? 'trained past a blocking data check' : '',
         ].filter(Boolean).join('; ');
-        const nowrap = (v) => `<td class="run-rows__nowrap">${escapeHtml(v === null || v === undefined ? '' : String(v))}</td>`;
-        return `<tr${r.run === newest ? ' class="run-rows__current"' : ''}>${cell(r.run)}${cell(`${r.model} (${r.mode})`)}${cell((r.targets || []).join(', '))}${nowrap(first)}${nowrap(r.score_range)}${cell(others)}${cell(r.seed)}${cell(settings)}</tr>`;
+        const target = withTargets ? cell((r.targets || []).join(', ')) : '';
+        const range = withRanges ? cell(r.score_range) : '';
+        return `<tr${r.run === newest ? ' class="run-rows__current"' : ''}>${cell(r.run)}<th scope="row">${escapeHtml(`${r.model} (${r.mode})`)}</th>${target}${cell(first)}${range}${cell(others)}${cell(r.seed)}${cell(settings)}</tr>`;
     }).join('');
-    const head = ['Run', 'Model', 'Targets', 'Test score', 'Range', 'Other scores', 'Seed', 'Settings']
-        .map(h => `<th scope="col">${h}</th>`).join('');
+    const head = columns.map(h => `<th scope="col">${h}</th>`).join('');
     const link = file ? sessionFileLink(file, 'Download the list with all settings (CSV)') : '';
     return `<div class="run-rows run-history"><details class="app-details"><summary>Runs of this session (${runs.length})</summary>`
         + '<p class="run-rows__note">Newest first, and scores are comparable between runs with the same file, targets, seed, and test size.</p>'
@@ -2969,10 +3020,29 @@ function sessionFileLink(file, text) {
 }
 
 // A number of a result with the decimal places of the run.
+// A score without a limit arrives as the text inf or -inf.
 function fixedDigits(value, digits) {
+    if (value === 'inf' || value === '-inf') return value;
     const n = Number(value);
     if (value === null || value === undefined || value === '' || !Number.isFinite(n)) return 'not available';
     return n.toFixed(Number.isInteger(digits) && digits >= 0 && digits <= 15 ? digits : 3);
+}
+
+// One row of a hyperparameter table. The name of a model or a text setting can hold a sign of HTML.
+function hyperparameterRowHtml([key, value]) {
+    const group = value && typeof value === 'object' && !Array.isArray(value);
+    const text = value === null || value === undefined ? 'N/A' : group ? JSON.stringify(value) : String(value);
+    return `<tr><td>${escapeHtml(key)}</td><td>${escapeHtml(text)}</td></tr>`;
+}
+
+// The rows of the cross-validation table.
+function crossValidationRowsHtml(data) {
+    const names = data.cross_validation_names || {};
+    // A row that counts folds has no Std, and its count is a whole number.
+    const cells = (row) => row.Std === '' ? [String(row.Mean), ''] : [row.Mean, row.Std].map(v => fixedDigits(v, data.cross_validation_digits));
+    return data.cross_validation_summary.map(row => '<tr>'
+        + [names[row.Metric] ?? row.Metric, ...cells(row)].map(text => `<td>${escapeHtml(String(text))}</td>`).join('')
+        + '</tr>').join('');
 }
 
 // One line that states the range of each test score, or the reason that none is stated.
@@ -3026,8 +3096,21 @@ function runFileButtons(data) {
     // A run of some models writes no graphics PDF. The button is hidden for such a run.
     document.body.classList.toggle('no-graphics-pdf', !!data && data.graphics_pdf === false);
     if (!data || !data.model_card_url) return '';
-    return `<a href="${escapeHtml(data.model_card_url)}?${resultQuery()}" target="_blank" rel="noopener"><button type="button" class="export-button">Model Card</button></a>`
-        + (data.bundle_url ? `<a href="${escapeHtml(data.bundle_url)}?${resultQuery()}"><button type="button" class="export-button">Model ZIP</button></a><button type="button" class="export-button share-model-button">Share This Model</button>` : '');
+    return `<a class="export-button" href="${escapeHtml(data.model_card_url)}?${resultQuery()}" target="_blank" rel="noopener">Model Card</a>`
+        + (data.bundle_url ? `<a class="export-button" href="${escapeHtml(data.bundle_url)}?${resultQuery()}">Model ZIP</a>` : '');
+}
+
+// The head of the scores, with the button that opens the Share This Model window at its end.
+function performanceHead(title, data) {
+    const share = data && data.model_card_url && data.bundle_url
+        ? '<button type="button" class="export-button share-model-button">Share This Model</button>' : '';
+    return `<div class="performance-head"><h3>${title}</h3>${share}</div>`;
+}
+
+// The zip of the sidebar has each file of these buttons but the model file.
+function allDownloadsLine(data) {
+    const but = data && data.bundle_url ? ' except Model ZIP' : '';
+    return `<p class="field-note all-downloads-note">For all of these${but}, click <strong>Download Latest Results (.zip)</strong> under the list of pages, or pick single files below.</p>`;
 }
 
 const RESULT_PANELS = {
@@ -3037,6 +3120,73 @@ const RESULT_PANELS = {
 };
 
 /** Remove the choices of graphics that the run does not have. `names` is the list of the server. */
+// The model that the form of a mode names, as the menu shows it. AutoML can run without a model.
+function modelTextOfForm(mode, outputType) {
+    const menu = { Numeric: 'NModels', Cluster: 'ClModels', Classifier: 'ClassModels' }[outputType];
+    const select = document.getElementById(`${mode}${menu}`);
+    return select && select.value && select.selectedIndex >= 0 ? select.options[select.selectedIndex].text.trim() : '';
+}
+
+function targetNameOf(data) {
+    return Array.isArray(data.predictors) && data.predictors.length ? String(data.predictors[0]).split('/').pop() : '';
+}
+
+/** The description of a result graphic for a screen reader: the plot, the model and the target. */
+function resultGraphicText(select, run, target) {
+    const plot = select && select.selectedIndex >= 0 ? select.options[select.selectedIndex].text.replace(/\s*\(per target\)/i, '').trim() : 'Graphic';
+    return [plot, run && run.model ? `model ${run.model}` : '', target ? `target ${target}` : ''].filter(Boolean).join(', ');
+}
+
+/* The page says the start, each stage and the end of a run once. The progress box itself is
+   redrawn about twice a second, and is not a live region. */
+let announcedStage = '';
+function announceRun(text) {
+    const box = document.getElementById('runAnnouncement');
+    if (box && box.textContent !== text) box.textContent = text;
+}
+
+/** Scroll until the progress below the Run button is on the screen. The page stays where a
+    person has scrolled it during the run. */
+function keepProgressInView(run) {
+    const box = run && run.box;
+    if (!box || run.scrolledAway || box.getClientRects().length === 0) return;
+    if (run.scrolledTo !== undefined && Math.abs(window.scrollY - run.scrolledTo) > 2) {
+        run.scrolledAway = true;
+        return;
+    }
+    const gap = 12;
+    const header = document.querySelector('.header');
+    const top = (header ? Math.max(header.getBoundingClientRect().bottom, 0) : 0) + gap;
+    const at = box.getBoundingClientRect();
+    const below = at.bottom + gap - window.innerHeight;
+    // The start of a box that is taller than the window stays visible.
+    const move = at.top < top ? at.top - top : Math.min(Math.max(below, 0), at.top - top);
+    if (move) window.scrollBy({ top: move, behavior: 'instant' });
+    run.scrolledTo = window.scrollY;
+}
+
+function focusIsLost() {
+    const at = document.activeElement;
+    return !at || at === document.body || at.getClientRects().length === 0;
+}
+
+/** A run ended. A person who started it with the button goes on at the results, or at the button
+    when there are none. A person who has moved on to another control stays there. */
+/* eslint-disable-next-line no-unused-vars */
+function endRunForKeyboard() {
+    const run = runOnPage;
+    if (!run || run.ended || aRunIsGoingOn()) return;
+    run.ended = true;
+    const panels = RESULT_PANELS[run.mode];
+    const shown = run.finished && panels ? panels.ids.map((id) => document.getElementById(id)).find((el) => el && el.getClientRects().length) : null;
+    if (run.finished) announceRun('The run is complete. The results are on the page.');
+    if (!run.focused || !(focusIsLost() || document.activeElement === run.box)) return;
+    const heading = shown && shown.parentElement.querySelector('h2');
+    if (heading) heading.tabIndex = -1;
+    const next = heading || run.button;
+    if (next && !next.disabled) next.focus({ preventScroll: true });
+}
+
 function offerGraphicsOfTheRun(names, ...selects) {
     if (!Array.isArray(names)) return;
     selects.forEach((select) => {
@@ -3080,6 +3230,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
     // markup characters are escaped here, once, for every use in this function.
     unitStr = escapeHtml(unitStr);
     if (typeof narrativeSetStep === 'function') narrativeSetStep('results');
+    run.finished = true;
     // The way on shows once there is a model to apply, inside the results panel.
     // Queued rather than called: the panel this appends to is revealed by the render
     // that is still running, so a direct call finds every panel hidden.
@@ -3136,6 +3287,8 @@ function processModelResult(data, unitStr, predictorCols, run) {
         let allHyperparameters = {};
         if (data.model_params && typeof data.model_params === 'object') {
             allHyperparameters = {...data.model_params};
+            // JavaScript writes 1.0 as 1, which scikit-learn reads as one feature or one row.
+            (data.model_params_of_all || []).forEach((name) => { allHyperparameters[name] = '1.0'; });
         }
         
         if (errorDiv) errorDiv.innerHTML = '';
@@ -3156,7 +3309,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
             _detailsStr += '<table class="hyperparameterstable" border="1">';
             _detailsStr += '<tr><th>Hyperparameter</th><th>Value</th></tr>';
             _detailsStr += Object.entries(allHyperparameters)
-                .map(([key, value]) => `<tr><td>${key}</td><td>${value !== null && value !== undefined ? value : 'N/A'}</td></tr>`)
+                .map(hyperparameterRowHtml)
                 .join("");
             _detailsStr += '</table><br>';
         }
@@ -3199,9 +3352,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                 const isLegacyAdvancedPageVisible = document.getElementById('advancedOptimization') && !document.getElementById('advancedOptimization').classList.contains('hidden');
                 const isSimpleModelingPage = !isLegacyAdvancedPageVisible;
                 const crossValidationButton = isSimpleModelingPage ? '' : (data.cross_validation_file ? `
-                            <a href="/download/${data.cross_validation_file}?download_name=${encodeURIComponent(crossValidationDownloadName)}${resultQuery()}" onclick="return downloadFile('${data.cross_validation_file}', '${crossValidationDownloadName}')">
-                                <button type="button" class='downloadperformanceButton export-button'>CV XLSX</button>
-                            </a>
+                            <a class="downloadperformanceButton export-button" href="/download/${data.cross_validation_file}?download_name=${encodeURIComponent(crossValidationDownloadName)}${resultQuery()}" onclick="return downloadFile('${data.cross_validation_file}', '${crossValidationDownloadName}')">CV XLSX</a>
                         ` : `
                             <button type="button" class='downloadperformanceButton export-button export-button--muted' onclick="showCrossValidationUnavailable()">CV XLSX</button>
                         `);
@@ -3223,7 +3374,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                     const hyperparameterTableHtml = Object.keys(allHyperparameters).length > 0 ? `
                         <table class="stats-table model-stats-table">
                             <tr><th>Hyperparameter</th><th>Value</th></tr>
-                            ${Object.entries(allHyperparameters).map(([key, value]) => `<tr><td>${key}</td><td>${value !== null && value !== undefined ? value : 'N/A'}</td></tr>`).join('')}
+                            ${Object.entries(allHyperparameters).map(hyperparameterRowHtml).join('')}
                         </table>` : '<p>No hyperparameters to display</p>';
                     
                     // Build hyperparameter table HTML with wrapper for Advanced Modeling page
@@ -3231,7 +3382,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                         <div class="model-stats-table-wrapper">
                             <table class="stats-table model-stats-table">
                                 <tr><th>Hyperparameter</th><th>Value</th></tr>
-                                ${Object.entries(allHyperparameters).map(([key, value]) => `<tr><td>${key}</td><td>${value !== null && value !== undefined ? value : 'N/A'}</td></tr>`).join('')}
+                                ${Object.entries(allHyperparameters).map(hyperparameterRowHtml).join('')}
                             </table>
                         </div>` : '<p>No hyperparameters to display</p>';
                     
@@ -3240,7 +3391,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                         <div class="model-stats-table-wrapper">
                             <table class="stats-table model-stats-table">
                                 <tr><th>Metric</th><th>Mean</th><th>Std</th></tr>
-                                ${data.cross_validation_summary.map(row => `<tr><td>${row.Metric || row.metric || ''}</td><td>${row.Mean || row.mean || ''}</td><td>${row.Std || row.std || ''}</td></tr>`).join('')}
+                                ${crossValidationRowsHtml(data)}
                             </table>
                         </div>` : '<p>No cross-validation data available</p>';
                     
@@ -3251,9 +3402,9 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                 <tr><th>Property</th><th>Value</th></tr>
                                 <tr><td>Method</td><td>${data.feature_selection_info.method || 'N/A'}</td></tr>
                                 ${data.feature_selection_info.targets ? `<tr><td>Targets</td><td>${escapeHtml(data.feature_selection_info.targets)}</td></tr>` : ''}
-                                <tr><td>K Requested</td><td>${data.feature_selection_info.k_requested || 'N/A'}</td></tr>
-                                <tr><td>Original Features</td><td>${data.feature_selection_info.original_count || 'N/A'}</td></tr>
-                                <tr><td>Selected Features</td><td>${data.feature_selection_info.selected_count || 'N/A'}</td></tr>
+                                ${data.feature_selection_info.k_requested ? `<tr><td>K Requested</td><td>${data.feature_selection_info.k_requested}</td></tr>` : ''}
+                                <tr><td>Original Features</td><td>${data.feature_selection_info.original_count ?? 'N/A'}</td></tr>
+                                <tr><td>Selected Features</td><td>${data.feature_selection_info.selected_count ?? 'N/A'}</td></tr>
                                 ${data.feature_selection_info.selected_features && data.feature_selection_info.selected_features.length > 0 ? 
                                     `<tr><td colspan="2"><strong>Selected Feature Names:</strong><br>${escapeHtml(data.feature_selection_info.selected_features.join(', '))}</td></tr>` : ''}
                             </table>
@@ -3267,8 +3418,8 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                 <tr><td>Method</td><td>${data.outlier_info.method || 'N/A'}</td></tr>
                                 <tr><td>Action</td><td>${data.outlier_info.action || 'N/A'}</td></tr>
                                 <tr><td>Outliers Detected</td><td>${data.outlier_info.n_outliers || 0}</td></tr>
-                                <tr><td>Original Samples</td><td>${data.outlier_info.original_samples || 'N/A'}</td></tr>
-                                <tr><td>Remaining Samples</td><td>${data.outlier_info.remaining_samples || 'N/A'}</td></tr>
+                                <tr><td>Original Samples</td><td>${data.outlier_info.original_samples ?? 'N/A'}</td></tr>
+                                <tr><td>Remaining Samples</td><td>${data.outlier_info.remaining_samples ?? 'N/A'}</td></tr>
                             </table>
                         </div>` : '<p>No outlier handling data available</p>';
                     
@@ -3277,14 +3428,11 @@ function processModelResult(data, unitStr, predictorCols, run) {
                     <div class="resultValues">
                         <div style="display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start;">
                             <div style="flex: 1; min-width: 300px;">
-                                <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
+                                ${performanceHead('Performance', data)}
+                                ${allDownloadsLine(data)}
                                 <div class="download-buttons download-row">
-                                    <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}${resultQuery()}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
-                                        <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
-                                    </a>
-                                    <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}${resultQuery()}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
-                                        <button class="export-button">Graphics PDF</button>
-                                    </a>
+                                    <a class="downloadperformanceButton export-button" href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}${resultQuery()}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">Performance XLSX</a>
+                                    <a class="export-button" href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}${resultQuery()}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">Graphics PDF</a>
                                     ${runFileButtons(data)}
                                     ${crossValidationButton}
                                 </div>
@@ -3341,7 +3489,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                             <label for="${currentMode === 'simple' ? 'imageSelector' : currentMode === 'advanced' ? 'advancedImageSelector' : 'automlImageSelector'}">Select target</label>
                             <select id="${currentMode === 'simple' ? 'imageSelector' : currentMode === 'advanced' ? 'advancedImageSelector' : 'automlImageSelector'}"></select>
                             <br><br>
-                            <img id="${currentMode === 'simple' ? 'targetGraphic' : currentMode === 'advanced' ? 'advancedTargetGraphic' : 'automlTargetGraphic'}" class="result-graphic" src='/user-visualizations/target_plot_1${currentMode === 'advanced' ? '_advanced' : ''}.png?t=${new Date().getTime()}${resultQuery()}' alt="Model visualization 1">
+                            <img id="${currentMode === 'simple' ? 'targetGraphic' : currentMode === 'advanced' ? 'advancedTargetGraphic' : 'automlTargetGraphic'}" class="result-graphic" src='/user-visualizations/target_plot_1${currentMode === 'advanced' ? '_advanced' : ''}.png?t=${new Date().getTime()}${resultQuery()}' alt="">
                         </div>
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
@@ -3354,7 +3502,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                             <label for="${currentMode === 'simple' ? 'imageSelector2' : currentMode === 'advanced' ? 'advancedImageSelector2' : 'automlImageSelector2'}">Select target</label>
                             <select id="${currentMode === 'simple' ? 'imageSelector2' : currentMode === 'advanced' ? 'advancedImageSelector2' : 'automlImageSelector2'}"></select>
                             <br><br>
-                            <img id="${currentMode === 'simple' ? 'targetGraphic2' : currentMode === 'advanced' ? 'advancedTargetGraphic2' : 'automlTargetGraphic2'}" class="result-graphic" src='/user-visualizations/target_plot_1${currentMode === 'advanced' ? '_advanced' : ''}.png?t=${new Date().getTime()}${resultQuery()}' alt="Model visualization 2">
+                            <img id="${currentMode === 'simple' ? 'targetGraphic2' : currentMode === 'advanced' ? 'advancedTargetGraphic2' : 'automlTargetGraphic2'}" class="result-graphic" src='/user-visualizations/target_plot_1${currentMode === 'advanced' ? '_advanced' : ''}.png?t=${new Date().getTime()}${resultQuery()}' alt="">
                         </div>
                     </div>
                     <div><br></div>
@@ -3446,6 +3594,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                         const selectedVisual = sel ? sel.value : 'target_plot';
                         const selectedImage = imgSel ? imgSel.value : '1';
                         img.src = buildRegressionGraphicUrl(selectedVisual, selectedImage);
+                        img.alt = resultGraphicText(sel, run, imgSel && imgSel.selectedIndex >= 0 ? imgSel.options[imgSel.selectedIndex].text : '');
                     };
                     if (targetGraphic) targetGraphic.onerror = function() { console.error('Failed to load graphic:', this.src); };
                     if (targetGraphic2) targetGraphic2.onerror = function() { console.error('Failed to load graphic:', this.src); };
@@ -3483,7 +3632,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                     const hyperparameterTableHtmlSingle = Object.keys(allHyperparameters).length > 0 ? `
                         <table class="stats-table model-stats-table">
                             <tr><th>Hyperparameter</th><th>Value</th></tr>
-                            ${Object.entries(allHyperparameters).map(([key, value]) => `<tr><td>${key}</td><td>${value !== null && value !== undefined ? value : 'N/A'}</td></tr>`).join('')}
+                            ${Object.entries(allHyperparameters).map(hyperparameterRowHtml).join('')}
                         </table>` : '<p>No hyperparameters to display</p>';
                     
                     // Build hyperparameter table HTML for single target with wrapper for Advanced Modeling page
@@ -3491,7 +3640,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                         <div class="model-stats-table-wrapper">
                             <table class="stats-table model-stats-table">
                                 <tr><th>Hyperparameter</th><th>Value</th></tr>
-                                ${Object.entries(allHyperparameters).map(([key, value]) => `<tr><td>${key}</td><td>${value !== null && value !== undefined ? value : 'N/A'}</td></tr>`).join('')}
+                                ${Object.entries(allHyperparameters).map(hyperparameterRowHtml).join('')}
                             </table>
                         </div>` : '<p>No hyperparameters to display</p>';
                     
@@ -3500,7 +3649,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                         <div class="model-stats-table-wrapper">
                             <table class="stats-table model-stats-table">
                                 <tr><th>Metric</th><th>Mean</th><th>Std</th></tr>
-                                ${data.cross_validation_summary.map(row => `<tr><td>${row.Metric || row.metric || ''}</td><td>${row.Mean || row.mean || ''}</td><td>${row.Std || row.std || ''}</td></tr>`).join('')}
+                                ${crossValidationRowsHtml(data)}
                             </table>
                         </div>` : '<p>No cross-validation data available</p>';
                     
@@ -3511,9 +3660,9 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                 <tr><th>Property</th><th>Value</th></tr>
                                 <tr><td>Method</td><td>${data.feature_selection_info.method || 'N/A'}</td></tr>
                                 ${data.feature_selection_info.targets ? `<tr><td>Targets</td><td>${escapeHtml(data.feature_selection_info.targets)}</td></tr>` : ''}
-                                <tr><td>K Requested</td><td>${data.feature_selection_info.k_requested || 'N/A'}</td></tr>
-                                <tr><td>Original Features</td><td>${data.feature_selection_info.original_count || 'N/A'}</td></tr>
-                                <tr><td>Selected Features</td><td>${data.feature_selection_info.selected_count || 'N/A'}</td></tr>
+                                ${data.feature_selection_info.k_requested ? `<tr><td>K Requested</td><td>${data.feature_selection_info.k_requested}</td></tr>` : ''}
+                                <tr><td>Original Features</td><td>${data.feature_selection_info.original_count ?? 'N/A'}</td></tr>
+                                <tr><td>Selected Features</td><td>${data.feature_selection_info.selected_count ?? 'N/A'}</td></tr>
                                 ${data.feature_selection_info.selected_features && data.feature_selection_info.selected_features.length > 0 ? 
                                     `<tr><td colspan="2"><strong>Selected Feature Names:</strong><br>${escapeHtml(data.feature_selection_info.selected_features.join(', '))}</td></tr>` : ''}
                             </table>
@@ -3527,8 +3676,8 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                 <tr><td>Method</td><td>${data.outlier_info.method || 'N/A'}</td></tr>
                                 <tr><td>Action</td><td>${data.outlier_info.action || 'N/A'}</td></tr>
                                 <tr><td>Outliers Detected</td><td>${data.outlier_info.n_outliers || 0}</td></tr>
-                                <tr><td>Original Samples</td><td>${data.outlier_info.original_samples || 'N/A'}</td></tr>
-                                <tr><td>Remaining Samples</td><td>${data.outlier_info.remaining_samples || 'N/A'}</td></tr>
+                                <tr><td>Original Samples</td><td>${data.outlier_info.original_samples ?? 'N/A'}</td></tr>
+                                <tr><td>Remaining Samples</td><td>${data.outlier_info.remaining_samples ?? 'N/A'}</td></tr>
                             </table>
                         </div>` : '<p>No outlier handling data available</p>';
                     
@@ -3537,14 +3686,11 @@ function processModelResult(data, unitStr, predictorCols, run) {
                 <div class="resultValues">
                     <div style="display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start;">
                         <div style="flex: 1; min-width: 300px;">
-                            <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
+                            ${performanceHead('Performance', data)}
+                            ${allDownloadsLine(data)}
                             <div class="download-buttons download-row">
-                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}${resultQuery()}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
-                                    <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
-                                </a>
-                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}${resultQuery()}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
-                                    <button class="export-button">Graphics PDF</button>
-                                </a>
+                                <a class="downloadperformanceButton export-button" href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}${resultQuery()}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">Performance XLSX</a>
+                                <a class="export-button" href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}${resultQuery()}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">Graphics PDF</a>
                                 ${runFileButtons(data)}
                                 ${crossValidationButton}
                             </div>
@@ -3599,7 +3745,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                     .join('')}
                             </select>
                             <br><br>
-                            <img id="targetGraphic" class="result-graphic" src='/user-visualizations/target_plot_1.png?t=${new Date().getTime()}${resultQuery()}'>
+                            <img id="targetGraphic" class="result-graphic" src='/user-visualizations/target_plot_1.png?t=${new Date().getTime()}${resultQuery()}' alt="">
                         </div>
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
@@ -3610,7 +3756,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                     .join('')}
                             </select>
                             <br><br>
-                            <img id="targetGraphic2" class="result-graphic" src='/user-visualizations/target_plot_1.png?t=${new Date().getTime()}${resultQuery()}'>
+                            <img id="targetGraphic2" class="result-graphic" src='/user-visualizations/target_plot_1.png?t=${new Date().getTime()}${resultQuery()}' alt="">
                         </div>
                     </div>
                     <div><br></div>
@@ -3666,7 +3812,9 @@ function processModelResult(data, unitStr, predictorCols, run) {
                 const updateSingleTargetGraphic = (panel) => {
                     const sel = panel === 1 ? regressionVisualSelector : regressionVisualSelector2;
                     const img = panel === 1 ? targetGraphic : targetGraphic2;
-                    if (sel && img) img.src = buildSingleTargetUrl(sel.value);
+                    if (!sel || !img) return;
+                    img.src = buildSingleTargetUrl(sel.value);
+                    img.alt = resultGraphicText(sel, run, targetNameOf(data));
                 };
                 const defaultPaSingle = regressionVisualsClean.find(v => v.label.includes('Predicted vs Actual') && !v.label.includes('combined'))?.file;
                 const defaultResSingle = regressionVisualsClean.find(v => v.label.includes('Test Residuals'))?.file;
@@ -3700,7 +3848,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                 const hyperparameterTableHtml = Object.keys(allHyperparameters).length > 0 ? `
                     <table class="stats-table model-stats-table">
                         <tr><th>Hyperparameter</th><th>Value</th></tr>
-                        ${Object.entries(allHyperparameters).map(([key, value]) => `<tr><td>${key}</td><td>${value !== null && value !== undefined ? value : 'N/A'}</td></tr>`).join('')}
+                        ${Object.entries(allHyperparameters).map(hyperparameterRowHtml).join('')}
                     </table>` : '<p>No hyperparameters to display</p>';
                 
                 // Build cross validation table HTML
@@ -3708,7 +3856,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                     <div class="model-stats-table-wrapper">
                         <table class="stats-table model-stats-table">
                             <tr><th>Metric</th><th>Mean</th><th>Std</th></tr>
-                            ${data.cross_validation_summary.map(row => `<tr><td>${row.Metric || row.metric || ''}</td><td>${row.Mean || row.mean || ''}</td><td>${row.Std || row.std || ''}</td></tr>`).join('')}
+                            ${crossValidationRowsHtml(data)}
                         </table>
                     </div>` : '<p>No cross-validation data available</p>';
                 
@@ -3719,9 +3867,9 @@ function processModelResult(data, unitStr, predictorCols, run) {
                             <tr><th>Property</th><th>Value</th></tr>
                             <tr><td>Method</td><td>${data.feature_selection_info.method || 'N/A'}</td></tr>
                             ${data.feature_selection_info.targets ? `<tr><td>Targets</td><td>${escapeHtml(data.feature_selection_info.targets)}</td></tr>` : ''}
-                            <tr><td>K Requested</td><td>${data.feature_selection_info.k_requested || 'N/A'}</td></tr>
-                            <tr><td>Original Features</td><td>${data.feature_selection_info.original_count || 'N/A'}</td></tr>
-                            <tr><td>Selected Features</td><td>${data.feature_selection_info.selected_count || 'N/A'}</td></tr>
+                            ${data.feature_selection_info.k_requested ? `<tr><td>K Requested</td><td>${data.feature_selection_info.k_requested}</td></tr>` : ''}
+                            <tr><td>Original Features</td><td>${data.feature_selection_info.original_count ?? 'N/A'}</td></tr>
+                            <tr><td>Selected Features</td><td>${data.feature_selection_info.selected_count ?? 'N/A'}</td></tr>
                             ${data.feature_selection_info.selected_features && data.feature_selection_info.selected_features.length > 0 ? 
                                 `<tr><td colspan="2"><strong>Selected Feature Names:</strong><br>${escapeHtml(data.feature_selection_info.selected_features.join(', '))}</td></tr>` : ''}
                         </table>
@@ -3735,8 +3883,8 @@ function processModelResult(data, unitStr, predictorCols, run) {
                             <tr><td>Method</td><td>${data.outlier_info.method || 'N/A'}</td></tr>
                             <tr><td>Action</td><td>${data.outlier_info.action || 'N/A'}</td></tr>
                             <tr><td>Outliers Detected</td><td>${data.outlier_info.n_outliers || 0}</td></tr>
-                            <tr><td>Original Samples</td><td>${data.outlier_info.original_samples || 'N/A'}</td></tr>
-                            <tr><td>Remaining Samples</td><td>${data.outlier_info.remaining_samples || 'N/A'}</td></tr>
+                            <tr><td>Original Samples</td><td>${data.outlier_info.original_samples ?? 'N/A'}</td></tr>
+                            <tr><td>Remaining Samples</td><td>${data.outlier_info.remaining_samples ?? 'N/A'}</td></tr>
                         </table>
                     </div>` : '<p>No outlier handling data available</p>';
                 
@@ -3748,14 +3896,11 @@ function processModelResult(data, unitStr, predictorCols, run) {
                 <div class="resultValues">
                     <div style="display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start;">
                         <div style="flex: 1; min-width: 300px;">
-                            <h3 style="margin: 0; margin-bottom: 10px;">Performance</h3> 
+                            ${performanceHead('Performance', data)}
+                            ${allDownloadsLine(data)}
                             <div class="download-buttons download-row">
-                                <a href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}${resultQuery()}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
-                                    <button type="button" class='downloadperformanceButton export-button'>Performance XLSX</button>
-                                </a>
-                                <a href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}${resultQuery()}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
-                                    <button class="export-button">Graphics PDF</button>
-                                </a>
+                                <a class="downloadperformanceButton export-button" href="/download/model_performance.xlsx?download_name=${encodeURIComponent(performanceDownloadName)}${resultQuery()}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">Performance XLSX</a>
+                                <a class="export-button" href="/download/visualizations.pdf?download_name=${encodeURIComponent(visualizationsDownloadName)}${resultQuery()}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">Graphics PDF</a>
                                 ${runFileButtons(data)}
                             </div>
                             <div class="model-stats-table-wrapper">
@@ -3819,7 +3964,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                             <option value="shap_summary">SHAP Feature Importance</option>
                         </select>
                         <br><br>
-                        <img id="classifierGraphic" class="result-graphic" alt="Classifier visualization 1">
+                        <img id="classifierGraphic" class="result-graphic" alt="">
                     </div>
                     <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                         <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
@@ -3833,7 +3978,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                             <option value="shap_summary">SHAP Feature Importance</option>
                         </select>
                         <br><br>
-                        <img id="classifierGraphic2" class="result-graphic" alt="Classifier visualization 2">
+                        <img id="classifierGraphic2" class="result-graphic" alt="">
                     </div>
                 </div>
                 <div><br></div>
@@ -3883,7 +4028,9 @@ function processModelResult(data, unitStr, predictorCols, run) {
                 const updateClassifierGraphic = (panel) => {
                     const sel = panel === 1 ? classifierImageSelector : classifierImageSelector2;
                     const img = panel === 1 ? classifierGraphic : classifierGraphic2;
-                    if (sel && img) img.src = classifierGraphicUrl(sel.value);
+                    if (!sel || !img) return;
+                    img.src = classifierGraphicUrl(sel.value);
+                    img.alt = resultGraphicText(sel, run, targetNameOf(data));
                 };
                 if (classifierImageSelector) classifierImageSelector.addEventListener('change', () => updateClassifierGraphic(1));
                 if (classifierImageSelector2) classifierImageSelector2.addEventListener('change', () => updateClassifierGraphic(2));
@@ -3907,7 +4054,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                 const hyperparameterTableHtml = Object.keys(allHyperparameters).length > 0 ? `
                     <table class="stats-table model-stats-table">
                         <tr><th>Hyperparameter</th><th>Value</th></tr>
-                        ${Object.entries(allHyperparameters).map(([key, value]) => `<tr><td>${key}</td><td>${value !== null && value !== undefined ? value : 'N/A'}</td></tr>`).join('')}
+                        ${Object.entries(allHyperparameters).map(hyperparameterRowHtml).join('')}
                     </table>` : '<p>No hyperparameters to display</p>';
                 
                 if (ClusterResultDiv) ClusterResultDiv.innerHTML = ` 
@@ -3915,14 +4062,11 @@ function processModelResult(data, unitStr, predictorCols, run) {
                     <div class="resultValues">
                         <div style="display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start;">
                             <div style="flex: 1; min-width: 300px;">
-                                <h3 style="margin: 0; margin-bottom: 10px;">Cluster Performance</h3> 
+                                ${performanceHead('Cluster Performance', data)}
+                                ${allDownloadsLine(data)}
                                 <div class="download-buttons download-row">
-                                    <a href="${withApiRoot('/download/model_performance.xlsx')}?download_name=${encodeURIComponent(performanceDownloadName)}${resultQuery()}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">
-                                        <button class='downloadperformanceButton export-button'>Performance XLSX</button>
-                                    </a>
-                                    <a href="${withApiRoot('/download/visualizations.pdf')}?download_name=${encodeURIComponent(visualizationsDownloadName)}${resultQuery()}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">
-                                        <button class="export-button">Graphics PDF</button>
-                                    </a>
+                                    <a class="downloadperformanceButton export-button" href="${withApiRoot('/download/model_performance.xlsx')}?download_name=${encodeURIComponent(performanceDownloadName)}${resultQuery()}" onclick="return downloadFile('model_performance.xlsx', '${performanceDownloadName}')">Performance XLSX</a>
+                                    <a class="export-button" href="${withApiRoot('/download/visualizations.pdf')}?download_name=${encodeURIComponent(visualizationsDownloadName)}${resultQuery()}" onclick="return downloadFile('visualizations.pdf', '${visualizationsDownloadName}')">Graphics PDF</a>
                                     ${runFileButtons(data)}
                                 </div>
                                 <div class="model-stats-table-wrapper">
@@ -3958,7 +4102,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                 <option value="cluster_sizes">Cluster sizes (Train)</option>
                             </select>
                             <br><br>
-                            <img id="clusterGraphic" class="result-graphic" alt="Cluster visualization 1">
+                            <img id="clusterGraphic" class="result-graphic" alt="">
                         </div>
                         <div class="result-graphic-box" style="flex: 1; min-width: 320px;">
                             <h4 style="margin: 0 0 8px 0; font-size: 1.1rem;">Visualization 2</h4>
@@ -3970,7 +4114,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                 <option value="cluster_sizes">Cluster sizes (Train)</option>
                             </select>
                             <br><br>
-                            <img id="clusterGraphic2" class="result-graphic" alt="Cluster visualization 2">
+                            <img id="clusterGraphic2" class="result-graphic" alt="">
                         </div>
                     </div>
                     <div><br></div>
@@ -3985,7 +4129,9 @@ function processModelResult(data, unitStr, predictorCols, run) {
                 const updateClusterGraphic = (panel) => {
                     const sel = panel === 1 ? clusterImageSelector : clusterImageSelector2;
                     const img = panel === 1 ? clusterGraphic : clusterGraphic2;
-                    if (sel && img) img.src = clusterGraphicUrl(sel.value);
+                    if (!sel || !img) return;
+                    img.src = clusterGraphicUrl(sel.value);
+                    img.alt = resultGraphicText(sel, run, '');
                 };
                 if (clusterImageSelector) clusterImageSelector.addEventListener('change', () => updateClusterGraphic(1));
                 if (clusterImageSelector2) clusterImageSelector2.addEventListener('change', () => updateClusterGraphic(2));
@@ -4098,11 +4244,11 @@ async function drawEstimatorFields() {
     if (info.note) {
         note.textContent = info.note;
     } else if (library === 'DiGiTerra') {
-        note.textContent = `${info.estimator} settings. The network trains on the CPU. A blank field keeps the default shown.`;
+        note.textContent = 'The network trains on the CPU. Default values are in gray.';
     } else if (library === 'scikit-learn') {
-        note.textContent = `${info.estimator} parameters, from scikit-learn. A blank field keeps the default shown.`;
+        note.textContent = 'Default values are shown in gray.';
     } else {
-        note.textContent = `${library} parameters, under the names that ${library} uses. A blank field keeps the default shown.`;
+        note.textContent = `Settings have their ${library} names. Default values are in gray.`;
     }
     host.appendChild(note);
     const grid = document.createElement('div');
@@ -4112,7 +4258,9 @@ async function drawEstimatorFields() {
         const label = document.createElement('label');
         label.htmlFor = id;
         label.textContent = p.name;
-        const shown = p.default === null ? 'None' : String(p.default);
+        // JavaScript writes 1.0 as 1, and scikit-learn reads the two differently in max_features.
+        const whole = p.kind === 'float' && Number.isInteger(p.default);
+        const shown = p.default === null ? 'None' : whole ? p.default.toFixed(1) : String(p.default);
         let input;
         if (p.kind === 'bool') {
             input = document.createElement('select');

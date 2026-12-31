@@ -4,6 +4,7 @@ Extracted from app.py so route logic stays thin. get_storage is injected
 to avoid circular imports (app.py passes _get_session_storage).
 """
 
+import contextlib
 import copy
 import logging
 import random
@@ -16,13 +17,14 @@ from core import constants as _constants
 from core.constants import MAX_CV_FOLDS, MAX_SEARCH_CV_FOLDS, MAX_SEARCH_ITERATIONS, MAX_TEST_SIZE, MIN_TEST_SIZE
 from core.json_text import readable
 from core.state import MemoryBudgetExceeded, admit_model, discard_model
-from core.table_change import refusal_of_columns
+from core.table_change import column_of, refusal_of_columns
 from python_scripts import config as _config
 from python_scripts.estimator_params import form_estimator_params, reset_estimator_params, set_estimator_params
 from python_scripts.helpers import (
     fit_xlsx_column_widths,
     preprocess_data,
     run_cross_validation,
+    score_names,
     unpack_classification_result,
     write_to_excelClassifier,
     write_to_excelCluster,
@@ -33,16 +35,23 @@ from python_scripts.models.addon_boosting import set_stop_check
 from python_scripts.nn.trainers import small_table_message, tabicl_message
 from python_scripts.plotting.graphics_pdf import begin_run_pdf, end_run_pdf
 from python_scripts.plotting.plot_style import begin_graphics_of_run, graphic, graphics_not_drawn
+from python_scripts.preprocessing import search_workers
 from python_scripts.preprocessing.applicability import get_applicability, set_applicability
 from python_scripts.preprocessing.detection_limits import describe as describe_detection_limits
 from python_scripts.preprocessing.feature_selection import set_selection_targets
+from python_scripts.preprocessing.few_rows import note_training_rows, with_training_rows
 from python_scripts.preprocessing.guardrails import (
     Finding,
+    dated_rows_finding,
     log_back_transform_finding,
     near_perfect_finding,
+    no_coefficients_finding,
+    not_converged_finding,
     overfit_finding,
     repeated_samples_finding,
+    rows_removed_severity,
     run_guardrails,
+    small_test_set_finding,
 )
 from python_scripts.preprocessing.holdout_rows import (
     TEST_ROWS_FILE,
@@ -55,7 +64,11 @@ from python_scripts.preprocessing.holdout_rows import (
     table_file_rows,
     write_holdout_file,
 )
-from python_scripts.preprocessing.hyperparameter_search import search_left_out, set_search_left_out
+from python_scripts.preprocessing.hyperparameter_search import (
+    note_for_a_slow_search,
+    search_left_out,
+    set_search_left_out,
+)
 from python_scripts.preprocessing.join_tables import describe_joins
 from python_scripts.preprocessing.learning_curve import (
     CURVE_FILE,
@@ -70,6 +83,7 @@ from python_scripts.preprocessing.past_values import STORE_KEY as PAST_VALUES_KE
 from python_scripts.preprocessing.past_values import describe as describe_past_values
 from python_scripts.preprocessing.past_values import forecast_distance, reset_last_value, set_last_value
 from python_scripts.preprocessing.progress_tracker import STOPPED_MESSAGE, RunCancelled, get_tracker, set_result
+from python_scripts.preprocessing.read_as_number import recorded_units
 from python_scripts.preprocessing.repairs import split_without_strata, start_repairs
 from python_scripts.preprocessing.split_fill import FillPlan, reset_fill_plan, set_fill_plan
 from python_scripts.preprocessing.splitting import SplitPlan, reset_split_plan, set_split_plan
@@ -102,6 +116,40 @@ from python_scripts.reporting.workbook_style import table_facts
 DEFAULT_CV_FOLDS = 5
 
 
+def _spread(values) -> float | None:
+    """The standard deviation of the scores of the targets. None for one target, or when a score has no limit."""
+    scores = np.asarray(values, dtype=float)
+    if len(scores) < 2 or not np.isfinite(scores).all():
+        return None
+    with np.errstate(over="ignore", invalid="ignore"):
+        spread = float(np.std(scores))
+    return spread if np.isfinite(spread) else None
+
+
+def _columns_of_the_rows(data: dict, columns) -> list[str]:
+    """The columns that split the rows, stratify them or group their scores.
+
+    A name that the table does not have is left out here, and the step that uses the column refuses it.
+    """
+    asked = [data.get("scoreByColumn")]
+    if str(data.get("splitMethod") or "random").strip().lower() != "random":
+        asked.append(data.get("splitColumn"))
+    if data.get("stratifyBool"):
+        value = data.get("stratifyColumn")
+        asked.extend(value if isinstance(value, (list, tuple)) else [value])
+    names = []
+    for value in asked:
+        if value not in ("", None):
+            with contextlib.suppress(ValueError):
+                names.append(column_of("Column", value, columns))
+    return names
+
+
+def _log_finding(finding: Finding) -> None:
+    level = logging.INFO if finding.severity == "note" else logging.WARNING
+    logger.log(level, "data check %s (%s): %s", finding.code, finding.severity, finding.message)
+
+
 def _log_without_raising(level: int, message: str, exc_info: bool = False) -> None:
     """Write a log line. A handler that cannot write the line does not stop the caller."""
     try:
@@ -120,8 +168,20 @@ MAX_SELECTED_FEATURES = 1_000_000
 RANDOM_SEED_MAX = 1000
 
 
+# The names of these fields on the page, for the messages.
+FIELD_LABELS = {
+    "sigfig": "Decimal places",
+    "seedValue": "The seed",
+    "testSize": "Test Size",
+    "crossValidationFolds": "Number of Folds",
+    "searchCVFolds": "CV Folds for Search",
+    "searchNIter": "Number of Iterations",
+}
+
+
 def _int_in_range(raw_value, name: str, minimum: int, maximum: int, default: int) -> int:
     """Parse a request integer and reject one outside [minimum, maximum]."""
+    name = FIELD_LABELS.get(name, name)
     if raw_value in (None, ""):
         return default
     try:
@@ -185,8 +245,8 @@ def validate_training_request(data: dict) -> None:
         reason = str(data.get("allowUnsafeReason") or "").strip()
         if len(reason) < _constants.MIN_OVERRIDE_REASON_CHARS:
             raise ValueError(
-                "allowUnsafeReason must state why the run should proceed past the blocking findings "
-                f"(at least {_constants.MIN_OVERRIDE_REASON_CHARS} characters)."
+                "Reason for Overriding must state why the run goes on past the data warning, in at least "
+                f"{_constants.MIN_OVERRIDE_REASON_CHARS} characters."
             )
     model_name = data.get("models")
     compare = str(data.get("modelingMode", "simple")) == "automl" and _blank(model_name)
@@ -250,7 +310,7 @@ def parse_seed(raw_value) -> int | None:
     """
     if raw_value in (None, ""):
         return None
-    message = f"seedValue must be a whole number from 0 to {MAX_SEED}."
+    message = f"{FIELD_LABELS['seedValue']} must be a whole number from 0 to {MAX_SEED}."
     if isinstance(raw_value, bool):
         raise ValueError(message)
     try:
@@ -264,6 +324,7 @@ def parse_seed(raw_value) -> int | None:
 
 def _float_in_range(raw_value, name: str, minimum: float, maximum: float, default: float) -> float:
     """Parse a request number and reject one outside [minimum, maximum]."""
+    name = FIELD_LABELS.get(name, name)
     if raw_value in (None, ""):
         return default
     try:
@@ -333,7 +394,7 @@ def _safe_select_columns(df, column_names_or_indices):
 
 def _json_safe_params(obj):
     """Recursively sanitize params from model.get_params() for JSON.
-    Replaces estimators, ndarrays, and other non-serializable values with placeholders.
+    An estimator becomes the name of its class, such as SVR, and an array becomes its shape.
     """
     if obj is None or isinstance(obj, (bool, str)):
         return obj
@@ -349,8 +410,21 @@ def _json_safe_params(obj):
     if isinstance(obj, (list, tuple)):
         return [_json_safe_params(x) for x in obj]
     if isinstance(obj, np.ndarray):
-        return f"<ndarray shape={obj.shape} dtype={obj.dtype}>"
-    return f"<{type(obj).__module__}.{type(obj).__name__}>"
+        return f"array with the shape {obj.shape}"
+    return obj.__name__ if isinstance(obj, type) else type(obj).__name__
+
+
+def _params_of_all(params: dict | None) -> list[str]:
+    """Names of the parameters where 1.0 means all features or all rows.
+
+    JavaScript writes 1.0 as 1, which scikit-learn reads as one feature or one row, so
+    the page needs the names to show 1.0.
+    """
+    return [
+        name
+        for name, value in (params or {}).items()
+        if name.rsplit("__", 1)[-1] in ("max_features", "max_samples") and isinstance(value, float) and value == 1.0
+    ]
 
 
 # A modeling column with a value in at most this share of the rows is named when no rows are left.
@@ -365,8 +439,9 @@ def _strata_note(column: str | None) -> Finding | None:
         code="split_without_strata",
         severity="warn",
         message=(
-            f"The split did not keep the mix of the column `{column}`. Every group needs at least two rows and enough "
-            "rows for the test set, and no value may lie outside the groups. The rows were split without the column."
+            f"The split did not keep the mix of the column `{column}`. Every group needs at least two rows, the "
+            "training set and the test set each need at least as many rows as there are groups, and no value may lie "
+            "outside the groups. The rows were split without the column."
         ),
         columns=[column],
     )
@@ -458,6 +533,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
     tracker.start()
     # A LightGBM or CatBoost fit runs in a worker process, which Stop ends.
     set_stop_check(lambda: tracker.cancelled)
+    search_workers.run_starts(session_id, lambda: tracker.cancelled)
     session_store = get_storage(storage_session_id)
     store = StagedStore(session_store)
 
@@ -630,7 +706,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "feature_selection",
                 "pending",
                 0,
-                f"Selecting {feature_selection_k} features using {feature_selection_method}",
+                f"Selecting features using {feature_selection_method}",
             )
         if outlier_method != "none":
             logger.info(f"Using outlier handling ({outlier_method}) with action: {outlier_action}.")
@@ -695,6 +771,45 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "features": [str(c) for c in past_features],
             }
 
+        # Numbers such as -999 that stand for a missing value. They stay numbers unless the
+        # person selected blanks, and the run then warns that it read them as measurements.
+        from python_scripts.preprocessing.missing_codes import (
+            blank_number_codes,
+            describe_number_codes,
+            number_codes,
+            numbers_read_as_text,
+            text_in_first_row,
+        )
+
+        codes_found = number_codes(df, [*indicator_names, *predictor_names])
+        code_columns = {}
+        number_codes_note = None
+        codes_reading = str(data.get("numberCodes") or "number").strip().lower()
+        if codes_reading not in ("number", "blank"):
+            raise ValueError("Codes for missing values must be Read as numbers or Read as blanks.")
+        if codes_reading == "blank":
+            # A code counts as an empty cell in every column where an empty cell has an effect on the run:
+            # the columns that split, stratify or group the rows, the columns that past values are made from,
+            # and all columns when a blank in any of them leaves out the row (2026-12-29).
+            past_sources = []
+            if past_config:
+                spec = past_config["spec"]
+                past_sources = [*(spec.get("columns") or []), spec.get("time_column"), spec.get("site_column")]
+            model_columns = [*indicator_names, *predictor_names, *past_sources]
+            read_here = [*model_columns, *_columns_of_the_rows(data, df.columns)]
+            codes_found = number_codes(df, None if str(drop_missing) == "all" else read_here)
+            in_past_values = {name: info for name, info in codes_found.items() if name in {*map(str, model_columns)}}
+            if past_config and in_past_values:
+                raise ValueError(
+                    f"{describe_number_codes(in_past_values)} The past-value columns are made from these numbers, so "
+                    "DiGiTerra cannot read them as blanks in this run. Replace them with blanks in the file, "
+                    "then upload the file again."
+                )
+        if codes_found and codes_reading == "blank":
+            code_columns = {name: info["codes"] for name, info in codes_found.items()}
+            df, _cells = blank_number_codes(df, code_columns)
+            number_codes_note = f"{describe_number_codes(codes_found)} The run read these cells as blanks."
+
         # Persist inference settings so /predict can apply the same preprocessing choices.
         store["inference_config"] = {
             "past_values": past_config,
@@ -708,6 +823,15 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             # The detection-limit rule of the training file. Inference and
             # scripts/score_bundle.py apply the rule to the feature columns of new rows.
             "detection_limit_rule": (store.get("detection_limits") or {}).get("rule"),
+            # The numbers that the run read as blanks, for each column. A new file gets the same reading.
+            # A column that only splits or groups the rows of the training file has no effect on a prediction.
+            "number_codes": {
+                name: codes
+                for name, codes in code_columns.items()
+                if str(drop_missing) == "all" or name in {*map(str, indicator_names), *map(str, predictor_names)}
+            },
+            # Text columns that a person set to the type Number, with the unit that was dropped.
+            "read_as_number": recorded_units(store),
             # The Inference page states the interval width in the units of the run.
             "units": str(units or ""),
         }
@@ -739,7 +863,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         stratify_name = ""
         if stratifyBool:
             if "stratifyColumn" not in data:
-                raise ValueError("Missing required field: stratifyColumn (required when stratifyBool is True)")
+                raise ValueError(
+                    "A stratified split needs the column to stratify by. Select it on Model Preprocessing."
+                )
             stratifyColumn = data["stratifyColumn"]
             if refusal := refusal_of_columns("stratifyColumn", stratifyColumn, len(df.columns)):
                 raise ValueError(refusal)
@@ -799,16 +925,16 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         split_column = None
         if split_method != "random":
             if split_column_raw in ("", None):
-                raise ValueError(f"Missing required field: splitColumn (required when splitMethod is {split_method!r})")
-            if isinstance(split_column_raw, (int, np.integer)) or (
-                isinstance(split_column_raw, str) and split_column_raw.isdigit()
-            ):
-                split_column = df.columns[int(split_column_raw)]
-            elif split_column_raw in df.columns:
-                split_column = str(split_column_raw)
-            else:
-                raise ValueError(f"splitColumn {split_column_raw!r} is not a column of the uploaded file")
+                kind, column = (
+                    ("time-ordered", "date column") if split_method == "time" else ("grouped", "group column")
+                )
+                raise ValueError(
+                    f"The {kind} holdout needs a column. Enter the letter of the {column} in Split Column."
+                )
+            split_column = column_of("Split Column", split_column_raw, df.columns)
         split_plan = SplitPlan(method=split_method, column=split_column)
+        if str(split_column) in code_columns:
+            split_plan.blank_note = describe_number_codes({str(split_column): codes_found[str(split_column)]})
         if split_method == "time" and split_column is not None:
             # Read from every row of the table. The rows of the run can lack the cell that settles the order.
             from python_scripts.preprocessing.past_values import date_order
@@ -816,7 +942,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             split_plan.date_note, split_plan.date_order = date_order(df[split_column].dropna(), str(split_column))
         if past_config and split_method == "time" and split_column == past_config["spec"].get("time_column"):
             ahead, one_step, ahead_text = forecast_distance(past_config, past_features)
-            if ahead > 1:
+            # Also with one step ahead: a training row of another site can have the time of the first test row.
+            if ahead >= 1:
                 split_plan.gap = (ahead - 0.5) * one_step
                 split_plan.gap_text = ahead_text
 
@@ -825,21 +952,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         score_by_raw = data.get("scoreByColumn", "")
         score_by_column = None
         if score_by_raw not in ("", None):
-            if isinstance(score_by_raw, (int, np.integer)) and not isinstance(score_by_raw, bool):
-                position = int(score_by_raw)
-            elif isinstance(score_by_raw, str) and score_by_raw.isdigit():
-                position = int(score_by_raw)
-            else:
-                position = None
-            if position is not None and 0 <= position < len(df.columns):
-                score_by_column = df.columns[position]
-            elif position is None and score_by_raw in df.columns:
-                score_by_column = str(score_by_raw)
-            else:
-                raise ValueError(
-                    f"scoreByColumn {score_by_raw!r} is not a column of the uploaded file. "
-                    "Correct the column of Scores by Group, or leave the field empty, then train again."
-                )
+            score_by_column = column_of("Scores by Group", score_by_raw, df.columns)
 
         # A learning curve is drawn when the request asks for one. The curve changes no other part of the run.
         draw_learning_curve = curve_wanted(data.get("learningCurve", False))
@@ -901,6 +1014,17 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             for c in [*indicator_names, *predictor_names]
             if c in df.columns and rows_before_cleaning and df[c].notna().mean() <= MOSTLY_BLANK_SHARE
         }
+        # A row of units under the header can leave the run here, for example because its target is
+        # blank, but its cells made the columns text.
+        text_of_the_file = numbers_read_as_text(
+            df, [*indicator_names, *(predictor_names if registry_task == "regression" else [])]
+        )
+        class_counts = (
+            {c: df[c].value_counts() for c in predictor_names if c in df.columns}
+            if registry_task == "classification"
+            else {}
+        )
+        first_row = text_in_first_row(df[list(dict.fromkeys([*indicator_names, *predictor_names]))])
         df = preprocess_data(
             df=df,
             target_cols=predictor_names,
@@ -914,6 +1038,10 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             class_cols=class_columns,
         )
         rows_after_cleaning = int(len(df))
+        class_losses = {}
+        for name, counts in class_counts.items():
+            left = df[name].value_counts()
+            class_losses.update({(name, c): 1 - int(left.get(c, 0)) / int(k) for c, k in counts.items()})
         if len(df) == 0:
             raise ValueError(
                 _no_rows_message(
@@ -923,6 +1051,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     str(trained_on.get("filename") or ""),
                 )
             )
+        note_training_rows(None)
         fill_plan_token = set_fill_plan(fill_plan)
         split_plan_token = set_split_plan(split_plan)
         # The newest past value of the target, for the score of repeating the last value.
@@ -963,19 +1092,32 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 test_size=testSize,
                 cv_folds=cross_validation_folds if cv_enabled else None,
                 target_transform=target_transform,
+                text_of_the_file=text_of_the_file,
+                first_row=first_row,
             )
+            if codes_found and not code_columns:
+                guardrail_report.add(
+                    "number_codes_read_as_numbers",
+                    "warn",
+                    f"{describe_number_codes(codes_found)} The run read these cells as measurements. "
+                    "If they stand for missing values, select Read as blanks on Model Preprocessing, then train again.",
+                    list(codes_found),
+                )
             if problem_type != "cluster":
+                dated = dated_rows_finding(df, indicator_names, split_plan.method) if not past_config else None
+                if dated is not None:
+                    guardrail_report.findings.append(dated)
                 repeats = repeated_samples_finding(df, list(predictor_names), split_plan.method)
                 if repeats is not None:
                     guardrail_report.findings.append(repeats)
             for finding in guardrail_report.findings:
-                logger.warning("data check %s (%s): %s", finding.code, finding.severity, finding.message)
+                _log_finding(finding)
             allow_unsafe = _truthy(data.get("allowUnsafe"))
             override_reason = str(data.get("allowUnsafeReason") or "").strip()
             if allow_unsafe and not _constants.ALLOW_UNSAFE_OVERRIDE:
                 raise ValueError("The data-check override is not available on this deployment.")
             if allow_unsafe and len(override_reason) < _constants.MIN_OVERRIDE_REASON_CHARS:
-                raise ValueError("allowUnsafeReason must state why the run should proceed past the blocking findings.")
+                raise ValueError("Reason for Overriding must state why the run goes on past the data warning.")
             if guardrail_report.blocking and not allow_unsafe:
                 raise ValueError(guardrail_report.block_message())
             X_data = _safe_select_columns(df, indicator_names)
@@ -1023,6 +1165,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 limits_note = describe_detection_limits(store.get("detection_limits"))
                 if limits_note:
                     rows.append(("Values below a detection limit", limits_note))
+                if number_codes_note:
+                    rows.append(("Codes for missing values", number_codes_note))
                 if past_config:
                     rows.append(("Past values", describe_past_values(past_summary)))
                 return rows
@@ -1137,6 +1281,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 ).strip()
                 if (VIS_DIR / "model_comparison.png").exists():
                     model_comparison["figure"] = "model_comparison.png"
+            if hyperparameter_search != "none":
+                tracker.note_a_slow_search(note_for_a_slow_search(modelName, scaler))
             kwargs = get_model_kwargs(modelName, hyperparameters, nonreq, seed)
             # Advanced-form values whose names are the estimator's own parameters reach
             # the estimator even where the trainer does not read them (LinearSVR dual,
@@ -1395,7 +1541,10 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "predictors": [str(p) for p in predictor_list],
                 "cross_validation_file": cv_file,
                 "cross_validation_summary": cv_summary_data,
+                "cross_validation_names": score_names(cv_summary_data),
+                "cross_validation_digits": sigfig,
                 "model_params": _json_safe_params(params),  # Sanitize: get_params() can include estimators
+                "model_params_of_all": _params_of_all(params),
                 "feature_selection_info": feature_selection_info,
                 "outlier_info": outlier_info,
             }
@@ -1436,6 +1585,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "test_davies_bouldin": _cluster_score(test_results["davies_bouldin"], sigfig),
                 "best_k": best_k_int,
                 "model_params": _json_safe_params(params),  # Sanitize: get_params() can include estimators
+                "model_params_of_all": _params_of_all(params),
                 "outlier_info": outlier_info,
                 "feature_selection_info": None,
                 "skipped_options": skipped_options,
@@ -1477,10 +1627,10 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             train_mae_values = train_results["MAE"][:-1]
             test_mae_values = test_results["MAE"][:-1]
 
-            train_rmse_std = np.std(train_rmse_values) if len(train_rmse_values) > 1 else None
-            train_mae_std = np.std(train_mae_values) if len(train_mae_values) > 1 else None
-            test_rmse_std = np.std(test_rmse_values) if len(test_rmse_values) > 1 else None
-            test_mae_std = np.std(test_mae_values) if len(test_mae_values) > 1 else None
+            train_rmse_std = _spread(train_rmse_values)
+            train_mae_std = _spread(train_mae_values)
+            test_rmse_std = _spread(test_rmse_values)
+            test_mae_std = _spread(test_mae_values)
 
             # Extract sample counts from shapes dictionary (shapes contains tuples like (n_samples, n_features))
             train_n = shapes.get("X_train", (0,))[0] if isinstance(shapes, dict) and "X_train" in shapes else 0
@@ -1490,7 +1640,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             exact_scores["test"] = getattr(test_results, "attrs", {}).get("exact_overall_r2", testOverall["R²"])
             result = {
                 "trainscore": format(round(trainOverall["R²"], sigfig), fmt),
-                "valscore": format(round(testOverall["R²"], sigfig), fmt),
+                # R² compares the test rows with their mean, so one test row gives no number.
+                "valscore": "N/A" if np.isnan(testOverall["R²"]) else format(round(testOverall["R²"], sigfig), fmt),
                 "trainrmse": format(round(trainOverall["RMSE"], sigfig), fmt),
                 "trainrmsestd": format(round(train_rmse_std, sigfig), fmt) if train_rmse_std is not None else "N/A",
                 "trainmae": format(round(trainOverall["MAE"], sigfig), fmt),
@@ -1510,8 +1661,11 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     for p in (predictor_names.tolist() if hasattr(predictor_names, "tolist") else list(predictor_names))
                 ],
                 "cross_validation_file": cv_file,
-                "cross_validation_summary": cv_summary_data,  # Add CV summary data
+                "cross_validation_summary": cv_summary_data,
+                "cross_validation_names": score_names(cv_summary_data),
+                "cross_validation_digits": sigfig,
                 "model_params": _json_safe_params(params),  # Sanitize: get_params() can include estimators
+                "model_params_of_all": _params_of_all(params),
                 # None when the pipeline ran without feature selection
                 "feature_selection_info": feature_selection_info,
                 "outlier_info": outlier_info,  # Outlier handling details (None if not set by regression pipeline)
@@ -1750,6 +1904,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         result["split_note"] = split_plan.note
         # A finding that needs the fitted model: the gap between the training and test scores.
         gap = overfit_finding(exact_scores.get("train"), exact_scores.get("test"), problem_type)
+        not_converged = not_converged_finding(store.get("model"), scaler)
+        no_coefficients = no_coefficients_finding(store.get("model"))
         back = log_back_transform_finding(exact_scores.get("train"), exact_scores.get("test"), target_transform)
         too_good = near_perfect_finding(exact_scores.get("test"), problem_type)
         no_interval = None
@@ -1757,7 +1913,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             no_interval = Finding(
                 "interval_not_measured",
                 "warn",
-                f"No 90% prediction interval is reported, because the test set has {interval_shortfall} rows and a "
+                f"No 90% prediction interval is reported, because the test set has "
+                f"{interval_shortfall} {'row' if interval_shortfall == 1 else 'rows'} and a "
                 f"90% interval needs {min_validation_rows()} rows or more. A larger test set gives an interval.",
             )
         limited = None
@@ -1852,12 +2009,14 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "target": "in a target column",
                 "indicatorAndTarget": "in a feature or target column",
             }.get(str(drop_missing), "in the columns of the cleaning settings")
+            blanks = f"a blank {scope}" if drop_missing != "none" and str(impute_strategy) == "none" else ""
+            zeros = "a zero" if str(zero_handle) == "drop" else ""
+            because = f" because of {' or '.join(filter(None, (blanks, zeros)))}" if blanks or zeros else ""
             rows_removed_note = Finding(
                 "rows_removed",
-                "warn",
-                f"The cleaning settings removed {removed_rows} of {int(rows_before_cleaning)} rows, "
-                f"so the run used {rows_after_cleaning} rows. Rows with a blank {scope} are removed "
-                "when no fill is selected, and rows with a zero are removed when that setting is selected.",
+                rows_removed_severity(int(rows_before_cleaning), rows_after_cleaning, class_losses),
+                f"The cleaning settings removed {removed_rows} of {int(rows_before_cleaning)} rows{because}, "
+                f"so the run used {rows_after_cleaning} rows.",
             )
         # Checks of a run with past-value columns: the split, and features of the same time as the target.
         past_split_note = None
@@ -1945,9 +2104,17 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         search_note = None
         if search_left_out():
             search_note = Finding("search_settings_left_out", "warn", search_left_out())
+        _test_rows = shapes.get("X_test", (0,))[0] if isinstance(shapes, dict) and "X_test" in shapes else 0
+        few_test_rows = small_test_set_finding(int(_test_rows or 0), problem_type)
+        if _test_rows:
+            # The check before the run counted from the test size, and this is the count of the split.
+            guardrail_report.findings = [f for f in guardrail_report.findings if f.code != "small_test_set"]
         for finding in (
+            few_test_rows,
             search_note,
             network_note,
+            not_converged,
+            no_coefficients,
             gap,
             back,
             too_good,
@@ -1971,7 +2138,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         ):
             if finding is not None:
                 guardrail_report.findings.append(finding)
-                logger.warning("data check %s (%s): %s", finding.code, finding.severity, finding.message)
+                _log_finding(finding)
         result["data_checks"] = guardrail_report.to_dict()
         # Every value the pipeline changed without a request, in the order the changes were made.
         result["data_checks"]["repairs"] = list(run_repairs)
@@ -1983,6 +2150,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         result["data_checks"]["status"] = "less valid for conclusion making" if forced else "no blocking findings"
         result["target_transform"] = "log10" if locals().get("target_transform") == "log" else "none"
         result["detection_limits_note"] = describe_detection_limits(store.get("detection_limits"))
+        result["number_codes_note"] = number_codes_note
         result["join_note"] = describe_joins((trained_on or {}).get("joins"))
         result["baseline"] = baseline_info
         # The score of repeating the last value, when the target has a past-value column.
@@ -2144,11 +2312,16 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             reset_split_plan(locals()["split_plan_token"])
         if locals().get("fill_plan_token") is not None:
             reset_fill_plan(locals()["fill_plan_token"])
+        if tracker.cancelled:
+            # Stop ended the worker processes of a search, and the search then raises an error of joblib.
+            set_result(session_id, {"error": STOPPED_MESSAGE, "cancelled": True, "session_id": session_id})
+            _log_without_raising(logging.INFO, f"Run {session_id} was stopped. Nothing of the run was kept.")
+            return
         # The result and the terminal progress value are set before the log line, so
         # that a failure of the log line cannot leave the page waiting for the run.
         from core.files import error_text
 
-        text = error_text(e)
+        text = with_training_rows(e, error_text(e))
         error_result = {"error": text, "session_id": session_id}
         set_result(session_id, error_result)
         # fail() drives progress to the terminal value so the stream delivers this
@@ -2156,6 +2329,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
         tracker.fail(text)
         _log_without_raising(logging.ERROR, f"Error in model training: {e}", exc_info=True)
     finally:
+        search_workers.run_ends(session_id)
         end_run_pdf()
         # A run that did not commit leaves the files of the earlier run as they were.
         _config.discard_output_staging()

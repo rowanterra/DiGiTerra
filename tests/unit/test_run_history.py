@@ -37,7 +37,7 @@ def test_an_entry_states_the_model_the_settings_and_the_scores():
     entry = _entry(
         score_ranges={"scores": [{"low": 0.2, "high": 0.7}]}, data_checks={"warnings": [1, 2], "forced": True}
     )
-    assert entry["model"] == "Random forest" and entry["mode"] == "Advanced"
+    assert entry["model"] == "Random Forest" and entry["mode"] == "Advanced"
     assert entry["scores"][0] == {"label": "R² (test)", "value": "0.500"}
     assert entry["score_range"] == "0.200 to 0.700"
     assert entry["hyperparameter_search"] == "random" and entry["cross_validation"] == "KFold, 5 folds"
@@ -103,7 +103,7 @@ def test_each_finished_run_adds_one_entry_and_the_file_lists_them(client):
     second = _run(client, frame, [0, 1], [3], "Ridge", seedValue=4)
     runs = second["run_history"]
     assert [r["run"] for r in runs] == [1, 2]
-    assert [r["model"] for r in runs] == ["Linear regression", "Ridge"]
+    assert [r["model"] for r in runs] == ["Linear", "Ridge"]
     assert [r["feature_count"] for r in runs] == [3, 2]
     assert runs[1]["scores"][0] == {"label": "R² (test)", "value": second["valscore"]}
     assert runs[0]["scores"][0]["value"] == first["valscore"]
@@ -112,7 +112,7 @@ def test_each_finished_run_adds_one_entry_and_the_file_lists_them(client):
     assert low < float(second["valscore"]) < high
 
     table = pd.read_csv(io.BytesIO(client.get(f"/download/{rh.HISTORY_FILE}").data))
-    assert table["Model"].tolist() == ["Linear regression", "Ridge"]
+    assert table["Model"].tolist() == ["Linear", "Ridge"]
     assert table["Features"].tolist() == ["a, b, c", "a, b"]
     assert table["R² (test)"].tolist() == [float(first["valscore"]), float(second["valscore"])]
     assert client.get("/run-history").get_json()["runs"] == runs

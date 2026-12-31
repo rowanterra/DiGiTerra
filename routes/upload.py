@@ -26,9 +26,11 @@ from core.helpers import (
     FrameTooLarge,
     allowed_file,
     clean_upload_name,
+    describe_sheet,
     estimate_decoded_bytes,
     original_upload_name,
     parser_error_sentence,
+    take_sheet,
     text_encoding_note,
     text_file_rows,
     upload_disk_name,
@@ -47,7 +49,14 @@ from python_scripts.preprocessing.detection_limits import (
     scan_detection_limits,
 )
 from python_scripts.preprocessing.holdout_rows import FILE_ROWS_KEY
-from python_scripts.preprocessing.missing_codes import blank_missing_codes, describe_missing_codes
+from python_scripts.preprocessing.missing_codes import (
+    blank_missing_codes,
+    describe_first_row,
+    describe_missing_codes,
+    describe_number_codes,
+    number_codes,
+    text_in_first_row,
+)
 from python_scripts.reporting.bundle import sha256_file
 
 bp = Blueprint("upload", __name__)
@@ -78,6 +87,8 @@ def upload_file():
     safe_filename_val = clean_upload_name(file.filename)
     stored_filename = upload_disk_name(file.filename)
     filepath = os.path.join(current_app.config["UPLOAD_FOLDER"], stored_filename)
+    # A cleaning program can remove the folder while the application is open.
+    os.makedirs(os.path.dirname(filepath), exist_ok=True)
     file.save(filepath)
     # The file on disk is read once into a DataFrame and never opened again, so it
     # is removed on every exit from this block. Left in place, uploads accumulate
@@ -148,8 +159,11 @@ def upload_file():
         except OSError:
             logger.debug("Temporary upload already removed or unavailable: %s", filepath)
 
+    sheet_name, other_sheets = take_sheet(data)
+    sheet_note = describe_sheet(sheet_name, other_sheets)
     if data.empty:
-        return jsonify({"error": "The file has no data rows. Upload a file that contains data."}), HTTP_BAD_REQUEST
+        message = "The file has no data rows. Upload a file that contains data."
+        return jsonify({"error": f"{message} {sheet_note}" if sheet_note else message}), HTTP_BAD_REQUEST
 
     if data.columns.duplicated().any():
         logger.warning("Duplicate column names detected in uploaded file. Renaming duplicates.")
@@ -218,7 +232,7 @@ def upload_file():
     else:
         store.pop(PENDING_KEY, None)
     # A new file invalidates the previous run's record.
-    for stale in ("manifest_written", "past_values"):
+    for stale in ("manifest_written", "past_values", "read_as_number"):
         store.pop(stale, None)
     # The row of the file for each table row, when blank lines of the file shift the rows.
     if file_rows is None:
@@ -248,7 +262,12 @@ def upload_file():
         "rows": len(data),
         "total_cells": total_cells,
     }
+    if sheet_name:
+        response_data["sheet_name"] = sheet_name
     warnings = []
+    if sheet_note:
+        warnings.append(sheet_note)
+        response_data["sheet_note"] = sheet_note
     if size_warning:
         warnings.append(size_warning)
     if cell_warning:
@@ -258,6 +277,17 @@ def upload_file():
     if missing_codes_note:
         warnings.append(missing_codes_note)
         response_data["missing_codes_note"] = missing_codes_note
+    first_row_note = describe_first_row(text_in_first_row(data))
+    if first_row_note:
+        warnings.append(first_row_note)
+        response_data["first_row_note"] = first_row_note
+    codes_found = number_codes(data)
+    if codes_found:
+        response_data["number_codes"] = codes_found
+        response_data["number_codes_note"] = (
+            f"{describe_number_codes(codes_found)} Such a number often stands for a missing value."
+        )
+        warnings.append(f"{response_data['number_codes_note']} Model Preprocessing has a choice for it.")
     zeros_note = zeros_in_front_note(zeros_in_front_columns(data))
     if zeros_note:
         warnings.append(zeros_note)

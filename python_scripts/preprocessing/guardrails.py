@@ -72,6 +72,13 @@ REPEAT_MIN_VALUES = 5
 REPEAT_MIN_SHARED_FRAC = 0.5
 # The standard deviation of the row counts of a whole-number column, as a share of the mean count.
 REPEAT_MAX_COUNT_SPREAD = 0.5
+# A site code can also have uneven counts, such as families of 1 to 10 animals. Up to this
+# spread a whole-number column is reported when the rows of one value are next to each other
+# in the file and alike in the target. The values of a measurement are mixed over the rows.
+REPEAT_MAX_UNEVEN_SPREAD = 1.0
+REPEAT_MAX_BLOCKS_PER_VALUE = 1.2
+# A whole-number target with more values than this counts as a measured number for that rule.
+REPEAT_MIN_COUNT_TARGET_VALUES = 20
 # The share of the variance of a numeric target that is between the values of the column.
 REPEAT_MIN_TARGET_SHARE = 0.5
 # A whole-number column is a measurement, and not a site code, when a curve of degree 2 in
@@ -80,12 +87,67 @@ REPEAT_MIN_ORDER_SHARE = 0.8
 # A text value longer than this is not a category label. The value would become the name
 # of an encoded column and a label on every figure.
 MAX_CATEGORY_CHARS = 200
+# Exact duplicates are a warning when they could be more than this share of the test rows. Of a
+# set of equal rows one has to be in the training set for the others to be copies of it, so the
+# count of duplicates is the most test rows that can be copies. At or below it they are a note.
+DUPLICATE_NOTE_MAX_TEST_SHARE = 0.05
+# Rows that the cleaning removed are a warning above this share of the file, and a note at or below it.
+REMOVED_NOTE_MAX_SHARE = 0.05
+# A class of the target that loses more than this share of its rows keeps the warning.
+REMOVED_CLASS_MAX_SHARE = 0.5
+# The name of a finding in the first column of the warning table, the report and the model card.
+FINDING_TITLES = {
+    "categorical_nb_continuous": "Decimals as categories",
+    "category_not_a_feature": "Category not used",
+    "class_imbalance": "Uneven classes",
+    "class_smaller_than_folds": "Small class",
+    "constant_columns": "Constant columns",
+    "cross_validation_failed": "Cross-validation failed",
+    "cross_validation_scope": "Cross-validation",
+    "cross_validation_type_changed": "Cross-validation type",
+    "dated_rows_random_split": "Dates and random split",
+    "digits_with_text": "Digits with text",
+    "duplicate_rows": "Duplicate rows",
+    "few_rows": "Few rows",
+    "graphics_not_drawn": "Missing graphics",
+    "heavy_missingness": "Many blanks",
+    "high_cardinality": "Many categories",
+    "identifier_columns": "Row numbers",
+    "interval_not_measured": "No prediction interval",
+    "log_back_transform": "Log target",
+    "log_back_transform_limit": "Log target",
+    "more_features_than_rows": "More features than rows",
+    "near_duplicate_rows": "Nearly equal rows",
+    "near_target_leakage": "Feature close to target",
+    "network_small_table": "Small table",
+    "no_coefficients": "No coefficients",
+    "not_converged": "Not converged",
+    "number_codes_read_as_numbers": "Codes for missing values",
+    "past_values_rows_removed": "Rows removed",
+    "past_values_same_time_features": "Same-time features",
+    "past_values_split_not_by_time": "Split not by time",
+    "radius_fallback": "No neighbors in radius",
+    "repeated_samples": "Repeated samples",
+    "rows_removed": "Rows removed",
+    "scaler_changed": "Scaler changed",
+    "score_near_perfect": "Near-perfect score",
+    "search_settings_left_out": "Search settings",
+    "singleton_class": "Class with one row",
+    "skewed_target": "Skewed target",
+    "small_test_set": "Small test set",
+    "split_without_strata": "Split not stratified",
+    "tabicl_training_rows": "Training rows",
+    "target_zeros_replaced": "Zeros in the target",
+    "text_feature_left_out": "Text not used",
+    "tiny_values": "Tiny values",
+    "train_test_gap": "Overfitting",
+}
 
 
 @dataclass
 class Finding:
     code: str
-    severity: str  # "block" or "warn"
+    severity: str  # "block", "warn", or "note" for a fact that the results state without a warning
     message: str
     columns: list[str] = field(default_factory=list)
 
@@ -107,12 +169,17 @@ class GuardrailReport:
     def warnings(self) -> list[Finding]:
         return [f for f in self.findings if f.severity == "warn"]
 
+    @property
+    def notes(self) -> list[Finding]:
+        return [f for f in self.findings if f.severity == "note"]
+
     def to_dict(self) -> dict:
         return {
             "n_rows": self.n_rows,
             "n_features": self.n_features,
             "blocking": [asdict(f) for f in self.blocking],
-            "warnings": [asdict(f) for f in self.warnings],
+            "warnings": [{"title": FINDING_TITLES.get(f.code, "Warning"), **asdict(f)} for f in self.warnings],
+            "notes": [{"title": FINDING_TITLES.get(f.code, "Note"), **asdict(f)} for f in self.notes],
         }
 
     def block_message(self) -> str:
@@ -170,11 +237,61 @@ def _near_duplicate_rows(df: pd.DataFrame, columns: list[str]) -> int:
     return int(((tenth > 0) & (nearest < NEAR_DUP_RATIO * tenth)).sum())
 
 
+def duplicate_rows_finding(n_dup: int, n: int, test_rows: int) -> Finding | None:
+    """Exact duplicates: a note when they can be few of the test rows, and a warning otherwise."""
+    if not n_dup:
+        return None
+    if n_dup <= DUPLICATE_NOTE_MAX_TEST_SHARE * test_rows:
+        return Finding(
+            "duplicate_rows",
+            "note",
+            f"{n_dup:,} of {n:,} rows {'is an exact duplicate' if n_dup == 1 else 'are exact duplicates'} across the "
+            f"modeling columns, so at most {_count_phrase(n_dup, 'test row', 'test rows')} can be a copy of a "
+            "training row.",
+        )
+    return Finding(
+        "duplicate_rows",
+        "warn",
+        (f"{n_dup:,} rows are exact duplicates" if n_dup != 1 else "1 row is an exact duplicate")
+        + " across the modeling columns, and a duplicate on both sides of the split inflates the test score.",
+    )
+
+
+def rows_removed_severity(before: int, after: int, class_losses: dict | None = None) -> str:
+    """ "note" when the cleaning removed few rows of the file and of each class, and "warn" otherwise.
+
+    class_losses maps a class of the target to the share of its rows that were removed.
+    """
+    few = before - after <= REMOVED_NOTE_MAX_SHARE * before
+    return "note" if few and max((class_losses or {}).values(), default=0) <= REMOVED_CLASS_MAX_SHARE else "warn"
+
+
+def small_test_set_finding(test_rows: int, problem_type: str) -> Finding | None:
+    """A finding with the test rows that the scores are from, counted after the split and the cleaning.
+
+    The check before the run counts from the rows of the file and the test size. A grouped split can
+    put another number of rows in the test set, and the cleaning can remove some.
+    """
+    if problem_type == "cluster" or not 0 < test_rows < MIN_TEST_ROWS:
+        return None
+    if test_rows == 1 and problem_type == "regression":
+        reason = "and R² needs two or more test rows, so the run has no test R²"
+    else:
+        reason = f"and a test metric on fewer than {MIN_TEST_ROWS} rows is not reliable"
+    return Finding(
+        "small_test_set",
+        "warn",
+        f"The test set has {_count_phrase(test_rows, 'row', 'rows')}, {reason}. Increase Test Size, or keep more rows.",
+    )
+
+
 def overfit_finding(train_score, test_score, problem_type: str) -> Finding | None:
     """A warning when a regression fits the training rows far better than the test rows.
 
     The two scores are R² as the result reports them. Returns None for other tasks,
-    for a score that does not parse, and for a gap inside the margin.
+    for a score that does not parse, and for a gap inside the margin. A training score of
+    0 or less means that the model does not follow the training rows either, so the gap
+    is no sign of overfitting.
     """
     if problem_type != "regression":
         return None
@@ -182,7 +299,7 @@ def overfit_finding(train_score, test_score, problem_type: str) -> Finding | Non
         train, test = float(train_score), float(test_score)
     except (TypeError, ValueError):
         return None
-    if not (np.isfinite(train) and np.isfinite(test)) or train - test <= OVERFIT_GAP:
+    if not (np.isfinite(train) and np.isfinite(test)) or train <= 0 or train - test <= OVERFIT_GAP:
         return None
     return Finding(
         "train_test_gap",
@@ -191,6 +308,129 @@ def overfit_finding(train_score, test_score, problem_type: str) -> Finding | Non
         "so the model fits the training rows much better than new rows, which is overfitting. "
         "Use fewer features, a simpler model, or more rows.",
     )
+
+
+# The SVM models have no iteration limit by default. A hyperparameter search gives each fit this one.
+# On 400 scaled rows a fit needed at most 2.7 million iterations (bug hunt of 2026-12-28).
+SVM_WITHOUT_A_LIMIT = ("SVC", "SVR", "NuSVC", "NuSVR")
+SVM_SEARCH_ITERATIONS = 10_000_000
+
+# max_iter is the number of trees, or a pass count that the model is expected to use up.
+_LIMIT_IS_NO_SIGN = ("HistGradientBoosting", "MiniBatchKMeans")
+
+
+def _single_estimators(model):
+    """The fitted estimators inside a search, a wrapper for several targets, or the model itself."""
+    model = getattr(model, "best_estimator_", model)
+    if type(model).__name__.startswith("MultiOutput"):
+        return [each for inner in getattr(model, "estimators_", []) for each in _single_estimators(inner)]
+    return [model]
+
+
+def iterations_at_the_limit(model) -> int | None:
+    """The iteration limit of a fitted model that stopped there before it converged, or None.
+
+    The fitted model is read and not the warnings of the fit, because the fits inside a search
+    and in the folds give the same warnings.
+    """
+    for each in _single_estimators(model):
+        limit = getattr(each, "max_iter", None)
+        used = getattr(each, "n_iter_", None)
+        if used is None or not isinstance(limit, (int, np.integer)) or limit <= 0:
+            continue
+        if type(each).__name__.startswith(_LIMIT_IS_NO_SIGN) or getattr(each, "tol", 0) is None:
+            continue
+        if getattr(each, "converged_", False):
+            continue
+        counts = [float(n) for n in np.ravel(np.asarray(used, dtype=object)) if n is not None]
+        if counts and max(counts) >= limit:
+            return int(limit)
+    return None
+
+
+def not_converged_finding(model, scaler) -> Finding | None:
+    """A warning when the reported model stopped at its iteration limit before it converged."""
+    limit = iterations_at_the_limit(model)
+    if limit is None:
+        return None
+    unscaled = str(scaler or "none").lower() == "none"
+    if limit == SVM_SEARCH_ITERATIONS and type(_single_estimators(model)[0]).__name__ in SVM_WITHOUT_A_LIMIT:
+        return Finding(
+            "not_converged",
+            "warn",
+            f"The model stopped before it converged, at the limit of {limit:,} iterations that a hyperparameter "
+            "search sets for each fit of an SVM, so its scores and predictions are not final. "
+            + (
+                "Select the standard scaler, which also makes the search much shorter."
+                if unscaled
+                else "Run without a search, or select another model."
+            ),
+        )
+    advice = "Increase Max Iterations in Advanced"
+    if unscaled:
+        advice += ", or select the standard scaler"
+    return Finding(
+        "not_converged",
+        "warn",
+        f"The model stopped at its limit of {limit:,} iterations before it converged, so more iterations can "
+        f"change its scores and predictions. {advice}.",
+    )
+
+
+def no_coefficients_finding(model) -> Finding | None:
+    """A warning when a penalized linear model has 0 for every coefficient, so it uses no feature."""
+    for each in _single_estimators(model):
+        coefficients = getattr(each, "coef_", None)
+        alpha = getattr(each, "alpha", None)
+        if coefficients is None or alpha is None or hasattr(coefficients, "toarray"):
+            continue
+        values = np.asarray(coefficients, dtype=float)
+        if values.size and not np.any(values):
+            return Finding(
+                "no_coefficients",
+                "warn",
+                "The penalty of the model set every coefficient to 0, so the model uses no feature and predicts one "
+                f"value for every row. The Alpha of this run is {float(alpha):g}. Select a smaller Alpha in Advanced, "
+                "or a model that finds its own penalty, such as LassoCV or ElasticNetCV.",
+            )
+    return None
+
+
+# A column counts as dates when at least this share of its filled cells has a date.
+DATED_SHARE = 0.9
+DATED_MIN_DATES = 5
+DATED_CELLS_READ = 2000
+
+
+def dated_rows_finding(df: pd.DataFrame, features: list[str], split_method: str = "random") -> Finding | None:
+    """A warning when the rows have dates and the split is random."""
+    if split_method != "random":
+        return None
+    from python_scripts.preprocessing.dates import read_dates
+
+    dated = []
+    for name in df.columns:
+        cells = df[name].dropna()
+        if len(cells) < MIN_TEST_ROWS or pd.api.types.is_numeric_dtype(cells):
+            continue
+        cells = cells.iloc[:DATED_CELLS_READ]
+        try:
+            dates = read_dates(cells, str(name))[0]
+        except ValueError:
+            continue
+        if dates.notna().mean() >= DATED_SHARE and dates.nunique() >= DATED_MIN_DATES:
+            dated.append(str(name))
+    if not dated:
+        return None
+    message = (
+        f"The rows have dates in the column '{dated[0]}', and the split is random, so test rows can lie between "
+        "training rows in time. The test score can then be higher than the score on later samples. For later samples, "
+        "select Time-ordered holdout with this column under Split Method in Advanced."
+    )
+    encoded = [name for name in dated if name in set(map(str, features))]
+    if encoded:
+        message += f" The column '{encoded[0]}' is also a feature, and the model reads each date as a category."
+    return Finding("dated_rows_random_split", "warn", message, dated)
 
 
 def near_perfect_finding(test_score, problem_type: str) -> Finding | None:
@@ -220,6 +460,18 @@ def near_perfect_finding(test_score, problem_type: str) -> Finding | None:
         "Check that no feature is computed from the target, alone or together with another feature, "
         "and that rows of one site or sample are not on both sides of the split.",
     )
+
+
+def _share_between_values(target: pd.Series, codes: pd.Series) -> float:
+    """The share of the variance of the target between the values of codes, less the share expected by chance."""
+    ok = target.notna() & codes.notna()
+    y, groups = target[ok].astype(float), codes[ok]
+    k, n = groups.nunique(), len(y)
+    total = float(((y - y.mean()) ** 2).sum())
+    if total <= 0 or n <= k or k < 2:
+        return 0.0
+    within = float(((y - y.groupby(groups).transform("mean")) ** 2).sum())
+    return 1 - (within / (n - k)) / (total / (n - 1))
 
 
 def _means_follow_the_number(target: pd.Series, codes: pd.Series) -> bool:
@@ -253,6 +505,11 @@ def repeated_samples_finding(df: pd.DataFrame, targets: list[str], split_method:
     numeric_target = None
     if len(targets) == 1 and targets[0] in df.columns and pd.api.types.is_float_dtype(df[targets[0]]):
         numeric_target = df[targets[0]]
+    measured_target = numeric_target
+    if measured_target is None and len(targets) == 1 and targets[0] in df.columns:
+        whole = df[targets[0]]
+        if pd.api.types.is_integer_dtype(whole) and whole.nunique() > REPEAT_MIN_COUNT_TARGET_VALUES:
+            measured_target = whole
     for c in df.columns:
         if c in targets:
             continue
@@ -274,9 +531,19 @@ def repeated_samples_finding(df: pd.DataFrame, targets: list[str], split_method:
         if counts[counts >= 2].sum() < REPEAT_MIN_SHARED_FRAC * n:
             continue
         # A whole-number measurement such as an age has values that repeat by chance,
-        # and its counts vary more than the counts of a site column.
-        if not is_text and counts.std(ddof=0) > REPEAT_MAX_COUNT_SPREAD * mean_rows:
-            continue
+        # and its counts vary more than the counts of most site columns.
+        spread = counts.std(ddof=0) / mean_rows
+        if not is_text and spread > REPEAT_MAX_COUNT_SPREAD:
+            if spread > REPEAT_MAX_UNEVEN_SPREAD or measured_target is None:
+                continue
+            present = s.dropna()
+            if int((present != present.shift()).sum()) > REPEAT_MAX_BLOCKS_PER_VALUE * k:
+                continue
+            if _share_between_values(measured_target, s) < REPEAT_MIN_TARGET_SHARE:
+                continue
+            ok = measured_target.notna() & s.notna()
+            if _means_follow_the_number(measured_target[ok], s[ok]):
+                continue
         # For a numeric target, the rows of one value have to be alike in the target.
         if numeric_target is not None:
             ok = numeric_target.notna() & s.notna()
@@ -384,11 +651,15 @@ def run_guardrails(
     test_size: float = 0.2,
     cv_folds: int | None = None,
     target_transform: str = "none",
+    text_of_the_file: dict[str, dict] | None = None,
+    first_row: dict[str, str] | None = None,
 ) -> GuardrailReport:
     """Check the modeling columns and return every finding.
 
     problem_type is "regression", "classification", or "cluster". Clustering has
-    no target, so the leakage and class checks are skipped for it.
+    no target, so the leakage and class checks are skipped for it. text_of_the_file is
+    numbers_read_as_text of the rows before the cleaning, which can remove the one row whose
+    text made a column of numbers text. first_row is text_in_first_row of the same rows.
     """
     report = GuardrailReport(n_rows=int(len(df)), n_features=len(indicator_names))
     features = [c for c in indicator_names if c in df.columns]
@@ -455,15 +726,9 @@ def run_guardrails(
                 "If the file has a sample or site column, type its letter in Group Column under Train/Test Split.",
             )
     if dup_cols:
-        n_dup = int(df.duplicated(subset=dup_cols).sum())
-        if n_dup:
-            report.add(
-                "duplicate_rows",
-                "warn",
-                (f"{n_dup:,} rows are exact duplicates" if n_dup != 1 else "1 row is an exact duplicate")
-                + " across the modeling columns, and a duplicate "
-                "on both sides of the split inflates the test score.",
-            )
+        duplicates = duplicate_rows_finding(int(df.duplicated(subset=dup_cols).sum()), n, test_rows)
+        if duplicates is not None:
+            report.findings.append(duplicates)
 
     # --- features -------------------------------------------------------------
     constant = [c for c in features if df[c].nunique(dropna=True) <= 1]
@@ -520,9 +785,20 @@ def run_guardrails(
             f"value: {', '.join(high_card)}.",
             high_card,
         )
-    from python_scripts.preprocessing.missing_codes import numbers_read_as_text
+    from python_scripts.preprocessing.missing_codes import describe_first_row, numbers_read_as_text
 
     as_text = numbers_read_as_text(df, features + (targets if problem_type == "regression" else []))
+    for c, info in (text_of_the_file or {}).items():
+        if c in as_text or c not in df.columns or "ambiguous" in info or pd.api.types.is_numeric_dtype(df[c]):
+            continue
+        cells = df[c].dropna()
+        if len(cells) and pd.to_numeric(cells.astype(str).str.strip(), errors="coerce").notna().all():
+            as_text[c] = info
+    # A row of units under the header is one problem, so it gets one message for all its columns.
+    units = {c: text for c, text in (first_row or {}).items() if c in as_text}
+    if units:
+        report.add("numbers_read_as_text", "block", describe_first_row(units), list(units))
+        as_text = {c: info for c, info in as_text.items() if c not in units}
     for c, info in as_text.items():
         if "ambiguous" in info:
             cells = _count_phrase(info["ambiguous"], "cell", "cells")

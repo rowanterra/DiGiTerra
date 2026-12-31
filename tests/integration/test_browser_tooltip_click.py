@@ -28,6 +28,7 @@ def test_a_click_on_an_open_explanation_reaches_the_button_under_it(browser, tmp
         page.click("#tryExampleMenu")
         page.click("#tryRegressionExample")
         page.wait_for_function("() => typeof uploadedFileName === 'string' && uploadedFileName.length > 0")
+        page.click('.tab-button[data-tab="processing"]')
         word = page.locator(".tipword:visible").first
         word.scroll_into_view_if_needed()
         word.hover()

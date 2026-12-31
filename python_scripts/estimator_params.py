@@ -86,8 +86,23 @@ def apply_estimator_params(model):
             f"{type(inner).__name__} has no parameter named {', '.join(unknown)}. "
             "Clear the field or choose a parameter from the table, then train again."
         )
+    _one_as_all(params, type(inner))
     model.set_params(**{prefix + k: v for k, v in params.items()})
     return model
+
+
+def _one_as_all(params: dict, estimator_class: type) -> None:
+    """Read a typed 1 as 1.0 where the field shows 1.0, which means all features or all rows.
+
+    scikit-learn reads the whole number 1 as one feature or one row. A page cannot tell the
+    two apart, because JavaScript writes 1.0 as 1. One row for each estimator gives no
+    useful model, so max_samples has this rule for every default.
+    """
+    for key in ("max_features", "max_samples"):
+        if type(params.get(key)) is int and params[key] == 1:
+            # The trainers of these models keep the default of the library for both names.
+            if key == "max_samples" or isinstance(estimator_class().get_params()[key], float):
+                params[key] = 1.0
 
 
 # ---------------------------------------------------------------------------

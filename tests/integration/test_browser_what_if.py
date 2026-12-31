@@ -35,7 +35,9 @@ def test_a_slider_changes_the_prediction_and_marks_a_value_outside_the_range(bro
         assert page.locator(".what-if-row:not(.what-if-head)").count() == 10
         assert page.locator(".what-if-slider[type=range]").count() == 10
         start = page.inner_text("#whatIfPrediction")
-        assert page.inner_text(".what-if-start .field-note") == "The start values are the column medians."
+        assert page.inner_text(".what-if-start .field-note") == (
+            "The sliders start at the column medians, and the prediction updates after each change."
+        )
         assert start.endswith(" score") and page.locator("#whatIfCaution").count() == 0
         assert page.locator(".what-if-mark:not(.hidden)").count() == 0
         page.wait_for_selector(".what-if-chart")
@@ -43,7 +45,10 @@ def test_a_slider_changes_the_prediction_and_marks_a_value_outside_the_range(bro
         # bmi to the end of its slider, which is past the largest value of the file.
         page.locator(".what-if-slider[type=range]").nth(2).evaluate(MOVE)
         page.wait_for_selector("#whatIfCaution")
-        assert "Outside the range of the model development file: bmi." in page.inner_text("#whatIfCaution")
+        assert (
+            "Outside the range of the model development file: bmi, so the prediction is an extrapolation."
+            in page.inner_text("#whatIfCaution")
+        )
         assert page.inner_text("#whatIfPrediction") != start
         assert page.locator(".what-if-mark:not(.hidden)").count() == 1
         assert page.input_value("#whatIfCurveColumn") == "bmi"
@@ -61,7 +66,9 @@ def test_a_slider_changes_the_prediction_and_marks_a_value_outside_the_range(bro
         page.click("#whatIfUseRow")
         page.wait_for_function("() => document.querySelector('.what-if-result').innerText.includes('file row 5')")
         assert "Measured in file row 5: progression " in page.inner_text(".what-if-result")
-        assert page.inner_text(".what-if-start .field-note") == "The start values are the values of file row 5."
+        assert page.inner_text(".what-if-start .field-note") == (
+            "The sliders start at the values of file row 5, and the prediction updates after each change."
+        )
         page.fill("#whatIfValue2", "")
         page.wait_for_function("() => !document.querySelector('.what-if-error').classList.contains('hidden')")
         assert page.inner_text(".what-if-error") == "Each column needs a value."

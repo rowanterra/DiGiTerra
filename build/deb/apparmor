@@ -1,0 +1,8 @@
+# Ubuntu 23.10 and later let a program use the sandbox of its web view only when a
+# profile allows it. This profile allows that for DiGiTerra and restricts nothing.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile digiterra /opt/DiGiTerra/{DiGiTerra,_internal/PySide6/Qt/libexec/QtWebEngineProcess} flags=(unconfined) {
+  userns,
+}

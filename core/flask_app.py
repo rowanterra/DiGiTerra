@@ -9,7 +9,11 @@ from pathlib import Path
 from flask import Flask, g, jsonify, request, send_from_directory
 from werkzeug.exceptions import BadRequest
 
+from core.memory_areas import keep_few_memory_areas
 from python_scripts import config
+
+# Before the first thread of a run or a request.
+keep_few_memory_areas()
 
 BASE_DIR = config.BASE_DIR
 APP_SUPPORT_DIR = config.APP_SUPPORT_DIR
@@ -227,4 +231,9 @@ def create_app():
 def run_app(host=None, port=None, debug=False):
     host = host or os.environ.get("DIGITERRA_HOST", "127.0.0.1")
     port = port or int(os.environ.get("DIGITERRA_PORT", "5000"))
-    app.run(host=host, port=port, debug=debug)
+    try:
+        app.run(host=host, port=port, debug=debug)
+    finally:
+        from python_scripts.preprocessing import search_workers
+
+        search_workers.close()

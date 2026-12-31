@@ -20,6 +20,7 @@ from python_scripts.plotting.graphics_pdf import open_run_pdf
 from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.preprocessing.applicability import record_applicability, set_applicability
+from python_scripts.preprocessing.few_rows import note_training_rows
 from python_scripts.preprocessing.outlier_handling import apply_outlier_handling, binary_columns, get_cap_bounds
 from python_scripts.preprocessing.progress_tracker import GraphicsProgress
 from python_scripts.preprocessing.split_fill import apply_fill_plan_to_split, get_fill_plan
@@ -36,7 +37,8 @@ def _choose_k_silhouette(X: np.ndarray, k_min=2, k_max=10, algo="kmeans", seed=4
     which is fit with the number of clusters the user chose.
     """
     scores = {}
-    for k in range(max(k_min, 2), max(k_max, 2) + 1):
+    # The score needs a cluster with two rows or more, so there are fewer clusters than rows.
+    for k in range(max(k_min, 2), min(max(k_max, 2), len(X) - 1) + 1):
         if algo == "kmeans":
             mdl = KMeans(n_clusters=k, n_init=10, random_state=seed).fit(X)
             labels = mdl.labels_
@@ -46,7 +48,7 @@ def _choose_k_silhouette(X: np.ndarray, k_min=2, k_max=10, algo="kmeans", seed=4
         else:
             mdl = AgglomerativeClustering(n_clusters=k).fit(X)
             labels = mdl.labels_
-        if len(np.unique(labels)) > 1:
+        if 1 < len(np.unique(labels)) < len(labels):
             scores[k] = silhouette_score(X, labels)
     if not scores:
         return 2, {}
@@ -285,6 +287,7 @@ def run_clustering(
     X_train_s, X_test_s, _, _, X_scaler, _ = _scale_pairs(X_train_t, X_test_t, None, None, X_scaler_type, "none")
     # What the training rows looked like, for measuring a new row against them later.
     record_applicability(X_train_s, seed)
+    note_training_rows(len(X_train_s))
 
     # Outlier handling on X only; clustering has no target, so this is the whole step.
     outlier_info = None
@@ -297,6 +300,7 @@ def run_clustering(
         X_train_s, X_test_s, outlier_mask = apply_outlier_handling(
             X_train_s, X_test_s, None, outlier_method, outlier_action, seed=seed, binary=binary_columns(X_train_t)
         )
+        note_training_rows(len(X_train_s))
         outlier_mask = np.asarray(outlier_mask, dtype=bool)
         n_outliers = int((~outlier_mask).sum())
         outlier_info = {

@@ -165,6 +165,20 @@ def test_a_shared_file_leaves_out_the_workbook_and_the_plots_unless_asked(client
     assert "share" not in read_manifest(io.BytesIO(client.get("/export-bundle").data))
 
 
+def test_the_model_card_of_a_shared_file_says_how_to_open_it(client, monkeypatch):
+    data, _ = _shared_file(client, monkeypatch)
+    code = client.get("/share-info").get_json()["sender_code"]
+    card = zipfile.ZipFile(io.BytesIO(data)).read("model_card.html").decode("utf-8")
+    first = card.split("<h2>Data</h2>")[0]
+    version = client.get("/share-info").get_json()["needs"]["version"]
+    assert "How to open this model" in first and f"DiGiTerra {version} or later" in first
+    assert ", ".join(pd.read_csv(DIABETES).columns[:-1]) in first
+    assert code and code in first and "by phone or in person" in first
+    # The Model ZIP and the card on the results page are for the person who trained the model.
+    plain = zipfile.ZipFile(io.BytesIO(client.get("/export-bundle").data)).read("model_card.html").decode("utf-8")
+    assert "How to open this model" not in plain
+
+
 def test_a_changed_model_of_another_installation_is_refused(client, monkeypatch):
     data, _ = _shared_file(client, monkeypatch)
     _as_recipient(client, monkeypatch)
@@ -1069,14 +1083,14 @@ def test_the_share_dialog_of_a_joined_run_names_the_second_file(client):
     _train(client, r.get_json()["columns"], ["x", "w"], "y")
     info = client.get("/share-info").get_json()
     text = " ".join(info["reveals"])
-    assert "sites_of_the_owner.csv" in text and "matching columns of the join ('id')" in text
+    assert "sites_of_the_owner.csv" in text and "Matching columns of the join ('id')" in text
 
 
 def test_the_documentation_does_not_state_that_no_training_data_is_in_the_file():
     page = Path("templates/index.html").read_text(encoding="utf-8")
     assert "is not in the file" not in page
     assert "does not contain those rows" not in page
-    assert "Some model types keep rows of the training data inside the model" in page
+    assert "Affinity Propagation do keep some inside the model" in page
 
 
 # --- second audit of 2026-12-24 -----------------------------------------------------------
@@ -1391,7 +1405,7 @@ def test_the_record_names_the_class_in_the_file_for_a_search_and_for_an_earlier_
 
 def test_the_page_states_that_scores_of_an_unverified_sender_are_a_claim():
     text = Path("static/js/inference.js").read_text(encoding="utf-8")
-    assert "The sender is not verified, so these scores are the claim of the file." in text
+    assert "These scores are only what the file claims, because the sender is not verified." in text
 
 
 def test_reading_a_model_file_does_not_import_the_plotting_library(client, monkeypatch):
@@ -1640,3 +1654,76 @@ def test_a_model_file_does_not_open_during_a_run(client, monkeypatch):
     finally:
         jobs.release(sid, "run-in-flight")
     assert _post(client, "/import-bundle", data, accept_other="1").status_code == 200
+
+
+# --- graphics of a prediction with a model from a file, 2026-12-30 ----------------------
+
+
+def test_a_model_from_a_file_draws_graphics_without_training_rows(client, monkeypatch):
+    """The page stated "No graphic", since each graphic of a run needs the training rows."""
+    data, _ = _shared_file(client, monkeypatch)
+    assert all(
+        "rows" not in name and name.endswith((".json", ".html", ".skops"))
+        for name in zipfile.ZipFile(io.BytesIO(data)).namelist()
+    )
+    _as_recipient(client, monkeypatch)
+    assert _post(client, "/import-bundle", data, accept_other="1").status_code == 200
+    table = pd.read_csv(DIABETES).iloc[:30].copy()
+    target = table.columns[-1]
+    table.iloc[0, 0] = table.iloc[:, 0].max() * 50
+    plain = table.drop(columns=[target])
+    r = client.post("/predict", data={"predictFile": (io.BytesIO(plain.to_csv(index=False).encode()), "new.csv")})
+    assert r.status_code == 200, r.get_json()
+    graphics = r.get_json()["file_model_graphics"]
+    assert [g["key"] for g in graphics] == ["ranges", "predictions"]
+    assert "1 new row has a value outside a training range" in graphics[0]["alt"]
+    r = client.post("/predict", data={"predictFile": (io.BytesIO(table.to_csv(index=False).encode()), "new.csv")})
+    graphics = r.get_json()["file_model_graphics"]
+    assert [g["key"] for g in graphics] == ["ranges", "predictions", "measured"]
+    for g in graphics:
+        assert g["alt"] and g["note"] and g["version"]
+        picture = client.get(f"/user-visualizations/{g['file']}")
+        assert picture.status_code == 200 and picture.data[:4] == b"\x89PNG"
+    assert "90% intervals" in graphics[2]["note"]
+
+
+def test_a_run_of_this_session_has_no_graphics_of_a_model_file(client, monkeypatch):
+    sid = uuid.uuid4().hex
+    _train_in_session(sid)
+    client.set_cookie("digiterra_session", sid)
+    r = client.post("/predict", data={"predictFile": (io.BytesIO(_new_rows()), "new.csv")})
+    assert r.status_code == 200 and r.get_json()["file_model_graphics"] == []
+
+
+def test_the_graphics_of_a_model_file_for_classes_and_clusters(tmp_path):
+    from python_scripts.plotting.plot_file_model import draw_file_model_graphics
+
+    rng = np.random.default_rng(0)
+    record = {
+        "inputs": [
+            {"name": "a", "kind": "number", "min": 0.0, "max": 1.0},
+            {"name": "b", "kind": "number", "min": 5.0, "max": 5.0},
+            {"name": "site", "kind": "category", "levels": ["x", "y"]},
+            {"name": "c", "kind": "number", "min": "x", "max": None},
+        ]
+    }
+    rows = pd.DataFrame({"a": rng.random(40), "b": 5.0, "site": "x", "c": 1.0})
+    rows.loc[:2, "a"] = [4.0, -3.0, 1.2]
+    classes = rows.assign(Predicted_rock=rng.choice(["basalt", "shale"], 40))
+    check = {"found": True, "kind": "classification", "labels": ["basalt", "shale"], "confusion": [[12, 3], [5, 20]]}
+    drawn = draw_file_model_graphics(tmp_path, record, classes, "classification", check)
+    assert [g["key"] for g in drawn] == ["ranges", "predictions", "measured"]
+    assert "2 features" in drawn[0]["alt"] and "3 new rows have a value outside" in drawn[0]["alt"]
+    assert drawn[2]["label"] == "Predicted and measured classes" and "40 new rows" in drawn[2]["alt"]
+    clusters = rows.assign(Predicted_Cluster=rng.integers(0, 3, 40))
+    drawn = draw_file_model_graphics(tmp_path, record, clusters, "cluster", None)
+    assert [g["key"] for g in drawn] == ["ranges", "predictions"]
+    assert "Predicted cluster" in drawn[1]["alt"]
+    assert not (tmp_path / "file_model_measured.png").exists()
+    assert draw_file_model_graphics(tmp_path, {"inputs": 5}, pd.DataFrame({"z": [1]}), "regression", None) == []
+
+
+def test_the_page_draws_the_graphics_of_a_model_file_and_states_what_is_missing():
+    text = Path("static/js/inference.js").read_text(encoding="utf-8")
+    assert "data.file_model_graphics" in text
+    assert "The model file has no training rows, so no graphic shows them." in text

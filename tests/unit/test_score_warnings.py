@@ -232,11 +232,15 @@ def test_the_results_state_the_rows_that_the_cleaning_settings_removed():
         run_model_training(run_id, request, sid, state.get_session_storage)
         result = get_result(run_id)
         assert "error" not in result, result
-        notes = [w["message"] for w in result["data_checks"]["warnings"] if w["code"] == "rows_removed"]
+        checks = result["data_checks"]
+        # 20 of 442 rows is a note, and 352 of 442 rows is a warning.
+        kind, other = ("warnings", "notes") if scope == "all" else ("notes", "warnings")
+        notes = [w["message"] for w in checks[kind] if w["code"] == "rows_removed"]
+        assert "rows_removed" not in [w["code"] for w in checks[other]]
         assert len(notes) == 1
         used[scope] = notes[0]
     assert "removed 20 of 442 rows" in used["indicatorAndTarget"]
-    assert "The run used 422 rows" in used["indicatorAndTarget"]
+    assert "so the run used 422 rows" in used["indicatorAndTarget"]
     assert "removed 352 of 442 rows" in used["all"]
     assert "in any column of the file" in used["all"]
 

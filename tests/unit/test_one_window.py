@@ -2,11 +2,15 @@
 
 import json
 import os
+import re
+import signal
 import socket
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,15 +23,21 @@ ROOT = Path(__file__).resolve().parents[2]
 
 # A copy that holds the window until it is ended, and prints what it did.
 COPY = """
-import sys, time
+import sys, threading, time
 from pathlib import Path
 from core.one_window import OneWindow
 copy = OneWindow(Path(sys.argv[1]))
-copy.on_later_start = lambda launch: print("shown", launch, flush=True)
+# A later start can ask before this copy has printed its first line, so the answer waits for that line.
+first_line = threading.Event()
+def shown(launch):
+    first_line.wait()
+    print("shown", launch, flush=True)
+copy.on_later_start = shown
 if not copy.start():
     print("ended", flush=True)
     sys.exit(0)
 print("window", flush=True)
+first_line.set()
 time.sleep(60)
 """
 
@@ -192,7 +202,7 @@ def test_the_lock_goes_when_the_window_closes(monkeypatch):
 
     order = []
     guard = SimpleNamespace(on_later_start=None, close=lambda: order.append("released"))
-    monkeypatch.setattr(desktop, "_open_window", lambda: order.append("window"))
+    monkeypatch.setattr(desktop, "_open_window", lambda *_: order.append("window"))
     desktop.main(guard)
     assert order == ["window", "released"]
     assert guard.on_later_start is desktop.show_the_open_window
@@ -200,7 +210,11 @@ def test_the_lock_goes_when_the_window_closes(monkeypatch):
 
 def test_the_check_comes_before_the_import_of_the_application():
     source = (ROOT / "desktop_app.py").read_text(encoding="utf-8")
-    assert source.index("freeze_support()") < source.index("one_window.start()") < source.index("from core.desktop")
+    assert (
+        source.index("freeze_support()")
+        < source.index("one_window.start()")
+        < source.index("from core.desktop import main")
+    )
     started = time.monotonic()
     code = (
         "import sys; import core.one_window, python_scripts.config; "
@@ -214,3 +228,111 @@ def test_the_check_comes_before_the_import_of_the_application():
 def test_a_window_that_does_not_exist_yet_is_left_alone():
     module.bring_to_front(None)
     module.bring_to_front(SimpleNamespace(native=None))
+
+
+@pytest.fixture
+def started_app(tmp_path):
+    """Start desktop_app.py as a person does. The browser is a script that writes the address to a file."""
+    opened = tmp_path / "opened.txt"
+    browser = tmp_path / "browser.sh"
+    browser.write_text(f'#!/bin/sh\necho "$1" >> "{opened}"\n')
+    browser.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
+    for name in [k for k in env if k.startswith("DIGITERRA_")]:
+        del env[name]
+    env |= {"BROWSER": str(browser), "HOME": str(tmp_path), "XDG_DATA_HOME": str(tmp_path / "data")}
+    env |= {"XDG_CACHE_HOME": str(tmp_path / "cache"), "MPLBACKEND": "Agg"}
+    started = []
+
+    def start(*options):
+        process = subprocess.Popen(
+            [sys.executable, str(ROOT / "desktop_app.py"), *options],
+            env=env,
+            cwd=tmp_path,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            # A test run in the background of a shell ignores Ctrl+C, and a new process inherits that.
+            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+        )
+        started.append(process)
+        return process
+
+    yield start, opened
+    for process in started:
+        if process.poll() is None:
+            process.kill()
+        process.communicate()
+
+
+def _addresses(opened: Path, count: int) -> list[str]:
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        lines = opened.read_text().split() if opened.exists() else []
+        if len(lines) >= count:
+            return lines
+        time.sleep(0.2)
+    raise AssertionError(f"the browser was asked for {count} pages and opened {lines}")
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="a computer without a window library is a Linux one")
+@pytest.mark.parametrize("options", [(), ("--browser",)])
+def test_without_a_window_the_desktop_start_opens_the_browser(started_app, options):
+    """The page has what the window has, a second start opens the same page, and Ctrl+C ends the copy."""
+    start, opened = started_app
+    first = start(*options)
+    address = _addresses(opened, 1)[0]
+    assert re.fullmatch(r"http://127\.0\.0\.1:\d+", address)
+    with urllib.request.urlopen(address, timeout=60) as answer:
+        assert "DiGiTerra" in answer.read().decode()
+    # An empty request gets 400 where model files can be opened, and 403 where they cannot.
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        urllib.request.urlopen(urllib.request.Request(address + "/import-bundle", data=b""), timeout=60)
+    assert refused.value.code == 400
+
+    assert start(*options).wait(timeout=60) == 0
+    assert _addresses(opened, 2) == [address, address]
+
+    first.send_signal(signal.SIGINT)
+    text, _ = first.communicate(timeout=60)
+    assert first.returncode == 0, text
+    assert f"DiGiTerra is open in the browser at {address}" in text
+    assert "Traceback" not in text
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Windows and macOS always have a window library")
+def test_a_linux_computer_without_a_window_library_is_found(monkeypatch):
+    webview = pytest.importorskip("webview")
+    from core import desktop
+
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(webview, "initialize", lambda: SimpleNamespace(__name__="webview.platforms.gtk"))
+    assert desktop.window_library_is_ready()
+
+    # Qt without its system libraries ends its process, so another process tries it before Qt starts in this one.
+    order = []
+    monkeypatch.setenv("PYWEBVIEW_GUI", "qt")
+    monkeypatch.setattr(desktop, "find_spec", lambda name: name)
+    monkeypatch.setattr(webview, "initialize", lambda: order.append("start"))
+    for code, ready in ((0, True), (-6, False)):
+
+        def run(command, code=code, env=None, **_):
+            order.append(command[-1])
+            assert env["PYINSTALLER_RESET_ENVIRONMENT"] == "1", "a built application finds its own libraries"
+            return SimpleNamespace(returncode=code, stderr=b"")
+
+        monkeypatch.setattr(desktop.subprocess, "run", run)
+        assert desktop.window_library_is_ready() is ready
+    assert order == ["--check-window", "start", "--check-window"]
+    monkeypatch.delenv("PYWEBVIEW_GUI")
+    monkeypatch.setattr(desktop, "find_spec", lambda name: None if name == "qtpy" else name)
+
+    def missing():
+        raise webview.WebViewException("no GTK and no Qt")
+
+    monkeypatch.setattr(webview, "initialize", missing)
+    assert not desktop.window_library_is_ready()
+    monkeypatch.delenv("DISPLAY")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setattr(webview, "initialize", lambda: pytest.fail("no screen, so the library is not asked"))
+    assert not desktop.window_library_is_ready()

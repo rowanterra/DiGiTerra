@@ -4,7 +4,7 @@
  * target, model and run, result. The Guided and Full modes show the same
  * steps; Full also shows every setting the training route accepts. A step
  * opens when the one before it has produced what it needs; the step buttons
- * in the header and the Back and Next buttons move between opened steps, and
+ * and the Continue button in the sidebar and the Back buttons move between opened steps, and
  * focus lands on the shown step's heading. Every control has an explanation
  * that opens on hover or focus of its help button (and is read by a screen
  * reader through aria-describedby), dismissed with Escape. Errors go to one
@@ -25,16 +25,17 @@
     predictors: 'Columns used as model inputs. All columns except the target are used unless changed here. Identifier columns and anything that leaks the target should be removed.',
     task: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The page proposes a task from the target column, and a different task can be selected.',
     model: 'The estimator to fit, from scikit-learn. The Guided default is a random forest for regression and classification and k-means for clustering.',
-    hyperTable: 'The parameters of the chosen estimator, as defined in scikit-learn. A blank field keeps the scikit-learn default shown in the table, and a blank random_state takes the run seed. A typed value is passed to the estimator and recorded in the run manifest.',
+    hyperTable: 'The parameters of the chosen estimator, as defined in scikit-learn. The table lists the default of each parameter. Typed values are passed to the estimator and recorded in the run manifest.',
     splitMethod: 'How rows are divided into training and test halves. Random is the usual choice. Time-ordered keeps the latest rows for the test. Grouped keeps every row of a group on one side, for data where several rows come from one site or sample.',
     splitColumn: 'The column used for a time-ordered or grouped split. Not used by the random split.',
     testSize: 'The fraction of rows held out as the test set. 0.20 keeps one row in five for testing.',
-    stratify: 'Gives the training and test sets of a random split about the same proportions of the chosen column. Off unless a column is chosen.',
+    stratify: 'Gives the training and test sets of a random split about the same proportions of the chosen column. For classification, the target column is the default.',
     targetTransform: 'Log fits the base 10 logarithm of the target, for a positive target that covers several orders of magnitude, such as a concentration. The metrics, figures, and predictions are reported in the units of the data. Regression only.',
+    numberCodes: 'Numbers such as -999 that often stand for a missing value. Read as blanks treats them like empty cells, in this run and in a prediction file.',
     scaler: 'Rescales the features before fitting. Tree models do not need scaling, and distance and linear models often do. Standard centers to mean zero and unit variance, and min-max maps to 0 to 1. Robust uses the median and quartiles, and quantile maps to a uniform distribution.',
     dropMissing: 'Rows with a blank in a modeling column are removed, or the blank is filled with the column mean, median, or mode. Fill values are computed on the training rows only.',
     zeroHandle: 'Treatment of zeros in the modeling columns, for data where zero means "not measured". The zeros are kept, the rows are removed, or the zeros are filled with the column mean or median.',
-    seed: 'The seed controls the split and the other randomized steps, and is written to the run record. A refit reproduces a result only with the same data, package versions, and processor type. A blank field draws a random seed, and the run record states the seed.',
+    seed: 'The seed controls the split and the other randomized steps, and is written to the run record. A refit reproduces a result only with the same data, package versions, and processor type. With no seed, a random one is used and written to the run record.',
     sigfig: 'Decimal places shown for the metrics. The predictions file is written at full precision.',
     featureSelection: 'Keeps a subset of features before fitting: the k with the strongest univariate score, recursive elimination, or the ones a model weights. The chosen columns are named in the result.',
     featureK: 'How many features to keep when feature selection is on.',
@@ -45,12 +46,6 @@
     runBtn: 'Fits the model with the settings on this page. A blocking problem in the data stops the run, and the message states the reason.',
     result: 'The metrics on the held-out test rows, the baseline on the same rows, the data warnings, and the parameters as fitted. The bundle link downloads the run record and the model.',
     predictFile: 'A table with the same feature columns as the training file. Predictions are written with a novelty score and a note for rows outside the training range.',
-    stepsNav: 'The four steps. A step opens when the step before it is done. Any opened step can be revisited.',
-  };
-  const MODEL_HELP = {
-    classification: 'Predicts a class label from the features.',
-    regression: 'Predicts a number from the features.',
-    cluster: 'Groups rows by similarity. Some methods take the number of groups as a setting, and other methods find the number.',
   };
   const PARAM_HELP = {
     n_estimators: 'Number of trees or boosting rounds. More trees or rounds take longer.',
@@ -58,12 +53,14 @@
     n_neighbors: 'Number of nearest training rows used for a prediction. Small values follow the training rows closely.',
     weights: 'With uniform, all neighbors have one vote. With distance, nearer neighbors have more weight.',
     learning_rate: 'How much each boosting round changes the model. Smaller needs more rounds. For a neural network, the schedule of the step size: constant, invscaling, or adaptive.',
-    C: 'Inverse regularization strength. Smaller values regularize more.',
+    max_features: 'How many features each split or each estimator considers. A decimal is a share of the features. Where the default is 1.0, the value 1 also means all features.',
+    max_samples: 'Number or share of the training rows that each estimator is fitted on. The value 1 means all rows.',
+    C: 'Penalty on errors. A larger C fits the training rows more closely, and a smaller C gives a simpler model.',
     alpha: 'Regularization strength for linear models and neural networks. Larger values regularize more. For the quantile and Huber losses of gradient boosting, alpha is the quantile, between 0 and 1.',
-    max_iter: 'Cap on solver iterations.',
+    max_iter: 'Largest number of solver iterations.',
     tol: 'Stopping tolerance for the solver.',
     random_state: 'Seed for this estimator. The run seed is used when blank.',
-    class_weight: 'Reweights classes. Balanced weights offset an uneven class mix.',
+    class_weight: 'Weight of each class. With balanced, rare classes have more weight.',
     criterion: 'The split quality measure the trees use.',
     min_samples_leaf: 'Fewest rows a leaf may contain. Larger values smooth the tree.',
     min_samples_split: 'Fewest rows a node needs before it can split.',
@@ -71,7 +68,7 @@
     gamma: 'Kernel coefficient for rbf, poly and sigmoid kernels. A larger value for rbf limits the influence of a training row to nearer rows.',
     solver: 'The optimization routine of the estimator.',
     penalty: 'The regularization type.',
-    n_jobs: 'CPU cores to use. A blank field uses one core.',
+    n_jobs: 'CPU cores to use. The default is one core.',
     p: 'Power of the Minkowski distance: 1 is Manhattan, 2 is Euclidean.',
     metric: 'The distance measure between rows.',
   };
@@ -173,13 +170,11 @@
     const tipId = attachHelp(label || ctl.parentElement, HELP[id], label ? label.textContent.trim() : id, ctl);
     if (tipId) ctl.setAttribute('aria-describedby', tipId);
   }
-  ['file', 'detectionLimitRule', 'target', 'predictors', 'model', 'splitMethod', 'splitColumn', 'testSize', 'stratify', 'targetTransform', 'scaler', 'dropMissing', 'zeroHandle',
+  ['file', 'detectionLimitRule', 'target', 'predictors', 'task', 'model', 'splitMethod', 'splitColumn', 'testSize', 'stratify', 'targetTransform', 'scaler', 'numberCodes', 'dropMissing', 'zeroHandle',
     'seed', 'sigfig', 'featureSelection', 'featureK', 'outlierMethod', 'cvType', 'cvFolds', 'search', 'runBtn', 'predictFile'].forEach(helpForControl);
   attachHelp(document.querySelector('#modeGroup legend'), HELP.modeGroup, 'the mode', $('modeGroup'));
-  attachHelp(document.querySelector('#step3 fieldset legend'), HELP.task, 'the task', document.querySelector('#step3 fieldset'));
   attachHelp(document.querySelector('#hyperBox h3'), HELP.hyperTable, 'the hyperparameter table');
   attachHelp(document.querySelector('#step4 h2'), HELP.result, 'the result');
-  attachHelp(document.querySelector('nav.steps'), HELP.stepsNav, 'the step list', document.querySelector('nav.steps'));
 
   // ---- steps
   function showStep(n, focus) {
@@ -187,24 +182,94 @@
     document.querySelectorAll('section.step').forEach((s) => s.classList.toggle('current', s.id === 'step' + n));
     document.querySelectorAll('nav.steps button').forEach((b) => {
       const k = Number(b.dataset.step);
-      b.disabled = k > state.opened;
       if (k === n) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
-      b.classList.toggle('done', k < state.opened);
     });
     clearError();
+    openStep(n);
     if (focus) $('h' + n + 's').focus();
   }
   function openStep(n) {
     if (n > state.opened) state.opened = n;
-    document.querySelectorAll('button.next[data-go]').forEach((b) => { b.disabled = Number(b.dataset.go) > state.opened; });
-    document.querySelectorAll('nav.steps button').forEach((b) => { b.disabled = Number(b.dataset.step) > state.opened; });
+    document.querySelectorAll('nav.steps button[data-step]').forEach((b) => {
+      b.disabled = Number(b.dataset.step) > state.opened;
+      b.title = b.disabled ? 'This step opens when the step before it is done.' : '';
+    });
+    drawRail();
   }
-  document.querySelectorAll('nav.steps button, button.back, button.next').forEach((b) => {
+  function startOver() {
+    state.opened = 1; state.file = null; $('file').value = ''; $('uploadStatus').textContent = '';
+    showStep(1, true);
+  }
+
+  // ---- the sidebar: the next step, the file, and the choices that a run would send
+  const NEXT_STEP = { 1: 'Continue to Target', 2: 'Continue to Model and Run', 3: 'Continue to Result' };
+  const nameOf = (i) => (state.types.find((c) => c.index === Number(i)) || {}).name || '';
+  const chosenText = (id) => ($(id).selectedOptions[0] || {}).textContent || '';
+  // A setting that is on the page in Full only has no edit link in Guided.
+  function railChoices() {
+    const full = document.body.dataset.mode === 'full';
+    const req = buildRequest();
+    const lower = (id) => chosenText(id).replace(/^./, (c) => c.toLowerCase());
+    const texts = req.transformerCols.map(nameOf);
+    const test = Math.round((Number(req.testSize) || 0) * 100);
+    const split = { time: ', time-ordered', group: ', grouped' }[req.splitMethod] || '';
+    const by = split && req.splitColumn !== '' ? ' by ' + nameOf(req.splitColumn) : '';
+    return [
+      ['Preprocessing', [
+        ['Blanks', req.imputeStrategy === 'none' ? 'rows removed' : lower('dropMissing'), 'dropMissing', full],
+        ['Zeros', req.zeroHandle === 'none' ? '' : lower('zeroHandle'), 'zeroHandle', full],
+        ['Category columns', texts.length ? 'one-hot: ' + texts.join(', ') : 'none', 'predictors', full, 2],
+        ['Stratify', req.stratifyBool ? 'by ' + nameOf(req.stratifyColumn) : 'no', 'stratify', full && req.splitMethod === 'random'],
+        ['Scaler', chosenText('scaler') + (req.targetTransform === 'log' ? ', log target' : ''), 'scaler', true],
+        ['Split', (100 - test) + ' / ' + test + split + by, 'testSize', full],
+        ['Seed', req.seedValue === null ? 'random' : String(req.seedValue), 'seed', full],
+      ]],
+      ['Modeling', [
+        ['Task', { classification: 'Classification', regression: 'Regression', cluster: 'Clustering' }[state.task] || '', 'task', true],
+        ['Model', chosenText('model'), 'model', true],
+        ['Search', req.hyperparameterSearch === 'none' || state.task === 'cluster' ? '' : chosenText('search'), 'search', full],
+      ]],
+    ];
+  }
+  function drawRail() {
+    const next = $('railNext');
+    const to = state.current + 1;
+    next.classList.toggle('hidden', !NEXT_STEP[state.current] || to > state.opened);
+    next.textContent = NEXT_STEP[state.current] || '';
+    next.dataset.go = String(to);
+    const zip = Boolean(runOfPage && $('result').innerHTML);
+    $('railZipBox').classList.toggle('hidden', !zip);
+    if (zip) $('railZip').href = API + '/download/results.zip' + runQuery() + '&results=1';
+    $('railSelections').classList.toggle('hidden', !state.file);
+    if (!state.file) return;
+    const type = (/\.([A-Za-z0-9]{2,7})$/.exec(state.file.name) || [])[1] || 'file';
+    $('railType').textContent = type.toUpperCase();
+    $('railType').classList.toggle('is-long', type.length > 4);
+    $('railFile').textContent = $('railFile').title = state.file.name;
+    $('railShape').textContent = Number(state.file.rows).toLocaleString('en-US') + ' \u00d7 ' + state.file.columns;
+    const count = state.predictors.length + (state.predictors.length === 1 ? ' feature' : ' features');
+    $('railColumns').textContent = state.task === 'cluster' ? count : 'Target ' + nameOf(state.target) + ', ' + count;
+    // The choices are listed from the step where they are made, as on the classic page.
+    $('railChoices').classList.toggle('hidden', state.current < 3);
+    const held = document.activeElement?.closest?.('#railChoices') ? document.activeElement.dataset.edit : '';
+    $('railChoices').innerHTML = railChoices().map(([page, rows]) => '<li class="rail-page">' + page + '</li>'
+      + rows.filter((row) => row[1]).map(([name, value, id, here, step]) => '<li><strong>' + name + '</strong> ' + esc(value)
+        + (here ? ' <button type="button" class="rail-link" aria-label="edit ' + name + '" data-edit="' + id + '" data-at="' + (step || 3) + '">edit</button>' : '') + '</li>').join('')).join('');
+    if (held) document.querySelector('#railChoices [data-edit="' + held + '"]')?.focus();
+  }
+  $('railChoices').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-edit]');
+    if (!b) return;
+    showStep(Number(b.dataset.at), false);
+    $(b.dataset.edit).focus();
+  });
+  $('railReplace').addEventListener('click', () => { showStep(1, false); $('file').focus(); });
+  $('railRestart').addEventListener('click', startOver);
+  $('main').addEventListener('change', () => drawRail());
+  document.querySelectorAll('nav.steps button, button.back').forEach((b) => {
     b.addEventListener('click', () => {
       const n = Number(b.dataset.step || b.dataset.go);
-      if (b.classList.contains('back') && b.dataset.go === '1' && b.textContent.startsWith('Start over')) {
-        state.opened = 1; openStep(1); $('file').value = ''; $('uploadStatus').textContent = '';
-      }
+      if (b.classList.contains('back') && b.dataset.go === '1' && b.textContent.startsWith('Start over')) { startOver(); return; }
       if (n <= state.opened) showStep(n, true);
     });
   });
@@ -214,6 +279,7 @@
     document.body.dataset.mode = mode;
     try { localStorage.setItem('digiterra.guided.mode', mode); } catch (e) { /* storage may be unavailable */ }
     document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === mode; });
+    drawRail();
   }
   document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', () => setMode(r.value)));
   try { const saved = localStorage.getItem('digiterra.guided.mode'); if (saved === 'full' || saved === 'guided') setMode(saved); } catch (e) { /* ignore */ }
@@ -236,14 +302,25 @@
       if (j.detection_limit_count > 0) {
         $('uploadStatus').textContent = '';
         showError(String(j.detection_limits_note || '').replace(/\s*Select the rule for these values on Model Preprocessing\.?\s*$/, '') + ' Select a rule for these values under the file, then upload the file again.');
+        $('detectionLimitBox').classList.remove('hidden');
         limitRule.focus();
         return;
       }
       state.columns = j.columns;
+      state.scalerChosen = false;
+      // The page goes on to step 2 after an upload, so a doubt about the table itself stands there too.
+      $('tableHint').innerHTML = named([j.sheet_note, j.first_row_note].filter(Boolean).join(' '));
+      $('numberCodes').value = 'number';
+      $('numberCodesNote').innerHTML = j.number_codes_note ? named(j.number_codes_note) : '';
+      $('numberCodesBox').classList.toggle('hidden', !j.number_codes_note);
+      // The results on the page are of the earlier file.
+      $('result').innerHTML = '';
+      state.opened = Math.min(state.opened, 3);
       let t;
       try { t = await getJSON('/column-types'); } catch (e2) { throw new Error('The file was received, but its columns could not be read. ' + e2.message); }
       state.types = t.columns;
-      $('uploadStatus').innerHTML = esc(j.filename + ': ' + j.rows + ' rows, ' + j.numcols + ' columns.') + (j.warnings ? ' ' + named(j.warnings.join(' ')) : '');
+      state.file = { name: j.filename, rows: j.rows, columns: j.numcols };
+      $('uploadStatus').innerHTML = esc(j.filename + ': ' + j.rows + ' rows, ' + j.numcols + ' columns.') + (j.warnings ? ' ' + named(j.warnings.join(' ').replace(/ Model Preprocessing has a choice for it\./, ' Step 3 has a choice for it.')) : '');
       fillColumns();
       openStep(3);   // target and model are filled with proposals, so both open at once
       showStep(2, true);
@@ -254,29 +331,51 @@
     const target = $('target'); target.innerHTML = '';
     const pred = $('predictors'); pred.innerHTML = '';
     const split = $('splitColumn'); split.innerHTML = '<option value="">None</option>';
-    const strat = $('stratify'); strat.innerHTML = '<option value="">No</option>';
+    const strat = $('stratify'); strat.innerHTML = '<option value="">None</option>';
     state.types.forEach((c) => {
-      const o = document.createElement('option'); o.value = c.index; o.textContent = c.name + (c.numeric ? '' : ' (text)'); target.appendChild(o);
+      const o = document.createElement('option'); o.value = c.index; o.textContent = c.name + (c.numeric ? '' : c.true_false ? ' (True/False)' : ' (text)'); target.appendChild(o);
       const p = document.createElement('option'); p.value = c.index; p.textContent = c.name; p.selected = true; pred.appendChild(p);
       const s = document.createElement('option'); s.value = c.index; s.textContent = c.name; split.appendChild(s);
       const st = document.createElement('option'); st.value = c.index; st.textContent = c.name; strat.appendChild(st);
     });
+    stratifyChosen = false;
     // The last column is proposed as the target, which is where most files keep it.
     target.value = String(state.types.length - 1);
     target.dispatchEvent(new Event('change'));
   }
 
   // ---- step 2: target and predictors
+  // Stratify by defaults to the target for classification and to None for the other tasks,
+  // as on the classic page. A choice of the person stays, except a target that is no longer one.
+  let stratifyChosen = false, stratifyTarget = '';
+  $('stratify').addEventListener('change', () => { stratifyChosen = true; });
+  function applyStratifyDefault() {
+    const list = $('stratify');
+    if (!stratifyChosen || (list.value !== '' && [stratifyTarget, String(state.target)].includes(list.value))) {
+      list.value = state.task === 'classification' ? String(state.target) : '';
+      stratifyChosen = false;
+    }
+    stratifyTarget = String(state.target);
+  }
+  // The proposal leaves out dates and text that differs in almost every row.
+  function skippedNote(target) {
+    const names = state.types.filter((c) => c.skipped && c.index !== target).map((c) => c.name);
+    if (!names.length) return '';
+    const many = names.length > 1;
+    return ' ' + (many ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0]) + (many ? ' have' : ' has') + ' dates or text that differs in almost every row, so the feature columns leave ' + (many ? 'them' : 'it') + ' out.';
+  }
   $('target').addEventListener('change', () => {
     const idx = Number($('target').value);
     const c = state.types[idx];
     state.target = idx;
-    state.predictors = state.types.filter((x) => x.index !== idx).map((x) => x.index);
-    Array.from($('predictors').options).forEach((o) => { o.selected = Number(o.value) !== idx; o.disabled = Number(o.value) === idx; });
+    state.predictors = state.types.filter((x) => x.index !== idx && !x.skipped).map((x) => x.index);
+    Array.from($('predictors').options).forEach((o) => { o.selected = state.predictors.includes(Number(o.value)); o.disabled = Number(o.value) === idx; });
     const task = c.looks_categorical ? 'classification' : 'regression';
-    $('targetHint').textContent = c.name + ' has ' + c.distinct + ' distinct values' + (c.missing ? ', ' + c.missing + ' missing' : '') + '. Proposed task: ' + task + '.';
-    document.querySelectorAll('input[name=task]').forEach((r) => { r.checked = r.value === task; });
+    $('targetHint').textContent = c.name + ' has ' + c.distinct + ' distinct values' + (c.missing ? ', ' + c.missing + ' missing' : '') + '. Proposed task: ' + task + '.' + skippedNote(idx);
+    $('task').value = task;
     state.task = task;
+    applyStratifyDefault();
+    window.syncShownSettings?.();
     ensureModels().then(fillModels).catch((e) => { showError('The model list could not be read. ' + e.message); $('runBtn').disabled = true; });
   });
   $('predictors').addEventListener('change', () => {
@@ -293,7 +392,7 @@
     });
     state.predictors = Array.from($('predictors').selectedOptions).map((o) => Number(o.value)).filter((i) => cluster || i !== state.target);
   }
-  document.querySelectorAll('input[name=task]').forEach((r) => r.addEventListener('change', () => { state.task = r.value; syncTargetColumnForTask(); ensureModels().then(fillModels).catch((e) => showError('The model list could not be read. ' + e.message)); }));
+  $('task').addEventListener('change', () => { state.task = $('task').value; syncTargetColumnForTask(); applyStratifyDefault(); ensureModels().then(fillModels).catch((e) => showError('The model list could not be read. ' + e.message)); });
 
   // ---- step 3: model, hyperparameters, run
   async function ensureModels() { if (!state.models) state.models = await getJSON('/models'); }
@@ -301,10 +400,11 @@
   function fillModels() {
     const sel = $('model'); sel.innerHTML = '';
     const list = (state.models && state.models[state.task]) || [];
-    list.forEach((m) => { const o = document.createElement('option'); o.value = m.name; o.textContent = m.name.replace(/_classifier$/, '').replace(/_/g, ' '); sel.appendChild(o); });
+    list.forEach((m) => { const o = document.createElement('option'); o.value = m.name; o.textContent = m.label; sel.appendChild(o); });
     const wanted = GUIDED_DEFAULT[state.task];
     if (list.some((m) => m.name === wanted)) sel.value = wanted;
     sel.dispatchEvent(new Event('change'));
+    drawRail();
   }
   // A typed value is sent as the estimator expects it: a whole number, a decimal,
   // a boolean or None, and otherwise the text. Parameters whose default is None
@@ -319,22 +419,36 @@
     if (t.toLowerCase() === 'none') return null;
     return t;
   }
+  // Trees split one feature at a time, and naive Bayes, discriminant analysis and plain least squares
+  // give the same result at any scale. Every other model starts with the standard scaler.
+  const NO_SCALING = /^(RF|ExtraTrees|gradient_boosting|GradientBoosting|HistGradientBoosting|AdaBoost|Bagging|DecisionTree|XGB|CatBoost|LightGBM|LGBM|TabICL|TabPFN|[A-Za-z]*NB|LDA|QDA|Linear|RANSAC|TheilSen|ARDRegression|BayesianRidge)(_|$)/;
+  function proposeScaler() {
+    const needed = !NO_SCALING.test(state.model || '');
+    if (!state.scalerChosen) $('scaler').value = needed ? 'standard' : 'none';
+    $('scalerNote').textContent = needed
+      ? 'This model compares or penalizes features by their size, so scaling is on unless changed here.'
+      : 'This model gives about the same result with and without scaling.';
+  }
+  $('scaler').addEventListener('change', () => { state.scalerChosen = true; });
+
   $('model').addEventListener('change', async () => {
     state.model = $('model').value; state.hyper = {}; state.passthrough = false;
+    proposeScaler();
     $('runBtn').disabled = !state.model;
     const asked = state.model;
     try {
       const d = await getJSON('/model-defaults/' + encodeURIComponent(asked));
       if (asked !== state.model) return;   // a later choice has taken over; its own response fills the table
       const tb = $('hyperTable').querySelector('tbody'); tb.innerHTML = '';
-      const family = MODEL_HELP[state.task] || '';
-      if (!d.editable) { $('hyperNote').textContent = (d.note || '') + ' ' + family; $('hyperTable').classList.add('hidden'); return; }
+      if (!d.editable) { $('hyperNote').textContent = d.note || ''; $('hyperTable').classList.add('hidden'); return; }
       state.passthrough = Boolean(d.passthrough);
-      $('hyperNote').textContent = d.estimator + ' parameters, from scikit-learn. A blank value keeps the default shown, which is the scikit-learn default except for random_state, which takes the run seed. ' + family;
+      const lowAlpha = /^(Lasso|LassoLars|ElasticNet|Quantile)$/.test(asked);
+      $('hyperNote').textContent = 'The defaults are those of scikit-learn.'
+        + (lowAlpha ? ' Alpha starts lower, because the scikit-learn value of 1 reduces all coefficients to 0 on scaled data.' : '');
       d.params.forEach((p) => {
         const tr = document.createElement('tr');
         const id = 'hp_' + p.name;
-        tr.innerHTML = '<th scope="row"><label for="' + id + '">' + esc(p.name) + '</label></th><td>' + esc(p.default === null ? 'None' : p.default) + '</td><td></td>';
+        tr.innerHTML = '<th scope="row"><label for="' + id + '">' + esc(p.name) + '</label></th><td>' + esc(p.default === null ? 'None' : p.kind === 'float' && Number.isInteger(p.default) ? p.default.toFixed(1) : p.default) + '</td><td></td>';
         let input;
         if (p.kind === 'bool') { input = document.createElement('select'); ['', 'true', 'false'].forEach((v) => { const o = document.createElement('option'); o.value = v; o.textContent = v || '(default)'; input.appendChild(o); }); }
         else { input = document.createElement('input'); input.type = p.kind === 'int' || p.kind === 'float' ? 'number' : 'text'; if (p.kind !== 'bool') input.step = 'any'; }
@@ -345,7 +459,7 @@
           state.hyper[p.name] = typed;
         });
         tr.lastElementChild.appendChild(input); tb.appendChild(tr);
-        const text = PARAM_HELP[p.name] || ('Parameter ' + p.name + ' of ' + d.estimator + '; the scikit-learn default is shown.');
+        const text = PARAM_HELP[p.name] || ('Parameter ' + p.name + ' of ' + d.estimator + '; the default is shown.');
         const tipId = attachHelp(tr.firstElementChild, text, p.name, input);
         input.setAttribute('aria-describedby', tipId);
       });
@@ -363,6 +477,12 @@
     // Text predictors go to the transformer, which one-hot encodes them; without
     // this the pipelines keep numeric columns only and drop text ones silently.
     const textCols = state.predictors.filter((i) => { const t = state.types.find((c) => c.index === i); return t && !t.numeric; });
+    // Guided stratifies a classification by its target. Full uses the list, which only a random split has.
+    const inFull = $('splitMethod').value === 'random' ? $('stratify').value : '';
+    const stratify = full ? inFull : (state.task === 'classification' ? String(state.target) : '');
+    // Clustering has no target. A choice made before for another task is off the page, so it stays out of the run.
+    const scored = state.task !== 'cluster';
+    const selection = full && scored ? $('featureSelection').value : 'none';
     const req = {
       indicators: state.predictors, predictors: state.task === 'cluster' ? [] : [state.target], models: state.model,
       // The pass-through classifiers read the typed values through their trainers;
@@ -370,20 +490,20 @@
       hyperparameters: full && state.passthrough ? state.hyper : {}, nonreq: full && state.passthrough && Object.keys(state.hyper).length > 0,
       estimatorParams: full ? state.hyper : {},
       targetTransform: full && state.task === 'regression' ? $('targetTransform').value : 'none',
-      scaler: full ? $('scaler').value : 'none', units: '', sigfig: full ? numOrNull($('sigfig').value) : 3,
+      scaler: $('scaler').value, numberCodes: $('numberCodes').value, units: '', sigfig: full ? numOrNull($('sigfig').value) : 3,
       seedValue: full ? numOrNull($('seed').value) : 33, testSize: full ? String($('testSize').value) : '0.20',
-      stratifyBool: full && $('stratify').value !== '',
+      stratifyBool: stratify !== '',
       dropMissing: 'indicatorAndTarget', imputeStrategy: missing === 'none' ? 'none' : missing,
       dropZero: zeros === 'none' ? 'none' : 'indicatorAndTarget', zeroHandle: zeros === 'none' ? 'none' : (zeros === 'drop' ? 'drop' : zeros),
       quantileBinDict: { quantile: 0, bin: 0, binsLabel: '' }, useTransformer: textCols.length ? 'Yes' : 'No', transformerCols: textCols,
       filename: ($('file').files[0] || {}).name || 'upload', modelingMode: full ? 'advanced' : 'simple',
-      crossValidationType: full ? $('cvType').value : 'None', crossValidationFolds: full ? numOrNull($('cvFolds').value) : 5,
-      hyperparameterSearch: full ? $('search').value : 'none',
-      featureSelectionMethod: full ? $('featureSelection').value : 'none', featureSelectionK: full ? numOrNull($('featureK').value) ?? 5 : null,
+      crossValidationType: full && scored ? $('cvType').value : 'None', crossValidationFolds: full ? numOrNull($('cvFolds').value) : 5,
+      hyperparameterSearch: full && scored ? $('search').value : 'none',
+      featureSelectionMethod: selection, featureSelectionK: ['SelectKBest', 'RFE'].includes(selection) ? numOrNull($('featureK').value) ?? 5 : null,
       outlierMethod: full ? $('outlierMethod').value : 'none', outlierAction: 'remove',
       splitMethod: full ? $('splitMethod').value : 'random', splitColumn: full && $('splitColumn').value !== '' ? Number($('splitColumn').value) : '',
     };
-    if (req.stratifyBool) req.stratifyColumn = Number($('stratify').value);
+    if (req.stratifyBool) req.stratifyColumn = Number(stratify);
     return req;
   }
   $('runBtn').addEventListener('click', async () => {
@@ -519,21 +639,23 @@
     if (res.train_n !== undefined) out.push('<p>' + esc(res.train_n) + ' training rows, ' + esc(res.test_n) + ' test rows.' + (res.split_note ? ' ' + named(res.split_note) : '') + '</p>');
     if (res.target_transform === 'log10') out.push('<p>The model fitted the base 10 logarithm of the target, and the metrics and figures are in the units of the data.</p>');
     if (res.detection_limits_note) out.push('<p>' + named(res.detection_limits_note) + '</p>');
+    if (res.number_codes_note) out.push('<p>' + named(res.number_codes_note) + '</p>');
     if (res.baseline) {
       const b = res.baseline;
-      out.push('<p>Baseline (' + esc(b.description || 'baseline') + '): ' + esc(b.metric || '') + ' ' + esc(b.baseline_value) + ' compared with the model’s ' + esc(b.model_value) + '. ' + (b.model_beats_baseline ? 'The model scores higher than the baseline.' : esc(b.verdict || 'The model does not score higher than the baseline.')) + '</p>');
+      out.push('<p>' + esc(b.description || 'The baseline') + ' scores ' + esc(b.metric || '') + ' ' + esc(b.baseline_value) + ' on the test set, and the model scores ' + esc(b.model_value) + '. ' + (b.model_beats_baseline ? 'The model scores higher than the baseline.' : esc(b.verdict || 'The model does not score higher than the baseline.')) + '</p>');
     }
     if (res.score_ranges && res.score_ranges.text) out.push('<p>' + esc(res.score_ranges.text) + '</p>');
     if (res.test_rows_file) out.push('<p><a href="' + API + '/download/' + encodeURIComponent(res.test_rows_file) + runQuery() + '" download>Download all test rows with measured and predicted values (CSV)</a></p>');
     const dc = res.data_checks;
-    if (dc && ((dc.blocking && dc.blocking.length) || (dc.warnings && dc.warnings.length))) {
-      const found = (dc.blocking || []).length + (dc.warnings || []).length;
-      out.push('<h3>Data warning' + (found > 1 ? 's' : '') + '</h3><ul class="checks">');
-      (dc.blocking || []).forEach((c) => out.push('<li><span class="block-sev">blocking</span>: ' + named(c.message) + '</li>'));
-      (dc.warnings || []).forEach((c) => out.push('<li><span class="warn-sev">warning</span>: ' + named(c.message) + '</li>'));
-      out.push('</ul>');
-    } else if (dc) {
-      out.push('<p>Data warnings: none for ' + esc(dc.n_rows) + ' rows and ' + esc(dc.n_features) + ' features.</p>');
+    if (dc) {
+      const blocking = dc.blocking || [], warnings = dc.warnings || [], notes = dc.notes || [];
+      const line = (kind) => (c) => '<tr class="' + kind + '"><th scope="row">' + esc(c.title || (kind === 'block' ? 'Blocking' : 'Warning')) + '</th><td>' + named(c.message) + '</td></tr>';
+      const lines = [...blocking.map(line('block')), ...warnings.map(line('warn')), ...notes.map(line('note'))];
+      const found = blocking.length + warnings.length;
+      const count = 'Data warnings (' + found + ')' + (notes.length ? ', notes (' + notes.length + ')' : '');
+      out.push(lines.length
+        ? '<details class="data-warnings-region' + (found ? '' : ' notes') + '"' + (blocking.length ? ' open' : '') + '><summary>' + count + '</summary><table class="data-warnings"><tbody>' + lines.join('') + '</tbody></table></details>'
+        : '<p>Data warnings: none for ' + esc(dc.n_rows) + ' rows and ' + esc(dc.n_features) + ' features.</p>');
     }
     if (res.model_params) {
       out.push('<details><summary>Estimator parameters as fitted</summary><table><thead><tr><th scope="col">Parameter</th><th scope="col">Value</th></tr></thead><tbody>');
@@ -541,7 +663,7 @@
       out.push('</tbody></table></details>');
     }
     out.push('<p><a href="' + API + '/export-bundle' + runQuery() + '">Download the run record and model (bundle)</a>' + (res.model_card_url ? ' &middot; <a href="' + API + esc(res.model_card_url) + runQuery() + '" target="_blank" rel="noopener">Model card</a>' : '') + '</p>');
-    out.push('<p><a href="' + API + '/download/results.zip' + runQuery() + '">Download results so far (ZIP)</a>. Includes the most recent settings and results, not everything explored.</p>');
+    out.push('<p><a href="' + API + '/download/results.zip' + runQuery() + (runOfPage ? '&results=1' : '') + '">Download results so far (ZIP)</a>. Includes the most recent settings and results, not everything explored.</p>');
     $('result').innerHTML = out.join('');
     $('result').querySelectorAll('th[data-metric]').forEach((th) => attachHelp(th, METRIC_HELP[th.dataset.metric], th.textContent.trim()));
     $('resultRaw').textContent = JSON.stringify(res, null, 1);
@@ -618,13 +740,15 @@
     const f = $('predictFile').files[0];
     if (!f) { showError('Choose a file to predict on.'); return; }
     const fd = new FormData(); fd.append('predictFile', f); fd.append('preprocessMode', 'none');
-    $('predictStatus').textContent = 'Predicting.';
+    $('predictStatus').textContent = 'Predicting.'; $('predictNotes').textContent = '';
     try {
       const r = await fetch(API + '/predict', { method: 'POST', headers: Object.assign(csrfHeaders(), runOfPage ? { 'X-DiGiTerra-Run': runOfPage } : {}), body: fd });
       const j = await r.json();
       if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
       const a = j.applicability_summary || {};
       $('predictStatus').innerHTML = 'Predictions written for ' + esc(a.rows !== undefined ? a.rows : '') + ' rows' + (a.out_of_range ? ', ' + esc(a.out_of_range) + ' outside the training range' : '') + '. <a href="' + API + '/download/' + (/^predictions_[0-9a-f]{16}\.csv$/.test(j.results_file || '') ? j.results_file : 'predictions.csv') + '?download_name=predictions.csv">Download predictions.csv</a>';
+      const notes = [j.detection_limits_note, j.past_values_note, j.outlier_capping_note].concat(j.prediction_notes || []).filter(Boolean);
+      $('predictNotes').innerHTML = notes.map((note) => '<p>' + named(note) + '</p>').join('');
     } catch (e) { showError('Prediction failed. ' + e.message); $('predictStatus').textContent = ''; }
   });
 

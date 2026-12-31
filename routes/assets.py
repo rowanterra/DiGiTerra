@@ -182,7 +182,7 @@ def export_bundle():
 def share_info():
     """The contents of a shared file of this session's model."""
     from python_scripts.reporting.artifact import training_rows_held
-    from python_scripts.reporting.bundle import MANIFEST_NAME, fitted_objects, share_reveals
+    from python_scripts.reporting.bundle import MANIFEST_NAME, fitted_objects, opening_needs, share_reveals
 
     store = get_session_storage()
     vis_dir = ensure_user_vis_dir()
@@ -195,6 +195,7 @@ def share_info():
     return jsonify(
         {
             "sender_code": (sender_identity.own_identity() or {}).get("code"),
+            "needs": opening_needs(manifest),
             "model": (manifest.get("model") or {}).get("name"),
             "file_name": (manifest.get("data") or {}).get("filename"),
             "training_rows_in_model": held,

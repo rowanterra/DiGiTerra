@@ -8,7 +8,7 @@ Build commands run from the project root (the directory with `app.py`, `requirem
 
 | Use | Command | Reference |
 |-----|---------|-----------|
-| Desktop app (macOS, Windows, Linux) | PyInstaller build, then distribute the `.app` or the `DiGiTerra/` folder | this file |
+| Desktop app (macOS, Windows, Linux) | PyInstaller build, then a setup file, disk image, or package (Distribution) | this file |
 | Web app, development | `python app.py` at http://127.0.0.1:5000 | README.md |
 | Web app, production | waitress with one process (session state is in process memory) | docs/CONFIGURATION.md |
 | Web app, container | Docker or Helm, with waitress inside the image | deploy/README.md |
@@ -59,9 +59,7 @@ Manual:
 .venv/bin/python -m PyInstaller build/DiGiTerra.spec
 ```
 
-Icon (optional): macOS needs an `.icns` file. Create `static/Terra_Axe_Logo.icns` with an online converter, the Image2icon app, or `iconutil -c icns Terra_Axe_Logo.iconset`, then set `icon="static/Terra_Axe_Logo.icns"` in `build/DiGiTerra.spec` in place of `icon=None`.
-
-Output: `dist/DiGiTerra.app`, distributed as is or inside a `.dmg`.
+Output: `dist/DiGiTerra.app`. `./build/build_macos_dmg.sh` then writes the disk image `dist/DiGiTerra-<version>-Mac-AppleSilicon.dmg`, in which the user drags DiGiTerra to Applications. A Mac with an Intel processor has no ready-made packages for all pins, so there is no image for it.
 
 ## Windows
 
@@ -79,9 +77,13 @@ Manual:
 .venv\Scripts\python -m PyInstaller build\DiGiTerra_Windows.spec
 ```
 
-Icon (optional): Windows uses `.ico`. Create `static/Terra_Axe_Logo.ico` from the PNG logo with an online converter or `magick convert Terra_Axe_Logo.png Terra_Axe_Logo.ico`. The spec uses the file when the file exists.
+Output: `dist/DiGiTerra/` with `DiGiTerra.exe`, the supporting DLLs and Python libraries, and the `templates/`, `static/`, and `python_scripts/` directories.
 
-Output: `dist/DiGiTerra/` with `DiGiTerra.exe`, the supporting DLLs and Python libraries, and the `templates/`, `static/`, and `python_scripts/` directories. The whole folder is distributed.
+`build\build_windows_setup.bat` then writes the setup file `dist\DiGiTerra-<version>-Windows-Setup.exe` with [Inno Setup 6](https://jrsoftware.org/isinfo.php). The setup asks whether to install for one user, which needs no administrator, or for all users. DiGiTerra goes into the Start menu and into the list of installed apps, where it is removed. A newer setup replaces the earlier version, and the results in `%APPDATA%\DiGiTerra` stay. An administrator can install without questions:
+
+```cmd
+DiGiTerra-<version>-Windows-Setup.exe /VERYSILENT /NORESTART /ALLUSERS
+```
 
 ## Linux
 
@@ -100,9 +102,50 @@ Manual:
 .venv/bin/python -m PyInstaller build/DiGiTerra_Linux.spec
 ```
 
-Icon (optional): the spec uses `static/Terra_Axe_Logo.png` when the file exists.
+Icon (optional): the spec uses `static/app_icon_256.png` when the file exists. `scripts/make_app_icon.py` draws the icon files of every system.
 
 Output: `dist/DiGiTerra/` with the `DiGiTerra` executable, the supporting libraries, and the `templates/`, `static/`, and `python_scripts/` directories. The whole folder is distributed. The end user extracts the folder, runs `chmod +x DiGiTerra/DiGiTerra`, and starts `./DiGiTerra/DiGiTerra`.
+
+## Red Hat Enterprise Linux
+
+`build/build_redhat.sh` makes an application for Red Hat Enterprise Linux 9 and 10, AlmaLinux, and Rocky Linux on 64-bit Intel and AMD computers. The application has Python, the packages, and its own Qt window library, because Red Hat has no GTK web view for Python 3.12. The computer where it runs needs a desktop and no other install.
+
+The build runs on version 9, also for version 10, because an application that was built on a newer system does not start on an older one. The script stops on a system that is too new. A container of AlmaLinux 9 is enough. The Python for the build comes from [uv](https://docs.astral.sh/uv/), because the application cannot include the library of the system Python:
+
+```bash
+sudo dnf install epel-release
+sudo dnf install python3-pip binutils xz xcb-util xcb-util-cursor xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm
+python3 -m pip install --user uv
+uv venv --seed --managed-python --python 3.12 .venv
+.venv/bin/python -m pip install -r requirements.txt -r build/requirements_qt.txt
+./build/build_redhat.sh
+```
+
+Output: `dist/DiGiTerra-<version>-RedHat-x86_64.tar.xz`, about 270 MB, and 950 MB after it is extracted. The user extracts the file and double-clicks `DiGiTerra` in the folder. The first start puts DiGiTerra in the application menu of the user, and a later start corrects the entry when the folder was moved. A `.zip` in place of the `.tar.xz` loses the links between the libraries.
+
+`./build/build_rpm.sh` (`sudo dnf install rpm-build`) then writes the package `dist/DiGiTerra-<version>-RedHat.x86_64.rpm`, which an administrator installs for all users. The package puts DiGiTerra in `/opt/DiGiTerra` and in the application menu, and `dnf` adds the system libraries that are missing. The first start of the installed copy removes the menu entry of an extracted copy.
+
+```bash
+sudo dnf install ./DiGiTerra-<version>-RedHat.x86_64.rpm
+sudo dnf remove digiterra
+```
+
+Before the window opens, the application tries Qt once in a separate process (`DiGiTerra --check-window`). When that fails, for example because the computer has no `libxkbcommon-x11`, DiGiTerra opens in the default browser, and the log file has the reason. DiGiTerra then runs until the user logs out, and another double-click opens its page again. Ctrl+C ends it when it was started in a terminal.
+
+A test of the build needs a computer without the `xcb-util` packages, because the application has these libraries itself and the build computer hides a mistake there.
+
+The `licenses` folder has to stay in the application (`docs/THIRD_PARTY_NOTICES.md`).
+
+## Ubuntu
+
+The application of `build/build_redhat.sh` also runs on Ubuntu 22.04 and later. `./build/build_deb.sh` writes the package `dist/DiGiTerra-<version>-Ubuntu.amd64.deb` from `dist/DiGiTerra`, or from the application folder that is its first argument. The package puts DiGiTerra in `/opt/DiGiTerra` and in the application menu, and `apt` adds the system libraries that are missing.
+
+```bash
+sudo apt install ./DiGiTerra-<version>-Ubuntu.amd64.deb
+sudo apt remove digiterra
+```
+
+Ubuntu 24.04 and later allow the sandbox of a web view only for programs with an AppArmor profile, so the package installs one (`build/deb/apparmor`) and removes it again.
 
 ## Troubleshooting
 
@@ -116,7 +159,7 @@ Linux "No module named 'webview'": install the GTK 3 development libraries, then
 
 Antivirus on Windows: some antivirus programs report PyInstaller executables as suspicious. A signed executable or an allowlist entry stops the report.
 
-macOS first launch: an unsigned app may need a right-click and Open. Signing avoids the prompt: `codesign --deep --force --verify --verbose --sign "Developer ID Application: <name>" dist/DiGiTerra.app`.
+macOS first launch: macOS stops an application without a Developer ID signature. After the first try, System Settings, Privacy & Security has the button Open Anyway. A Developer ID signature and notarization by Apple avoid the message.
 
 Windows first launch: Windows Defender may show a SmartScreen prompt. More info, then Run anyway, starts the app. Code signing avoids the prompt.
 
@@ -132,12 +175,13 @@ A working build starts without an error, displays the page, accepts a CSV upload
 
 ## Distribution
 
-macOS: `DiGiTerra.app` as is, or a `.dmg`:
+| System | File | Script |
+|--------|------|--------|
+| Windows 10 and 11 (64-bit) | `DiGiTerra-<version>-Windows-Setup.exe` | `build\build_windows_setup.bat` |
+| macOS (Apple silicon) | `DiGiTerra-<version>-Mac-AppleSilicon.dmg` | `build/build_macos_dmg.sh` |
+| Red Hat Enterprise Linux 9 and 10 | `DiGiTerra-<version>-RedHat.x86_64.rpm` | `build/build_rpm.sh` |
+| Ubuntu 22.04, 24.04, and 26.04 | `DiGiTerra-<version>-Ubuntu.amd64.deb` | `build/build_deb.sh` |
 
-```bash
-hdiutil create -volname DiGiTerra -srcfolder dist/DiGiTerra.app -ov -format UDZO dist/DiGiTerra.dmg
-```
+The workflow Installers (`.github/workflows/installers.yml`) builds the four files for a version tag, installs each on a clean system, starts DiGiTerra, and removes it again. The files are on the page of the run under Artifacts for 30 days, and a person attaches them to the release. The checks are `build/check_windows_setup.ps1`, `build/check_macos_dmg.sh`, `build/check_rpm.sh`, and `build/check_deb.sh`. The Red Hat package is also installed on the free system images of Red Hat (`redhat/ubi9` and `redhat/ubi10`), where AlmaLinux supplies the desktop libraries that the images lack.
 
-Windows: a zip of `dist/DiGiTerra`. An installer built with Inno Setup or NSIS is an option.
-
-Linux: a zip of `dist/DiGiTerra`, or a `.deb` or `.rpm` package.
+Other Linux distributions: a `.tar.xz` of `dist/DiGiTerra`.

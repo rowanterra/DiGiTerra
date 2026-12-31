@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import time
+import uuid
 import zipfile
 from datetime import UTC, datetime
 
@@ -137,6 +138,24 @@ def test_a_plot_that_is_missing_is_named_in_the_report(client):
     assert "Not in this report" in section and "SHAP Summary" in section
 
 
+def test_the_cross_validation_table_has_names_and_every_score():
+    from python_scripts.reporting.report import _modeling_section
+
+    summary = [
+        {"Metric": "r2", "Mean": float("-inf"), "Std": float("nan")},
+        {"Metric": "rmse", "Mean": 0.0, "Std": 1.23456},
+        {"Metric": "mae", "Mean": 9.958e299, "Std": 1.0},
+    ]
+    run = {"request": {"sigfig": 2}, "names": {}, "problem_type": "regression"}
+    run["result"] = {"cross_validation_summary": summary}
+    tables = {t.title: t for t in _modeling_section(run, config.VIS_DIR.current(), (), []).tables}
+    assert tables["Cross-validation"].rows == [
+        ["R²", "-inf", ""],
+        ["RMSE", "0.00", "1.23"],
+        ["MAE", "9.958e+299", "1.00"],
+    ]
+
+
 @pytest.mark.parametrize("scored", [True, False], ids=["one group has scores", "no group has scores"])
 def test_a_group_with_few_test_rows_does_not_stop_the_zip(client, scored):
     from python_scripts.reporting.report import _modeling_section
@@ -195,11 +214,51 @@ def test_a_new_file_leaves_nothing_of_the_earlier_file(client):
     assert _used(archive) == ["Upload"] and sorted(archive.namelist()) == ["report.pdf", "report.tex"]
 
 
+def test_the_page_of_a_run_gets_its_run_after_an_upload_in_another_tab(client):
+    """The zip was about the new file and had no result of the run on the page (2026-12-28)."""
+    client.post("/upload", **_file(_numbers()))
+    client.post("/correlationMatrices", json=EXPLORE)
+    client.post("/preprocess", json=SELECTED)
+    run = _finish(client, _process(client))["run_id"]
+    assert client.post("/upload", **_file(_numbers(3.0).head(50))).status_code == 200
+    archive, _ = _zip(client, f"{ZIP}?run={run}&results=1")
+    assert _used(archive) == TABS[:4] and "model_performance.xlsx" in archive.namelist()
+    assert "60" in _sections(archive.read("report.tex").decode())["Upload"]
+    # The code reads the file of the session, which is another one now.
+    assert "run_code.py" not in archive.namelist()
+    # The tab with the new file shows no results. It can still use the model of the session.
+    assert _used(_zip(client)[0]) == ["Upload"]
+    assert _used(_zip(client, f"{ZIP}?run={run}")[0]) == ["Upload"]
+
+
 def test_the_page_of_an_earlier_model_gets_no_zip(client):
     first, second = _train(client, 0.0)["run_id"], _train(client, 5.0)["run_id"]
     for asked in (client.get(f"{ZIP}?run={first}"), client.get(ZIP, headers={RUN: first})):
         assert asked.status_code == 409 and asked.get_json()["model_changed"]
     assert client.get(f"{ZIP}?run={second}").status_code == 200
+
+
+@pytest.mark.parametrize("upload_first", [False, True])
+def test_a_file_beside_an_opened_shared_model_is_in_the_report(client, monkeypatch, upload_first):
+    """The report said Not applicable for a file that the session had uploaded and explored (2026-12-28)."""
+    monkeypatch.setenv("DIGITERRA_ALLOW_BUNDLE_IMPORT", "1")
+    _train(client, 0.0)
+    model = client.get("/export-bundle?share=1").data
+    client.set_cookie("digiterra_session", uuid.uuid4().hex)
+
+    def explore():
+        assert client.post("/upload", **_file(_numbers(3.0))).status_code == 200
+        assert client.post("/correlationMatrices", json=EXPLORE).status_code == 200
+
+    if upload_first:
+        explore()
+    answer = client.post("/import-bundle", data={"bundle": (io.BytesIO(model), "model.zip")})
+    assert answer.status_code == 200, answer.get_json()
+    if not upload_first:
+        explore()
+    archive, _ = _zip(client)
+    assert _used(archive) == ["Upload", "Data Exploration", "Uploaded Shared Model"]
+    assert "correlation_matrices.xlsx" in archive.namelist()
 
 
 def test_the_zip_waits_for_a_run_that_is_going_on(client, monkeypatch):
