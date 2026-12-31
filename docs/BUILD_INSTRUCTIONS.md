@@ -59,7 +59,7 @@ Manual:
 .venv/bin/python -m PyInstaller build/DiGiTerra.spec
 ```
 
-Output: `dist/DiGiTerra.app`. `./build/build_macos_dmg.sh` then writes the disk image `dist/DiGiTerra-<version>-Mac-AppleSilicon.dmg`, in which the user drags DiGiTerra to Applications. There is no image for a Mac with an Intel processor because some pins have no ready-made package for it.
+Output: `dist/DiGiTerra.app`. `./build/build_macos_dmg.sh` then writes the disk image `dist/DiGiTerra-Mac-AppleSilicon.dmg`, in which the user drags DiGiTerra to Applications. There is no image for a Mac with an Intel processor because some pins have no ready-made package for it.
 
 ## Windows
 
@@ -79,10 +79,10 @@ Manual:
 
 Output: `dist/DiGiTerra/` with `DiGiTerra.exe`, the supporting DLLs and Python libraries, and the `templates/`, `static/`, and `python_scripts/` directories.
 
-`build\build_windows_setup.bat` then writes the setup file `dist\DiGiTerra-<version>-Windows-Setup.exe` with [Inno Setup 6](https://jrsoftware.org/isinfo.php). The setup asks whether to install for one user, which needs no administrator, or for all users. DiGiTerra goes into the Start menu and into the list of installed apps, where it is removed. A newer setup replaces the earlier version, and the results in `%APPDATA%\DiGiTerra` stay. An administrator can install without questions:
+`build\build_windows_setup.bat` then writes the setup file `dist\DiGiTerra-Windows-Setup.exe` with [Inno Setup 6](https://jrsoftware.org/isinfo.php). The setup asks whether to install for one user, which needs no administrator, or for all users. DiGiTerra goes into the Start menu and into the list of installed apps, where it is removed. A newer setup replaces the earlier version, and the results in `%APPDATA%\DiGiTerra` stay. An administrator can install without questions:
 
 ```cmd
-DiGiTerra-<version>-Windows-Setup.exe /VERYSILENT /NORESTART /ALLUSERS
+DiGiTerra-Windows-Setup.exe /VERYSILENT /NORESTART /ALLUSERS
 ```
 
 ## Linux
@@ -123,10 +123,10 @@ uv venv --seed --managed-python --python 3.12 .venv
 
 Output: `dist/DiGiTerra-<version>-RedHat-x86_64.tar.xz`, about 270 MB, and 950 MB after it is extracted. The user extracts the file and double-clicks `DiGiTerra` in the folder. The first start puts DiGiTerra in the application menu of the user, and a later start corrects the entry when the folder was moved. A `.zip` in place of the `.tar.xz` loses the links between the libraries.
 
-`./build/build_rpm.sh` (`sudo dnf install rpm-build`) then writes the package `dist/DiGiTerra-<version>-RedHat.x86_64.rpm`, which an administrator installs for all users. The package puts DiGiTerra in `/opt/DiGiTerra` and in the application menu, and `dnf` adds the system libraries that are missing. The first start of the installed copy removes the menu entry of an extracted copy.
+`./build/build_rpm.sh` (`sudo dnf install rpm-build`) then writes the package `dist/DiGiTerra-RedHat.x86_64.rpm`, which an administrator installs for all users. The package puts DiGiTerra in `/opt/DiGiTerra` and in the application menu, and `dnf` adds the system libraries that are missing. The first start of the installed copy removes the menu entry of an extracted copy.
 
 ```bash
-sudo dnf install ./DiGiTerra-<version>-RedHat.x86_64.rpm
+sudo dnf install ./DiGiTerra-RedHat.x86_64.rpm
 sudo dnf remove digiterra
 ```
 
@@ -138,10 +138,10 @@ The `licenses` folder has to stay in the application (`docs/THIRD_PARTY_NOTICES.
 
 ## Ubuntu
 
-The application of `build/build_redhat.sh` also runs on Ubuntu 22.04 and later. `./build/build_deb.sh` writes the package `dist/DiGiTerra-<version>-Ubuntu.amd64.deb` from `dist/DiGiTerra`, or from the application folder that is its first argument. The package puts DiGiTerra in `/opt/DiGiTerra` and in the application menu, and `apt` adds the system libraries that are missing.
+The application of `build/build_redhat.sh` also runs on Ubuntu 22.04 and later. `./build/build_deb.sh` writes the package `dist/DiGiTerra-Ubuntu.amd64.deb` from `dist/DiGiTerra`, or from the application folder that is its first argument. The package puts DiGiTerra in `/opt/DiGiTerra` and in the application menu, and `apt` adds the system libraries that are missing.
 
 ```bash
-sudo apt install ./DiGiTerra-<version>-Ubuntu.amd64.deb
+sudo apt install ./DiGiTerra-Ubuntu.amd64.deb
 sudo apt remove digiterra
 ```
 
@@ -177,11 +177,11 @@ A working build starts without an error, displays the page, accepts a CSV upload
 
 | System | File | Script |
 |--------|------|--------|
-| Windows 10 and 11 (64-bit) | `DiGiTerra-<version>-Windows-Setup.exe` | `build\build_windows_setup.bat` |
-| macOS (Apple silicon) | `DiGiTerra-<version>-Mac-AppleSilicon.dmg` | `build/build_macos_dmg.sh` |
-| Red Hat Enterprise Linux 9 and 10 | `DiGiTerra-<version>-RedHat.x86_64.rpm` | `build/build_rpm.sh` |
-| Ubuntu 22.04, 24.04, and 26.04 | `DiGiTerra-<version>-Ubuntu.amd64.deb` | `build/build_deb.sh` |
+| Windows 10 and 11 (64-bit) | `DiGiTerra-Windows-Setup.exe` | `build\build_windows_setup.bat` |
+| macOS (Apple silicon) | `DiGiTerra-Mac-AppleSilicon.dmg` | `build/build_macos_dmg.sh` |
+| Red Hat Enterprise Linux 9 and 10 | `DiGiTerra-RedHat.x86_64.rpm` | `build/build_rpm.sh` |
+| Ubuntu 22.04, 24.04, and 26.04 | `DiGiTerra-Ubuntu.amd64.deb` | `build/build_deb.sh` |
 
-The workflow Installers (`.github/workflows/installers.yml`) builds the four files for a version tag, installs each on a clean system, starts DiGiTerra, and removes it again. The files are on the page of the run under Artifacts for 30 days, and a person attaches them to the release. The checks are `build/check_windows_setup.ps1`, `build/check_macos_dmg.sh`, `build/check_rpm.sh`, and `build/check_deb.sh`. The Red Hat package is also installed on the free system images of Red Hat (`redhat/ubi9` and `redhat/ubi10`), where AlmaLinux supplies the desktop libraries that the images lack.
+The workflow Installers (`.github/workflows/installers.yml`) builds the four files for a version tag, installs each on a clean system, starts DiGiTerra, and removes it again. The files are on the page of the run under Artifacts for 30 days, and a person attaches them to the release. The file names have no version, because the links in `README.md` open the file with that name in the newest release. The checks are `build/check_windows_setup.ps1`, `build/check_macos_dmg.sh`, `build/check_rpm.sh`, and `build/check_deb.sh`. The Red Hat package is also installed on the free system images of Red Hat (`redhat/ubi9` and `redhat/ubi10`), where AlmaLinux supplies the desktop libraries that the images lack.
 
 Other Linux distributions: a `.tar.xz` of `dist/DiGiTerra`.

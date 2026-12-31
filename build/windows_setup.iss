@@ -34,7 +34,8 @@ WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
 OutputDir=..\dist
-OutputBaseFilename=DiGiTerra-{#AppVersion}-Windows-Setup
+; The README links to this name in the newest release, so the name has no version.
+OutputBaseFilename=DiGiTerra-Windows-Setup
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

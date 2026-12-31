@@ -27,4 +27,4 @@ if not defined VERSION (
 if errorlevel 1 exit /b 1
 
 echo.
-echo Build successful: dist\DiGiTerra-%VERSION%-Windows-Setup.exe
+echo Build successful: dist\DiGiTerra-Windows-Setup.exe

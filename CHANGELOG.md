@@ -12,6 +12,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - The text of the application, its messages, the README, and the documentation has plainer sentences, and each list has a comma before its last item. No setting, calculation, or file format changed.
+- `README.md` starts with a download link for each system. The names of the four installer files have no version, so that each link opens the file of the newest release.
 
 ### Removed
 
