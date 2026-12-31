@@ -203,13 +203,18 @@ document.addEventListener('DOMContentLoaded', () => {
 // Utility Functions
 // ============================================================================
 
+/* A number of a result with a minus sign in place of a hyphen, as in the report. Other text stays. */
+function minusSign(text) {
+    return String(text ?? '').replace(/^-(?=\d|\.\d|inf$)/, '\u2212');
+}
+
 const _formatDelta = (trainValue, validationValue, unit = '') => {
     const trainNum = parseFloat(trainValue);
     const validationNum = parseFloat(validationValue);
     if (!Number.isFinite(trainNum) || !Number.isFinite(validationNum)) {
         return '';
     }
-    const delta = (trainNum - validationNum).toFixed(3);
+    const delta = minusSign((trainNum - validationNum).toFixed(3));
     return unit ? `${delta} ${unit}` : delta;
 };
 

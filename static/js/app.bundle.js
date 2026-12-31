@@ -350,13 +350,18 @@ document.addEventListener('DOMContentLoaded', () => {
 // Utility Functions
 // ============================================================================
 
+/* A number of a result with a minus sign in place of a hyphen, as in the report. Other text stays. */
+function minusSign(text) {
+    return String(text ?? '').replace(/^-(?=\d|\.\d|inf$)/, '\u2212');
+}
+
 const _formatDelta = (trainValue, validationValue, unit = '') => {
     const trainNum = parseFloat(trainValue);
     const validationNum = parseFloat(validationValue);
     if (!Number.isFinite(trainNum) || !Number.isFinite(validationNum)) {
         return '';
     }
-    const delta = (trainNum - validationNum).toFixed(3);
+    const delta = minusSign((trainNum - validationNum).toFixed(3));
     return unit ? `${delta} ${unit}` : delta;
 };
 
@@ -9061,7 +9066,7 @@ function renderRunNotes(data) {
     const boxes = [];
     const rows = [];
     const row = (term, html) => rows.push(`<dt>${escapeHtml(term)}</dt><dd>${html}</dd>`);
-    const fmt3 = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v).toFixed(3) : String(v));
+    const fmt3 = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? minusSign(Number(v).toFixed(3)) : String(v));
     const checks = data && data.data_checks;
     if (checks) {
         const blocking = Array.isArray(checks.blocking) ? checks.blocking : [];
@@ -9218,7 +9223,7 @@ function runHistoryHtml(runs, file) {
     const body = runs.slice().reverse().map((r) => {
         const scores = Array.isArray(r.scores) ? r.scores : [];
         // Every score but the training score is a test score, which the column heads state.
-        const short = (s) => `${String(s.label).replace(' (test)', '')} ${s.value}`;
+        const short = (s) => `${String(s.label).replace(' (test)', '')} ${minusSign(s.value)}`;
         const first = scores[0] ? short(scores[0]) : '';
         const others = scores.slice(1).map(short).join(', ');
         const settings = [
@@ -9267,10 +9272,10 @@ function sessionFileLink(file, text) {
 // A number of a result with the decimal places of the run.
 // A score without a limit arrives as the text inf or -inf.
 function fixedDigits(value, digits) {
-    if (value === 'inf' || value === '-inf') return value;
+    if (value === 'inf' || value === '-inf') return minusSign(value);
     const n = Number(value);
     if (value === null || value === undefined || value === '' || !Number.isFinite(n)) return 'not available';
-    return n.toFixed(Number.isInteger(digits) && digits >= 0 && digits <= 15 ? digits : 3);
+    return minusSign(n.toFixed(Number.isInteger(digits) && digits >= 0 && digits <= 15 ? digits : 3));
 }
 
 // One row of a hyperparameter table. The name of a model or a text setting can hold a sign of HTML.
@@ -9687,7 +9692,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                     <table class="stats-table model-stats-table performance-table">
                                         <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
                                         <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col"></td> </tr>
-                                        <tr> <td>R²</td> <td>${data.trainscore}</td> <td>${data.valscore}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
+                                        <tr> <td>R²</td> <td>${minusSign(data.trainscore)}</td> <td>${minusSign(data.valscore)}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
                                         <tr> <td>RMSE</td> <td>${data.trainrmse}  ${unitStr}</td> <td>${data.valrmse}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmse, data.valrmse, unitStr)}</td> </tr>
                                         ${data.trainrmsestd && data.trainrmsestd !== 'N/A' && data.valrmsestd && data.valrmsestd !== 'N/A' ? `<tr> <td>RMSE σ</td> <td>${data.trainrmsestd}  ${unitStr}</td> <td>${data.valrmsestd}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmsestd, data.valrmsestd, unitStr)}</td> </tr>` : ''}
                                         <tr> <td>MAE</td> <td>${data.trainmae}  ${unitStr}</td> <td>${data.valmae} ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainmae, data.valmae, unitStr)}</td> </tr>
@@ -9945,7 +9950,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                 <table class="stats-table model-stats-table performance-table">
                                     <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
                                     <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col"></td> </tr>
-                                    <tr> <td>R²</td> <td>${data.trainscore}</td> <td>${data.valscore}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
+                                    <tr> <td>R²</td> <td>${minusSign(data.trainscore)}</td> <td>${minusSign(data.valscore)}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
                                     <tr> <td>RMSE</td> <td>${data.trainrmse} ${unitStr}</td> <td>${data.valrmse}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmse, data.valrmse, unitStr)}</td> </tr>
                                     ${data.trainrmsestd && data.trainrmsestd !== 'N/A' && data.valrmsestd && data.valrmsestd !== 'N/A' ? `<tr> <td>RMSE σ</td> <td>${data.trainrmsestd} ${unitStr}</td> <td>${data.valrmsestd}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmsestd, data.valrmsestd, unitStr)}</td> </tr>` : ''}
                                     <tr> <td>MAE</td> <td>${data.trainmae} ${unitStr}</td> <td>${data.valmae} ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainmae, data.valmae, unitStr)}</td> </tr>
@@ -10319,7 +10324,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                 <div class="model-stats-table-wrapper">
                                     <table class="stats-table model-stats-table performance-table">
                                         <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
-                                        <tr> <td>Silhouette</td> <td>${data.train_silhouette}</td> <td>${data.test_silhouette}</td> <td class="delta-col">${formatDelta(data.train_silhouette, data.test_silhouette)}</td> </tr>
+                                        <tr> <td>Silhouette</td> <td>${minusSign(data.train_silhouette)}</td> <td>${minusSign(data.test_silhouette)}</td> <td class="delta-col">${formatDelta(data.train_silhouette, data.test_silhouette)}</td> </tr>
                                         <tr> <td>Calinski-Harabasz</td> <td>${data.train_calinski_harabasz}</td> <td>${data.test_calinski_harabasz}</td> <td class="delta-col">${formatDelta(data.train_calinski_harabasz, data.test_calinski_harabasz)}</td> </tr>
                                         <tr> <td>Davies-Bouldin</td> <td>${data.train_davies_bouldin}</td> <td>${data.test_davies_bouldin}</td> <td class="delta-col">${formatDelta(data.train_davies_bouldin, data.test_davies_bouldin)}</td> </tr>
                                     </table>
@@ -11678,7 +11683,7 @@ predictionForm.addEventListener('submit', async (e) => {
                             <thead><tr>${numericKeys.map(k => `<th>${k === '50' ? 'median' : k}</th>`).join('')}</tr></thead>
                             <tbody>
                                 ${summary.filter(r => r.mean != null || r.min != null).map(row => `
-                                    <tr>${numericKeys.map(k => `<td>${row[k] != null ? (typeof row[k] === 'number' ? (k === 'n' ? String(Math.round(row[k])) : Number(row[k]).toFixed(3)) : escapeHtml(String(row[k]))) : ''}</td>`).join('')}</tr>
+                                    <tr>${numericKeys.map(k => `<td>${row[k] != null ? (typeof row[k] === 'number' ? (k === 'n' ? String(Math.round(row[k])) : minusSign(Number(row[k]).toFixed(3))) : escapeHtml(String(row[k]))) : ''}</td>`).join('')}</tr>
                                 `).join('')}
                             </tbody>
                         </table>`;
@@ -11707,7 +11712,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 if (hasNumeric) {
                     return `<table class="stats-table model-stats-table"><thead><tr>${numericKeys.map(k => `<th>${k === '50' ? 'median' : k}</th>`).join('')}</tr></thead><tbody>
                         ${rows.filter(r => r.mean != null || r.min != null).map(row => `
-                            <tr>${numericKeys.map(k => `<td>${row[k] != null ? (typeof row[k] === 'number' ? (k === 'n' ? String(Math.round(row[k])) : Number(row[k]).toFixed(3)) : escapeHtml(String(row[k]))) : ''}</td>`).join('')}</tr>
+                            <tr>${numericKeys.map(k => `<td>${row[k] != null ? (typeof row[k] === 'number' ? (k === 'n' ? String(Math.round(row[k])) : minusSign(Number(row[k]).toFixed(3))) : escapeHtml(String(row[k]))) : ''}</td>`).join('')}</tr>
                         `).join('')}
                     </tbody></table>`;
                 }
@@ -12059,11 +12064,11 @@ function sharedModelSummaryHtml(summary, loaded) {
         const state = summary.sender ? summary.sender.state : 'none';
         const verified = summary.origin === 'this' || state === 'trusted' || state === 'own';
         const claim = verified ? '' : ' <strong>These scores are only what the file claims, because the sender is not verified.</strong>';
-        row('Scores of the run', escapeHtml(scores.map((m) => `${m.label} ${m.value}`).join('; ')) + claim);
+        row('Scores of the run', escapeHtml(scores.map((m) => `${m.label} ${minusSign(m.value)}`).join('; ')) + claim);
     }
     const base = summary.baseline;
     if (base && base.metric) {
-        row('Baseline', `${escapeHtml(String(base.description || 'The baseline'))} scores ${escapeHtml(String(base.baseline_value))} ${escapeHtml(String(base.metric))} on the test set, and the model scores ${escapeHtml(String(base.model_value))}.`);
+        row('Baseline', `${escapeHtml(String(base.description || 'The baseline'))} scores ${escapeHtml(minusSign(base.baseline_value))} ${escapeHtml(String(base.metric))} on the test set, and the model scores ${escapeHtml(minusSign(base.model_value))}.`);
     }
     if (summary.target_transform && summary.target_transform !== 'none') {
         row('Target scale', `The model was fitted to the ${escapeHtml(String(summary.target_transform))} of the target, but the predictions are in the units of the target.`);
@@ -12575,7 +12580,7 @@ function showCheckBlock(check) {
     if (check.error) {
         body = `<p class="field-note">${esc(check.error)}</p>`
     } else if (check.kind === 'regression') {
-        const f = (v, d = 3) => (v === null || v === undefined ? 'n/a' : Number(v).toFixed(d))
+        const f = (v, d = 3) => (v === null || v === undefined ? 'n/a' : minusSign(Number(v).toFixed(d)))
         body = `<table class="inference-check-table"><tbody>
             <tr><th>n</th><td>${check.n}</td></tr>
             <tr><th>R&sup2;</th><td>${f(check.r2)}</td></tr>
@@ -12802,8 +12807,8 @@ function whatIfNumber(value) {
     if (!Number.isFinite(number)) return String(value);
     if (number === 0) return '0';
     const size = Math.abs(number);
-    if (size >= 1e7 || size < 1e-4) return number.toExponential(3);
-    return String(Number(number.toPrecision(5)));
+    if (size >= 1e7 || size < 1e-4) return minusSign(number.toExponential(3));
+    return minusSign(Number(number.toPrecision(5)));
 }
 
 // The value with 12 digits, or with the stated count. A value at the edge of the range is not

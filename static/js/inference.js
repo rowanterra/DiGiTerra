@@ -66,7 +66,7 @@ predictionForm.addEventListener('submit', async (e) => {
                             <thead><tr>${numericKeys.map(k => `<th>${k === '50' ? 'median' : k}</th>`).join('')}</tr></thead>
                             <tbody>
                                 ${summary.filter(r => r.mean != null || r.min != null).map(row => `
-                                    <tr>${numericKeys.map(k => `<td>${row[k] != null ? (typeof row[k] === 'number' ? (k === 'n' ? String(Math.round(row[k])) : Number(row[k]).toFixed(3)) : escapeHtml(String(row[k]))) : ''}</td>`).join('')}</tr>
+                                    <tr>${numericKeys.map(k => `<td>${row[k] != null ? (typeof row[k] === 'number' ? (k === 'n' ? String(Math.round(row[k])) : minusSign(Number(row[k]).toFixed(3))) : escapeHtml(String(row[k]))) : ''}</td>`).join('')}</tr>
                                 `).join('')}
                             </tbody>
                         </table>`;
@@ -95,7 +95,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 if (hasNumeric) {
                     return `<table class="stats-table model-stats-table"><thead><tr>${numericKeys.map(k => `<th>${k === '50' ? 'median' : k}</th>`).join('')}</tr></thead><tbody>
                         ${rows.filter(r => r.mean != null || r.min != null).map(row => `
-                            <tr>${numericKeys.map(k => `<td>${row[k] != null ? (typeof row[k] === 'number' ? (k === 'n' ? String(Math.round(row[k])) : Number(row[k]).toFixed(3)) : escapeHtml(String(row[k]))) : ''}</td>`).join('')}</tr>
+                            <tr>${numericKeys.map(k => `<td>${row[k] != null ? (typeof row[k] === 'number' ? (k === 'n' ? String(Math.round(row[k])) : minusSign(Number(row[k]).toFixed(3))) : escapeHtml(String(row[k]))) : ''}</td>`).join('')}</tr>
                         `).join('')}
                     </tbody></table>`;
                 }
@@ -447,11 +447,11 @@ function sharedModelSummaryHtml(summary, loaded) {
         const state = summary.sender ? summary.sender.state : 'none';
         const verified = summary.origin === 'this' || state === 'trusted' || state === 'own';
         const claim = verified ? '' : ' <strong>These scores are only what the file claims, because the sender is not verified.</strong>';
-        row('Scores of the run', escapeHtml(scores.map((m) => `${m.label} ${m.value}`).join('; ')) + claim);
+        row('Scores of the run', escapeHtml(scores.map((m) => `${m.label} ${minusSign(m.value)}`).join('; ')) + claim);
     }
     const base = summary.baseline;
     if (base && base.metric) {
-        row('Baseline', `${escapeHtml(String(base.description || 'The baseline'))} scores ${escapeHtml(String(base.baseline_value))} ${escapeHtml(String(base.metric))} on the test set, and the model scores ${escapeHtml(String(base.model_value))}.`);
+        row('Baseline', `${escapeHtml(String(base.description || 'The baseline'))} scores ${escapeHtml(minusSign(base.baseline_value))} ${escapeHtml(String(base.metric))} on the test set, and the model scores ${escapeHtml(minusSign(base.model_value))}.`);
     }
     if (summary.target_transform && summary.target_transform !== 'none') {
         row('Target scale', `The model was fitted to the ${escapeHtml(String(summary.target_transform))} of the target, but the predictions are in the units of the target.`);
@@ -963,7 +963,7 @@ function showCheckBlock(check) {
     if (check.error) {
         body = `<p class="field-note">${esc(check.error)}</p>`
     } else if (check.kind === 'regression') {
-        const f = (v, d = 3) => (v === null || v === undefined ? 'n/a' : Number(v).toFixed(d))
+        const f = (v, d = 3) => (v === null || v === undefined ? 'n/a' : minusSign(Number(v).toFixed(d)))
         body = `<table class="inference-check-table"><tbody>
             <tr><th>n</th><td>${check.n}</td></tr>
             <tr><th>R&sup2;</th><td>${f(check.r2)}</td></tr>

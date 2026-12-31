@@ -105,6 +105,8 @@
   function named(t) { return columnNamesHtml(t, state.columns); }
   function showError(msg) { const e = $('errors'); e.innerHTML = named(msg); e.classList.remove('hidden'); e.focus(); }
   function clearError() { const e = $('errors'); e.textContent = ''; e.classList.add('hidden'); }
+  // A number of a result with a minus sign in place of a hyphen, as in the report.
+  function minusSign(t) { return String(t).replace(/^-(?=\d|\.\d|inf$)/, '\u2212'); }
   function esc(t) { return String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
   // ---- help buttons and tooltips (WCAG 1.4.13: hoverable, dismissible with Escape, persistent)
@@ -621,7 +623,7 @@
     precision: 'Of the rows predicted as each class, the share that were that class, averaged by class size.',
     recall: 'Of the rows of each class, the share that were found, averaged by class size.',
     f1score: 'The harmonic mean of precision and recall, averaged by class size.',
-    test_silhouette: 'How well separated the clusters are, from -1 to 1. Higher is better.',
+    test_silhouette: 'How well separated the clusters are, from −1 to 1. Higher is better.',
     train_silhouette: 'Silhouette on the training rows.',
     test_davies_bouldin: 'Ratio of within-cluster spread to between-cluster distance. Lower is better.',
     test_calinski_harabasz: 'Ratio of between-cluster to within-cluster dispersion. Higher is better.',
@@ -633,7 +635,7 @@
     const rows = Object.keys(METRIC_LABELS).filter((k) => res[k] !== undefined && res[k] !== null && res[k] !== 'N/A');
     if (rows.length) {
       out.push('<table><caption>Metrics</caption><thead><tr><th scope="col">Metric</th><th scope="col" class="num">Value</th></tr></thead><tbody>');
-      rows.forEach((k) => out.push('<tr><th scope="row" data-metric="' + k + '">' + METRIC_LABELS[k] + '</th><td class="num">' + esc(res[k]) + '</td></tr>'));
+      rows.forEach((k) => out.push('<tr><th scope="row" data-metric="' + k + '">' + METRIC_LABELS[k] + '</th><td class="num">' + esc(minusSign(res[k])) + '</td></tr>'));
       out.push('</tbody></table>');
     }
     if (res.train_n !== undefined) out.push('<p>' + esc(res.train_n) + ' training rows, ' + esc(res.test_n) + ' test rows.' + (res.split_note ? ' ' + named(res.split_note) : '') + '</p>');
@@ -642,7 +644,7 @@
     if (res.number_codes_note) out.push('<p>' + named(res.number_codes_note) + '</p>');
     if (res.baseline) {
       const b = res.baseline;
-      out.push('<p>' + esc(b.description || 'The baseline') + ' scores ' + esc(b.metric || '') + ' ' + esc(b.baseline_value) + ' on the test set, and the model scores ' + esc(b.model_value) + '. ' + (b.model_beats_baseline ? 'The model scores higher than the baseline.' : esc(b.verdict || 'The model does not score higher than the baseline.')) + '</p>');
+      out.push('<p>' + esc(b.description || 'The baseline') + ' scores ' + esc(b.metric || '') + ' ' + esc(minusSign(b.baseline_value)) + ' on the test set, and the model scores ' + esc(minusSign(b.model_value)) + '. ' + (b.model_beats_baseline ? 'The model scores higher than the baseline.' : esc(b.verdict || 'The model does not score higher than the baseline.')) + '</p>');
     }
     if (res.score_ranges && res.score_ranges.text) out.push('<p>' + esc(res.score_ranges.text) + '</p>');
     if (res.test_rows_file) out.push('<p><a href="' + API + '/download/' + encodeURIComponent(res.test_rows_file) + runQuery() + '" download>Download all test rows with measured and predicted values (CSV)</a></p>');

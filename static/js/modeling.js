@@ -2816,7 +2816,7 @@ function renderRunNotes(data) {
     const boxes = [];
     const rows = [];
     const row = (term, html) => rows.push(`<dt>${escapeHtml(term)}</dt><dd>${html}</dd>`);
-    const fmt3 = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v).toFixed(3) : String(v));
+    const fmt3 = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? minusSign(Number(v).toFixed(3)) : String(v));
     const checks = data && data.data_checks;
     if (checks) {
         const blocking = Array.isArray(checks.blocking) ? checks.blocking : [];
@@ -2973,7 +2973,7 @@ function runHistoryHtml(runs, file) {
     const body = runs.slice().reverse().map((r) => {
         const scores = Array.isArray(r.scores) ? r.scores : [];
         // Every score but the training score is a test score, which the column heads state.
-        const short = (s) => `${String(s.label).replace(' (test)', '')} ${s.value}`;
+        const short = (s) => `${String(s.label).replace(' (test)', '')} ${minusSign(s.value)}`;
         const first = scores[0] ? short(scores[0]) : '';
         const others = scores.slice(1).map(short).join(', ');
         const settings = [
@@ -3022,10 +3022,10 @@ function sessionFileLink(file, text) {
 // A number of a result with the decimal places of the run.
 // A score without a limit arrives as the text inf or -inf.
 function fixedDigits(value, digits) {
-    if (value === 'inf' || value === '-inf') return value;
+    if (value === 'inf' || value === '-inf') return minusSign(value);
     const n = Number(value);
     if (value === null || value === undefined || value === '' || !Number.isFinite(n)) return 'not available';
-    return n.toFixed(Number.isInteger(digits) && digits >= 0 && digits <= 15 ? digits : 3);
+    return minusSign(n.toFixed(Number.isInteger(digits) && digits >= 0 && digits <= 15 ? digits : 3));
 }
 
 // One row of a hyperparameter table. The name of a model or a text setting can hold a sign of HTML.
@@ -3442,7 +3442,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                     <table class="stats-table model-stats-table performance-table">
                                         <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
                                         <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col"></td> </tr>
-                                        <tr> <td>R²</td> <td>${data.trainscore}</td> <td>${data.valscore}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
+                                        <tr> <td>R²</td> <td>${minusSign(data.trainscore)}</td> <td>${minusSign(data.valscore)}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
                                         <tr> <td>RMSE</td> <td>${data.trainrmse}  ${unitStr}</td> <td>${data.valrmse}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmse, data.valrmse, unitStr)}</td> </tr>
                                         ${data.trainrmsestd && data.trainrmsestd !== 'N/A' && data.valrmsestd && data.valrmsestd !== 'N/A' ? `<tr> <td>RMSE σ</td> <td>${data.trainrmsestd}  ${unitStr}</td> <td>${data.valrmsestd}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmsestd, data.valrmsestd, unitStr)}</td> </tr>` : ''}
                                         <tr> <td>MAE</td> <td>${data.trainmae}  ${unitStr}</td> <td>${data.valmae} ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainmae, data.valmae, unitStr)}</td> </tr>
@@ -3700,7 +3700,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                 <table class="stats-table model-stats-table performance-table">
                                     <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
                                     <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col"></td> </tr>
-                                    <tr> <td>R²</td> <td>${data.trainscore}</td> <td>${data.valscore}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
+                                    <tr> <td>R²</td> <td>${minusSign(data.trainscore)}</td> <td>${minusSign(data.valscore)}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
                                     <tr> <td>RMSE</td> <td>${data.trainrmse} ${unitStr}</td> <td>${data.valrmse}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmse, data.valrmse, unitStr)}</td> </tr>
                                     ${data.trainrmsestd && data.trainrmsestd !== 'N/A' && data.valrmsestd && data.valrmsestd !== 'N/A' ? `<tr> <td>RMSE σ</td> <td>${data.trainrmsestd} ${unitStr}</td> <td>${data.valrmsestd}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmsestd, data.valrmsestd, unitStr)}</td> </tr>` : ''}
                                     <tr> <td>MAE</td> <td>${data.trainmae} ${unitStr}</td> <td>${data.valmae} ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainmae, data.valmae, unitStr)}</td> </tr>
@@ -4074,7 +4074,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                 <div class="model-stats-table-wrapper">
                                     <table class="stats-table model-stats-table performance-table">
                                         <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
-                                        <tr> <td>Silhouette</td> <td>${data.train_silhouette}</td> <td>${data.test_silhouette}</td> <td class="delta-col">${formatDelta(data.train_silhouette, data.test_silhouette)}</td> </tr>
+                                        <tr> <td>Silhouette</td> <td>${minusSign(data.train_silhouette)}</td> <td>${minusSign(data.test_silhouette)}</td> <td class="delta-col">${formatDelta(data.train_silhouette, data.test_silhouette)}</td> </tr>
                                         <tr> <td>Calinski-Harabasz</td> <td>${data.train_calinski_harabasz}</td> <td>${data.test_calinski_harabasz}</td> <td class="delta-col">${formatDelta(data.train_calinski_harabasz, data.test_calinski_harabasz)}</td> </tr>
                                         <tr> <td>Davies-Bouldin</td> <td>${data.train_davies_bouldin}</td> <td>${data.test_davies_bouldin}</td> <td class="delta-col">${formatDelta(data.train_davies_bouldin, data.test_davies_bouldin)}</td> </tr>
                                     </table>

@@ -23,8 +23,8 @@ function whatIfNumber(value) {
     if (!Number.isFinite(number)) return String(value);
     if (number === 0) return '0';
     const size = Math.abs(number);
-    if (size >= 1e7 || size < 1e-4) return number.toExponential(3);
-    return String(Number(number.toPrecision(5)));
+    if (size >= 1e7 || size < 1e-4) return minusSign(number.toExponential(3));
+    return minusSign(Number(number.toPrecision(5)));
 }
 
 // The value with 12 digits, or with the stated count. A value at the edge of the range is not
