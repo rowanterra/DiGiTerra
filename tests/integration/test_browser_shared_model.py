@@ -234,14 +234,14 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     # The note, the target and the sender are in view, and the other parts open on a click.
     short = page.inner_text("#sharedModelPreview")
     assert "Progression score. For teaching." in short and "Not confirmed, because sender code" in short
-    assert "R² (test set)" not in short and "18 to 42.2" not in short
+    assert "R² (test)" not in short and "18 to 42.2" not in short
     for part in page.locator("#sharedModelPreview details > summary").all():
         part.click()
     text = page.inner_text("#sharedModelPreview")
     assert "Progression score. For teaching." in text
     assert "progression (score), a number for each new row" in text
     assert "From another copy of DiGiTerra" in text
-    assert "R² (test set)" in text and "(validation)" not in text
+    assert "R² (test)" in text and "(validation)" not in text
     assert page.locator(".shared-model-columns tbody tr").count() == 10
     assert "18 to 42.2" in page.inner_text(".shared-model-columns")
     # The sender code in the summary is the code that the sender's dialog showed.

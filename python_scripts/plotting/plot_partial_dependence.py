@@ -15,6 +15,7 @@ from matplotlib.ticker import FixedFormatter, FixedLocator, MaxNLocator
 from sklearn.inspection import PartialDependenceDisplay
 
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.graphics_pdf import title_model
 from python_scripts.plotting.plot_style import drawing, legend_name
 
 
@@ -303,7 +304,7 @@ def _draw_partial_dependence(
     label_panels(disp, x_scaler, y_scaler)
 
     # Add title
-    title_base = f"{model_name} | Partial Dependence Plot"
+    title_base = f"{title_model(model_name)} | Partial Dependence Plot"
     title_with_label = f"{title_base} {label_suffix}" if label_suffix else title_base
     if disp.figure_ is not None:
         disp.figure_.suptitle(title_with_label, fontsize=14)

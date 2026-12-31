@@ -969,7 +969,7 @@ function showCheckBlock(check) {
             <tr><th>R&sup2;</th><td>${f(check.r2)}</td></tr>
             <tr><th>RMSE</th><td>${f(check.rmse)}</td></tr>
             <tr><th>MAE</th><td>${f(check.mae)}</td></tr>
-            <tr><th>Mean bias (predicted minus measured)</th><td>${f(check.bias)}</td></tr>
+            <tr><th>Mean bias (predicted − measured)</th><td>${f(check.bias)}</td></tr>
         </tbody></table>`
     } else {
         const labels = check.labels || []

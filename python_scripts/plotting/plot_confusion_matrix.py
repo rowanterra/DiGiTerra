@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 from sklearn.metrics import ConfusionMatrixDisplay, confusion_matrix
 
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.graphics_pdf import title_model
 from python_scripts.plotting.plot_style import drawing
 
 
@@ -72,7 +73,7 @@ def plot_confusion_matrix(
     )
 
     # Add title
-    title_base = f"{model_name} | Confusion Matrix"
+    title_base = f"{title_model(model_name)} | Confusion Matrix"
     title_with_label = f"{title_base} {label_suffix}" if label_suffix else title_base
     if disp.ax_ is not None:
         disp.ax_.set_title(title_with_label, fontsize=14, pad=20)
@@ -161,7 +162,7 @@ def plot_confusion_matrix_from_estimator(
     )
 
     # Add title
-    title_base = f"{model_name} | Confusion Matrix"
+    title_base = f"{title_model(model_name)} | Confusion Matrix"
     title_with_label = f"{title_base} {label_suffix}" if label_suffix else title_base
     if disp.ax_ is not None:
         disp.ax_.set_title(title_with_label, fontsize=14, pad=20)

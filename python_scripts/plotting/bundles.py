@@ -26,6 +26,7 @@ from sklearn.metrics import (
 from sklearn.preprocessing import label_binarize
 
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.graphics_pdf import title_model
 from python_scripts.plotting.plot_partial_dependence import plot_partial_dependence
 from python_scripts.plotting.plot_precision_recall_curve import plot_precision_recall_curve
 from python_scripts.plotting.plot_roc_curve import plot_roc_curve
@@ -216,7 +217,7 @@ def plot_regression_bundle(art: dict, units: str = "", progress=None, pdf_pages=
         else:
             ax.hist(res, bins=30, edgecolor="white", linewidth=0.8)
         ax.axvline(0, linestyle="--", color=".5")
-        ax.set_xlabel("Residual (y - ŷ)")
+        ax.set_xlabel("Residual (y − ŷ)")
         ax.set_ylabel("Count")
         ax.set_title(f"Residuals: {tname}")
         plt.tight_layout()
@@ -372,7 +373,7 @@ def _plot_precision_recall_per_class(y_bin, y_score, classes, model_name, pdf_pa
             ax.plot(recall, precision, linewidth=2, label=legend_name(f"{cls} ({shown})"))
         ax.set_xlabel("Recall")
         ax.set_ylabel("Precision")
-        ax.set_title(f"{model_name} | Precision-Recall Curve")
+        ax.set_title(f"{title_model(model_name)} | Precision-Recall Curve")
         ax.legend(loc="best", fontsize=9)
         ax.set_xlim([0, 1])
         ax.set_ylim([0, 1.05])
@@ -468,7 +469,7 @@ def plot_classification_bundle(art: dict, svctrue: bool, progress=None, pdf_page
                     ax_micro.plot([0, 1], [0, 1], "k--", linewidth=1, label="Chance")
                     ax_micro.set_xlabel("False Positive Rate")
                     ax_micro.set_ylabel("True Positive Rate")
-                    ax_micro.set_title(f"{art.get('model_name', 'Model')} | ROC (micro-average)")
+                    ax_micro.set_title(f"{title_model(art.get('model_name', 'Model'))} | ROC (micro-average)")
                     ax_micro.legend(loc="lower right", fontsize=9)
                     ax_micro.set_xlim([0, 1])
                     ax_micro.set_ylim([0, 1.05])
@@ -491,7 +492,7 @@ def plot_classification_bundle(art: dict, svctrue: bool, progress=None, pdf_page
                 ax_roc.plot([0, 1], [0, 1], "k--", linewidth=1, label="Chance")
                 ax_roc.set_xlabel("False Positive Rate")
                 ax_roc.set_ylabel("True Positive Rate")
-                ax_roc.set_title(f"{art.get('model_name', 'Model')} | ROC (per class)")
+                ax_roc.set_title(f"{title_model(art.get('model_name', 'Model'))} | ROC (per class)")
                 ax_roc.legend(loc="lower right", fontsize=9)
                 ax_roc.set_xlim([0, 1])
                 ax_roc.set_ylim([0, 1.05])
@@ -547,7 +548,7 @@ def plot_classification_bundle(art: dict, svctrue: bool, progress=None, pdf_page
                     CalibrationDisplay.from_predictions(
                         y_true=y_bin[:, col_true], y_prob=y_score[:, col_prob], n_bins=10, ax=ax_cal
                     )
-                    ax_cal.set_title(f"{art.get('model_name', 'Model')} | Calibration: {cls}")
+                    ax_cal.set_title(f"{title_model(art.get('model_name', 'Model'))} | Calibration: {cls}")
                     ax_cal.grid(False)
                     plt.tight_layout()
                     if i == 0:

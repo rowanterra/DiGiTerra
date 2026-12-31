@@ -9276,7 +9276,9 @@ function fixedDigits(value, digits) {
 // One row of a hyperparameter table. The name of a model or a text setting can hold a sign of HTML.
 function hyperparameterRowHtml([key, value]) {
     const group = value && typeof value === 'object' && !Array.isArray(value);
-    const text = value === null || value === undefined ? 'N/A' : group ? JSON.stringify(value) : String(value);
+    // The report and the workbook have these words of scikit-learn too.
+    const words = { true: 'True', false: 'False' };
+    const text = value === null || value === undefined ? 'None' : group ? JSON.stringify(value) : words[value] || String(value);
     return `<tr><td>${escapeHtml(key)}</td><td>${escapeHtml(text)}</td></tr>`;
 }
 
@@ -10153,12 +10155,12 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                     <tr><th>Value</th><th>Average</th></tr>
                                     <tr> <td>Precision (weighted)</td> <td>${data.precision}</td> </tr>
                                     <tr> <td>Recall (weighted)</td> <td>${data.recall}</td> </tr>
-                                    <tr> <td>F1 Score (weighted)</td> <td>${data.f1score}</td> </tr>
-                                    <tr> <td>Error Rate (1 - Recall)</td> <td>${Number.isFinite(parseFloat(data.recall)) ? (1 - parseFloat(data.recall)).toFixed(3) : ''}</td> </tr>
+                                    <tr> <td>F1 (weighted)</td> <td>${data.f1score}</td> </tr>
+                                    <tr> <td>Error Rate (1 − Recall)</td> <td>${Number.isFinite(parseFloat(data.recall)) ? (1 - parseFloat(data.recall)).toFixed(3) : ''}</td> </tr>
                                     <tr> <td>Support (weighted)</td> <td>${data.support}</td> </tr>
                                     <tr> <td>Precision (macro)</td> <td>${data.macro_precision}</td> </tr>
                                     <tr> <td>Recall (macro)</td> <td>${data.macro_recall}</td> </tr>
-                                    <tr> <td>F1 Score (macro)</td> <td>${data.macro_f1score}</td> </tr>
+                                    <tr> <td>F1 (macro)</td> <td>${data.macro_f1score}</td> </tr>
                                     <tr> <td>Support (macro)</td> <td>${data.macro_support}</td> </tr>
                                     <tr> <td>Accuracy</td> <td>${data.accuracy}</td> </tr>
                                 </table>
@@ -10318,8 +10320,8 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                     <table class="stats-table model-stats-table performance-table">
                                         <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
                                         <tr> <td>Silhouette</td> <td>${data.train_silhouette}</td> <td>${data.test_silhouette}</td> <td class="delta-col">${formatDelta(data.train_silhouette, data.test_silhouette)}</td> </tr>
-                                        <tr> <td>Calinski Harabasz</td> <td>${data.train_calinski_harabasz}</td> <td>${data.test_calinski_harabasz}</td> <td class="delta-col">${formatDelta(data.train_calinski_harabasz, data.test_calinski_harabasz)}</td> </tr>
-                                        <tr> <td>Davies Bouldin</td> <td>${data.train_davies_bouldin}</td> <td>${data.test_davies_bouldin}</td> <td class="delta-col">${formatDelta(data.train_davies_bouldin, data.test_davies_bouldin)}</td> </tr>
+                                        <tr> <td>Calinski-Harabasz</td> <td>${data.train_calinski_harabasz}</td> <td>${data.test_calinski_harabasz}</td> <td class="delta-col">${formatDelta(data.train_calinski_harabasz, data.test_calinski_harabasz)}</td> </tr>
+                                        <tr> <td>Davies-Bouldin</td> <td>${data.train_davies_bouldin}</td> <td>${data.test_davies_bouldin}</td> <td class="delta-col">${formatDelta(data.train_davies_bouldin, data.test_davies_bouldin)}</td> </tr>
                                     </table>
                                 </div>
                                 <p style="margin-top: 12px;"><strong>Best K:</strong> ${data.best_k}</p>
@@ -12579,7 +12581,7 @@ function showCheckBlock(check) {
             <tr><th>R&sup2;</th><td>${f(check.r2)}</td></tr>
             <tr><th>RMSE</th><td>${f(check.rmse)}</td></tr>
             <tr><th>MAE</th><td>${f(check.mae)}</td></tr>
-            <tr><th>Mean bias (predicted minus measured)</th><td>${f(check.bias)}</td></tr>
+            <tr><th>Mean bias (predicted − measured)</th><td>${f(check.bias)}</td></tr>
         </tbody></table>`
     } else {
         const labels = check.labels || []
@@ -13007,7 +13009,7 @@ function whatIfChart(options) {
             line.appendChild(strong);
             resultHost.appendChild(line);
             if (entry.lower !== undefined && entry.lower !== null && entry.upper !== null) {
-                resultHost.appendChild(whatIfElement('p', 'what-if-detail', `90 percent interval: ${whatIfNumber(entry.lower)} to ${whatIfNumber(entry.upper)}${units}`));
+                resultHost.appendChild(whatIfElement('p', 'what-if-detail', `90% interval: ${whatIfNumber(entry.lower)} to ${whatIfNumber(entry.upper)}${units}`));
             }
             const start = (startOutputs || [])[index];
             if (problem === 'regression' && start && Number.isFinite(start.value) && Number.isFinite(entry.value)) {
@@ -13078,7 +13080,7 @@ function whatIfChart(options) {
                     xTitle: curve.column,
                     label: `Predicted ${entry.name} across the range of ${curve.column}`,
                 }));
-                caption = `Predicted ${entry.name} across ${curve.column}, with the other columns unchanged.${entry.lower ? ' The band is the 90 percent interval.' : ''}`;
+                caption = `Predicted ${entry.name} across ${curve.column}, with the other columns unchanged.${entry.lower ? ' The band is the 90% interval.' : ''}`;
             } else if (entry.probabilities && entry.probabilities.length) {
                 const series = entry.probabilities.map((p, i) => ({
                     label: p.label, y: p.values,

@@ -230,7 +230,7 @@ function whatIfChart(options) {
             line.appendChild(strong);
             resultHost.appendChild(line);
             if (entry.lower !== undefined && entry.lower !== null && entry.upper !== null) {
-                resultHost.appendChild(whatIfElement('p', 'what-if-detail', `90 percent interval: ${whatIfNumber(entry.lower)} to ${whatIfNumber(entry.upper)}${units}`));
+                resultHost.appendChild(whatIfElement('p', 'what-if-detail', `90% interval: ${whatIfNumber(entry.lower)} to ${whatIfNumber(entry.upper)}${units}`));
             }
             const start = (startOutputs || [])[index];
             if (problem === 'regression' && start && Number.isFinite(start.value) && Number.isFinite(entry.value)) {
@@ -301,7 +301,7 @@ function whatIfChart(options) {
                     xTitle: curve.column,
                     label: `Predicted ${entry.name} across the range of ${curve.column}`,
                 }));
-                caption = `Predicted ${entry.name} across ${curve.column}, with the other columns unchanged.${entry.lower ? ' The band is the 90 percent interval.' : ''}`;
+                caption = `Predicted ${entry.name} across ${curve.column}, with the other columns unchanged.${entry.lower ? ' The band is the 90% interval.' : ''}`;
             } else if (entry.probabilities && entry.probabilities.length) {
                 const series = entry.probabilities.map((p, i) => ({
                     label: p.label, y: p.values,

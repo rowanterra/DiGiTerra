@@ -28,11 +28,13 @@ from python_scripts.config import VIS_DIR
 from python_scripts.preprocessing.split_fill import fold_fill_steps, unfilled_columns, with_target_zeros_replaced
 from python_scripts.preprocessing.uncertainty import interval_bounds
 from python_scripts.preprocessing.utilities import _get_scaler, class_target, make_preprocessor
+from python_scripts.reporting.page_text import CROSS_VALIDATION, OUTLIERS, SCALERS, SELECTION
 from python_scripts.reporting.workbook_style import (
     MAX_WIDTH,
     MIN_WIDTH,
     SETTINGS_SHEETS,
     add_about_sheet,
+    score_formats,
     style_workbook,
 )
 
@@ -297,6 +299,12 @@ _SCORE_NAMES = {
 _AVERAGES = ("macro", "micro", "weighted")
 
 
+def _page_name(name) -> str:
+    from python_scripts.model_registry import page_name
+
+    return page_name(str(name))
+
+
 def _score_name(key: str) -> str:
     """The name of a score key: "roc_auc_macro" is "ROC AUC (macro)". Another text stays as it is."""
     base, _, average = key.rpartition("_")
@@ -365,7 +373,9 @@ def _write_cv_and_selection(writer, cross_validation_summary, feature_selection_
                 "Selected feature names",
             ],
             "Value": [
-                feature_selection_info.get("method", "not available"),
+                SELECTION.get(
+                    str(feature_selection_info.get("method")), feature_selection_info.get("method", "not available")
+                ),
                 feature_selection_info.get("k_requested", "not available"),
                 feature_selection_info.get("original_count", "not available"),
                 feature_selection_info.get("selected_count", "not available"),
@@ -409,14 +419,14 @@ def write_to_excelRegression(
     worksheet.write("B1", data["filename"])
     worksheet.write("A2", "Features")
     indicator_list = indicator_names.tolist() if hasattr(indicator_names, "tolist") else list(indicator_names)
-    worksheet.write("B2", f"{[str(i) for i in indicator_list]}")
+    worksheet.write("B2", ", ".join(str(i) for i in indicator_list))
     worksheet.write("A3", "Targets")
     predictor_list = predictor_names.tolist() if hasattr(predictor_names, "tolist") else list(predictor_names)
-    worksheet.write("B3", f"{[str(p) for p in predictor_list]}")
+    worksheet.write("B3", ", ".join(str(p) for p in predictor_list))
     worksheet.write("A4", "Stratify Variable")
     worksheet.write("B4", stratify_name)
     worksheet.write("A5", "Scaling")
-    worksheet.write("B5", scaler)
+    worksheet.write("B5", SCALERS.get(str(scaler), scaler))
     worksheet.write("A6", "Seed")
     worksheet.write("B6", seed)
 
@@ -435,7 +445,7 @@ def write_to_excelRegression(
 
     worksheet2 = workbook.add_worksheet("Model Selection")
     worksheet2.write("A1", "Model")
-    worksheet2.write("B1", f"{modelName}")
+    worksheet2.write("B1", _page_name(modelName))
     worksheet2.write("A2", "Hyperparameters")
 
     row = 3  # B2 means row 1 (0-indexed) and column 1 (also 0-indexed)
@@ -521,7 +531,7 @@ def write_to_excelRegression(
             oi_data = {
                 "Property": ["Method", "Action", "Outliers detected", "Original samples", "Remaining samples"],
                 "Value": [
-                    outlier_info.get("method", "not available"),
+                    OUTLIERS.get(str(outlier_info.get("method")), outlier_info.get("method", "not available")),
                     outlier_info.get("action", "not available"),
                     outlier_info.get("n_outliers", 0),
                     outlier_info.get("original_samples", "not available"),
@@ -589,20 +599,20 @@ def write_to_excelClassifier(
     worksheet.write("B1", data["filename"])
     worksheet.write("A2", "Features")
     indicator_list = indicator_names.tolist() if hasattr(indicator_names, "tolist") else list(indicator_names)
-    worksheet.write("B2", f"{[str(i) for i in indicator_list]}")
+    worksheet.write("B2", ", ".join(str(i) for i in indicator_list))
     worksheet.write("A3", "Targets")
     predictor_list = predictor_names.tolist() if hasattr(predictor_names, "tolist") else list(predictor_names)
-    worksheet.write("B3", f"{[str(p) for p in predictor_list]}")
+    worksheet.write("B3", ", ".join(str(p) for p in predictor_list))
     worksheet.write("A4", "Stratify Variable")
     worksheet.write("B4", stratify_name)
     worksheet.write("A5", "Scaling")
-    worksheet.write("B5", scaler)
+    worksheet.write("B5", SCALERS.get(str(scaler), scaler))
     worksheet.write("A6", "Seed")
     worksheet.write("B6", seed)
 
     worksheet2 = workbook.add_worksheet("Model Selection")
     worksheet2.write("A1", "Model")
-    worksheet2.write("B1", f"{modelName}")
+    worksheet2.write("B1", _page_name(modelName))
     worksheet2.write("A2", "Hyperparameters")
 
     row = 3
@@ -789,7 +799,7 @@ def write_to_excelClassifier(
             oi_data = {
                 "Property": ["Method", "Action", "Outliers detected", "Original samples", "Remaining samples"],
                 "Value": [
-                    outlier_info.get("method", "not available"),
+                    OUTLIERS.get(str(outlier_info.get("method")), outlier_info.get("method", "not available")),
                     outlier_info.get("action", "not available"),
                     outlier_info.get("n_outliers", 0),
                     outlier_info.get("original_samples", "not available"),
@@ -808,12 +818,13 @@ XLSX_MIN_WIDTH = MIN_WIDTH
 XLSX_MAX_WIDTH = MAX_WIDTH
 
 
-def fit_xlsx_column_widths(file_path, preprocessing_rows=None, about=None) -> None:
+def fit_xlsx_column_widths(file_path, preprocessing_rows=None, about=None, digits=None) -> None:
     """Give a workbook of a run the look of all workbooks, with columns as wide as their longest cell.
 
     preprocessing_rows is a list of (label, value) pairs added below the last row
     of the Preprocessing sheet, for settings the sheet writers do not know. about is the list of facts for the
-    first sheet, About This File (table_facts in reporting/workbook_style.py).
+    first sheet, About This File (table_facts in reporting/workbook_style.py). digits is the number of decimal places
+    of the scores on the page, and without it the scores keep the General format.
 
     A workbook opens with the default width of about 8 characters, which cuts a
     label such as "Precision (macro)". The width is the longest text in the
@@ -849,6 +860,8 @@ def fit_xlsx_column_widths(file_path, preprocessing_rows=None, about=None) -> No
                     if cell.column == 1 and isinstance(cell.value, str) and cell.value.endswith(":"):
                         # A label is a name, not the start of a sentence.
                         cell.value = cell.value.rstrip(": ")
+        if digits is not None:
+            score_formats(workbook, digits)
         add_about_sheet(workbook, about)
         style_workbook(workbook, SETTINGS_SHEETS)
         workbook.save(file_path)
@@ -897,17 +910,17 @@ def write_to_excelCluster(
     worksheet.write("B1", data["filename"])
     worksheet.write("A2", "Features")
     indicator_list = indicator_names.tolist() if hasattr(indicator_names, "tolist") else list(indicator_names)
-    worksheet.write("B2", f"{[str(i) for i in indicator_list]}")
+    worksheet.write("B2", ", ".join(str(i) for i in indicator_list))
     worksheet.write("A3", "Stratify Variable")
     worksheet.write("B3", stratify_name)
     worksheet.write("A4", "Scaling")
-    worksheet.write("B4", scaler)
+    worksheet.write("B4", SCALERS.get(str(scaler), scaler))
     worksheet.write("A5", "Seed")
     worksheet.write("B5", seed)
 
     worksheet2 = workbook.add_worksheet("Model Selection")
     worksheet2.write("A1", "Model")
-    worksheet2.write("B1", f"{modelName}")
+    worksheet2.write("B1", _page_name(modelName))
     worksheet2.write("A2", "Hyperparameters")
 
     row = 3  # B2 means row 1 (0-indexed) and column 1 (also 0-indexed)
@@ -959,7 +972,7 @@ def write_to_excelCluster(
     gridrow += 1
     for key, value in silhouette_grid.items():
         worksheet3.write(gridrow, gridcol, key)
-        worksheet3.write(gridrow, gridcol + 1, str(value))  # Convert to string just in case
+        worksheet3.write(gridrow, gridcol + 1, _xlsx_safe_metric(value))
         gridrow += 1
 
     workbook.close()
@@ -1035,7 +1048,7 @@ def write_cross_validation_results(
     with pd.ExcelWriter(file_path, engine="openpyxl") as writer:
         excel_table(_score_table(summary_df)).to_excel(writer, sheet_name="Summary", index=False)
         excel_table(_fold_table(fold_df)).to_excel(writer, sheet_name="Fold Scores", index=False)
-        meta_df = pd.DataFrame([{"Cross-validation type": cv_type, "Folds": cv_folds}])
+        meta_df = pd.DataFrame([{"Cross-validation type": CROSS_VALIDATION.get(cv_type, cv_type), "Folds": cv_folds}])
         excel_table(meta_df).to_excel(writer, sheet_name="Settings", index=False)
     fit_xlsx_column_widths(file_path)
     return file_path

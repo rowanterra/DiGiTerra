@@ -416,7 +416,7 @@ def visualize_regression(
     plt.figure(figsize=(6, 4))
     plt.hist(res, bins=30, edgecolor="black")
     plt.axvline(0, linestyle="--")
-    plt.xlabel("Residual (y - ŷ)")
+    plt.xlabel("Residual (y − ŷ)")
     plt.ylabel("Count")
     plt.title(f"Residuals: {tname}")
     plt.tight_layout()

@@ -17,6 +17,19 @@ from urllib.parse import unquote, urlsplit
 
 from core.model_change import file_mark, run_of_session
 from python_scripts.helpers import score_names
+from python_scripts.reporting.page_text import (
+    BLANK_COLUMNS,
+    CROSS_VALIDATION,
+    OUTLIERS,
+    SCALERS,
+    SEARCHES,
+    SELECTION,
+    TASKS,
+    cleaning,
+    is_off,
+    number_signs,
+    setting_value,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +83,7 @@ class Report:
     sections: list[Section]
     version: str | None = None
     citation: str = ""
+    disclaimer: str = ""
     # The other files of the session for the zip: the name in the zip, the path, and the mark or None.
     files: list[tuple[str, Path, str | None]] = field(default_factory=list)
     model: str | None = None
@@ -143,8 +157,11 @@ def keep_run(store, request: dict, result: dict, trained_on: dict, scaler) -> No
         "stratify": _names(columns, request.get("stratifyColumn")) if request.get("stratifyBool") else [],
         "split": _names(columns, request.get("splitColumn")),
     }
+    # The answer of a classification run has no count of its training rows, and the run list has it.
+    listed = (result.get("run_history") or [{}])[-1]
     store[RUN_KEY] = _safe(
         {
+            "train_rows": listed.get("train_rows"),
             "run_id": result.get("run_id"),
             "upload": _table_key(store),
             "file": trained_on,
@@ -231,68 +248,19 @@ def _count(number, one: str) -> str:
     return f"{number:,} {one if number == 1 else one + 's'}"
 
 
-# The option names are those of the page.
-_BLANKS = {
-    "none": "Don't apply",
-    "indicator": "Feature columns only",
-    "target": "Target columns only",
-    "indicatorAndTarget": "Feature and target columns",
-    "all": "All columns",
-}
-_FILL = {"none": "Remove rows with blanks", "mean": "Fill with column mean", "median": "Fill with column median"}
-_ZEROS = {
-    "none": "Don't apply",
-    "drop": "Remove rows with zeros",
-    "mean": "Replace zeros with column mean",
-    "median": "Replace zeros with column median",
-}
-_SCALERS = {
-    "standard": "Standard",
-    "robust": "Robust",
-    "quantile": "Quantile",
-    "minmax": "Min-max",
-    "none": "None",
-}
-_CROSS_VALIDATION = {
-    "KFold": "K-fold",
-    "StratifiedKFold": "Stratified k-fold",
-    "RepeatedKFold": "Repeated k-fold",
-    "RepeatedStratifiedKFold": "Repeated stratified k-fold",
-    "ShuffleSplit": "Shuffle split",
-    "StratifiedShuffleSplit": "Stratified shuffle split",
-}
-_SELECTION = {
-    "SelectKBest": "Select k best",
-    "RFE": "Recursive feature elimination",
-    "SelectFromModel": "Select from model",
-}
-_OUTLIERS = {
-    "IQR": "Interquartile range",
-    "IsolationForest": "Isolation forest",
-    "LocalOutlierFactor": "Local outlier factor",
-    "ZScore": "Z-score",
-}
-
-
-def _off(value) -> bool:
-    return str(value if value is not None else "none").strip().lower() in ("", "none", "no", "false")
-
-
 def _named(labels: dict, value) -> str | None:
-    return None if _off(value) else labels.get(str(value), show(value))
+    return None if is_off(value) else labels.get(str(value), show(value))
 
 
 def _cleaning(request: dict, selected_only: str | None = None) -> list[tuple]:
     """The settings for blanks and zeros."""
-    labels = {**_BLANKS, "indicator": selected_only} if selected_only else _BLANKS
-    blanks, zeros = request.get("dropMissing"), request.get("dropZero")
-    fill, replace = str(request.get("imputeStrategy") or "none"), str(request.get("zeroHandle") or "none")
-    return [
-        ("Blank cells", labels.get(str(blanks or "none"), show(blanks))),
-        ("Rule for blanks", None if _off(blanks) else _FILL.get(fill, f"Fill with {fill}")),
-        ("Zeros", labels.get(str(zeros or "none"), show(zeros))),
-        ("Rule for zeros", None if _off(zeros) else _ZEROS.get(replace, f"Replace zeros with {replace}")),
-    ]
+    return cleaning(
+        request.get("dropMissing"),
+        request.get("imputeStrategy"),
+        request.get("dropZero"),
+        request.get("zeroHandle"),
+        {**BLANK_COLUMNS, "indicator": selected_only} if selected_only else None,
+    )
 
 
 # One function for each section
@@ -395,6 +363,12 @@ def _first_two(answer: dict) -> tuple[str, str]:
     return (names + ["", ""])[0], (names + ["", ""])[1]
 
 
+def _with_signs(table: Table) -> Table:
+    """The table with a minus sign and a power of ten in each cell that is a number."""
+    table.rows = [[number_signs(cell) for cell in row] for row in table.rows]
+    return table
+
+
 def _preprocessing_section(run: dict | None) -> Section:
     section = Section("Model Preprocessing")
     if not run:
@@ -409,16 +383,17 @@ def _preprocessing_section(run: dict | None) -> Section:
         [
             ("Feature columns", name_list(names.get("features"))),
             ("Target columns", name_list(names.get("targets"))),
-            ("Text columns converted", None if _off(request.get("useTransformer")) else name_list(names.get("text"))),
+            ("Text columns converted", None if is_off(request.get("useTransformer")) else name_list(names.get("text"))),
             *_cleaning(request),
-            ("Scaling", _SCALERS.get(str(run.get("scaler") or "none"), show(run.get("scaler")))),
+            ("Scaling", SCALERS.get(str(run.get("scaler") or "none"), show(run.get("scaler")))),
             ("Target transform", "Log (base 10)" if result.get("target_transform") == "log10" else None),
             ("Units", request.get("units")),
             ("Quantiles", bins.get("quantile") or None),
             ("Bins", bins.get("bin") or None),
-            ("Feature selection", _named(_SELECTION, request.get("featureSelectionMethod"))),
+            ("Feature selection", _named(SELECTION, request.get("featureSelectionMethod"))),
+            ("Targets for feature selection", selection.get("targets")),
             ("Selected features", name_list(selection.get("selected_features"))),
-            ("Outlier method", _named(_OUTLIERS, request.get("outlierMethod"))),
+            ("Outlier method", _named(OUTLIERS, request.get("outlierMethod"))),
             ("Outlier rows", _outlier_text(request, outliers)),
             ("Detection limits", result.get("detection_limits_note")),
             ("Codes for missing values", result.get("number_codes_note")),
@@ -433,7 +408,7 @@ def _preprocessing_section(run: dict | None) -> Section:
         [
             ("Rows in the file", (run.get("file") or {}).get("rows")),
             ("Rows in the run", checks.get("n_rows")),
-            ("Training rows", result.get("train_n")),
+            ("Training rows", result.get("train_n") or run.get("train_rows")),
             ("Test rows", result.get("test_n") or (result.get("score_ranges") or {}).get("rows")),
             *[(show(n.get("title")), show(n.get("message"))) for n in checks.get("notes") or []],
         ],
@@ -450,7 +425,7 @@ def _preprocessing_section(run: dict | None) -> Section:
 
 
 def _outlier_text(request: dict, info: dict) -> str | None:
-    if _off(request.get("outlierMethod")):
+    if is_off(request.get("outlierMethod")):
         return None
     action = "capped" if request.get("outlierAction") == "cap" else "removed"
     number = info.get("n_outliers")
@@ -471,9 +446,9 @@ def _score_tables(run: dict) -> list[Table]:
             for label, train, test in (
                 ("R²", "trainscore", "valscore"),
                 ("RMSE", "trainrmse", "valrmse"),
-                ("RMSE std", "trainrmsestd", "valrmsestd"),
+                ("RMSE σ", "trainrmsestd", "valrmsestd"),
                 ("MAE", "trainmae", "valmae"),
-                ("MAE std", "trainmaestd", "valmaestd"),
+                ("MAE σ", "trainmaestd", "valmaestd"),
             )
             if label == "R²" or show(result.get(test)) not in ("", "N/A")
         ]
@@ -510,7 +485,7 @@ def _models_tried(entries: list[dict]) -> list[Table]:
             show(e.get("file")),
             ", ".join(show(v) for v in (e.get("model"), e.get("mode")) if show(v)),
             ", ".join(show(t) for t in e.get("targets") or []),
-            ", ".join(f"{s['label']} {s['value']}" for s in e.get("scores") or []),
+            ", ".join(f"{s['label']} {number_signs(show(s['value']))}" for s in e.get("scores") or []),
         ]
         for e in entries[-MAX_NAMES:]
     ]
@@ -525,14 +500,13 @@ def _modeling_section(run: dict | None, folder: Path, stale, tried: list[dict]) 
         return section
     request, result, names = run["request"], run["result"], run["names"]
     search, folds = request.get("hyperparameterSearch"), request.get("crossValidationFolds")
-    folding = _named(_CROSS_VALIDATION, request.get("crossValidationType"))
-    task = {"regression": "Regression", "classification": "Classification", "cluster": "Clustering"}
+    folding = _named(CROSS_VALIDATION, request.get("crossValidationType"))
     mode = str(request.get("modelingMode") or "simple")
     test_share = request.get("testSize")
     section.tables += _pairs(
         "Entered",
         [
-            ("Task", task.get(str(run.get("problem_type")), show(run.get("problem_type")))),
+            ("Task", TASKS.get(str(run.get("problem_type")), show(run.get("problem_type")))),
             ("Mode", _MODE_LABELS.get(mode, mode)),
             ("Model", model_label(result.get("model_name") or request.get("models"))),
             ("Clusters", result.get("best_k")),
@@ -540,8 +514,8 @@ def _modeling_section(run: dict | None, folder: Path, stale, tried: list[dict]) 
             ("Split", _split_text(request, result, names)),
             ("Seed", request.get("seedValue")),
             ("Cross-validation", f"{folding}, {folds} folds" if folding and folds else folding),
-            ("Hyperparameter search", None if _off(search) else show(search).capitalize()),
-            ("Search folds", None if _off(search) else request.get("searchCVFolds")),
+            ("Hyperparameter search", _named(SEARCHES, search)),
+            ("Search folds", None if is_off(search) else request.get("searchCVFolds")),
             ("Search iterations", request.get("searchNIter") if search in ("randomized", "bayesian") else None),
             ("Settings left out", result.get("skipped_options")),
         ],
@@ -600,7 +574,7 @@ def _modeling_section(run: dict | None, folder: Path, stale, tried: list[dict]) 
         section.tables += _pairs("Test scores by group", [("Result", groups["reason"])])
     section.tables += _pairs(
         "Hyperparameters",
-        [(k, "None" if v is None else v) for k, v in sorted((result.get("model_params") or {}).items())],
+        [(k, setting_value(v)) for k, v in sorted((result.get("model_params") or {}).items())],
     )
     section.tables += _models_tried(tried)
     plots = _model_plots(run, folder, stale)
@@ -612,18 +586,18 @@ def _modeling_section(run: dict | None, folder: Path, stale, tried: list[dict]) 
 
 
 _CLASS_PLOTS = (
-    ("confusion_matrix.png", "Confusion matrix"),
-    ("roc_curve.png", "ROC curve (micro)"),
-    ("roc_curve_per_class.png", "ROC curve (per class)"),
-    ("precision_recall_curve.png", "Precision-recall curve"),
-    ("calibration_curve.png", "Calibration curve"),
-    ("shap_summary.png", "SHAP summary"),
+    ("confusion_matrix.png", "Confusion Matrix (Test)"),
+    ("roc_curve.png", "ROC Curve (micro)"),
+    ("roc_curve_per_class.png", "ROC Curve (per class)"),
+    ("precision_recall_curve.png", "Precision-Recall Curve"),
+    ("calibration_curve.png", "Calibration Curve"),
+    ("shap_summary.png", "SHAP Feature Importance"),
 )
 _CLUSTER_PLOTS = (
-    ("cluster_pca_train.png", "Cluster map, training rows"),
-    ("cluster_pca_test.png", "Cluster map, test rows"),
-    ("cluster_silhouette.png", "Silhouette, training rows"),
-    ("cluster_sizes.png", "Cluster sizes, training rows"),
+    ("cluster_pca_train.png", "PCA (Train)"),
+    ("cluster_pca_test.png", "PCA (Test)"),
+    ("cluster_silhouette.png", "Silhouette (Train)"),
+    ("cluster_sizes.png", "Cluster sizes (Train)"),
 )
 
 
@@ -736,6 +710,7 @@ def _inference_section(prediction: dict | None, digits: int, folder: Path) -> Se
             )
     numeric = [i for i in summary if not i.get("value_counts") and i.get("mean") is not None]
     if numeric:
+        numeric = [{**i, "column": _column_title(show(i.get("column")))} for i in numeric]
         section.tables.append(_statistics(numeric, digits, "Summary of the predictions", "Prediction"))
     if rows:
         section.tables.append(rows)
@@ -766,7 +741,7 @@ def _inference_section(prediction: dict | None, digits: int, folder: Path) -> Se
         ],
     )
     if check.get("found"):
-        labels = (("r2", "R²"), ("rmse", "RMSE"), ("mae", "MAE"), ("bias", "Bias"))
+        labels = (("r2", "R²"), ("rmse", "RMSE"), ("mae", "MAE"), ("bias", "Mean bias (predicted − measured)"))
         labels += (("accuracy", "Accuracy"), ("macro_f1", "F1 (macro)"))
         section.tables += _pairs(
             "Predictions and measured values",
@@ -853,11 +828,13 @@ def build_report(store, folder: Path, now: datetime | None = None, run_with_resu
     after another tab has uploaded a file.
     """
     from core.citation import citation
+    from core.disclaimer import DISCLAIMER
     from python_scripts.config import stale_outputs
     from python_scripts.reporting.bundle import package_versions
     from python_scripts.reporting.run_history import HISTORY_KEY
 
     folder, loaded = Path(folder), store.get("imported_manifest")
+    tried = store.get(HISTORY_KEY) or []
     current, run = _table_key(store), store.get(RUN_KEY) or None
     if loaded or (run and run.get("run_id") != store.get("run_id")):
         run = None
@@ -879,19 +856,23 @@ def build_report(store, folder: Path, now: datetime | None = None, run_with_resu
         prediction = None
     stale = stale_outputs(folder)
     digits = _digits(run["request"]) if run else 3
+    sections = [
+        _upload_section(record),
+        _exploration_section(exploration, record, folder),
+        _preprocessing_section(run),
+        _modeling_section(run, folder, stale, tried),
+        _inference_section(prediction, digits, folder),
+        _shared_model_section(loaded),
+    ]
+    for section in sections:
+        section.tables = [_with_signs(table) for table in section.tables]
     return Report(
         made_at=now or datetime.now(UTC),
         version=package_versions().get("digiterra"),
         citation=citation()["text"],
+        disclaimer=f"Disclaimer: {DISCLAIMER}",
         files=_files(folder, exploration, run, prediction, stale),
         model=run["result"].get("model_name") if run else (loaded or {}).get("model", {}).get("name"),
         trained=bool(run),
-        sections=[
-            _upload_section(record),
-            _exploration_section(exploration, record, folder),
-            _preprocessing_section(run),
-            _modeling_section(run, folder, stale, store.get(HISTORY_KEY) or []),
-            _inference_section(prediction, digits, folder),
-            _shared_model_section(loaded),
-        ],
+        sections=sections,
     )

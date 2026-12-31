@@ -46,6 +46,11 @@ def model_label(name: str) -> str:
     return page_name(name)
 
 
+def random_split_text(stratify=None) -> str:
+    """The sentence for a random split, with the column that it was stratified by."""
+    return f"Random split, stratified by {stratify}." if stratify else "Random split."
+
+
 def _text(value) -> str:
     return "" if value is None else str(value)
 
@@ -82,6 +87,7 @@ def build_entry(
     test_rows: int | None,
     digits: int = 3,
     joins: list | None = None,
+    stratify: str | None = None,
 ) -> dict:
     """One entry of the list, with text values that the page and the CSV file show as written."""
     scores = [
@@ -119,7 +125,7 @@ def build_entry(
         "seed": seed,
         "test_size": float(test_size),
         "scaler": _text(scaler),
-        "split": _text(result.get("split_note")) or "Random split.",
+        "split": _text(result.get("split_note")) or random_split_text(stratify),
         "target_transform": _setting(result.get("target_transform")),
         "feature_selection": selection_text(request, problem_type, targets),
         "outliers": _setting(request.get("outlierMethod")),
@@ -220,4 +226,5 @@ def history_frame(history) -> pd.DataFrame:
 def write_history_file(history, path) -> None:
     from python_scripts.helpers import text_cells_as_text
 
-    text_cells_as_text(history_frame(history)).to_csv(path, index=False)
+    # Excel on Windows reads "R²" in a CSV file as "RÂ²" unless the file starts with this mark.
+    text_cells_as_text(history_frame(history)).to_csv(path, index=False, encoding="utf-8-sig")

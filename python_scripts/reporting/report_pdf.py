@@ -404,12 +404,14 @@ def write_pdf(report: Report) -> bytes:
                     if table.rows:
                         _table(pages, table)
                 figures = _plots(pages, section.plots, figures)
-            lines = wrap(report.citation, 8, WIDTH)
-            pages.need(len(lines) * 8 * LINE + 22)
+            texts = [wrap(text, 8, WIDTH) for text in (report.citation, report.disclaimer) if text]
+            lines = [line for text in texts for line in text]
+            starts = {sum(map(len, texts[:i])) for i in range(len(texts))}
+            pages.need(len(lines) * 8 * LINE + 26)
             pages.y += 14
             pages.rule(LEFT, pages.y, WIDTH * 0.4, 0.4)
-            for line in lines:
-                pages.y += 8 * LINE + (2 if line is lines[0] else 0)
+            for i, line in enumerate(lines):
+                pages.y += 8 * LINE + (2 if i in starts else 0)
                 pages.text(LEFT, pages.y, line, 8)
             pages.close()
     return out.getvalue()

@@ -2,8 +2,8 @@
 
 Arial is installed with Windows and with macOS, so a workbook has the same letters on both.
 Header cells are bold on light gray with a line below. A table has its header row frozen, a
-sheet of settings its column of labels. Numbers keep the General format, which shows as many
-digits as the column has room for, and the cell keeps the full value.
+sheet of settings its column of labels. A score of a run shows the decimal places of the page
+(score_formats), and other numbers keep the General format. The cell keeps the full value.
 
 The first sheet of a workbook is About This File, with one line on what the file includes.
 
@@ -12,6 +12,7 @@ person uploads is never passed to it.
 """
 
 import datetime
+import re
 
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE, MergedCell
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -56,8 +57,60 @@ def _set_default_font(workbook) -> None:
     workbook._named_styles["Normal"].font = font
 
 
-def _shown(value) -> str:
+def _shown(value, number_format: str = "General") -> str:
+    if isinstance(value, (int, float)) and _DECIMALS.fullmatch(number_format):
+        return f"{value:.{len(number_format.partition('.')[2])}f}"
     return f"{value:.6g}" if isinstance(value, float) else str(value)
+
+
+_DECIMALS = re.compile(r"0(\.0+)?")
+# Sheets of a run whose numbers are scores or values in the units of the target.
+_SCORE_SHEETS = (
+    "Overall Performance",
+    "Classification Report",
+    "Additional Metrics",
+    "Per-Class Metrics",
+    "Per-Class ROC AUC",
+    "Per-Class Average Precision",
+    "Train Results",
+    "Test Results",
+    "Score Ranges",
+    "Largest Errors",
+    "Scores by Group",
+    "Learning Curve",
+    "Summary",
+    "Fold Scores",
+)
+# Rows and columns of those sheets with a count, or with a value of the file as it was measured.
+_NOT_SCORES = ("Support", "Best K", "File row", "Test rows", "Training rows", "Measured", "Rows", "Folds", "Fold")
+
+
+def score_formats(workbook, digits: int) -> None:
+    """Show the scores of a run with the decimal places of the page: 0.51 is 0.510 on both."""
+    digits = max(0, min(10, int(digits)))
+    form = "0." + "0" * digits if digits else "0"
+    for sheet in workbook.worksheets:
+        if sheet.title not in _SCORE_SHEETS:
+            continue
+        head = {cell.column: str(cell.value or "") for cell in sheet[1]}
+        by_row = head.get(1) in ("Metric", "Units")
+        grid = False
+        for row in sheet.iter_rows():
+            texts = [cell.value for cell in row if isinstance(cell.value, str)]
+            label = texts[-1] if texts else ""
+            if label.startswith("Confusion matrix") or str(row[0].value).startswith("Confusion matrix"):
+                break
+            grid = grid or label == "Silhouette for each K"
+            if by_row and label.startswith(_NOT_SCORES):
+                continue
+            for cell in row:
+                value = cell.value
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or abs(value) >= 1e15:
+                    continue
+                # The column of K beside its silhouette holds whole numbers.
+                if (grid and cell.column == 2) or (not by_row and head.get(cell.column, "").startswith(_NOT_SCORES)):
+                    continue
+                cell.number_format = form
 
 
 def _header_cells(sheet, is_settings: bool) -> list:
@@ -101,7 +154,7 @@ def _style_sheet(sheet, is_settings: bool) -> None:
                 continue
             if isinstance(cell.value, (int, float)) and not isinstance(cell.value, bool):
                 numeric.add(cell.column)
-            text = _shown(cell.value)
+            text = _shown(cell.value, cell.number_format)
             longest = max((len(line) for line in text.splitlines()), default=0)
             # Bold letters are wider than the letters that Excel measures a column in.
             widths[cell.column] = max(widths.get(cell.column, 0), longest * 1.15 if named else longest)
@@ -145,6 +198,11 @@ def about_facts(data_file=None, joined_files=(), model=None, created=None) -> li
     lines += [f"Joined file: {name}" for name in joined_files if name]
     if model:
         lines.append(f"Model: {model}")
+    from python_scripts.reporting.bundle import package_versions
+
+    version = package_versions().get("digiterra")
+    if version:
+        lines.append(f"DiGiTerra version: {version}")
     lines.append(f"Created: {created:%Y-%m-%d %H:%M} UTC")
     return [ILLEGAL_CHARACTERS_RE.sub("\ufffd", line) for line in lines]
 

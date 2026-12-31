@@ -95,7 +95,7 @@ def test_manifest_and_model_card_are_written_with_the_run():
     card = (vis_dir / "model_card.html").read_text(encoding="utf-8")
     assert "<script" not in card
     assert manifest["data"]["sha256"] in card
-    assert "R² (validation)" in card
+    assert "R² (test)" in card and "(validation)" not in card
 
 
 def test_export_then_import_round_trip_and_predict(client, monkeypatch):

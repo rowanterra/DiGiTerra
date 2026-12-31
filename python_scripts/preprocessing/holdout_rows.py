@@ -419,7 +419,7 @@ TIME_SPLIT_NOTE = "The rows of a time-ordered test set can depend on each other,
 
 
 def _format(value, digits: int) -> str:
-    return "not available" if value is None else f"{float(value):.{int(digits)}f}"
+    return "not available" if value is None else f"{float(value):.{int(digits)}f}".replace("-", "−")
 
 
 def score_range_text(ranges: dict | None, digits: int = 3) -> str:
@@ -440,7 +440,7 @@ def score_range_text(ranges: dict | None, digits: int = 3) -> str:
     else:
         drawn = f"the {ranges['rows']} test rows"
     text = (
-        f"Range of each test score: {'; '.join(parts)}. A range contains {ranges['level'] * 100:.0f} percent of "
+        f"Range of each test score: {'; '.join(parts)}. A range contains {ranges['level'] * 100:.0f}% of "
         f"the scores of {ranges['resamples']:,} resamples of {drawn}, and the model was not fitted again."
     )
     if ranges.get("note"):

@@ -79,7 +79,6 @@ from python_scripts.preprocessing.learning_curve import (
     plot_curve,
 )
 from python_scripts.preprocessing.learning_curve import wanted as curve_wanted
-from python_scripts.preprocessing.model_comparison import label as model_label
 from python_scripts.preprocessing.past_values import STORE_KEY as PAST_VALUES_KEY
 from python_scripts.preprocessing.past_values import describe as describe_past_values
 from python_scripts.preprocessing.past_values import forecast_distance, reset_last_value, set_last_value
@@ -108,8 +107,10 @@ from python_scripts.reporting.run_history import (
     HISTORY_KEY,
     add_entry,
     build_entry,
+    model_label,
     next_number,
     page_entries,
+    random_split_text,
     write_history_file,
 )
 from python_scripts.reporting.workbook_style import table_facts
@@ -1137,6 +1138,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             scaler = scaler_for_model(modelName, scaler)
             y_scaler_kind = target_scaler_kind(scaler, target_transform)
 
+            stratified_by = stratify_name if stratifyBool else None
+
             def _about_file():
                 """The facts on the first sheet of a workbook of this run."""
                 return table_facts(trained_on, model_label(modelName))
@@ -1148,9 +1151,14 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 if join_note:
                     rows.append(("Joined files", join_note))
                 if problem_type == "regression":
-                    rows.append(("Target transform", "log10" if target_transform == "log" else "none"))
+                    rows.append(("Target transform", "Log (base 10)" if target_transform == "log" else "None"))
                 if problem_type != "cluster":
-                    rows.append(("Train/test split", split_plan.note or "Random split."))
+                    rows.append(
+                        (
+                            "Train/test split",
+                            split_plan.note or random_split_text(stratified_by),
+                        )
+                    )
                 try:
                     cv_ran = bool(cv_file)
                 except NameError:
@@ -1201,7 +1209,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 base["y_scaler_type"] = y_scaler_kind
             begin_graphics_of_run()
             begin_run_pdf(
-                [
+                model=model_label(modelName),
+                about=[
                     ("Data file", (trained_on or {}).get("filename")),
                     (
                         "Joined with",
@@ -1211,7 +1220,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                         ),
                     ),
                     ("Target" if len(predictor_names) == 1 else "Targets", ", ".join(map(str, predictor_names))),
-                ]
+                ],
             )
             model_comparison = None
             if compare_models and problem_type in ("regression", "classification"):
@@ -1449,7 +1458,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 if cv_result and isinstance(cv_result, tuple) and cv_result[0] is not None:
                     cv_file_path, cv_summary_df = cv_result
                     cv_file = cv_file_path.name
-                    fit_xlsx_column_widths(cv_file_path, about=_about_file())
+                    fit_xlsx_column_widths(cv_file_path, about=_about_file(), digits=sigfig)
                     # Convert summary to dict for JSON serialization
                     cv_summary_data = cv_summary_df.to_dict("records")
                     tracker.update_stage(
@@ -1487,7 +1496,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 if cv_result and isinstance(cv_result, tuple) and cv_result[0] is not None:
                     cv_file_path, cv_summary_df = cv_result
                     cv_file = cv_file_path.name
-                    fit_xlsx_column_widths(cv_file_path, about=_about_file())
+                    fit_xlsx_column_widths(cv_file_path, about=_about_file(), digits=sigfig)
                     # Convert summary to dict for JSON serialization
                     cv_summary_data = cv_summary_df.to_dict("records")
                     tracker.update_stage(
@@ -1572,7 +1581,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             except Exception as excel_err:
                 logger.warning("Excel export failed (model results unchanged): %s", excel_err)
             else:
-                fit_xlsx_column_widths(_config.VIS_DIR / "model_performance.xlsx", _setting_rows(), _about_file())
+                fit_xlsx_column_widths(
+                    _config.VIS_DIR / "model_performance.xlsx", _setting_rows(), _about_file(), sigfig
+                )
 
         ## Cluster results
         elif modelName in CLUSTER_MODELS:
@@ -1615,7 +1626,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             except Exception as excel_err:
                 logger.warning("Excel export failed for cluster (model results unchanged): %s", excel_err)
             else:
-                fit_xlsx_column_widths(_config.VIS_DIR / "model_performance.xlsx", _setting_rows(), _about_file())
+                fit_xlsx_column_widths(
+                    _config.VIS_DIR / "model_performance.xlsx", _setting_rows(), _about_file(), sigfig
+                )
 
         ## Regression results
         else:
@@ -1755,7 +1768,9 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             except Exception as excel_err:
                 logger.warning("Excel export failed (model results unchanged): %s", excel_err)
             else:
-                fit_xlsx_column_widths(_config.VIS_DIR / "model_performance.xlsx", _setting_rows(), _about_file())
+                fit_xlsx_column_widths(
+                    _config.VIS_DIR / "model_performance.xlsx", _setting_rows(), _about_file(), sigfig
+                )
 
             try:
                 _y_train = df[predictor_names].to_numpy()
@@ -1883,10 +1898,8 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     curve["digits"] = sigfig
                     curve["text"] = curve_text(curve, sigfig)
                     if curve["points"]:
-                        from python_scripts.preprocessing.model_comparison import label as _model_label
-
                         with graphic("Learning curve", _config.VIS_DIR / CURVE_FILE):
-                            plot_curve(curve, _config.VIS_DIR / CURVE_FILE, _model_label(modelName))
+                            plot_curve(curve, _config.VIS_DIR / CURVE_FILE, model_label(modelName))
                         curve["file"] = CURVE_FILE
                     result["learning_curve"] = curve
                 except Exception as curve_err:
@@ -1900,7 +1913,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             workbook_path = _config.VIS_DIR / "model_performance.xlsx"
             if workbook_path.is_file():
                 add_sheets(workbook_path, {**holdout_sheets(summary, sigfig), **curve_sheet(curve, sigfig)})
-                fit_xlsx_column_widths(workbook_path)
+                fit_xlsx_column_widths(workbook_path, digits=sigfig)
 
         result["split_note"] = split_plan.note
         # A finding that needs the fitted model: the gap between the training and test scores.
@@ -2178,6 +2191,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     result=result,
                     filename=trained_on.get("filename"),
                     joins=trained_on.get("joins"),
+                    stratify=stratified_by,
                     features=list(indicator_names),
                     targets=[] if problem_type == "cluster" else list(predictor_names),
                     seed=seed,
