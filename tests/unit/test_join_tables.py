@@ -155,7 +155,7 @@ def test_requests_that_name_no_join_are_refused_with_the_reason():
         jt.check_join(_samples(), _sites(), ["site", "sample"], ["site"])
     with pytest.raises(jt.JoinRefused, match="Select a matching column"):
         jt.check_join(_samples(), _sites(), [], [])
-    with pytest.raises(jt.JoinRefused, match="No row of the first file"):
+    with pytest.raises(jt.JoinRefused, match="no row of the first file"):
         jt.join_tables(_samples(), _sites(), ["sample"], ["site"])
     with pytest.raises(jt.JoinRefused, match="rows to keep"):
         jt.join_tables(_samples(), _sites(), ["site"], ["site"], keep="outer")

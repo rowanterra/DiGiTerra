@@ -27,9 +27,7 @@ MIN_TRAINING_ROWS = 30
 MIN_GROUPS = 3
 SCORE = {"regression": ("r2", "R²"), "classification": ("accuracy", "accuracy")}
 
-RISING = (
-    "and the curve still rises at the largest size, so more samples of the same kind would probably raise the score."
-)
+RISING = "and the curve still rises at the largest size. More samples of the same kind would probably raise the score."
 NO_GAIN = "and the curve shows no clear gain from more rows of the same kind."
 
 TIME_REASON = (
@@ -207,7 +205,7 @@ def learning_curve_values(
         )
     if len(out["points"]) < 2:
         out["points"] = []
-        out["reason"] = "The model did not fit on the smaller subsets of the training rows, so no curve is plotted."
+        out["reason"] = "No curve is plotted because the model did not fit on the smaller subsets of the training rows."
     return out
 
 

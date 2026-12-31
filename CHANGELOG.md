@@ -9,6 +9,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A data warning names each class of the target that has training rows and no test rows, because the scores do not show how well the model predicts such a class. Before, a file with 2 rows of one class and 198 of the other could show an accuracy and a macro F1 of 1.000 from a test set without the small class. The run record has these classes in `baseline.classes_not_in_test`.
 
+### Changed
+
+- The text of the application, its messages, the README, and the documentation has plainer sentences, and each list has a comma before its last item. No setting, calculation, or file format changed.
+
 ## [0.4.1] - 2026-12-31
 
 ### Added

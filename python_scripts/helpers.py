@@ -1382,7 +1382,7 @@ def no_predict_step_message(model) -> str | None:
     if hasattr(inner, "predict") and callable(getattr(inner, "predict", None)):
         return None
     return (
-        f"The {type(inner).__name__} cluster model has no prediction step, so new rows cannot be assigned "
+        f"The {type(inner).__name__} cluster model has no prediction step, and new rows cannot be assigned "
         "to its clusters. Cluster models with a prediction step, such as KMeans and Gaussian Mixture, "
         "assign new rows."
     )

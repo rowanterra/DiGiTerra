@@ -59,7 +59,7 @@ def test_evaluate_draws_a_pca_map_and_the_controls_redraw_the_map(browser, base_
         assert sorted(by_number.value.json()["columns"]) == measurements
         assert by_number.value.json()["pca"]["explained"] == colored.value.json()["pca"]["explained"]
         page.wait_for_timeout(600)
-        assert "The color column body_mass_g is also a map column, so the map uses its values." in _sentences(page)
+        assert "The color column body_mass_g is also a map column, and the map uses its values." in _sentences(page)
         with page.expect_response(lambda r: r.url.endswith("/sample-map"), timeout=60000):
             page.select_option("#sampleMapColor", "species")
         page.wait_for_timeout(600)

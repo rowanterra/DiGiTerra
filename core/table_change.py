@@ -26,7 +26,7 @@ LOCKS_KEPT = 512
 # taken by position (2026-12-28).
 TABLE_HEADER = "X-DiGiTerra-Table"
 TABLE_OF_ANOTHER_TAB_MESSAGE = (
-    "The file was changed in another tab or window, so the column selection on this page belongs to an "
+    "The file was changed in another tab or window, and the column selection on this page belongs to an "
     "earlier table. Upload the file again in this tab, or continue in the other tab."
 )
 

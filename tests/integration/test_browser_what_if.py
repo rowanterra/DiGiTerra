@@ -46,7 +46,7 @@ def test_a_slider_changes_the_prediction_and_marks_a_value_outside_the_range(bro
         page.locator(".what-if-slider[type=range]").nth(2).evaluate(MOVE)
         page.wait_for_selector("#whatIfCaution")
         assert (
-            "Outside the range of the model development file: bmi, so the prediction is an extrapolation."
+            "Outside the range of the model development file: bmi. The prediction is an extrapolation."
             in page.inner_text("#whatIfCaution")
         )
         assert page.inner_text("#whatIfPrediction") != start

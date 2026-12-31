@@ -83,7 +83,7 @@ def test_a_test_set_of_one_row_has_no_r2_and_a_warning_that_says_why():
     assert result["valscore"] == "N/A"
     messages = [f["message"] for f in result["data_checks"]["warnings"] if f["code"] == "small_test_set"]
     assert messages == [
-        "The test set has 1 row, and R² needs two or more test rows, so the run has no test R². "
+        "The test set has 1 row, and the run has no test R² because R² needs two or more test rows. "
         "Increase Test Size, or keep more rows."
     ]
 

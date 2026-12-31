@@ -20,7 +20,7 @@
   const HELP = {
     modeGroup: 'Guided uses default settings, and Full shows additional model and preprocessing options in the same four steps. The choice is stored in this browser.',
     file: 'A table with one header row. CSV, tab-separated text (.tsv), delimited text (.txt), Excel (.xlsx, .xlsm) and Parquet are read. Nothing is sent anywhere except this server.',
-    detectionLimitRule: 'A laboratory reports a value below its detection limit as text, such as <0.5. The rule replaces these values with a number, so the column stays numeric. With Do not replace, the column is read as text. New rows at prediction follow the same rule.',
+    detectionLimitRule: 'A laboratory reports a value below its detection limit as text, such as <0.5. The rule replaces these values with a number and keeps the column numeric. With Do not replace, the column is read as text. New rows at prediction follow the same rule.',
     target: 'The column to predict. The page proposes classification for a text column or a number with few distinct values, and regression for other numbers.',
     predictors: 'Columns used as model inputs. All columns except the target are used unless changed here. Identifier columns and anything that leaks the target should be removed.',
     task: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The page proposes a task from the target column, and a different task can be selected.',
@@ -39,7 +39,7 @@
     sigfig: 'Decimal places shown for the metrics. The predictions file is written at full precision.',
     featureSelection: 'Keeps a subset of features before fitting: the k with the strongest univariate score, recursive elimination, or the ones a model weights. The chosen columns are named in the result.',
     featureK: 'How many features to keep when feature selection is on.',
-    outlierMethod: 'Finds and removes outlying training rows before fitting, by interquartile range, z-score, an isolation forest or the local outlier factor. The count removed is reported.',
+    outlierMethod: 'Finds and removes outlying training rows before fitting, by interquartile range, z-score, an isolation forest, or the local outlier factor. The count removed is reported.',
     cvType: 'Cross-validation on all rows of the cleaned file, reported separately from the test score. The folds refit the missing-value fill, scaler, target transform, and replacement of zeros, but not feature selection or outlier removal. Stratified K-fold keeps the class mix in each fold.',
     cvFolds: 'How many folds the cross-validation uses.',
     search: 'Searches over hyperparameter values with cross-validation and keeps the best set. Randomized search tries a sample of combinations, and grid search tries all of them. The chosen values are written to the run record.',
@@ -65,7 +65,7 @@
     min_samples_leaf: 'Fewest rows a leaf may contain. Larger values smooth the tree.',
     min_samples_split: 'Fewest rows a node needs before it can split.',
     kernel: 'The kernel function of the support vector machine.',
-    gamma: 'Kernel coefficient for rbf, poly and sigmoid kernels. A larger value for rbf limits the influence of a training row to nearer rows.',
+    gamma: 'Kernel coefficient for rbf, poly, and sigmoid kernels. A larger value for rbf limits the influence of a training row to nearer rows.',
     solver: 'The optimization routine of the estimator.',
     penalty: 'The regularization type.',
     n_jobs: 'CPU cores to use. The default is one core.',
@@ -362,7 +362,7 @@
     const names = state.types.filter((c) => c.skipped && c.index !== target).map((c) => c.name);
     if (!names.length) return '';
     const many = names.length > 1;
-    return ' ' + (many ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0]) + (many ? ' have' : ' has') + ' dates or text that differs in almost every row, so the feature columns leave ' + (many ? 'them' : 'it') + ' out.';
+    return ' ' + (many ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0]) + (many ? ' have' : ' has') + ' dates or text that differs in almost every row, and the feature columns leave ' + (many ? 'them' : 'it') + ' out.';
   }
   $('target').addEventListener('change', () => {
     const idx = Number($('target').value);
@@ -426,7 +426,7 @@
     const needed = !NO_SCALING.test(state.model || '');
     if (!state.scalerChosen) $('scaler').value = needed ? 'standard' : 'none';
     $('scalerNote').textContent = needed
-      ? 'This model compares or penalizes features by their size, so scaling is on unless changed here.'
+      ? 'This model compares or penalizes features by their size. Scaling is on unless changed here.'
       : 'This model gives about the same result with and without scaling.';
   }
   $('scaler').addEventListener('change', () => { state.scalerChosen = true; });

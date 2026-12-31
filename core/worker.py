@@ -121,7 +121,7 @@ def memory_limit_supported() -> tuple[bool, str]:
     try:
         import resource  # noqa: F401 - present only where the limit could be set at all
     except ImportError:
-        return False, f"{sys.platform} has no resource module, so DiGiTerra cannot set RLIMIT_AS"
+        return False, f"{sys.platform} has no resource module, and DiGiTerra cannot set RLIMIT_AS"
     if sys.platform.startswith(_PLATFORMS_ENFORCING_RLIMIT_AS):
         return True, ""
     if sys.platform == "darwin":
@@ -151,7 +151,7 @@ def _apply_limits(memory_mb: float) -> tuple[bool, str]:
     try:
         import resource
     except ImportError:
-        return False, f"{sys.platform} has no resource module, so DiGiTerra cannot set RLIMIT_AS"
+        return False, f"{sys.platform} has no resource module, and DiGiTerra cannot set RLIMIT_AS"
     try:
         limit = int(memory_mb * 1024 * 1024)
         soft, hard = resource.getrlimit(resource.RLIMIT_AS)

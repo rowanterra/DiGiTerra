@@ -227,7 +227,7 @@ def _split_indices(ddf, test_size, seed, strat=None, plan=None, source=None, fea
     feature_note = ""
     if feature_columns is not None and column in list(feature_columns):
         feature_note = (
-            f" The column '{column}' is also a feature column, so the model uses the split column as a feature."
+            f" The column '{column}' is also a feature column, and the model uses the split column as a feature."
         )
     strat_note = " Stratification does not apply to this method and was not used." if strat is not None else ""
 

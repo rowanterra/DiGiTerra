@@ -606,7 +606,7 @@ def _qt_starts() -> bool:
     if check.returncode != 0:
         words = check.stderr.decode("utf-8", "replace").strip()[-2000:]
         logging.warning(
-            "No window can open, so the browser is used. The check ended with %s. %s", check.returncode, words
+            "No window can open. The browser is used instead. The check ended with %s. %s", check.returncode, words
         )
     return check.returncode == 0
 
@@ -630,7 +630,7 @@ def add_the_built_application_to_the_menu() -> None:
 def add_this_copy_to_the_menu() -> int:
     """The option --add-to-menu. Prints what it did and returns the exit code."""
     if not sys.platform.startswith("linux"):
-        print("--add-to-menu is for Linux. On this system a shortcut to DiGiTerra does the same.")
+        print("--add-to-menu is for Linux. On this system, use a shortcut to DiGiTerra.")
         return 1
     try:
         done = add_to_the_menu(terminal=not window_library_is_ready())

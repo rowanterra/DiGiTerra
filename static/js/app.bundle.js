@@ -2077,7 +2077,7 @@ const EXAMPLES = {
     penguins: {
         file: 'penguins.csv',
         newRows: 'penguins_new.csv',
-        rowsNote: '22 rows drawn from the three species, with no blanks.',
+        rowsNote: '22 rows made from the values of the three species, with no blanks.',
         prefill: EXAMPLE_PREFILL,
         modelSelect: 'simpleClassModels',
     },
@@ -2652,7 +2652,7 @@ window.showColumnsWithLimits = (columns, rule = '') => {
     const list = names.length > 8
         ? `${names.slice(0, 7).map(columnNameHtml).join(', ')}, and ${names.length - 7} more`
         : columnListHtml(names);
-    note.innerHTML = hide ? '' : `<p class="run-note run-note-warn">The ${one ? 'column' : 'columns'} ${list} ${one ? 'has' : 'have'} values ${kinds.join(' or ') || 'below'} a detection limit, so this page leaves ${one ? 'it' : 'them'} out until a rule on Model Preprocessing replaces the values.</p>`;
+    note.innerHTML = hide ? '' : `<p class="run-note run-note-warn">The ${one ? 'column' : 'columns'} ${list} ${one ? 'has' : 'have'} values ${kinds.join(' or ') || 'below'} a detection limit, and this page leaves ${one ? 'it' : 'them'} out until a rule on Model Preprocessing replaces the values.</p>`;
     note.classList.toggle('hidden', hide);
 };
 
@@ -3527,11 +3527,11 @@ function pickSheetColumn(index, scroll) {
         const was = column.read_as_number ? 'text' : SHEET_WAS[column.kind];
         const blanks = column.blanks_made
             ? ` ${column.blanks_made.toLocaleString()} ${column.blanks_made === 1 ? 'cell with other text is' : 'cells with other text are'} blank.` : '';
-        sheetSay(`${name} was read as ${was} and now has the type ${SHEET_TYPES[now]}${now === 'text' ? ', so the models skip the column' : ''}.${blanks}`);
+        sheetSay(`${name} was read as ${was} and now has the type ${SHEET_TYPES[now]}${now === 'text' ? ', and the models skip the column' : ''}.${blanks}`);
         sheetButton('Undo', () => undoSheetType(index));
     } else if (column.reason) {
         const rule = column.limits || column.codes ? ' The rule for these values is on Model Preprocessing.' : '';
-        const skip = isSkippedFeature(index) ? ', so the models skip the column until the type is changed' : '';
+        const skip = isSkippedFeature(index) ? ', and the models skip the column until the type is changed' : '';
         sheetSay(`${name} ${escapeHtml(column.reason)}${skip}.${rule}`);
     } else {
         sheetSay('');
@@ -3654,7 +3654,7 @@ const SAMPLE_MAP_HELP = {
     sampleMapType: 'PCA plots the two directions with the largest variance. t-SNE plots similar samples close together, and the distance between two groups has no meaning.',
     sampleMapColor: 'Colors the points by the values of one column, and the color does not move a point. The map uses the columns in Columns to explore.',
     sampleMapPerplexity: 'About how many neighbors t-SNE uses for each sample, usually 5 to 50. The value must be less than the number of samples. Empty uses 30, or less for a small table.',
-    sampleMapSeed: 'Empty starts t-SNE from the PCA map, so the same data gives the same map. A whole number starts t-SNE from random positions.',
+    sampleMapSeed: 'Empty starts t-SNE from the PCA map, and a repeat with this data gives the same map. A whole number starts t-SNE from random positions.',
 };
 
 /* eslint-disable-next-line no-unused-vars */
@@ -4233,7 +4233,7 @@ async function handlePreprocessFormSubmit(e) {
         const stratNum = columnToIndex(stratifyColumn.trim().toUpperCase());
         if (pCols.indexOf(stratNum) !== -1) {
             e.preventDefault();
-            showError(stratErrorDiv, 'Stratifying by the target column leaks target information into the train/test split, so a different column to stratify by is required.', false);
+            showError(stratErrorDiv, 'Stratifying by the target column leaks target information into the train/test split. Select a different column to stratify by.', false);
             const stratifyInput = document.getElementById('specificVariableSelect');
             pointToPreprocessField(stratifyInput);
         }
@@ -5394,7 +5394,7 @@ const SETTING_GROUPS = [
         if (!yn) return '';
         if (yn.value !== 'Yes' && yn.value !== 'yes') return 'The split is not stratified.';
         const name = col && col.value ? (col.options && col.options[col.selectedIndex] ? col.options[col.selectedIndex].text : col.value) : '';
-        return name ? `The training and test sets have about the same proportions of column ${name}.` : 'The split is stratified, so choose the column.';
+        return name ? `The training and test sets have about the same proportions of column ${name}.` : 'The split is stratified. Choose the column.';
     } },
     { key: 'scaler', ids: ['preprocessScaler'], text: () => {
         const e = document.getElementById('scaler');
@@ -5409,7 +5409,7 @@ const SETTING_GROUPS = [
         const t = document.getElementById('trainSize');
         const seed = document.getElementById('seedValue');
         const train = t && t.value ? Math.round(Number(t.value) * 100) : 80;
-        const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'There is no seed, so the run uses a random one.';
+        const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'The run uses a random seed because none is set.';
         const group = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
         const groupText = group ? ` All rows of one group in column ${group} stay on one side.` : '';
         const by = ((document.getElementById('scoreByColumn') || {}).value || '').trim().toUpperCase();
@@ -5704,10 +5704,10 @@ async function runPreprocessDetection() {
     }).then(async (r) => {
         const answer = await r.json().catch(() => ({}));
         if (r.ok) return answer;
-        refusals.add(answer.error || 'DiGiTerra cannot check the selected columns for blanks, zeros and text.');
+        refusals.add(answer.error || 'DiGiTerra cannot check the selected columns for blanks, zeros, and text.');
         return null;
     }).catch(() => {
-        refusals.add('DiGiTerra gives no answer. The selected columns are not checked for blanks, zeros and text.');
+        refusals.add('DiGiTerra gives no answer. The selected columns are not checked for blanks, zeros, and text.');
         return null;
     });
 
@@ -6446,7 +6446,7 @@ processForm.addEventListener('submit', async (e) => {
         selectedOutputType !== 'Classifier' &&
         predictorCols.indexOf(stratifyColumnNumber) !== -1
     ) {
-        showError(NumericResultDiv, 'Stratifying by the target column leaks target information into the train/test split, so a different stratify column is required.', false);
+        showError(NumericResultDiv, 'Stratifying by the target column leaks target information into the train/test split. Select a different stratify column.', false);
         runRefused();
         if (loadingDiv) loadingDiv.classList.add('hidden');
         return;
@@ -9104,7 +9104,7 @@ function renderRunNotes(data) {
         boxes.push(`<p class="run-note run-note-warn"><strong>Model not kept.</strong> ${escapeHtml(String(data.capacity_note))}</p>`);
     }
     if (data && data.target_transform === 'log10') {
-        row('Target', 'Fitted on the base 10 logarithm, with metrics, figures and predictions in data units.');
+        row('Target', 'Fitted on the base 10 logarithm, with metrics, figures, and predictions in data units.');
     }
     if (data && data.detection_limits_note) {
         row('Detection limits', columnNamesHtml(data.detection_limits_note));
@@ -9132,7 +9132,7 @@ function renderRunNotes(data) {
     if (base && base.metric) {
         const better = base.model_beats_baseline;
         if (better === false) {
-            boxes.push(`<p class="run-note run-note-warn"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(baseScore))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(modelScore))} for the model. ${escapeHtml(base.verdict || 'The model scores no better than the baseline, so the score contains no information beyond the target distribution.')}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(baseScore))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(modelScore))} for the model. ${escapeHtml(base.verdict || 'The model scores no better than the baseline, and the score contains no information beyond the target distribution.')}</p>`);
         } else {
             const what = base.kind === 'classification' && base.majority_class !== undefined
                 ? `most common class (${escapeHtml(String(base.majority_class))})`
@@ -11744,7 +11744,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 }
             });
             const fileModelLine = fileModelGraphics.length && graphicChoices.length
-                ? '<p class="field-note" id="inferenceFileModelLine">The model file has no training rows, so no graphic shows them.</p>' : '';
+                ? '<p class="field-note" id="inferenceFileModelLine">No graphic shows training rows because the model file has none.</p>' : '';
             const graphicHtml = graphicChoices.length ? `
                 <label for="inferenceGraphicSelect" class="sr-only">Graphic</label>
                 <select id="inferenceGraphicSelect">
@@ -12007,7 +12007,7 @@ function sharedModelSenderHtml(summary, loaded) {
         return `Not confirmed, because sender code <strong>${code}</strong> is not on the trusted list. ${stated} ${scope.are} unchanged since the file was signed.${scope.tail}${trust}`;
     }
     if (sender.state === 'invalid') {
-        return 'The sender signature does not match, so the file was changed after signing.';
+        return 'The sender signature does not match because the file was changed after signing.';
     }
     if (sender.state === 'unavailable') return 'This copy cannot check sender signatures, because the cryptography package is not installed.';
     return 'Without a sender signature, DiGiTerra cannot confirm who wrote the file or that the contents are unchanged.';
@@ -12095,7 +12095,7 @@ function sharedModelSummaryHtml(summary, loaded) {
         </table></div>
         <p class="field-note">${stated ? 'The column names must match, and other columns are ignored. A row outside these ranges is still predicted, but marked.' : 'The column names must match, and other columns are ignored. The version of DiGiTerra that wrote this file did not record the ranges.'}</p></details>` : '';
     const origin = summary.origin === 'other'
-        ? `<p class="shared-model-origin">From another copy of DiGiTerra, so this summary is only what the file states.${senderRow ? '' : ' DiGiTerra cannot confirm who wrote the file.'} Model types outside the allowed list are refused.</p>`
+        ? `<p class="shared-model-origin">From another copy of DiGiTerra. This summary is only what the file states.${senderRow ? '' : ' DiGiTerra cannot confirm who wrote the file.'} Model types outside the allowed list are refused.</p>`
         : (summary.origin === 'this' && !(summary.members && summary.members.problem)
             ? `<p class="shared-model-origin">This copy of DiGiTerra wrote the file, and ${sharedModelScope(summary).are} unchanged.${sharedModelScope(summary).tail}</p>`
             : '');
@@ -13039,17 +13039,17 @@ function whatIfChart(options) {
         }
         const cautions = [];
         if ((data.outside || []).length) {
-            cautions.push(`Outside the range of the model development file: ${data.outside.join(', ')}, so the prediction is an extrapolation.`);
+            cautions.push(`Outside the range of the model development file: ${data.outside.join(', ')}. The prediction is an extrapolation.`);
         }
         if ((data.unseen_categories || []).length) {
-            cautions.push(`Category not in the training rows: ${data.unseen_categories.join(', ')}, so the model reads the value as none of its categories.`);
+            cautions.push(`Category not in the training rows: ${data.unseen_categories.join(', ')}. The model reads the value as none of its categories.`);
         }
         (data.outside_target || []).forEach((t) => {
             cautions.push(`The prediction of ${t.name} is outside the range of the model development file (${whatIfNumber(t.min)} to ${whatIfNumber(t.max)}).`);
         });
         if (data.novel_row) cautions.push('The novelty detector marks this row as unlike the training rows.');
         if ((data.capped_columns || []).length) {
-            cautions.push(`Outlier capping limited the value of: ${data.capped_columns.join(', ')}, so the model uses the limit in place of the typed value.`);
+            cautions.push(`Outlier capping limited the value of: ${data.capped_columns.join(', ')}. The model uses the limit in place of the typed value.`);
         }
         (data.notes || []).forEach((note) => cautions.push(note));
         if (cautions.length) {
@@ -13142,7 +13142,7 @@ function whatIfChart(options) {
             });
             const data = await response.json();
             if (response.status === 429) {
-                showError('The server limits the requests of one minute, so the prediction updates in a few seconds.');
+                showError('The prediction updates in a few seconds because the server limits the requests of one minute.');
                 window.setTimeout(() => send(asStart), 3000);
             } else if (data.model_changed) {
                 // Another tab trained or opened a model. The fields are read again.
@@ -13265,7 +13265,7 @@ function whatIfChart(options) {
             if (startNote) startNote.textContent = `The sliders start at the values of file row ${number}, and the prediction updates after each change.`;
             Object.keys(data.row.values).forEach((name) => setValue(name, data.row.values[name]));
             if ((data.row.blank_columns || []).length) {
-                showError(`File row ${number} has a blank in: ${data.row.blank_columns.join(', ')}, so these columns keep the start value.`);
+                showError(`File row ${number} has a blank in: ${data.row.blank_columns.join(', ')}. These columns keep the start value.`);
             }
             await send(true);
         } catch (error) {
@@ -14176,7 +14176,7 @@ window.addEventListener('beforeunload', () => {
    max_depth), so one sentence serves every model that has the parameter.
    ========================================================================== */
 (function classicHelp() {
-    const GAMMA_HELP = 'Kernel coefficient for rbf, poly and sigmoid kernels. A larger value for rbf limits the influence of a training row to nearer rows. Accepts: scale, auto or a number.';
+    const GAMMA_HELP = 'Kernel coefficient for rbf, poly, and sigmoid kernels. A larger value for rbf limits the influence of a training row to nearer rows. Accepts: scale, auto, or a number.';
     const HELP = {
         file: 'A table with one header row. CSV, TSV, delimited TXT, Excel (.xlsx, .xlsm) and Parquet are read. The file goes to this server only.',
         corrCols: 'Columns used for the statistics, correlation matrix, and pairplot, as letters: "C-F" or "B,D,F". Text columns are skipped by the correlation.',
@@ -14193,7 +14193,7 @@ window.addEventListener('beforeunload', () => {
         specificVariableSelect: 'The column whose mix the split preserves.',
         quantileBins: 'A numeric column is stratified by binning it first: equal-count quantiles, or thresholds typed in the box.',
         scaler: 'Rescales the features before fitting. Trees do not need it. Distance and linear models often do. Standard centers to mean zero and unit variance, quantile maps the values to a uniform distribution, and robust uses the median and quartiles.',
-        seedValue: 'The seed for random steps, written to the run record. The same seed, settings, data and package versions give the same split. With no seed, a random one is used and written to the run record.',
+        seedValue: 'The seed for random steps, written to the run record. The same seed, settings, data, and package versions give the same split. With no seed, a random one is used and written to the run record.',
         trainSize: 'The fraction of rows the model is fitted on. The rest is held out as the test set. 0.80 keeps one row in five for testing.',
         testSize: 'The fraction held out for the test score. It follows the train size.',
         simpleClassModels: 'The estimator to fit, from scikit-learn.',
@@ -14257,7 +14257,7 @@ window.addEventListener('beforeunload', () => {
         bootstrap: 'Whether each tree is fitted on a resample of the rows.',
         oob_score: 'Scores the ensemble on each training row with the trees whose resample left the row out.',
         kernel: 'The kernel function of the support vector machine.',
-        gamma: 'Kernel coefficient for rbf, poly and sigmoid kernels. A larger value for rbf limits the influence of a training row to nearer rows.',
+        gamma: 'Kernel coefficient for rbf, poly, and sigmoid kernels. A larger value for rbf limits the influence of a training row to nearer rows.',
         degree: 'Degree of the polynomial kernel or features.',
         solver: 'The optimization routine that fits the estimator.',
         penalty: 'The regularization type.',
@@ -14275,7 +14275,7 @@ window.addEventListener('beforeunload', () => {
         beta_2: 'Decay rate of the second-moment estimate in adam.',
         epsilon: 'Numerical stability term of adam, the tube width of epsilon-insensitive loss, or the residual limit of Huber regression.',
         shuffle: 'Whether rows are shuffled each iteration.',
-        warm_start: 'Reuses the fitted state of an estimator in a later fit. DiGiTerra builds a new estimator for each run, so the setting changes no result.',
+        warm_start: 'Reuses the fitted state of an estimator in a later fit. DiGiTerra builds a new estimator for each run, and the setting changes no result.',
         verbose: 'Prints solver progress to the server log. The result is unchanged.',
         power_t: 'Exponent of the inverse-scaling learning rate schedule.',
         n_clusters: 'Number of groups to form.',
@@ -14297,7 +14297,7 @@ window.addEventListener('beforeunload', () => {
         cv: 'Number of cross-validation folds the estimator uses internally.',
         num_leaves: 'Most leaves one LightGBM tree may have. Smaller values fit less closely to the training rows.',
         min_child_samples: 'Fewest training rows in a LightGBM leaf. With fewer than about twice this number of training rows, LightGBM does not split and predicts one value.',
-        subsample_freq: 'How often LightGBM draws a new part of the rows, in rounds. With 0, subsample is not used.',
+        subsample_freq: 'How often LightGBM samples a new part of the rows, in rounds. With 0, subsample is not used.',
         colsample_bytree: 'Fraction of the feature columns that each LightGBM tree may use.',
         reg_alpha: 'L1 penalty on the leaf values. Larger values make the leaf values smaller.',
         reg_lambda: 'L2 penalty on the leaf values. Larger values make the leaf values smaller.',
@@ -14311,9 +14311,9 @@ window.addEventListener('beforeunload', () => {
         loss_function: 'The measure of the error that the model minimizes on the training rows.',
         // Names that several models share.
         tol_float: 'Stopping tolerance for the solver.',
-        copy_x: 'Whether the estimator works on a copy of the data. DiGiTerra passes a table of its own to every fit, so the setting changes no result.',
-        copy: 'Whether the estimator works on a copy of the data. DiGiTerra passes a table of its own to every fit, so the setting changes no result.',
-        algorithm: 'How the estimator computes its result. For the neighbor models, HDBSCAN and OPTICS, the choice is the search method. For k-means, the choice is the update rule. The choice changes the time more than the result.',
+        copy_x: 'Whether the estimator works on a copy of the data. DiGiTerra passes a table of its own to every fit, and the setting changes no result.',
+        copy: 'Whether the estimator works on a copy of the data. DiGiTerra passes a table of its own to every fit, and the setting changes no result.',
+        algorithm: 'How the estimator computes its result. For the neighbor models, HDBSCAN, and OPTICS, the choice is the search method. For k-means, the choice is the update rule. The choice changes the time more than the result.',
         precompute: 'Whether products of the feature columns are computed once before the fit. The setting changes the time and not the model.',
         selection: 'The order in which the coefficients are updated: cyclic goes through the columns in turn, and random picks a column by chance.',
         dual: 'Whether the solver works on the dual form of the problem. The dual form suits a table with more feature columns than rows, and only some solvers have the form.',
@@ -14325,11 +14325,11 @@ window.addEventListener('beforeunload', () => {
         average: 'Whether the model uses the mean of the coefficients over the training steps or only the last coefficients.',
         learning_rate_schedule: 'How the step size changes during training: constant, smaller at each step (inverse scaling or optimal), or smaller when training stops improving (adaptive).',
         scoring: 'The score that early stopping reads. "loss" uses the training loss. A scikit-learn scorer name also works.',
-        bootstrap_features: 'Whether the feature columns of each estimator are drawn with replacement.',
+        bootstrap_features: 'Whether the feature columns of each estimator are sampled with replacement.',
         fit_path: 'Whether the coefficients of every step are stored. The final model is the same.',
         fit_prior: 'Whether the class shares of the training rows are used. False gives every class the same share.',
         norm: 'Whether the feature weights of each class are normalized a second time.',
-        multi_class: 'How more than two classes are handled: one model for each class (ovr), or one joint model (crammer_singer).',
+        multi_class: 'How the model separates more than two classes: one model for each class (ovr), or one joint model (crammer_singer).',
         alpha_per_target: 'Whether each target column gets its own regularization strength.',
         gcv_mode: 'How the leave-one-out scores are computed. The choice changes the time and not the scores.',
         store_cv_results: 'Whether the cross-validation values of every alpha are stored with the model. The coefficients are the same.',
@@ -14343,7 +14343,7 @@ window.addEventListener('beforeunload', () => {
         connectivity: 'Which rows may merge, as a matrix with one row and one column for each training row. By default, all rows may merge.',
         covariance_type: 'The shape of the groups. Full gives every group its own shape, and tied gives one shape to all groups. Diag follows the axes, and spherical gives round groups.',
         init_params: 'How the starting groups are chosen.',
-        reg_covar: 'A small number added to the variances, so that a group of nearly equal rows still has a width.',
+        reg_covar: 'A small number added to the variances. With it, a group of nearly equal rows still has a width.',
         weights_init: 'Starting share of each group, such as "0.5, 0.5" for two groups. The shares add up to 1. The default is the method of Init Params.',
         means_init: 'Starting center of each group, such as "[[0, 1], [2, 3]]" for two groups and two feature columns. The default is the method of Init Params.',
         precisions_init: 'Starting inverse covariance of each group, as a list in brackets. The default is the method of Init Params.',
@@ -14412,7 +14412,7 @@ window.addEventListener('beforeunload', () => {
         lambda_init: 'Starting value of the precision of the coefficients. The default is 1.',
         monotonic_cst: 'For each feature, 1 for a prediction that only rises, -1 for one that only falls, and 0 for no limit. There is no limit by default.',
         jitter: 'Largest random amount that is added to the target before the fit, which can make the result more stable. The default is none.',
-        var_smoothing: 'Share of the largest feature variance that is added to every variance, so that no variance is 0.',
+        var_smoothing: 'Share of the largest feature variance that is added to every variance to keep each variance above 0.',
         eigen_solver: 'The method that computes the eigenvectors. By default, scikit-learn chooses the method. The choice changes mostly the run time.',
         eigen_tol: 'Stopping tolerance of the method that computes the eigenvectors.',
         assign_labels: 'How the rows are put into groups at the end: kmeans, discretize, or cluster_qr.',

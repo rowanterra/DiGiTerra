@@ -532,7 +532,7 @@ def _opening_html(manifest: dict, sender_code: str | None) -> str:
         f"<li>Check that the summary shows the sender code <strong>{html.escape(sender_code)}</strong>. "
         "Then compare the code with the sender by phone or in person, because a forged file can state any code.</li>"
         if sender_code
-        else "<li>This file has no sender code, so ask the sender whether the file is theirs.</li>"
+        else "<li>This file has no sender code. Ask the sender whether the file is theirs.</li>"
     )
     link = f'<a href="{RELEASES_URL}">{RELEASES_URL}</a>'
     parts = [
@@ -584,8 +584,8 @@ def render_model_card(manifest: dict, opening: str = "") -> str:
         )
     else:
         applicability_html = (
-            "<p>This run recorded no applicability measure, so a prediction carries no statement of how far "
-            "its row sits from the training rows.</p>"
+            "<p>This run recorded no applicability measure, and a prediction has no statement of how far "
+            "its row is from the training rows.</p>"
         )
 
     uncertainty = m.get("uncertainty") or {}
@@ -599,7 +599,7 @@ def render_model_card(manifest: dict, opening: str = "") -> str:
                 for k, v in uncertainty.get("half_width", {}).items()
             )
             measure = (
-                "The model was fitted to the base 10 logarithm of the target, so the interval is a factor of the "
+                "The model was fitted to the base 10 logarithm of the target, and the interval is a factor of the "
                 f"prediction. The factor is 10 to the quantile of the absolute residuals of the logarithm on the "
                 f"{uncertainty['n_validation']} test rows: {widths}."
             )
@@ -624,7 +624,7 @@ def render_model_card(manifest: dict, opening: str = "") -> str:
     else:
         uncertainty_html = (
             "<p>This estimator reports no probability, and an interval is defined for a regression target "
-            "rather than a class, so a prediction from this run carries no per-row measure of uncertainty.</p>"
+            "and not for a class. A prediction from this run has no per-row measure of uncertainty.</p>"
         )
 
     title = f"{model.get('name', 'model')} on {data.get('filename', 'uploaded data')}"
@@ -710,7 +710,7 @@ def render_model_card(manifest: dict, opening: str = "") -> str:
     )
 
     reproduce = (
-        "Retraining with the same file, seed and package versions reproduces this run on the same type of "
+        "Retraining with the same file, seed, and package versions reproduces this run on the same type of "
         "machine. The fitted model in the bundle predicts the same values on any machine."
     )
     if any(k in str(model.get("estimator") or "") for k in TREE_FAMILY):
@@ -892,7 +892,7 @@ def serialized_size(store: dict) -> int:
 
 
 MIXED_RUN_MESSAGE = (
-    "The model, the run record and the result files of this session are not from one run. "
+    "The model, the run record, and the result files of this session are not from one run. "
     "A run did not finish writing. Train the model again, then export the bundle."
 )
 
@@ -1010,7 +1010,7 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
         # A file with such a type is refused by each copy, the copy of the writer too.
         raise ValueError(
             "This model has a type that a model file cannot contain: " + ", ".join(refused[:3]) + ". "
-            "No copy of DiGiTerra opens such a file, so the file was not written."
+            "The file was not written because no copy of DiGiTerra opens such a file."
         )
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -1555,7 +1555,7 @@ def load_bundle(
             if theirs == mine and theirs != "none":
                 # The key is this installation's, so the contents changed after the export.
                 raise BundleError(
-                    f"The model in the bundle does not match its signature, so the model was changed after "
+                    f"The model in the bundle does not match its signature. The model was changed after "
                     f"this installation exported the bundle. DiGiTerra refused the bundle before it read "
                     f"the artifact.{risk} Export the bundle again from the trained model."
                 )
@@ -1573,7 +1573,7 @@ def load_bundle(
             pass
         elif fmt in UNSIGNED_RECORD_FORMATS:
             raise BundleError(
-                "The bundle was exported by an earlier DiGiTerra that did not sign the run record, so an edit to "
+                "The bundle was exported by an earlier DiGiTerra that did not sign the run record, and an edit to "
                 "manifest.json could not be detected. Train the model again and export a new bundle."
                 + _unsigned_record_advice()
             )
@@ -1615,7 +1615,7 @@ def load_bundle(
         if not isinstance(named, str) or not named or (other and (not isinstance(written, str) or not written)):
             raise BundleError(
                 "DiGiTerra did not load the model, because the run record does not state the class of the model. "
-                "Files from an earlier build have no such statement, so the sender can share the file again "
+                "Files from an earlier build have no such statement. The sender can share the file again "
                 "from the current build."
             )
     run_kind = (manifest.get("model") or {}).get("estimator") if isinstance(manifest.get("model"), dict) else None
@@ -1696,7 +1696,7 @@ def platform_change(manifest: dict) -> str | None:
     if any(k in estimator for k in TREE_FAMILY):
         note += (
             f" {estimator} is a tree model. Retraining a tree model on another processor type can resolve"
-            " tied splits differently, so rerun metrics can differ with the same data, seed and versions"
+            " tied splits differently, and rerun metrics can differ with the same data, seed, and versions"
             " (docs/tree_platform_difference_2026-09-25). The fitted model in the bundle predicts as recorded."
         )
     else:

@@ -4,7 +4,7 @@ DiGiTerra has two neural network models that train with PyTorch, and the pretrai
 
 ## Install
 
-The install adds PyTorch 2.16.0 and tabicl 2.2.1 to the environment that `requirements.txt` made. PyTorch has packages for Python 3.11 and 3.12 on Windows, on Linux, and on macOS with Apple silicon. PyTorch has no package for a Mac with an Intel processor, so the network models are not available there.
+The install adds PyTorch 2.16.0 and tabicl 2.2.1 to the environment that `requirements.txt` made. PyTorch has packages for Python 3.11 and 3.12 on Windows, on Linux, and on macOS with Apple silicon. The network models are not available on a Mac with an Intel processor because PyTorch has no package for it.
 
 On Windows and macOS:
 
@@ -12,7 +12,7 @@ On Windows and macOS:
 pip install -r requirements-nn.txt
 ```
 
-On Linux the same command also downloads the NVIDIA libraries for a graphics card, and the environment then takes 6.3 GB. DiGiTerra trains on the CPU, so the smaller CPU-only package of PyTorch is sufficient:
+On Linux the same command also downloads the NVIDIA libraries for a graphics card, and the environment then takes 6.3 GB. DiGiTerra trains on the CPU, and the smaller CPU-only package of PyTorch is sufficient:
 
 ```bash
 pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
@@ -21,7 +21,7 @@ pip install tabicl==2.2.1
 
 After a restart of DiGiTerra, Advanced mode lists the models under Neural Networks and TabICL, for regression and for classification. Simple mode, AutoML mode, and the guided page do not list them. With PyTorch and without the tabicl package, the list has the two networks.
 
-The desktop build files exclude PyTorch and tabicl, so a desktop application does not list these models.
+Desktop applications do not list these models because the build files exclude PyTorch and tabicl.
 
 ## Models
 
@@ -34,7 +34,7 @@ The desktop build files exclude PyTorch and tabicl, so a desktop application doe
 
 The two networks follow Gorishniy and others (2021), "Revisiting Deep Learning Models for Tabular Data", https://arxiv.org/abs/2106.11959. The regression networks take one or more target columns.
 
-A network run uses the same steps as a run of another model: the data checks, the split, the fill and scaling settings, the run record, the baseline comparison, the model card, and the model file. The network also standardizes the features and a numeric target with the mean and standard deviation of its fitting rows, so a run with the scaler set to none still trains.
+A network run uses the steps of a run of another model: the data checks, the split, the fill and scaling settings, the run record, the baseline comparison, the model card, and the model file. The network also standardizes the features and a numeric target with the mean and standard deviation of its fitting rows, and a run with the scaler set to none still trains.
 
 ## Settings
 
@@ -83,7 +83,7 @@ TabICL 2 is a pretrained model for tables (Qu and others, 2025, "TabICL: A Tabul
 | TabICL 2 (pretrained) | Regression, one or more target columns. Each target column is one TabICL model. |
 | TabICL 2 Classifier (pretrained) | Classification, one target column |
 
-A TabICL run uses the same steps as a run of another model: the data checks, the split, the fill and scaling settings, the run record, the baseline comparison, the model card, and the model file. TabICL runs on the CPU.
+A TabICL run uses the steps of a run of another model: the data checks, the split, the fill and scaling settings, the run record, the baseline comparison, the model card, and the model file. TabICL runs on the CPU.
 
 ### Weights file
 
@@ -101,11 +101,11 @@ For a computer with no connection, download the two files on another computer, p
 
 A table with few feature columns has few distinct passes. With 3 feature columns there are 6, and 6 or more passes give the same predictions (`scripts/oat/oat_e16_tabicl.py`). With 10 feature columns, 8 and 9 passes gave different predictions.
 
-A hyperparameter search on TabICL tries `n_estimators` 4, 8 and 16. The seed of the run sets the column orders. Two runs with one seed on one computer give the same predictions.
+A hyperparameter search on TabICL tries `n_estimators` 4, 8, and 16. The seed of the run sets the column orders. Two runs with one seed on one computer give the same predictions.
 
 ### Model file and training rows
 
-The model file of a TabICL run contains the settings, the training rows after preprocessing, and the name and SHA-256 of the weights file. The weights are not in the model file, so the file is small. A person who receives the model file receives the training rows. The run states this in the data checks, and the Share This Model dialog states the count of rows.
+The model file of a TabICL run contains the settings, the training rows after preprocessing, and the name and SHA-256 of the weights file. The model file is small because it does not contain the weights. A person who receives the model file receives the training rows. The run states this in the data checks, and the Share This Model dialog states the count of rows.
 
 A computer that opens the model file needs the tabicl package and the weights file. A model file opens without a download, and the first prediction reads the weights file. A reloaded model gives the predictions of the first fit.
 
@@ -113,7 +113,7 @@ A computer that opens the model file needs the tabicl package and the weights fi
 
 A TabICL run takes at most 5,000 training rows and at most 100,000 training cells, which is rows times feature columns after encoding. A larger run stops with a message that states both counts. TabICL itself accepts larger tables. The limit is for a CPU and the memory of a personal computer.
 
-DiGiTerra keeps the prepared training rows in memory between predictions, so a prediction of a few rows takes less than a second. The memory grows with the rows and with the columns. The process used 2.2 GB for 2,000 training rows of 8 columns, 3.9 GB for 5,000 rows of 8 columns, and 3.6 GB for 2,000 rows of 40 columns. Without the prepared rows, each prediction call at 8,000 training rows took 84 seconds, and a run asks the model for predictions many times.
+DiGiTerra keeps the prepared training rows in memory between predictions, and a prediction of a few rows takes less than a second. The memory grows with the rows and with the columns. The process used 2.2 GB for 2,000 training rows of 8 columns, 3.9 GB for 5,000 rows of 8 columns, and 3.6 GB for 2,000 rows of 40 columns. Without the prepared rows, each prediction call at 8,000 training rows took 84 seconds, and a run asks the model for predictions many times.
 
 The preparation took 12 seconds for 2,000 rows of 8 columns and 42 seconds for 5,000 rows of 8 columns on 4 CPU cores. A cross-validation or a hyperparameter search prepares the rows once for each fold.
 
@@ -125,7 +125,7 @@ Stop Model takes effect after the step in progress. The page shows "The run was 
 
 ### Result in the comparison
 
-TabICL 2 was run with the 14 cases of the comparison below, outside the application and with default settings. The six larger cases have more training rows than the limit above, so their scores do not describe a run in DiGiTerra. TabICL 2 had the highest mean score of the compared models in 10 of the 14 cases, one of them a tie, and was within 0.003 of the highest in 2 more. It scored above the best of the three tree models in 37 of 58 runs, and the median difference was +0.011. On the five larger tables with a random split, its mean score was 0.005 to 0.056 above the best tree model. On the grouped California housing case its mean score (0.634) was 0.004 below the best tree model and 0.038 below the Neural Network (PyTorch). The comparison has three grouped cases and no case with a split by time, so it does not show how TabICL scores on such splits in general.
+TabICL 2 was run with the 14 cases of the comparison below, outside the application and with default settings. The six larger cases have more training rows than the limit above, and their scores do not describe a run in DiGiTerra. TabICL 2 had the highest mean score of the compared models in 10 of the 14 cases, one of them a tie, and was within 0.003 of the highest in 2 more. It scored above the best of the three tree models in 37 of 58 runs, and the median difference was +0.011. On the five larger tables with a random split, its mean score was 0.005 to 0.056 above the best tree model. On the grouped California housing case its mean score (0.634) was 0.004 below the best tree model and 0.038 below the Neural Network (PyTorch). The comparison has three grouped cases and no case with a split by time, and does not show how TabICL scores on such splits in general.
 
 Mean test score of TabICL 2: wine 1.000, penguins 0.994, diabetes 0.427, breast cancer 0.984, AMD REE 0.929, AMD REE classes 0.830, AMD REE grouped 0.864, AMD REE classes grouped 0.778, wine quality 0.547, cpu_act 0.989, covertype 0.856, California housing 0.862, electricity 0.848, California housing grouped 0.634.
 
@@ -156,6 +156,6 @@ Mean test score over the seeds. The last column is the best of Random Forest, Gr
 - On the larger tables with a random split, a tree model had the higher mean score in four of five cases, by 0.01 to 0.10. The fifth case (cpu_act) was a tie within 0.002.
 - The Neural Network (PyTorch) had a higher mean score than the best tree model in four cases: diabetes (a linear model scored the same), breast cancer (by 0.003, below a logistic model), the grouped classes of the AMD REE table, and the grouped California housing table. The standard deviation between seeds in the two grouped cases (0.07 and 0.10) is larger than the difference.
 - The Neural Network (PyTorch) scored above the MLP of scikit-learn in 10 of 14 cases, by 0.07 or less. The differences on the small tables are within the spread between seeds.
-- A fit of a network on about 8,000 rows took 9 to 31 seconds on a CPU, and a fit of a tree model took about 2 seconds or less. Other jobs shared the CPU during the runs, so the times are approximate.
+- A fit of a network on about 8,000 rows took 9 to 31 seconds on a CPU, and a fit of a tree model took about 2 seconds or less. The times are approximate because other jobs shared the CPU during the runs.
 
 Tuned settings can change the order of the models. The script and the records of the comparison are not in the repository.

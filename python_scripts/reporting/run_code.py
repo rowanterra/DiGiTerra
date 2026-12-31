@@ -207,7 +207,7 @@ def table_marker(store: dict) -> dict | None:
 def _table_reasons(store: dict) -> list[str]:
     """Reasons that come from the table of the session and not from a setting of the run."""
     if store.get("imported_manifest"):
-        return ["The model in use was opened from a file, so the session has no run of that model."]
+        return ["The model in use was opened from a file, and the session has no run of that model."]
     marker = store.get("run_table")
     if not marker:
         return ["The session has no record of the table of the run."]

@@ -201,7 +201,7 @@ processForm.addEventListener('submit', async (e) => {
         selectedOutputType !== 'Classifier' &&
         predictorCols.indexOf(stratifyColumnNumber) !== -1
     ) {
-        showError(NumericResultDiv, 'Stratifying by the target column leaks target information into the train/test split, so a different stratify column is required.', false);
+        showError(NumericResultDiv, 'Stratifying by the target column leaks target information into the train/test split. Select a different stratify column.', false);
         runRefused();
         if (loadingDiv) loadingDiv.classList.add('hidden');
         return;
@@ -2859,7 +2859,7 @@ function renderRunNotes(data) {
         boxes.push(`<p class="run-note run-note-warn"><strong>Model not kept.</strong> ${escapeHtml(String(data.capacity_note))}</p>`);
     }
     if (data && data.target_transform === 'log10') {
-        row('Target', 'Fitted on the base 10 logarithm, with metrics, figures and predictions in data units.');
+        row('Target', 'Fitted on the base 10 logarithm, with metrics, figures, and predictions in data units.');
     }
     if (data && data.detection_limits_note) {
         row('Detection limits', columnNamesHtml(data.detection_limits_note));
@@ -2887,7 +2887,7 @@ function renderRunNotes(data) {
     if (base && base.metric) {
         const better = base.model_beats_baseline;
         if (better === false) {
-            boxes.push(`<p class="run-note run-note-warn"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(baseScore))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(modelScore))} for the model. ${escapeHtml(base.verdict || 'The model scores no better than the baseline, so the score contains no information beyond the target distribution.')}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(baseScore))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(modelScore))} for the model. ${escapeHtml(base.verdict || 'The model scores no better than the baseline, and the score contains no information beyond the target distribution.')}</p>`);
         } else {
             const what = base.kind === 'classification' && base.majority_class !== undefined
                 ? `most common class (${escapeHtml(String(base.majority_class))})`

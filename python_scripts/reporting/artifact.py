@@ -137,8 +137,8 @@ def dumps(objects: dict) -> bytes:
         model_name = type(objects.get("model")).__name__ if isinstance(objects, dict) else "the model"
         if model_name in UNSUPPORTED_ESTIMATORS:
             raise ArtifactError(
-                f"A {model_name} model cannot be written in a format that does not execute on load, so this run "
-                "cannot be exported as a bundle. Its results, model card and manifest are unaffected."
+                f"A {model_name} model cannot be written in a format that does not execute on load, and this run "
+                "cannot be exported as a bundle. Its results, model card, and manifest are unaffected."
             ) from e
         raise ArtifactError(f"The fitted objects could not be written without a pickle: {e}") from e
 

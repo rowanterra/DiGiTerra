@@ -399,7 +399,7 @@ def scores_by_group(rows: HoldoutRows | None, groups: pd.Series | None, column: 
     reason = None
     if not any(entry["scores"] for entry in listed):
         reason = (
-            f"No value of '{column}' has {MIN_ROWS_PER_GROUP} test rows or more, so no scores by group are stated. "
+            f"No value of '{column}' has {MIN_ROWS_PER_GROUP} test rows or more, and no scores by group are stated. "
             "A column with a few different values, such as a site or a season, gives groups."
         )
     return {

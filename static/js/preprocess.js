@@ -73,7 +73,7 @@ async function handlePreprocessFormSubmit(e) {
         const stratNum = columnToIndex(stratifyColumn.trim().toUpperCase());
         if (pCols.indexOf(stratNum) !== -1) {
             e.preventDefault();
-            showError(stratErrorDiv, 'Stratifying by the target column leaks target information into the train/test split, so a different column to stratify by is required.', false);
+            showError(stratErrorDiv, 'Stratifying by the target column leaks target information into the train/test split. Select a different column to stratify by.', false);
             const stratifyInput = document.getElementById('specificVariableSelect');
             pointToPreprocessField(stratifyInput);
         }
@@ -1234,7 +1234,7 @@ const SETTING_GROUPS = [
         if (!yn) return '';
         if (yn.value !== 'Yes' && yn.value !== 'yes') return 'The split is not stratified.';
         const name = col && col.value ? (col.options && col.options[col.selectedIndex] ? col.options[col.selectedIndex].text : col.value) : '';
-        return name ? `The training and test sets have about the same proportions of column ${name}.` : 'The split is stratified, so choose the column.';
+        return name ? `The training and test sets have about the same proportions of column ${name}.` : 'The split is stratified. Choose the column.';
     } },
     { key: 'scaler', ids: ['preprocessScaler'], text: () => {
         const e = document.getElementById('scaler');
@@ -1249,7 +1249,7 @@ const SETTING_GROUPS = [
         const t = document.getElementById('trainSize');
         const seed = document.getElementById('seedValue');
         const train = t && t.value ? Math.round(Number(t.value) * 100) : 80;
-        const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'There is no seed, so the run uses a random one.';
+        const seedText = seed && seed.value ? `Seed ${seed.value}.` : 'The run uses a random seed because none is set.';
         const group = ((document.getElementById('groupSplitColumn') || {}).value || '').trim().toUpperCase();
         const groupText = group ? ` All rows of one group in column ${group} stay on one side.` : '';
         const by = ((document.getElementById('scoreByColumn') || {}).value || '').trim().toUpperCase();
@@ -1544,10 +1544,10 @@ async function runPreprocessDetection() {
     }).then(async (r) => {
         const answer = await r.json().catch(() => ({}));
         if (r.ok) return answer;
-        refusals.add(answer.error || 'DiGiTerra cannot check the selected columns for blanks, zeros and text.');
+        refusals.add(answer.error || 'DiGiTerra cannot check the selected columns for blanks, zeros, and text.');
         return null;
     }).catch(() => {
-        refusals.add('DiGiTerra gives no answer. The selected columns are not checked for blanks, zeros and text.');
+        refusals.add('DiGiTerra gives no answer. The selected columns are not checked for blanks, zeros, and text.');
         return null;
     });
 

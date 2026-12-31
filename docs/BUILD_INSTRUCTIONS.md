@@ -13,11 +13,11 @@ Build commands run from the project root (the directory with `app.py`, `requirem
 | Web app, production | waitress with one process (session state is in process memory) | docs/CONFIGURATION.md |
 | Web app, container | Docker or Helm, with waitress inside the image | deploy/README.md |
 
-Under a URL prefix (`URL_PREFIX=digiterra` in Docker), the app serves both `/` and `/digiterra/`, so health checks and reverse-proxy mounts work at either path.
+Under a URL prefix (`URL_PREFIX=digiterra` in Docker), the app serves both `/` and `/digiterra/`, and health checks and reverse-proxy mounts work at either path.
 
 ### Frontend bundle
 
-The page loads `static/js/init.js`, `core.js`, `upload.js`, `preprocess.js`, `modeling.js`, `inference.js`, and `app.js`. With `DIGITERRA_USE_JS_BUNDLE=1` the template loads `static/js/app.bundle.js` instead. `npm run build` writes the bundle, and the bundle is committed, so a deployment does not need npm. `npm run check-bundle` in CI fails when the committed bundle differs from a fresh build.
+The page loads `static/js/init.js`, `core.js`, `upload.js`, `preprocess.js`, `modeling.js`, `inference.js`, and `app.js`. With `DIGITERRA_USE_JS_BUNDLE=1` the template loads `static/js/app.bundle.js` instead. `npm run build` writes the bundle, and the bundle is committed. A deployment does not need npm. `npm run check-bundle` in CI fails when the committed bundle differs from a fresh build.
 
 ## Prerequisites
 
@@ -59,7 +59,7 @@ Manual:
 .venv/bin/python -m PyInstaller build/DiGiTerra.spec
 ```
 
-Output: `dist/DiGiTerra.app`. `./build/build_macos_dmg.sh` then writes the disk image `dist/DiGiTerra-<version>-Mac-AppleSilicon.dmg`, in which the user drags DiGiTerra to Applications. A Mac with an Intel processor has no ready-made packages for all pins, so there is no image for it.
+Output: `dist/DiGiTerra.app`. `./build/build_macos_dmg.sh` then writes the disk image `dist/DiGiTerra-<version>-Mac-AppleSilicon.dmg`, in which the user drags DiGiTerra to Applications. There is no image for a Mac with an Intel processor because some pins have no ready-made package for it.
 
 ## Windows
 
@@ -145,7 +145,7 @@ sudo apt install ./DiGiTerra-<version>-Ubuntu.amd64.deb
 sudo apt remove digiterra
 ```
 
-Ubuntu 24.04 and later allow the sandbox of a web view only for programs with an AppArmor profile, so the package installs one (`build/deb/apparmor`) and removes it again.
+Ubuntu 24.04 and later allow the sandbox of a web view only for programs with an AppArmor profile. The package installs one (`build/deb/apparmor`) and removes it again.
 
 ## Troubleshooting
 
@@ -163,7 +163,7 @@ macOS first launch: macOS stops an application without a Developer ID signature.
 
 Windows first launch: Windows Defender may show a SmartScreen prompt. More info, then Run anyway, starts the app. Code signing avoids the prompt.
 
-Linux: library requirements differ between distributions, so a build is tested on the distribution where the build will run.
+Linux: library requirements differ between distributions, and a build is tested on the distribution where the build will run.
 
 ## Checking the build
 

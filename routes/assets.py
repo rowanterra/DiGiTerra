@@ -290,7 +290,7 @@ def trust_sender():
             )
         state = sender_check(manifest)
         if state["state"] not in (sender_identity.UNKNOWN, sender_identity.TRUSTED):
-            return jsonify({"error": "The file has no sender signature that verifies, so no sender was added."}), (
+            return jsonify({"error": "No sender was added because the file has no sender signature that verifies."}), (
                 HTTP_BAD_REQUEST
             )
         name = sender_identity.clean_name(request.form.get("name")) or state["name"]

@@ -26,7 +26,7 @@ MPLBACKEND=Agg pytest tests/ -q
 
 `make test` runs the same command. Integration tests under `tests/integration/` use the Flask test client and, for the browser tests, Playwright. The test of the example flow is skipped when `examples/iris.csv` is missing.
 
-`tests/conftest.py` sets `DIGITERRA_APP_SUPPORT_DIR` and `DIGITERRA_OUTPUT_DIR` to a directory under the system temp directory before the app is imported, so uploads and generated files stay out of the real app-support directory. The log directory is not redirected. A test run writes to `LOG_DIR` from `python_scripts/config.py` (on Linux `~/.cache/DiGiTerra/logs`, on macOS `~/Library/Logs/DiGiTerra`, on Windows `%APPDATA%\DiGiTerra\Logs`).
+`tests/conftest.py` sets `DIGITERRA_APP_SUPPORT_DIR` and `DIGITERRA_OUTPUT_DIR` to a directory under the system temp directory before the app is imported, which keeps uploads and generated files out of the real app-support directory. The log directory is not redirected. A test run writes to `LOG_DIR` from `python_scripts/config.py` (on Linux `~/.cache/DiGiTerra/logs`, on macOS `~/Library/Logs/DiGiTerra`, on Windows `%APPDATA%\DiGiTerra\Logs`).
 
 A new feature needs a test of what the feature does. A fix needs a test that fails without the fix. The tests are in the pull request with the code.
 
@@ -46,13 +46,13 @@ A new feature needs a test of what the feature does. A fix needs a test that fai
 | `deploy/` | Dockerfile and Helm chart. |
 | `docs/` | Guides. |
 
-`core.js` defines the API root, fetch wrapper, `showTab`, and shared helpers such as `formatDateTimeForFilename` and `downloadFile`. `upload.js` handles upload and exploration, `preprocess.js` the preprocess form, `modeling.js` training and results, `inference.js` prediction and the AutoML and advanced forms, and `app.js` the welcome screen, navigation, and popups.
+`core.js` defines the API root, fetch wrapper, `showTab`, and shared helpers such as `formatDateTimeForFilename` and `downloadFile`. `upload.js` has the code for upload and exploration, `preprocess.js` the preprocess form, `modeling.js` training and results, `inference.js` prediction and the AutoML and advanced forms, and `app.js` the welcome screen, navigation, and popups.
 
 Training runs in `python_scripts/app_model_training.py`, which looks up the model in `python_scripts/model_registry.py`. Exploration is in `python_scripts/app_exploration.py`, inference in `python_scripts/app_prediction.py`, and paths and the URL prefix in `python_scripts/config.py`. `apply_plot_style()` in `python_scripts/plotting/plot_style.py` applies one style to training and export figures. Tests and scripts refer to the dated records in `docs/` by name. `docs/NOTEBOOK.md`, `docs/RERUN_LOG.md`, and `CHANGELOG.md` are the project records.
 
 ## Frontend bundle
 
-`npm run build` writes `static/js/app.bundle.js` from the split files. `npm run lint` builds the bundle, lints the split files, and lints the bundle with `no-undef` on. `npm run check-bundle` fails when the committed bundle differs from a fresh build, so after editing a file under `static/js/`, run `npm run build` and commit the bundle with the change.
+`npm run build` writes `static/js/app.bundle.js` from the split files. `npm run lint` builds the bundle, lints the split files, and lints the bundle with `no-undef` on. `npm run check-bundle` fails when the committed bundle differs from a fresh build. After editing a file under `static/js/`, run `npm run build` and commit the bundle with the change.
 
 ## Adding a model
 
@@ -60,13 +60,13 @@ Training runs in `python_scripts/app_model_training.py`, which looks up the mode
 2. Extend `get_model_kwargs(model_key, ...)` to return the constructor kwargs for the key, including `random_state` where the estimator accepts one.
 3. Add a unit test in `tests/unit/test_model_registry.py` for the key and the kwargs.
 
-`app_model_training.py` dispatches through the registry, so no new branch is needed there.
+`app_model_training.py` dispatches through the registry and needs no new branch.
 
 ## Style and CI
 
 `ruff check .` and `ruff format --check .` use the configuration in `pyproject.toml` (line length 120, rule sets E, F, I, B, and UP), and CI fails on a finding from either.
 
-CI (`.github/workflows/tests.yml`) runs on each push and pull request to `main`, on Ubuntu, macOS, and Windows with Python 3.11, 3.12, and 3.13. Each job installs the requirements, runs `scripts/check_requirements.py`, `npm run lint`, `npm run check-bundle`, `ruff check .`, `ruff format --check .`, `scripts/check_language.py`, the notices check, and `npm audit`, installs a Chromium for Playwright, and runs `pytest tests/` with `DIGITERRA_REQUIRE_BROWSER=1`, so a browser test that skips is counted as a failure.
+CI (`.github/workflows/tests.yml`) runs on each push and pull request to `main`, on Ubuntu, macOS, and Windows with Python 3.11, 3.12, and 3.13. Each job installs the requirements, runs `scripts/check_requirements.py`, `npm run lint`, `npm run check-bundle`, `ruff check .`, `ruff format --check .`, `scripts/check_language.py`, the notices check, and `npm audit`, installs a Chromium for Playwright, and runs `pytest tests/` with `DIGITERRA_REQUIRE_BROWSER=1`, which counts a skipped browser test as a failure.
 
 The JSON response shape is described in `docs/API_RESPONSES.md`.
 

@@ -126,7 +126,7 @@ def _locate(task: str) -> Path:
     except Exception:  # not in the cache of this computer
         pass
     if os.environ.get(DOWNLOAD_VARIABLE, "").strip() == "0":
-        raise RuntimeError(_missing_message(task, f"{DOWNLOAD_VARIABLE} is 0, so DiGiTerra does not download"))
+        raise RuntimeError(_missing_message(task, f"{DOWNLOAD_VARIABLE} is 0, and DiGiTerra does not download"))
     try:
         return Path(hf_hub_download(WEIGHTS_REPOSITORY, name, revision=WEIGHTS_REVISION))
     except Exception as e:

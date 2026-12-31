@@ -3,7 +3,7 @@
 DiGiTerra is MIT licensed (see `LICENSE`). The application imports the packages below at
 runtime, and a PyInstaller build copies them into the distributed application. The
 license column was read from each package's installed metadata on 2026-09-04 with
-`importlib.metadata`, and from the licence file in the distribution where the metadata
+`importlib.metadata`, and from the license file in the distribution where the metadata
 gave no expression; the full license text of each package is in its own distribution.
 
 | Package | Version | License | Source |
@@ -37,7 +37,7 @@ source install and the other builds do not include. License read from the packag
 | XCB utility libraries | those of AlmaLinux 9 | MIT | https://xcb.freedesktop.org |
 
 DiGiTerra keeps its MIT license and uses Qt under the LGPL version 3. The Qt libraries are unchanged and stay separate
-files in `_internal/PySide6`, so a user can replace them. The folder `licenses` of the application has the license texts,
+files in `_internal/PySide6`, where a user can replace them. The folder `licenses` of the application has the license texts,
 the licenses of all packages, and the addresses of the Qt source code. Qt offers some of its parts, such as Qt Virtual
 Keyboard, under the GPL only. `build/DiGiTerra_Linux.spec` names the parts that go into the application, and those are
 not among them.

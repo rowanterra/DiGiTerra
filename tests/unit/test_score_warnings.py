@@ -240,7 +240,7 @@ def test_the_results_state_the_rows_that_the_cleaning_settings_removed():
         assert len(notes) == 1
         used[scope] = notes[0]
     assert "removed 20 of 442 rows" in used["indicatorAndTarget"]
-    assert "so the run used 422 rows" in used["indicatorAndTarget"]
+    assert "and the run used 422 rows" in used["indicatorAndTarget"]
     assert "removed 352 of 442 rows" in used["all"]
     assert "in any column of the file" in used["all"]
 

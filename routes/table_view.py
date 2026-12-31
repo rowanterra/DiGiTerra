@@ -98,7 +98,7 @@ def column_type():
         column = table_of_the_file(store).iloc[:, index]
         cells, info = read_as_number(column)
         if not info["numbers"]:
-            return _refusal(f"The column '{name}' has no numbers, so the type Number would leave each cell blank.")
+            return _refusal(f"The column '{name}' has no numbers, and the type Number would leave each cell blank.")
         if body.get("check"):
             return jsonify(info)
         record[str(name)] = {**info, "source": [None if pd.isna(v) else v for v in column.tolist()]}

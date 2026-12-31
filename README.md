@@ -58,9 +58,9 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-These commands call the Python of the environment by path, because a default PowerShell does not run the activation script. On Windows the commands in the table below start the same way, for example `.venv\Scripts\python app.py`.
+These commands call the Python of the environment by path, because a default PowerShell does not run the activation script. On Windows, the commands in the table below also start with this path, for example `.venv\Scripts\python app.py`.
 
-Ubuntu 26.04 includes Python 3.14 and no pip, so the commands above fail there. [uv](https://docs.astral.sh/uv/) installs Python 3.12 and the packages beside the system Python:
+The commands above fail on Ubuntu 26.04, which includes Python 3.14 and no pip. [uv](https://docs.astral.sh/uv/) installs Python 3.12 and the packages beside the system Python:
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -101,9 +101,9 @@ After a restart of the application, the model lists of Advanced mode have a grou
 - macOS: LightGBM needs the OpenMP library, which the LightGBM package does not contain. `brew install libomp` installs the library. Without the library, a LightGBM run stops with a message that states this command.
 - Windows: LightGBM needs the Microsoft Visual C++ Redistributable (2015 or later), which most Windows computers have.
 - Size: the CatBoost package is about 100 MB on Windows and Linux and about 30 MB on macOS, and installs plotly and graphviz with it. The LightGBM package is 1.5 to 3.5 MB.
-- The desktop build files exclude LightGBM and CatBoost, so a desktop application does not contain the add-on.
+- Desktop applications do not contain the add-on because the build files exclude LightGBM and CatBoost.
 
-LightGBM and CatBoost fit in a worker process, one for each fit, and are not loaded into the DiGiTerra process, which adds about one second to a fit. DiGiTerra copies the fitted trees into number arrays and computes predictions from the arrays with NumPy, so a model file of an add-on model also opens on a copy of DiGiTerra without the add-on. `docs/SECURITY_REVIEW.md` describes the copy and the checks.
+LightGBM and CatBoost fit in a worker process, one for each fit, and are not loaded into the DiGiTerra process, which adds about one second to a fit. DiGiTerra copies the fitted trees into number arrays and computes predictions from the arrays with NumPy. A model file of an add-on model therefore also opens on a copy of DiGiTerra without the add-on. `docs/SECURITY_REVIEW.md` describes the copy and the checks.
 
 On 14 tables with default settings, the add-on models scored about the same as the best of Gradient Boosting, Histogram Gradient Boosting, AdaBoost, and Random Forest. CatBoost was higher on 4 tables (by 0.005 to 0.018 in R² or accuracy), lower on 1, and within the spread of the folds on 9. LightGBM was higher on 1 (by 0.001) and within the spread on 13. `docs/boosting_addon_comparison_2026-12-24/REPORT.txt` has the record.
 
@@ -142,7 +142,7 @@ The Documentation tab in the application has a screen recording of these steps.
 
 ## Desktop application without a terminal
 
-A built desktop application includes Python and the packages that DiGiTerra uses, so it opens without a terminal. The build scripts below make the application from this repository, and `docs/BUILD_INSTRUCTIONS.md` has the details. The web view requirements under Install and run still apply.
+A built desktop application includes Python and the packages that DiGiTerra uses, and opens without a terminal. The build scripts below make the application from this repository, and `docs/BUILD_INSTRUCTIONS.md` has the details. The web view requirements under Install and run still apply.
 
 | Platform | Build command | Result |
 |----------|---------------|--------|
@@ -151,7 +151,7 @@ A built desktop application includes Python and the packages that DiGiTerra uses
 | Linux | `./build/build_linux.sh` | `dist/DiGiTerra/DiGiTerra` |
 | Red Hat Enterprise Linux 9 and 10, AlmaLinux, Rocky Linux | `./build/build_redhat.sh` | `dist/DiGiTerra-<version>-RedHat-x86_64.tar.xz` |
 
-The Red Hat application has its own window library, so the computer needs no other install. Extract the file, open the folder, and double-click `DiGiTerra`. The first start also puts DiGiTerra in the application menu.
+The Red Hat application has its own window library and needs no other install. Extract the file, open the folder, and double-click `DiGiTerra`. The first start also puts DiGiTerra in the application menu.
 
 ## Example datasets
 

@@ -134,7 +134,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 }
             });
             const fileModelLine = fileModelGraphics.length && graphicChoices.length
-                ? '<p class="field-note" id="inferenceFileModelLine">The model file has no training rows, so no graphic shows them.</p>' : '';
+                ? '<p class="field-note" id="inferenceFileModelLine">No graphic shows training rows because the model file has none.</p>' : '';
             const graphicHtml = graphicChoices.length ? `
                 <label for="inferenceGraphicSelect" class="sr-only">Graphic</label>
                 <select id="inferenceGraphicSelect">
@@ -397,7 +397,7 @@ function sharedModelSenderHtml(summary, loaded) {
         return `Not confirmed, because sender code <strong>${code}</strong> is not on the trusted list. ${stated} ${scope.are} unchanged since the file was signed.${scope.tail}${trust}`;
     }
     if (sender.state === 'invalid') {
-        return 'The sender signature does not match, so the file was changed after signing.';
+        return 'The sender signature does not match because the file was changed after signing.';
     }
     if (sender.state === 'unavailable') return 'This copy cannot check sender signatures, because the cryptography package is not installed.';
     return 'Without a sender signature, DiGiTerra cannot confirm who wrote the file or that the contents are unchanged.';
@@ -485,7 +485,7 @@ function sharedModelSummaryHtml(summary, loaded) {
         </table></div>
         <p class="field-note">${stated ? 'The column names must match, and other columns are ignored. A row outside these ranges is still predicted, but marked.' : 'The column names must match, and other columns are ignored. The version of DiGiTerra that wrote this file did not record the ranges.'}</p></details>` : '';
     const origin = summary.origin === 'other'
-        ? `<p class="shared-model-origin">From another copy of DiGiTerra, so this summary is only what the file states.${senderRow ? '' : ' DiGiTerra cannot confirm who wrote the file.'} Model types outside the allowed list are refused.</p>`
+        ? `<p class="shared-model-origin">From another copy of DiGiTerra. This summary is only what the file states.${senderRow ? '' : ' DiGiTerra cannot confirm who wrote the file.'} Model types outside the allowed list are refused.</p>`
         : (summary.origin === 'this' && !(summary.members && summary.members.problem)
             ? `<p class="shared-model-origin">This copy of DiGiTerra wrote the file, and ${sharedModelScope(summary).are} unchanged.${sharedModelScope(summary).tail}</p>`
             : '');

@@ -454,7 +454,7 @@ def apply_hyperparameter_search(
         search_type = "randomized"
         bayes_note = (
             " The Bayesian search does not take a setting with several numbers, such as the hidden layer "
-            "sizes, so a randomized search was used."
+            "sizes. A randomized search was used instead."
         )
         logger.warning(bayes_note.strip())
         if plan is not None and bayes_note not in plan.note:

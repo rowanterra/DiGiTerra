@@ -327,7 +327,7 @@ def _catboost_arrays(exported_text: str) -> tuple[dict, dict]:
         raise ValueError("Only CatBoost models with symmetric trees are supported.")
     info = exported.get("features_info", {})
     if info.get("categorical_features") or info.get("text_features") or info.get("embedding_features"):
-        raise ValueError("CatBoost models with categorical, text or embedding features are not supported.")
+        raise ValueError("CatBoost models with categorical, text, or embedding features are not supported.")
     floats = info.get("float_features", [])
     width = 1 + max((int(f["flat_feature_index"]) for f in floats), default=-1)
     nan_true = np.zeros(width, dtype=np.bool_)

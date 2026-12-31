@@ -151,7 +151,7 @@ def test_full_run_and_typed_hyperparameter_reaches_the_estimator(server, page):
     # a control's accessible name is its label alone, not the help button beside it
     assert (
         page.evaluate("document.getElementById('file').labels[0].textContent.trim()")
-        == "CSV, TSV, TXT, Excel or Parquet file"
+        == "CSV, TSV, TXT, Excel, or Parquet file"
     )
 
 

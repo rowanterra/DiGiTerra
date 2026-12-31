@@ -214,6 +214,6 @@ def tabicl_message(model_name: str, training_rows) -> str | None:
     megabytes = round(WEIGHTS_FILES[NN_MODEL_INFO[model_name][0]][2] / 1e6)
     return (
         f"TabICL is a pretrained model, and DiGiTerra did not train its weights on this table. "
-        f"A prediction reads the {rows} training rows, so the model file contains these rows. "
+        f"A prediction reads the {rows} training rows, and the model file contains these rows. "
         f"A computer that opens the model file needs the TabICL weights file ({megabytes} MB)."
     )

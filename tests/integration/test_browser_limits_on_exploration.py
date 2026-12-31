@@ -64,7 +64,7 @@ def test_the_page_names_the_columns_until_a_rule_replaces_the_values(page, tmp_p
     _explore(page)
     text = page.inner_text(NOTE)
     assert text == (
-        "The columns fe and al have values below a detection limit, so this page leaves them out until a rule on "
+        "The columns fe and al have values below a detection limit, and this page leaves them out until a rule on "
         "Model Preprocessing replaces the values."
     )
     assert page.locator(f"{NOTE} code.column-name").all_inner_texts() == ["fe", "al"]
@@ -81,7 +81,7 @@ def test_the_page_names_the_columns_until_a_rule_replaces_the_values(page, tmp_p
 def test_a_new_file_changes_the_line(page, tmp_path):
     _upload(page, _table(tmp_path / "one.csv", fe=">20"))
     _explore(page)
-    assert page.inner_text(NOTE).startswith("The column fe has values above a detection limit, so this page leaves it")
+    assert page.inner_text(NOTE).startswith("The column fe has values above a detection limit, and this page leaves it")
     page.click('.tab-button[data-tab="upload"]')
     _upload(page, _table(tmp_path / "none.csv"))
     _explore(page)

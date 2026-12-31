@@ -139,7 +139,7 @@ def test_the_color_column_moves_no_point(client, method):
         assert coordinates["File row"].tolist() == base["File row"].tolist()
     colored = client.post("/sample-map", json={"colsIgnore": "all", "method": method, "colorBy": "y"}).get_json()
     assert colored["color_by"] == "y" and colored["color_kind"] == "numeric"
-    assert "The color column 'y' is also a map column, so the map uses its values." in colored["text"]
+    assert "The color column 'y' is also a map column, and the map uses its values." in colored["text"]
     by_text = client.post("/sample-map", json={"colsIgnore": "all", "method": method, "colorBy": "site"}).get_json()
     assert by_text["color_kind"] == "class" and not any("also a map column" in t for t in by_text["text"])
     assert _csv(client, by_text["coordinates_file"])["site"].tolist() == frame["site"].tolist()
@@ -190,7 +190,9 @@ def test_tsne_without_a_seed_draws_one_map_and_seeds_draw_other_maps(client):
     _, b = run("1")
     _, c = run(2)
     assert plain["tsne"]["start"] == "pca" and plain["seed"] is None
-    assert plain["text"][1] == "t-SNE started from the PCA map, so the same data and perplexity give the same map."
+    assert (
+        plain["text"][1] == "t-SNE started from the PCA map. A repeat with this data and perplexity gives the same map."
+    )
     assert first["tsne"]["perplexity"] == sm.default_perplexity(60) == 19
     assert np.array_equal(p1, p2)
     assert np.array_equal(a, b)
@@ -323,7 +325,7 @@ def test_no_row_without_a_blank_has_its_own_message(client):
     frame.loc[::2, "x0"] = np.nan
     frame.loc[1::2, "x1"] = np.nan
     r = _map(client, frame, method="pca")
-    assert r.status_code == 400 and "no row is left for the map" in r.get_json()["error"]
+    assert r.status_code == 400 and "No row is left for the map" in r.get_json()["error"]
 
 
 def test_a_map_file_that_is_open_in_another_program_gives_a_message(client, monkeypatch):

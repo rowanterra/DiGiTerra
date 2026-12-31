@@ -267,7 +267,7 @@ def _run_predict(
             # The record of a model file from another copy can state settings that are not past-value settings.
             return (
                 {
-                    "error": "The past-value settings in the record of this model cannot be read, so DiGiTerra "
+                    "error": "The past-value settings in the record of this model cannot be read, and DiGiTerra "
                     "cannot make the past-value columns. Train the model again, or ask the sender for a new file."
                 },
                 400,
@@ -346,7 +346,7 @@ def _run_predict(
             )
         if fallback_count(store.get("model")):
             prediction_notes.append(
-                f"{fallback_count(store.get('model'))} rows had no training row inside the radius, so the prediction "
+                f"{fallback_count(store.get('model'))} rows had no training row inside the radius. The prediction "
                 "for such a row is the value of the nearest training row."
             )
 

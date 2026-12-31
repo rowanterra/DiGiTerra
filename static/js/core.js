@@ -1930,7 +1930,7 @@ const EXAMPLES = {
     penguins: {
         file: 'penguins.csv',
         newRows: 'penguins_new.csv',
-        rowsNote: '22 rows drawn from the three species, with no blanks.',
+        rowsNote: '22 rows made from the values of the three species, with no blanks.',
         prefill: EXAMPLE_PREFILL,
         modelSelect: 'simpleClassModels',
     },

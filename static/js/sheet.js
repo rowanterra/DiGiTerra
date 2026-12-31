@@ -234,11 +234,11 @@ function pickSheetColumn(index, scroll) {
         const was = column.read_as_number ? 'text' : SHEET_WAS[column.kind];
         const blanks = column.blanks_made
             ? ` ${column.blanks_made.toLocaleString()} ${column.blanks_made === 1 ? 'cell with other text is' : 'cells with other text are'} blank.` : '';
-        sheetSay(`${name} was read as ${was} and now has the type ${SHEET_TYPES[now]}${now === 'text' ? ', so the models skip the column' : ''}.${blanks}`);
+        sheetSay(`${name} was read as ${was} and now has the type ${SHEET_TYPES[now]}${now === 'text' ? ', and the models skip the column' : ''}.${blanks}`);
         sheetButton('Undo', () => undoSheetType(index));
     } else if (column.reason) {
         const rule = column.limits || column.codes ? ' The rule for these values is on Model Preprocessing.' : '';
-        const skip = isSkippedFeature(index) ? ', so the models skip the column until the type is changed' : '';
+        const skip = isSkippedFeature(index) ? ', and the models skip the column until the type is changed' : '';
         sheetSay(`${name} ${escapeHtml(column.reason)}${skip}.${rule}`);
     } else {
         sheetSay('');

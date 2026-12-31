@@ -802,7 +802,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             in_past_values = {name: info for name, info in codes_found.items() if name in {*map(str, model_columns)}}
             if past_config and in_past_values:
                 raise ValueError(
-                    f"{describe_number_codes(in_past_values)} The past-value columns are made from these numbers, so "
+                    f"{describe_number_codes(in_past_values)} The past-value columns are made from these numbers, and "
                     "DiGiTerra cannot read them as blanks in this run. Replace them with blanks in the file, "
                     "then upload the file again."
                 )
@@ -1005,7 +1005,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             past_rows_removed = int((~has_history).sum())
             if past_rows_removed == len(df):
                 raise ValueError(
-                    "No row has a value in every past-value column, so no row is left to train on. "
+                    "No row is left to train on because no row has a value in every past-value column. "
                     "Use fewer steps back or shorter means, or check the time column and the site column."
                 )
             df = df.loc[has_history]
@@ -1940,7 +1940,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "warn",
                 f"The cross-validation folds do not repeat {', '.join(left_out)}. The cross-validation scores "
                 "are for the model on every feature column and on unchanged rows. The test scores are for the "
-                "complete procedure, so the two sets of scores can differ.",
+                "complete procedure, and the two sets of scores can differ.",
             )
         cv_failed_note = None
         if cv_failure:
@@ -1965,7 +1965,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "target_zeros_replaced",
                 "warn",
                 f"The zero setting replaced {target_zeros_replaced} target values of 0 with another value, in the "
-                "training rows and in the test rows, so the scores are for the replaced values and not for the "
+                "training rows and in the test rows. The scores are for the replaced values and not for the "
                 "measured values. The scope Feature columns only leaves the target as measured.",
                 columns=list(predictor_names),
             )
@@ -1975,7 +1975,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             fallback_note = Finding(
                 "radius_fallback",
                 "warn",
-                f"{fallback_rows} test rows had no training row inside the radius, so the prediction for such a "
+                f"{fallback_rows} test rows had no training row inside the radius. The prediction for such a "
                 "row is the value of the nearest training row, which is a different rule from the radius average. "
                 "A larger radius leaves fewer such rows.",
             )
@@ -2017,7 +2017,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 "rows_removed",
                 rows_removed_severity(int(rows_before_cleaning), rows_after_cleaning, class_losses),
                 f"The cleaning settings removed {removed_rows} of {int(rows_before_cleaning)} rows{because}, "
-                f"so the run used {rows_after_cleaning} rows.",
+                f"and the run used {rows_after_cleaning} rows.",
             )
         # Checks of a run with past-value columns: the split, and features of the same time as the target.
         past_split_note = None
@@ -2039,7 +2039,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                     "past_values_split_not_by_time",
                     "warn",
                     "The model uses past-value columns, and the test rows are not the latest rows in time, "
-                    "so the test score can be too high, because consecutive readings are similar. "
+                    "and the test score can be too high because consecutive readings are similar. "
                     "Select the time-ordered split with "
                     f"column '{spec_p['time_column']}', then train again.",
                 )
@@ -2059,7 +2059,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             unselected_category_note = Finding(
                 "category_not_a_feature",
                 "warn",
-                "These category columns are not among the selected features, so the model does not read them. "
+                "The model does not read these category columns because they are not among the selected features. "
                 "Add a column to the features to use it.",
                 columns=categories_left_out[:20],
             )
@@ -2078,7 +2078,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
                 left_out_note = Finding(
                     "text_feature_left_out",
                     "warn",
-                    "These selected feature columns contain text or the values True and False, so the model does not "
+                    "These selected feature columns contain text or the values True and False, and the model does not "
                     "read them. A cell such as a detection limit in a spelling that DiGiTerra does not recognize "
                     "makes a column text. "
                     "Correct the cells, or encode the column as categories.",
@@ -2253,7 +2253,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             # With manifest.json open in another program the run ended with no word on the
             # page, and the model file and the report of the run were missing (2026-12-24).
             result["run_record_note"] = (
-                "The run record was not written, so this run has no model file and no report. "
+                "This run has no model file or report because the run record was not written. "
                 "The scores are from the completed run. A file of the session can be open in "
                 "another program. Close the file, then run again."
             )
@@ -2279,7 +2279,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             )
             result["capacity_note"] = (
                 f"{reason} The scores below are from the completed run, but the fitted model was not kept, "
-                "so inference on new data is not available for it."
+                "and inference on new data is not available for it."
             )
             logger.warning("Fitted model discarded: %s", budget_err)
 

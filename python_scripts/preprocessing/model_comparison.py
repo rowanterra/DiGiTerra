@@ -272,7 +272,7 @@ def compare_candidates(
         note = (
             f"{label(chosen)} scored best (mean {metric} {summary[0]['mean']:.3f}). The lead over "
             f"{label(runner_up['model'])} ({runner_up['mean']:.3f}) is smaller than the fold-to-fold spread "
-            f"({spread:.3f}), so the two models are not separable on this data."
+            f"({spread:.3f}), and the two models are not separable on this data."
         )
     else:
         note = (
