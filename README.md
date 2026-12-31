@@ -1,6 +1,13 @@
 # DiGiTerra
 
+[![tests](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml/badge.svg)](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-forestgreen.svg)](https://github.com/rowanterra/DiGiTerra/blob/main/LICENSE)
+[![DOI: 10.5281/zenodo.25490756](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25490756-forestgreen.svg)](https://doi.org/10.5281/zenodo.25490756)
+![Python 3.11 to 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-forestgreen.svg)
+
 DiGiTerra is a graphical interface for data exploration and machine learning on tabular data (CSV, delimited text, Excel, and Parquet files). It is a desktop application for macOS, Windows, and Linux, and it also opens in a browser.
+
+DiGiTerra is written for researchers who would like to produce predictive models but do not have coding experience. It was originally written for biogeochemical researchers at the U.S. Department of Energy National Energy Technology Laboratory. A run is saved with a record of the input file, settings, data warnings, and package versions, so that the run can be repeated. `paper/paper.md` compares DiGiTerra with other interfaces.
 
 ## Download DiGiTerra
 
@@ -18,15 +25,6 @@ On Linux, run the command in the folder with the downloaded file.
 Windows and macOS show a warning at the first start, because the files have no paid signature. On Windows, select More info, then Run anyway. On macOS, open System Settings, Privacy & Security, and select Open Anyway.
 
 The green Code button on this page downloads the source code and not the application. Older versions are on the [release page](https://github.com/rowanterra/DiGiTerra/releases).
-
-## About
-
-[![tests](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml/badge.svg)](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-forestgreen.svg)](https://github.com/rowanterra/DiGiTerra/blob/main/LICENSE)
-[![DOI: 10.5281/zenodo.25490756](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25490756-forestgreen.svg)](https://doi.org/10.5281/zenodo.25490756)
-![Python 3.11 to 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-forestgreen.svg)
-
-DiGiTerra is written for researchers who would like to produce predictive models but do not have coding experience. It was originally written for biogeochemical researchers at the U.S. Department of Energy National Energy Technology Laboratory. A run is saved with a record of the input file, settings, data warnings, and package versions, so that the run can be repeated. `paper/paper.md` compares DiGiTerra with other interfaces.
 
 ## Install and run from the source code
 
