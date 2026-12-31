@@ -86,7 +86,7 @@ python scripts/check_requirements.py
 MPLBACKEND=Agg pytest tests/ -q
 ```
 
-CI (`.github/workflows/tests.yml`) runs on each push and pull request to `main`, on Ubuntu, macOS, and Windows with Python 3.11, 3.12, and 3.13. Each job installs the requirements, runs `scripts/check_requirements.py`, the `lint` and `check-bundle` commands above, `ruff check .`, `ruff format --check .`, `scripts/check_language.py`, the notices check, and `npm audit`, installs a Chromium for Playwright, and runs `pytest tests/` with `DIGITERRA_REQUIRE_BROWSER=1`, which counts a skipped browser test as a failure.
+CI (`.github/workflows/tests.yml`) runs on each push and pull request to `main`, on Ubuntu, macOS, and Windows with Python 3.11, 3.12, and 3.13. Each job installs the requirements, runs `scripts/check_requirements.py`, the `lint` and `check-bundle` commands above, `ruff check .`, `ruff format --check .`, `scripts/check_language.py`, the notices check, and `npm audit`, installs a Chromium for Playwright, and runs `pytest tests/` with `DIGITERRA_REQUIRE_BROWSER=1`, which counts a skipped browser test as a failure. The check for known vulnerabilities in the pinned packages (`pip-audit`) is a workflow of its own, `.github/workflows/vulnerabilities.yml`, and does not change the tests badge of the README.
 
 The JSON response shape is described in `docs/API_RESPONSES.md`.
 
