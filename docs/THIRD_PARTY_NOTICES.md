@@ -13,7 +13,7 @@ gave no expression; the full license text of each package is in its own distribu
 | matplotlib | 3.11.1 | Python Software Foundation License | https://matplotlib.org |
 | numpy | 2.4.6 | BSD License | https://numpy.org |
 | openpyxl | 3.1.5 | MIT | https://openpyxl.readthedocs.io |
-| pandas | 2.3.3 | BSD License | https://pandas.pydata.org |
+| pandas | 3.1.2 | BSD License | https://pandas.pydata.org |
 | scikit-learn | 1.9.1 | BSD-3-Clause | https://scikit-learn.org |
 | scipy | 1.17.1 | BSD License | https://scipy.org/ |
 | scikit-optimize | 0.10.2 | BSD 3-clause | https://scikit-optimize.readthedocs.io/en/latest/contents.html |
