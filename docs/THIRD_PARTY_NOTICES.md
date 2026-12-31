@@ -14,13 +14,13 @@ gave no expression; the full license text of each package is in its own distribu
 | numpy | 2.4.6 | BSD License | https://numpy.org |
 | openpyxl | 3.1.5 | MIT | https://openpyxl.readthedocs.io |
 | pandas | 2.3.3 | BSD License | https://pandas.pydata.org |
-| scikit-learn | 1.9.0 | BSD-3-Clause | https://scikit-learn.org |
+| scikit-learn | 1.9.1 | BSD-3-Clause | https://scikit-learn.org |
 | scipy | 1.17.1 | BSD License | https://scipy.org/ |
 | scikit-optimize | 0.10.2 | BSD 3-clause | https://scikit-optimize.readthedocs.io/en/latest/contents.html |
 | seaborn | 0.13.2 | BSD License | https://github.com/mwaskom/seaborn |
 | shap | 0.49.1 | MIT License | http://github.com/shap/shap |
 | werkzeug | 3.1.9 | BSD-3-Clause | https://github.com/pallets/werkzeug/ |
-| xlsxwriter | 3.2.9 | BSD-2-Clause | https://github.com/jmcnamara/XlsxWriter |
+| xlsxwriter | 3.3.7 | BSD-2-Clause | https://github.com/jmcnamara/XlsxWriter |
 | pywebview | 5.4 | BSD License | https://pywebview.flowrl.com/ |
 | pyarrow | 25.0.1 | Apache-2.0 | https://arrow.apache.org/ |
 | prettytable | 3.18.0 | BSD-3-Clause | https://github.com/prettytable/prettytable |
