@@ -1,4 +1,4 @@
-"""TabICL 2, a pretrained model for tables (optional, requirements-nn.txt).
+"""TabICL 2, a pretrained model for tables (optional, requirements/nn.txt).
 
 TabICL is not trained on the table of a run. The model was trained once, by its
 authors, on synthetic tables. A prediction reads the training rows of the run

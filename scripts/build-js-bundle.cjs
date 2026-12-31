@@ -1,7 +1,7 @@
 /**
  * Build a single JS bundle from the split app scripts (order matters).
  * Output: static/js/app.bundle.js
- * Run: npm run build
+ * Run: npm --prefix scripts/frontend run build
  */
 const fs = require('fs');
 const path = require('path');

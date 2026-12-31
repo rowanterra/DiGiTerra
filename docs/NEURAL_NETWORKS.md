@@ -9,7 +9,7 @@ The install adds PyTorch 2.16.0 and tabicl 2.2.1 to the environment that `requir
 On Windows and macOS:
 
 ```bash
-pip install -r requirements-nn.txt
+pip install -r requirements/nn.txt
 ```
 
 On Linux the same command also downloads the NVIDIA libraries for a graphics card, and the environment then takes 6.3 GB. DiGiTerra trains on the CPU, and the smaller CPU-only package of PyTorch is sufficient:

@@ -17,7 +17,7 @@ Under a URL prefix (`URL_PREFIX=digiterra` in Docker), the app serves both `/` a
 
 ### Frontend bundle
 
-The page loads `static/js/init.js`, `core.js`, `upload.js`, `preprocess.js`, `modeling.js`, `inference.js`, and `app.js`. With `DIGITERRA_USE_JS_BUNDLE=1` the template loads `static/js/app.bundle.js` instead. `npm run build` writes the bundle, and the bundle is committed. A deployment does not need npm. `npm run check-bundle` in CI fails when the committed bundle differs from a fresh build.
+The page loads `static/js/init.js`, `core.js`, `upload.js`, `preprocess.js`, `modeling.js`, `inference.js`, and `app.js`. With `DIGITERRA_USE_JS_BUNDLE=1` the template loads `static/js/app.bundle.js` instead. `npm --prefix scripts/frontend run build` writes the bundle, and the bundle is committed. A deployment does not need npm. `npm run check-bundle` in CI fails when the committed bundle differs from a fresh build.
 
 ## Prerequisites
 
@@ -40,7 +40,7 @@ Running the built app on Ubuntu needs `gir1.2-webkit2-4.1`. The browser tests (`
 
 ### Optional installs
 
-The three build files exclude PyTorch, LightGBM, and CatBoost (`excludes` in `build/*.spec`). A desktop application therefore has the 69 base models, also when the build environment has `requirements-nn.txt` or `requirements-boost.txt` installed. A build of 2026-12-24 on Windows without the exclusion contained PyTorch (1,168 MB in `dist`) and CatBoost and did not contain the LightGBM library. The optional models run from a source install (`python app.py` or `python desktop_app.py`).
+The three build files exclude PyTorch, LightGBM, and CatBoost (`excludes` in `build/*.spec`). A desktop application therefore has the 69 base models, also when the build environment has `requirements/nn.txt` or `requirements/boost.txt` installed. A build of 2026-12-24 on Windows without the exclusion contained PyTorch (1,168 MB in `dist`) and CatBoost and did not contain the LightGBM library. The optional models run from a source install (`python app.py` or `python desktop_app.py`).
 
 ## macOS
 

@@ -1,4 +1,4 @@
-"""Trainer of the LightGBM regression model of the boosting add-on (requirements-boost.txt)."""
+"""Trainer of the LightGBM regression model of the boosting add-on (requirements/boost.txt)."""
 
 from python_scripts.models.addon_boosting import LightGBMRegressorModel
 from python_scripts.preprocessing.run_regression_pipeline import run_regression

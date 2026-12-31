@@ -340,9 +340,9 @@ def test_classification_is_stratified_by_its_target_and_a_choice_stays(server, p
 
 def test_axe_core_has_no_serious_violations(server, page):
     page.goto(server + "/guided")
-    axe = os.path.join(ROOT, "node_modules", "axe-core", "axe.min.js")
+    axe = os.path.join(ROOT, "scripts", "frontend", "node_modules", "axe-core", "axe.min.js")
     if not os.path.exists(axe):
-        pytest.skip("axe-core not installed (npm install)")
+        pytest.skip("axe-core not installed (npm --prefix scripts/frontend ci)")
     page.add_script_tag(path=axe)
     tags = "['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']"
     res = page.evaluate("axe.run(document, {runOnly: {type: 'tag', values: " + tags + "}})")

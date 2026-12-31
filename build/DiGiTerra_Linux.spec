@@ -98,7 +98,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[os.path.join(_SPEC_DIR, "qt_window_hook.py")] if _QT else [],
-    # The optional installs (requirements-nn.txt, requirements-boost.txt) stay out of the
+    # The optional installs (requirements/nn.txt, requirements/boost.txt) stay out of the
     # desktop application, also when the build environment has them. The application then
     # lists the 69 base models. PyTorch alone adds about 1 GB to the build.
     excludes=["torch", "torchvision", "torchaudio", "tabicl", "huggingface_hub", "lightgbm", "catboost"]

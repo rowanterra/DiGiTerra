@@ -7,7 +7,7 @@ Test: each case changes one item of the base case of its library, and the result
 compared with the expected responses. Output: cases/, design.csv, values.csv, env.json, NOTEBOOK.txt,
 RESULT_<date>.txt.
 Run: python scripts/oat/oat_e13_boosting_addon.py --out <folder>
-Needs the boosting add-on: pip install -r requirements-boost.txt
+Needs the boosting add-on: pip install -r requirements/boost.txt
 """
 
 import argparse

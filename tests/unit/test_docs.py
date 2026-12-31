@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE_DIRS = ("core", "routes", "python_scripts", "scripts")
-DOCS = ("docs/CONFIGURATION.md", "docs/SECURITY_REVIEW.md", "README.md", "CHANGELOG.md")
+DOCS = ("docs/CONFIGURATION.md", "docs/SECURITY_REVIEW.md", "README.md", "docs/CHANGELOG.md")
 # Set by the test and deployment tooling rather than read as a limit.
 EXEMPT = {"DIGITERRA_APP_SUPPORT_DIR", "DIGITERRA_OUTPUT_DIR", "DIGITERRA_BASE_DIR", "DIGITERRA_PORT"}
 

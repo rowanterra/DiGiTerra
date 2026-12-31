@@ -7,7 +7,7 @@ usage line is in the docstring at the top of the file.
 | --- | --- |
 | `adversarial_check.py` | Replays every probe of the adversarial review of 2026-09-24 against the routes, the pipeline and the two pages, and prints one line per probe. |
 | `artifact_type_census.py` | Trains every registered estimator and writes `python_scripts/reporting/artifact_allowlist.txt`, the types a bundle may build. |
-| `build-js-bundle.cjs` | Concatenates the files under `static/js/` into `static/js/app.bundle.js` (`npm run build`). |
+| `build-js-bundle.cjs` | Concatenates the files under `static/js/` into `static/js/app.bundle.js` (`npm --prefix scripts/frontend run build`). |
 | `check_artifact_roundtrip.py` | Writes and reads every estimator through the bundle format and compares predictions before and after. |
 | `check_language.py` | Checks the repository text against the two writing standards that CI enforces. |
 | `check_requirements.py` | Imports each package in `requirements.txt` and reports the ones that fail. |

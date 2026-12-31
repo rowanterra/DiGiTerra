@@ -1,4 +1,4 @@
-"""LightGBM and CatBoost models of the boosting add-on (requirements-boost.txt).
+"""LightGBM and CatBoost models of the boosting add-on (requirements/boost.txt).
 
 LightGBM or CatBoost trains the trees. The estimator then copies the trees into
 number arrays, checks that predictions computed from the arrays equal the predictions
@@ -41,7 +41,7 @@ from python_scripts.models.addon_fit_worker import OWNER_FILE, remove_fit_folder
 
 logger = logging.getLogger(__name__)
 
-INSTALL_COMMAND = "pip install -r requirements-boost.txt"
+INSTALL_COMMAND = "pip install -r requirements/boost.txt"
 
 # Largest difference allowed between the predictions of the arrays and the predictions
 # of the library on the training rows, as a part of 1 + the largest raw prediction.

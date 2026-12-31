@@ -4300,7 +4300,7 @@ async function drawEstimatorFields() {
 
 // --- Models of the boosting add-on ---------------------------------------------
 // LightGBM and CatBoost are in the Advanced lists only when the library is installed
-// (requirements-boost.txt). The server states which are, and the page adds one group
+// (requirements/boost.txt). The server states which are, and the page adds one group
 // to the regression list and one to the classification list.
 async function addAddonModels() {
     let listed = [];
@@ -4339,7 +4339,7 @@ document.addEventListener('click', (ev) => {
 
 
 // --- Optional neural network models -------------------------------------------
-// An installation with PyTorch (requirements-nn.txt) lists its network models at
+// An installation with PyTorch (requirements/nn.txt) lists its network models at
 // /nn-models. They are added to the Advanced model lists for regression and
 // classification, and their settings are drawn from /model-defaults like the
 // models above. Without PyTorch the lists are unchanged.

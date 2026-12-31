@@ -42,7 +42,7 @@ the licenses of all packages, and the addresses of the Qt source code. Qt offers
 Keyboard, under the GPL only. `build/DiGiTerra_Linux.spec` names the parts that go into the application, and those are
 not among them.
 
-The optional network models and TabICL 2 (`requirements-nn.txt`, `docs/NEURAL_NETWORKS.md`) use two more packages,
+The optional network models and TabICL 2 (`requirements/nn.txt`, `docs/NEURAL_NETWORKS.md`) use two more packages,
 which the base install does not include. The tabicl package installs huggingface-hub (Apache-2.0),
 tokenizers (Apache-2.0), einops (MIT), psutil (BSD-3-Clause), and tqdm (MPL-2.0 and MIT) at the versions that pip
 selects. Licenses of tabicl and of the weights were read from the package and from the repository page on 2026-12-24.
@@ -56,7 +56,7 @@ The TabICL weights files (`tabicl-regressor-v2-20260212.ckpt`, `tabicl-classifie
 DiGiTerra or of the tabicl package. A TabICL run downloads the file of its task from the Hugging Face repository
 `jingang/TabICL`, which states the BSD-3-Clause license and asks for no account.
 
-The optional boosting add-on (`requirements-boost.txt`) is not part of the base install
+The optional boosting add-on (`requirements/boost.txt`) is not part of the base install
 and is not copied into a PyInstaller build. License read from the package metadata on
 2026-12-23.
 
@@ -66,4 +66,4 @@ and is not copied into a PyInstaller build. License read from the package metada
 | catboost | 1.2.10 | Apache-2.0 | https://catboost.ai |
 
 The frontend has no runtime JavaScript dependency. ESLint is a development
-dependency only (see `package.json`).
+dependency only (see `scripts/frontend/package.json`).

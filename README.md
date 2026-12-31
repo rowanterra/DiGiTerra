@@ -99,7 +99,7 @@ The guided page has four steps: upload a table, choose the target, train a model
 The base install has 69 models and does not include LightGBM or CatBoost. A second requirements file adds both libraries to the same environment:
 
 ```bash
-pip install -r requirements-boost.txt
+pip install -r requirements/boost.txt
 ```
 
 After a restart of the application, the model lists of Advanced mode have a group "Boosting Add-on" with LightGBM and CatBoost for regression and for classification. The add-on models are not in Simple mode, the guided page, the AutoML comparison, or "Code for this run".
@@ -113,12 +113,12 @@ LightGBM and CatBoost fit in a worker process, one for each fit, and are not loa
 
 On 14 tables with default settings, the add-on models scored about the same as the best of Gradient Boosting, Histogram Gradient Boosting, AdaBoost, and Random Forest. CatBoost was higher on 4 tables (by 0.005 to 0.018 in R² or accuracy), lower on 1, and within the spread of the folds on 9. LightGBM was higher on 1 (by 0.001) and within the spread on 13. `docs/boosting_addon_comparison_2026-12-24/REPORT.txt` has the record.
 
-Tests need the packages in `requirements-dev.txt`, which include pytest. On macOS and Linux, tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`, or with `make test`. `make check` runs lint, tests, bundle check, and requirements check.
+Tests need the packages in `requirements/dev.txt`, which include pytest. On macOS and Linux, tests run with `pip install -r requirements/dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`. `.github/CONTRIBUTING.md` lists the other checks.
 
-In Windows PowerShell, which has no `make`:
+In Windows PowerShell:
 
 ```powershell
-.venv\Scripts\python -m pip install -r requirements-dev.txt
+.venv\Scripts\python -m pip install -r requirements/dev.txt
 $env:MPLBACKEND = "Agg"
 .venv\Scripts\python -m pytest tests/ -q
 ```
@@ -128,7 +128,7 @@ $env:MPLBACKEND = "Agg"
 A dense network and a residual network need PyTorch, which is an optional install. After the command below, Advanced mode lists the two networks for regression and for classification under Neural Networks.
 
 ```bash
-pip install -r requirements-nn.txt
+pip install -r requirements/nn.txt
 ```
 
 The same command installs TabICL 2, a pretrained model for tables. Advanced mode lists TabICL for regression and for classification. The first TabICL run downloads a weights file of about 110 MB from huggingface.co.

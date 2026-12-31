@@ -54,7 +54,7 @@ OWN_TRUSTED_TYPES = (
     "python_scripts.models.addon_boosting.CatBoostClassifierModel",
 )
 
-# The optional networks and TabICL (requirements-nn.txt). Their state is settings and NumPy
+# The optional networks and TabICL (requirements/nn.txt). Their state is settings and NumPy
 # arrays; no PyTorch type is written, and check_stored_state compares the arrays with the
 # settings. A TabICL model stores its training rows and no weights.
 NN_TRUSTED_TYPES = (

@@ -337,7 +337,7 @@ def page_name(name: str) -> str:
     return MODEL_NAMES.get(name) or str(name).replace("_classifier", "").replace("_", " ")
 
 
-# The optional neural networks (requirements-nn.txt). Without PyTorch the set is empty
+# The optional neural networks (requirements/nn.txt). Without PyTorch the set is empty
 # and the registry has the 69 scikit-learn models.
 _NN_ENTRIES = _nn_registry_entries()
 NN_MODELS: frozenset = frozenset(_NN_ENTRIES)
@@ -346,7 +346,7 @@ MODEL_REGISTRY.update(_NN_ENTRIES)
 CLUSTER_MODELS: frozenset = frozenset(name for name, (_, pt) in MODEL_REGISTRY.items() if pt == "cluster")
 
 # The names above are the base install. A model of the boosting add-on
-# (requirements-boost.txt) is added when its library is present, so an installation
+# (requirements/boost.txt) is added when its library is present, so an installation
 # without the add-on has the same registry as before the add-on existed.
 BASE_MODELS: frozenset = frozenset(MODEL_REGISTRY) - NN_MODELS
 _ADDON_TRAINERS = {

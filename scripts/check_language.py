@@ -62,7 +62,7 @@ STE_HTML = (
 PROSE = (
     "README.md",
     "paper/paper.md",
-    "CHANGELOG.md",
+    "docs/CHANGELOG.md",
     ".github/CONTRIBUTING.md",
     "deploy/README.md",
     "examples/README.md",
@@ -123,7 +123,7 @@ FIRST_SECOND = ("we", "our", "us", "ours", "my", "mine", "you", "your", "yours")
 # or the word goes.
 # Records of past work (the changelog, review notes, the security review) state what
 # was true then and are not rewritten, so the absolutes check skips them.
-ABSOLUTES_SKIP = ("CHANGELOG.md", "docs/SECURITY_REVIEW.md")
+ABSOLUTES_SKIP = ("docs/CHANGELOG.md", "docs/SECURITY_REVIEW.md")
 ABSOLUTES = ("always", "never", "guaranteed", "guarantees", "identical", "identically", "every machine", "any machine")
 # "I" is checked against the original case, and only where it is used as a pronoun:
 # followed by a space and a lowercase word. Lowercasing the line first made every
