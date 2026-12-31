@@ -6,7 +6,8 @@ import unicodedata
 from python_scripts.reporting.report import NOTE, TITLE, Plot, Report, Table
 from python_scripts.reporting.report_pdf import column_widths
 
-PREAMBLE = r"""\documentclass[10pt,letterpaper]{article}
+PREAMBLE = r"""% Run pdflatex two or three times, because the columns of the tables line up from the second time on.
+\documentclass[10pt,letterpaper]{article}
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
 \IfFileExists{lmodern.sty}{\usepackage{lmodern}}{}
@@ -195,7 +196,14 @@ def write_tex(report: Report) -> str:
         own = [(name, plot) for name, plot in names if any(plot is p for p in section.plots)]
         if own:
             body.append(_plots(own))
-    body += [r"\vfill", r"\rule{0.4\linewidth}{0.4pt}\par", rf"{{\footnotesize {escape(report.citation)}\par}}"]
+    body += [
+        r"\need{80pt}",
+        r"\vfill",
+        r"\rule{0.4\linewidth}{0.4pt}\par",
+        rf"{{\footnotesize {escape(report.citation)}\par}}",
+    ]
+    if report.disclaimer:
+        body.append(rf"\vspace{{2pt}}{{\footnotesize {escape(report.disclaimer)}\par}}")
     text = "\n".join(body)
     # pdflatex stops at a letter that its typeface does not have, for example a Chinese one.
     unknown = sorted({c for c in text if not c.isascii()})

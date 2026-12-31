@@ -20,7 +20,7 @@
   const HELP = {
     modeGroup: 'Guided uses default settings, and Full shows additional model and preprocessing options in the same four steps. The choice is stored in this browser.',
     file: 'A table with one header row. CSV, tab-separated text (.tsv), delimited text (.txt), Excel (.xlsx, .xlsm) and Parquet are read. Nothing is sent anywhere except this server.',
-    detectionLimitRule: 'A laboratory reports a value below its detection limit as text, such as <0.5. The rule replaces these values with a number, so the column stays numeric. With Do not replace, the column is read as text. New rows at prediction follow the same rule.',
+    detectionLimitRule: 'A laboratory reports a value below its detection limit as text, such as <0.5. The rule replaces these values with a number and keeps the column numeric. With Do not replace, the column is read as text. New rows at prediction follow the same rule.',
     target: 'The column to predict. The page proposes classification for a text column or a number with few distinct values, and regression for other numbers.',
     predictors: 'Columns used as model inputs. All columns except the target are used unless changed here. Identifier columns and anything that leaks the target should be removed.',
     task: 'Classification predicts a class label. Regression predicts a number. Clustering groups rows without a target. The page proposes a task from the target column, and a different task can be selected.',
@@ -39,7 +39,7 @@
     sigfig: 'Decimal places shown for the metrics. The predictions file is written at full precision.',
     featureSelection: 'Keeps a subset of features before fitting: the k with the strongest univariate score, recursive elimination, or the ones a model weights. The chosen columns are named in the result.',
     featureK: 'How many features to keep when feature selection is on.',
-    outlierMethod: 'Finds and removes outlying training rows before fitting, by interquartile range, z-score, an isolation forest or the local outlier factor. The count removed is reported.',
+    outlierMethod: 'Finds and removes outlying training rows before fitting, by interquartile range, z-score, an isolation forest, or the local outlier factor. The count removed is reported.',
     cvType: 'Cross-validation on all rows of the cleaned file, reported separately from the test score. The folds refit the missing-value fill, scaler, target transform, and replacement of zeros, but not feature selection or outlier removal. Stratified K-fold keeps the class mix in each fold.',
     cvFolds: 'How many folds the cross-validation uses.',
     search: 'Searches over hyperparameter values with cross-validation and keeps the best set. Randomized search tries a sample of combinations, and grid search tries all of them. The chosen values are written to the run record.',
@@ -65,7 +65,7 @@
     min_samples_leaf: 'Fewest rows a leaf may contain. Larger values smooth the tree.',
     min_samples_split: 'Fewest rows a node needs before it can split.',
     kernel: 'The kernel function of the support vector machine.',
-    gamma: 'Kernel coefficient for rbf, poly and sigmoid kernels. A larger value for rbf limits the influence of a training row to nearer rows.',
+    gamma: 'Kernel coefficient for rbf, poly, and sigmoid kernels. A larger value for rbf limits the influence of a training row to nearer rows.',
     solver: 'The optimization routine of the estimator.',
     penalty: 'The regularization type.',
     n_jobs: 'CPU cores to use. The default is one core.',
@@ -105,6 +105,8 @@
   function named(t) { return columnNamesHtml(t, state.columns); }
   function showError(msg) { const e = $('errors'); e.innerHTML = named(msg); e.classList.remove('hidden'); e.focus(); }
   function clearError() { const e = $('errors'); e.textContent = ''; e.classList.add('hidden'); }
+  // A number of a result with a minus sign in place of a hyphen, as in the report.
+  function minusSign(t) { return String(t).replace(/^-(?=\d|\.\d|inf$)/, '\u2212'); }
   function esc(t) { return String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
   // ---- help buttons and tooltips (WCAG 1.4.13: hoverable, dismissible with Escape, persistent)
@@ -362,7 +364,7 @@
     const names = state.types.filter((c) => c.skipped && c.index !== target).map((c) => c.name);
     if (!names.length) return '';
     const many = names.length > 1;
-    return ' ' + (many ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0]) + (many ? ' have' : ' has') + ' dates or text that differs in almost every row, so the feature columns leave ' + (many ? 'them' : 'it') + ' out.';
+    return ' ' + (many ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0]) + (many ? ' have' : ' has') + ' dates or text that differs in almost every row, and the feature columns leave ' + (many ? 'them' : 'it') + ' out.';
   }
   $('target').addEventListener('change', () => {
     const idx = Number($('target').value);
@@ -426,7 +428,7 @@
     const needed = !NO_SCALING.test(state.model || '');
     if (!state.scalerChosen) $('scaler').value = needed ? 'standard' : 'none';
     $('scalerNote').textContent = needed
-      ? 'This model compares or penalizes features by their size, so scaling is on unless changed here.'
+      ? 'This model compares or penalizes features by their size. Scaling is on unless changed here.'
       : 'This model gives about the same result with and without scaling.';
   }
   $('scaler').addEventListener('change', () => { state.scalerChosen = true; });
@@ -621,7 +623,7 @@
     precision: 'Of the rows predicted as each class, the share that were that class, averaged by class size.',
     recall: 'Of the rows of each class, the share that were found, averaged by class size.',
     f1score: 'The harmonic mean of precision and recall, averaged by class size.',
-    test_silhouette: 'How well separated the clusters are, from -1 to 1. Higher is better.',
+    test_silhouette: 'How well separated the clusters are, from −1 to 1. Higher is better.',
     train_silhouette: 'Silhouette on the training rows.',
     test_davies_bouldin: 'Ratio of within-cluster spread to between-cluster distance. Lower is better.',
     test_calinski_harabasz: 'Ratio of between-cluster to within-cluster dispersion. Higher is better.',
@@ -633,7 +635,7 @@
     const rows = Object.keys(METRIC_LABELS).filter((k) => res[k] !== undefined && res[k] !== null && res[k] !== 'N/A');
     if (rows.length) {
       out.push('<table><caption>Metrics</caption><thead><tr><th scope="col">Metric</th><th scope="col" class="num">Value</th></tr></thead><tbody>');
-      rows.forEach((k) => out.push('<tr><th scope="row" data-metric="' + k + '">' + METRIC_LABELS[k] + '</th><td class="num">' + esc(res[k]) + '</td></tr>'));
+      rows.forEach((k) => out.push('<tr><th scope="row" data-metric="' + k + '">' + METRIC_LABELS[k] + '</th><td class="num">' + esc(minusSign(res[k])) + '</td></tr>'));
       out.push('</tbody></table>');
     }
     if (res.train_n !== undefined) out.push('<p>' + esc(res.train_n) + ' training rows, ' + esc(res.test_n) + ' test rows.' + (res.split_note ? ' ' + named(res.split_note) : '') + '</p>');
@@ -642,7 +644,7 @@
     if (res.number_codes_note) out.push('<p>' + named(res.number_codes_note) + '</p>');
     if (res.baseline) {
       const b = res.baseline;
-      out.push('<p>' + esc(b.description || 'The baseline') + ' scores ' + esc(b.metric || '') + ' ' + esc(b.baseline_value) + ' on the test set, and the model scores ' + esc(b.model_value) + '. ' + (b.model_beats_baseline ? 'The model scores higher than the baseline.' : esc(b.verdict || 'The model does not score higher than the baseline.')) + '</p>');
+      out.push('<p>' + esc(b.description || 'The baseline') + ' scores ' + esc(b.metric || '') + ' ' + esc(minusSign(b.baseline_value)) + ' on the test set, and the model scores ' + esc(minusSign(b.model_value)) + '. ' + (b.model_beats_baseline ? 'The model scores higher than the baseline.' : esc(b.verdict || 'The model does not score higher than the baseline.')) + '</p>');
     }
     if (res.score_ranges && res.score_ranges.text) out.push('<p>' + esc(res.score_ranges.text) + '</p>');
     if (res.test_rows_file) out.push('<p><a href="' + API + '/download/' + encodeURIComponent(res.test_rows_file) + runQuery() + '" download>Download all test rows with measured and predicted values (CSV)</a></p>');

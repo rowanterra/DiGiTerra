@@ -30,6 +30,7 @@ import logging
 import math
 import os
 import platform
+import re
 import secrets
 import zipfile
 from importlib import metadata
@@ -43,6 +44,16 @@ from python_scripts.reporting.artifact import dumps as artifact_dumps
 from python_scripts.reporting.artifact import loads as artifact_loads
 from python_scripts.reporting.artifact import loads_legacy as artifact_loads_legacy
 from python_scripts.reporting.artifact import serialized_size as artifact_serialized_size
+from python_scripts.reporting.page_text import (
+    OUTLIERS,
+    SCALERS,
+    SELECTION,
+    TARGET_TRANSFORMS,
+    TASKS,
+    cleaning,
+    number_signs,
+    setting_value,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -258,11 +269,11 @@ _METRIC_KEYS = {
 
 _METRIC_LABELS = {
     "trainscore": "R² (training)",
-    "valscore": "R² (validation)",
+    "valscore": "R² (test)",
     "trainrmse": "RMSE (training)",
-    "valrmse": "RMSE (validation)",
+    "valrmse": "RMSE (test)",
     "trainmae": "MAE (training)",
-    "valmae": "MAE (validation)",
+    "valmae": "MAE (test)",
     "train_n": "Training rows",
     "test_n": "Test rows",
     "accuracy": "Accuracy",
@@ -275,11 +286,11 @@ _METRIC_LABELS = {
     "support": "Test rows",
     "best_k": "Clusters",
     "train_silhouette": "Silhouette (training)",
-    "test_silhouette": "Silhouette (validation)",
+    "test_silhouette": "Silhouette (test)",
     "train_calinski_harabasz": "Calinski-Harabasz (training)",
-    "test_calinski_harabasz": "Calinski-Harabasz (validation)",
+    "test_calinski_harabasz": "Calinski-Harabasz (test)",
     "train_davies_bouldin": "Davies-Bouldin (training)",
-    "test_davies_bouldin": "Davies-Bouldin (validation)",
+    "test_davies_bouldin": "Davies-Bouldin (test)",
 }
 
 
@@ -494,10 +505,88 @@ def _rows(pairs) -> str:
     for k, v in pairs:
         if v is None or v == "" or v == []:
             continue
-        if isinstance(v, (dict, list)):
-            v = json.dumps(v, indent=None, default=str)
+        v = number_signs(v) if isinstance(v, str) else setting_value(v)
         out.append(f"<tr><th>{html.escape(str(k))}</th><td>{html.escape(str(v))}</td></tr>")
     return "\n".join(out)
+
+
+def _utc_minute(value) -> str | None:
+    """A time of the record as "2026-12-31 16:07 UTC". Text that is not a time stays as it is."""
+    try:
+        moment = _dt.datetime.fromisoformat(str(value))
+    except ValueError:
+        return None if value is None else str(value)
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(_dt.UTC)
+    return f"{moment:%Y-%m-%d %H:%M} UTC"
+
+
+def _decimals(metrics: dict) -> int:
+    """The decimal places of the run, read from its scores. A record keeps them as text such as "0.510"."""
+    texts = [v for v in metrics.values() if isinstance(v, str) and re.fullmatch(r"-?\d+(\.\d+)?", v)]
+    return max((len(v.partition(".")[2]) for v in texts), default=3) if texts else 3
+
+
+def _score_text(value, digits: int) -> str:
+    """A score of the baseline with the decimal places of the run."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        value = f"{value:.{digits}f}"
+    return number_signs(str(value))
+
+
+def _short(value: float) -> str:
+    return number_signs(f"{value:.4g}")
+
+
+def _width_text(value: float, digits: int) -> str:
+    """The half-width of an interval. A width that the decimal places would show as 0 keeps four digits."""
+    text = f"{value:.{digits}f}"
+    return text if float(text) else _short(value)
+
+
+def _preprocessing_rows(record: dict, problem_type: str | None) -> list[tuple]:
+    """The settings of the run with the names of the forms. manifest.json has the whole record."""
+    config = record.get("inference_config") or {}
+    scaler, transform = record.get("feature_scaler"), record.get("target_transform")
+    selection, outliers = record.get("feature_selection") or {}, record.get("outliers") or {}
+    limits = record.get("detection_limits") or {}
+    rows = [
+        ("Scaling", SCALERS.get(str(scaler), scaler)),
+        (
+            "Target transform",
+            TARGET_TRANSFORMS.get(str(transform), transform) if problem_type == "regression" else None,
+        ),
+        ("Units", config.get("units")),
+        ("Text columns converted", config.get("encoded_columns")),
+    ]
+    if config:
+        rows += cleaning(
+            config.get("drop_missing"),
+            config.get("impute_strategy"),
+            config.get("drop_zero"),
+            config.get("zero_handle"),
+        )
+    rows += [
+        ("Values that fill blanks", record.get("impute_fill_values") or None),
+        ("Values that replace zeros", record.get("zero_fill_values") or None),
+        ("Detection limit rule", limits.get("rule")),
+        ("Columns with detection limits", list(limits.get("columns") or {})),
+        ("Codes for missing values", config.get("number_codes") or None),
+        ("Units removed from numbers", config.get("read_as_number") or None),
+        ("Feature selection", SELECTION.get(str(selection.get("method")), selection.get("method"))),
+        ("Targets for feature selection", selection.get("targets")),
+        ("Selected features", selection.get("selected_features")),
+        ("Outlier method", OUTLIERS.get(str(outliers.get("method")), outliers.get("method"))),
+        ("Outlier rows", _outlier_rows_text(outliers)),
+        ("Split", record.get("split_note") or None),
+    ]
+    return rows
+
+
+def _outlier_rows_text(outliers: dict) -> str | None:
+    if outliers.get("n_outliers") is None:
+        return None
+    return f"{outliers['n_outliers']} {'capped' if outliers.get('action') == 'cap' else 'removed'}"
 
 
 def _addon_library_text(model: dict, env: dict) -> str:
@@ -532,7 +621,7 @@ def _opening_html(manifest: dict, sender_code: str | None) -> str:
         f"<li>Check that the summary shows the sender code <strong>{html.escape(sender_code)}</strong>. "
         "Then compare the code with the sender by phone or in person, because a forged file can state any code.</li>"
         if sender_code
-        else "<li>This file has no sender code, so ask the sender whether the file is theirs.</li>"
+        else "<li>This file has no sender code. Ask the sender whether the file is theirs.</li>"
     )
     link = f'<a href="{RELEASES_URL}">{RELEASES_URL}</a>'
     parts = [
@@ -554,6 +643,11 @@ def render_model_card(manifest: dict, opening: str = "") -> str:
 
     `opening` is the HTML of _opening_html, for the card in a shared file.
     """
+    from core.citation import citation
+    from core.disclaimer import DISCLAIMER
+    from python_scripts.helpers import score_names
+    from python_scripts.model_registry import page_name
+
     m = manifest
     model = m.get("model", {})
     data = m.get("data", {}) or {}
@@ -561,11 +655,13 @@ def render_model_card(manifest: dict, opening: str = "") -> str:
     checks = m.get("data_checks") or {}
     baseline = m.get("baseline") or {}
     env = (m.get("environment") or {}).get("packages", {}) or {}
+    digits = _decimals(metrics)
 
     applicability = m.get("applicability") or {}
     if applicability:
         ranges = ", ".join(
-            f"{html.escape(str(k))} {applicability['feature_min'][k]:.4g} to {applicability['feature_max'][k]:.4g}"
+            f"{html.escape(str(k))} {_short(applicability['feature_min'][k])} to "
+            f"{_short(applicability['feature_max'][k])}"
             for k in list(applicability.get("feature_min", {}))[:12]
         )
         more = (
@@ -574,7 +670,7 @@ def render_model_card(manifest: dict, opening: str = "") -> str:
         applicability_html = (
             f"<p>An {html.escape(applicability['detector'])} was fitted on the "
             f"{applicability['n_train']} training rows, on the same features the model reads. "
-            f"A prediction row that scores below {applicability['threshold']:.4f}, which is percentile "
+            f"A prediction row that scores below {_score_text(applicability['threshold'], 4)}, which is percentile "
             f"{applicability['percentile']:.0f} of the training rows' own scores, is reported as "
             "unlike the training data. The threshold is recorded here and is not recomputed from a new file, "
             "because a file of unusual rows would otherwise look ordinary against itself.</p>"
@@ -584,22 +680,21 @@ def render_model_card(manifest: dict, opening: str = "") -> str:
         )
     else:
         applicability_html = (
-            "<p>This run recorded no applicability measure, so a prediction carries no statement of how far "
-            "its row sits from the training rows.</p>"
+            "<p>This run recorded no applicability measure, and a prediction has no statement of how far "
+            "its row is from the training rows.</p>"
         )
 
     uncertainty = m.get("uncertainty") or {}
     if uncertainty.get("method") == "split conformal":
         widths = ", ".join(
-            f"{html.escape(str(k))} plus or minus {v:.4g}" for k, v in uncertainty.get("half_width", {}).items()
+            f"{html.escape(str(k))} ± {_width_text(v, digits)}" for k, v in uncertainty.get("half_width", {}).items()
         )
         if uncertainty.get("scale") == "log10":
             widths = ", ".join(
-                f"{html.escape(str(k))} divided and multiplied by {10.0**v:.4g}"
-                for k, v in uncertainty.get("half_width", {}).items()
+                f"{html.escape(str(k))} × or ÷ {10.0**v:.4g}" for k, v in uncertainty.get("half_width", {}).items()
             )
             measure = (
-                "The model was fitted to the base 10 logarithm of the target, so the interval is a factor of the "
+                "The model was fitted to the base 10 logarithm of the target, and the interval is a factor of the "
                 f"prediction. The factor is 10 to the quantile of the absolute residuals of the logarithm on the "
                 f"{uncertainty['n_validation']} test rows: {widths}."
             )
@@ -609,7 +704,7 @@ def render_model_card(manifest: dict, opening: str = "") -> str:
                 f"residuals on the {uncertainty['n_validation']} test rows, in target units: {widths}."
             )
         uncertainty_html = (
-            f"<p>Each prediction carries a {uncertainty['coverage'] * 100:.0f} percent interval from split "
+            f"<p>Each prediction carries a {uncertainty['coverage'] * 100:.0f}% interval from split "
             f"conformal, with alpha {uncertainty['alpha']:.2f}. {measure}</p>"
             "<p>Split conformal assumes that new rows are exchangeable with the test rows. Where the rows "
             "are not exchangeable, the stated coverage does not apply. The novelty score under Applicability "
@@ -624,10 +719,10 @@ def render_model_card(manifest: dict, opening: str = "") -> str:
     else:
         uncertainty_html = (
             "<p>This estimator reports no probability, and an interval is defined for a regression target "
-            "rather than a class, so a prediction from this run carries no per-row measure of uncertainty.</p>"
+            "and not for a class. A prediction from this run has no per-row measure of uncertainty.</p>"
         )
 
-    title = f"{model.get('name', 'model')} on {data.get('filename', 'uploaded data')}"
+    title = f"{page_name(model['name']) if model.get('name') else 'Model'} on {data.get('filename', 'uploaded data')}"
     if checks.get("forced"):
         title += " (less valid for conclusion making)"
     findings_html = ""
@@ -672,8 +767,9 @@ def render_model_card(manifest: dict, opening: str = "") -> str:
             verdict = html.escape(str(baseline["verdict"]))
         baseline_html = (
             f"<p>{html.escape(str(baseline.get('description')))} scores "
-            f"{html.escape(str(baseline.get('baseline_value')))} {html.escape(str(baseline.get('metric')))} on the "
-            f"test set; the model scores {html.escape(str(baseline.get('model_value')))}. {verdict}</p>"
+            f"{html.escape(_score_text(baseline.get('baseline_value'), digits))} "
+            f"{html.escape(str(baseline.get('metric')))} on the "
+            f"test set; the model scores {html.escape(_score_text(baseline.get('model_value'), digits))}. {verdict}</p>"
         )
     last_value = baseline.get("last_value") or {}
     if last_value.get("sentence"):
@@ -684,7 +780,7 @@ def render_model_card(manifest: dict, opening: str = "") -> str:
 
     from python_scripts.preprocessing.holdout_rows import score_range_text
 
-    ranges_text = score_range_text(m.get("score_ranges"))
+    ranges_text = score_range_text(m.get("score_ranges"), digits)
     ranges_html = f"<p>{html.escape(ranges_text)}</p>" if ranges_text else ""
 
     metric_rows = _rows(
@@ -693,10 +789,14 @@ def render_model_card(manifest: dict, opening: str = "") -> str:
     cv = m.get("cross_validation")
     cv_html = ""
     if isinstance(cv, list) and cv:
+        cv_names = score_names([r for r in cv if isinstance(r, dict) and "Metric" in r])
         cv_html = "<h2>Cross-validation</h2><table>" + _rows(
             (
-                str(r.get("Metric", r.get("metric", ""))),
-                f"{r.get('Mean', r.get('mean'))} ± {r.get('Std', r.get('std'))}",
+                cv_names.get(str(r.get("Metric", r.get("metric", "")))) or str(r.get("Metric", r.get("metric", ""))),
+                _score_text(r.get("Mean", r.get("mean")), 0)
+                if r.get("Std", r.get("std")) == ""
+                else f"{_score_text(r.get('Mean', r.get('mean')), digits)} ± "
+                f"{_score_text(r.get('Std', r.get('std')), digits)}",
             )
             for r in cv
             if isinstance(r, dict)
@@ -710,7 +810,7 @@ def render_model_card(manifest: dict, opening: str = "") -> str:
     )
 
     reproduce = (
-        "Retraining with the same file, seed and package versions reproduces this run on the same type of "
+        "Retraining with the same file, seed, and package versions reproduces this run on the same type of "
         "machine. The fitted model in the bundle predicts the same values on any machine."
     )
     if any(k in str(model.get("estimator") or "") for k in TREE_FAMILY):
@@ -726,16 +826,17 @@ def render_model_card(manifest: dict, opening: str = "") -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Model card: {html.escape(title)}</title>
 <style>
-body {{ font-family: "Times New Roman", Times, serif; color: #1c1c1a; background: #faf8f3; margin: 0; }}
+body {{ font-family: Arial, Helvetica, sans-serif; color: #2b2f2c; background: #fbfaf7; margin: 0; }}
 main {{ max-width: 860px; margin: 0 auto; padding: 32px 24px 64px; }}
-h1 {{ font-size: 1.6em; margin: 0 0 4px; }}
-h2 {{ font-size: 1.15em; margin: 28px 0 8px; border-bottom: 1px solid #cfcabc; padding-bottom: 4px; }}
+h1 {{ font-size: 1.5em; margin: 0 0 4px; color: #24503d; }}
+h2 {{ font-size: 1.1em; margin: 28px 0 8px; color: #24503d; border-bottom: 1px solid #d7dbd4; padding-bottom: 4px; }}
 p {{ line-height: 1.5; }}
 table {{ border-collapse: collapse; width: 100%; font-size: 0.95em; }}
-th, td {{ text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid #e4dfd2; }}
-th {{ width: 34%; font-weight: normal; color: #4b4a45; }}
-td {{ font-family: Menlo, Consolas, monospace; font-size: 0.9em; word-break: break-word; }}
-.meta {{ color: #4b4a45; margin: 0 0 20px; }}
+th, td {{ text-align: left; vertical-align: top; padding: 5px 8px; border-bottom: 1px solid #d7dbd4; }}
+th {{ width: 34%; font-weight: normal; }}
+td {{ overflow-wrap: anywhere; }}
+.meta {{ margin: 0 0 20px; }}
+.small {{ font-size: 0.85em; }}
 .warn {{ border-left: 3px solid #b07a1a; background: #fbf5e8; padding: 8px 12px; }}
 .block {{ border-left: 3px solid #8a2a2a; background: #f8ecec; padding: 8px 12px; }}
 </style>
@@ -743,7 +844,8 @@ td {{ font-family: Menlo, Consolas, monospace; font-size: 0.9em; word-break: bre
 <body>
 <main>
 <h1>{html.escape(title)}</h1>
-<p class="meta">Created {html.escape(str(m.get("created_at")))} UTC. DiGiTerra {html.escape(str(env.get("digiterra")))},
+<p class="meta">Created {html.escape(str(_utc_minute(m.get("created_at"))))}.
+DiGiTerra {html.escape(str(env.get("digiterra")))},
 scikit-learn {html.escape(str(env.get("scikit-learn")))},{html.escape(_addon_library_text(model, env))}
 Python {html.escape(str(env.get("python")))}.</p>
 {opening}
@@ -758,7 +860,7 @@ Python {html.escape(str(env.get("python")))}.</p>
                 ("Rows", data.get("rows")),
                 ("Columns", data.get("columns")),
                 ("Joined files", _joins_sentence(data)),
-                ("Uploaded", data.get("uploaded_at")),
+                ("Uploaded", _utc_minute(data.get("uploaded_at"))),
                 ("Note", data.get("note")),
             ]
         )
@@ -770,13 +872,13 @@ Python {html.escape(str(env.get("python")))}.</p>
 {
         _rows(
             [
-                ("Name", model.get("name")),
-                ("Problem type", model.get("problem_type")),
+                ("Name", page_name(model["name"]) if model.get("name") else None),
+                ("Task", TASKS.get(str(model.get("problem_type")), model.get("problem_type"))),
                 ("Estimator", model.get("estimator")),
                 ("Seed", model.get("seed")),
                 ("Features", ", ".join(model.get("features") or [])),
                 ("Targets", ", ".join(model.get("targets") or [])),
-                ("Parameters", model.get("params")),
+                ("Hyperparameters", model.get("params")),
             ]
         )
     }
@@ -784,7 +886,7 @@ Python {html.escape(str(env.get("python")))}.</p>
 
 <h2>Preprocessing and split</h2>
 <table>
-{_rows([(k, v) for k, v in (m.get("preprocessing") or {}).items()])}
+{_rows(_preprocessing_rows(m.get("preprocessing") or {}, model.get("problem_type")))}
 </table>
 
 <h2>Data warnings</h2>
@@ -813,6 +915,10 @@ Python {html.escape(str(env.get("python")))}.</p>
 <tr><th>Platform</th><td>{html.escape(str((m.get("environment") or {}).get("platform")))}</td></tr>
 </table>
 <p>{html.escape(reproduce)}</p>
+
+<h2>Citation and disclaimer</h2>
+<p class="small">{html.escape(citation()["text"])}</p>
+<p class="small">Disclaimer: {html.escape(DISCLAIMER)}</p>
 </main>
 </body>
 </html>
@@ -892,7 +998,7 @@ def serialized_size(store: dict) -> int:
 
 
 MIXED_RUN_MESSAGE = (
-    "The model, the run record and the result files of this session are not from one run. "
+    "The model, the run record, and the result files of this session are not from one run. "
     "A run did not finish writing. Train the model again, then export the bundle."
 )
 
@@ -1010,7 +1116,7 @@ def write_bundle(store: dict, vis_dir: Path, extra_files: list[str] | None = Non
         # A file with such a type is refused by each copy, the copy of the writer too.
         raise ValueError(
             "This model has a type that a model file cannot contain: " + ", ".join(refused[:3]) + ". "
-            "No copy of DiGiTerra opens such a file, so the file was not written."
+            "The file was not written because no copy of DiGiTerra opens such a file."
         )
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -1343,10 +1449,7 @@ def _model_summary(manifest: dict, members: dict | None = None) -> dict:
             "target_transform": (manifest.get("preprocessing") or {}).get("target_transform") or "none",
             "blanks": config_.get("drop_missing"),
             "detection_limit_rule": config_.get("detection_limit_rule"),
-            "metrics": [
-                {"label": _METRIC_LABELS.get(k, k).replace("(validation)", "(test set)"), "key": k, "value": v}
-                for k, v in metrics.items()
-            ],
+            "metrics": [{"label": _METRIC_LABELS.get(k, k), "key": k, "value": v} for k, v in metrics.items()],
             "baseline": manifest.get("baseline"),
             "uncertainty": manifest.get("uncertainty"),
             "training_rows": (manifest.get("applicability") or {}).get("n_train"),
@@ -1555,7 +1658,7 @@ def load_bundle(
             if theirs == mine and theirs != "none":
                 # The key is this installation's, so the contents changed after the export.
                 raise BundleError(
-                    f"The model in the bundle does not match its signature, so the model was changed after "
+                    f"The model in the bundle does not match its signature. The model was changed after "
                     f"this installation exported the bundle. DiGiTerra refused the bundle before it read "
                     f"the artifact.{risk} Export the bundle again from the trained model."
                 )
@@ -1573,7 +1676,7 @@ def load_bundle(
             pass
         elif fmt in UNSIGNED_RECORD_FORMATS:
             raise BundleError(
-                "The bundle was exported by an earlier DiGiTerra that did not sign the run record, so an edit to "
+                "The bundle was exported by an earlier DiGiTerra that did not sign the run record, and an edit to "
                 "manifest.json could not be detected. Train the model again and export a new bundle."
                 + _unsigned_record_advice()
             )
@@ -1615,7 +1718,7 @@ def load_bundle(
         if not isinstance(named, str) or not named or (other and (not isinstance(written, str) or not written)):
             raise BundleError(
                 "DiGiTerra did not load the model, because the run record does not state the class of the model. "
-                "Files from an earlier build have no such statement, so the sender can share the file again "
+                "Files from an earlier build have no such statement. The sender can share the file again "
                 "from the current build."
             )
     run_kind = (manifest.get("model") or {}).get("estimator") if isinstance(manifest.get("model"), dict) else None
@@ -1696,7 +1799,7 @@ def platform_change(manifest: dict) -> str | None:
     if any(k in estimator for k in TREE_FAMILY):
         note += (
             f" {estimator} is a tree model. Retraining a tree model on another processor type can resolve"
-            " tied splits differently, so rerun metrics can differ with the same data, seed and versions"
+            " tied splits differently, and rerun metrics can differ with the same data, seed, and versions"
             " (docs/tree_platform_difference_2026-09-25). The fitted model in the bundle predicts as recorded."
         )
     else:

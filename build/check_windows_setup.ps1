@@ -1,5 +1,5 @@
 # Install, start, update and remove DiGiTerra with a setup file, as a user does. For a test computer:
-# the check removes DiGiTerra at the end. Run: powershell -File build\check_windows_setup.ps1 dist\DiGiTerra-0.4.1-Windows-Setup.exe
+# the check removes DiGiTerra at the end. Run: powershell -File build\check_windows_setup.ps1 dist\DiGiTerra-Windows-Setup.exe
 param([Parameter(Mandatory = $true)][string]$Setup, [switch]$AllUsers)
 
 $ErrorActionPreference = "Stop"

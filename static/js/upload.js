@@ -102,7 +102,7 @@ window.showColumnsWithLimits = (columns, rule = '') => {
     const list = names.length > 8
         ? `${names.slice(0, 7).map(columnNameHtml).join(', ')}, and ${names.length - 7} more`
         : columnListHtml(names);
-    note.innerHTML = hide ? '' : `<p class="run-note run-note-warn">The ${one ? 'column' : 'columns'} ${list} ${one ? 'has' : 'have'} values ${kinds.join(' or ') || 'below'} a detection limit, so this page leaves ${one ? 'it' : 'them'} out until a rule on Model Preprocessing replaces the values.</p>`;
+    note.innerHTML = hide ? '' : `<p class="run-note run-note-warn">The ${one ? 'column' : 'columns'} ${list} ${one ? 'has' : 'have'} values ${kinds.join(' or ') || 'below'} a detection limit, and this page leaves ${one ? 'it' : 'them'} out until a rule on Model Preprocessing replaces the values.</p>`;
     note.classList.toggle('hidden', hide);
 };
 

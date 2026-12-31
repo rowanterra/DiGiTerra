@@ -234,14 +234,14 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     # The note, the target and the sender are in view, and the other parts open on a click.
     short = page.inner_text("#sharedModelPreview")
     assert "Progression score. For teaching." in short and "Not confirmed, because sender code" in short
-    assert "R² (test set)" not in short and "18 to 42.2" not in short
+    assert "R² (test)" not in short and "18 to 42.2" not in short
     for part in page.locator("#sharedModelPreview details > summary").all():
         part.click()
     text = page.inner_text("#sharedModelPreview")
     assert "Progression score. For teaching." in text
     assert "progression (score), a number for each new row" in text
     assert "From another copy of DiGiTerra" in text
-    assert "R² (test set)" in text and "(validation)" not in text
+    assert "R² (test)" in text and "(validation)" not in text
     assert page.locator(".shared-model-columns tbody tr").count() == 10
     assert "18 to 42.2" in page.inner_text(".shared-model-columns")
     # The sender code in the summary is the code that the sender's dialog showed.
@@ -275,7 +275,7 @@ def test_a_shared_model_opens_from_the_welcome_screen_and_predicts(browser, two_
     results = page.inner_text("#predictionResults")
     assert "Of the 20 predicted rows of diabetes_new.csv, 1 is unlike the model development data." in results
     # The model file has no training rows. The graphics use the ranges of the record and the new rows.
-    assert "The model file has no training rows, so no graphic shows them." in results
+    assert "No graphic shows training rows because the model file has none." in results
     assert page.eval_on_selector_all("#inferenceGraphicSelect option", "o => o.map(x => x.value)") == [
         "ranges",
         "predictions",
@@ -386,7 +386,7 @@ def _predict_rows(page, rows_file):
         if shots:
             stem = os.path.splitext(os.path.basename(str(rows_file)))[0]
             page.locator("#predictionResults").screenshot(path=os.path.join(shots, f"{stem}_{key}.png"))
-    assert "The model file has no training rows, so no graphic shows them." in page.inner_text("#predictionResults")
+    assert "No graphic shows training rows because the model file has none." in page.inner_text("#predictionResults")
     return out
 
 

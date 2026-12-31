@@ -155,16 +155,21 @@ def test_bounded_reader_stops_at_the_budget(tmp_path):
     """The reader must not parse the whole file before deciding it is too large."""
     from core.helpers import read_csv_bounded
 
-    path = tmp_path / "wide.csv"
+    path, longer = tmp_path / "wide.csv", tmp_path / "longer.csv"
     pd.DataFrame({f"c{i}": range(60_000) for i in range(10)}).to_csv(path, index=False)
+    pd.DataFrame({f"c{i}": range(300_000) for i in range(10)}).to_csv(longer, index=False)
 
+    # The peak of a refused file does not grow with its rows, and is below a full read of the longer file.
     reader = "from core.helpers import read_csv_bounded"
-    bounded_peak, error = traced(reader, "read_csv_bounded(path, max_cells=10_000)", path)
-    assert error.startswith("FrameTooLarge")
-    full_peak, error = traced("import pandas as pd", "pd.read_csv(path)", path)
+    peaks = []
+    for name in (path, longer):
+        peak, error = traced(reader, "read_csv_bounded(path, max_cells=10_000)", name)
+        assert error.startswith("FrameTooLarge")
+        peaks.append(peak)
+    full_peak, error = traced("import pandas as pd", "pd.read_csv(path)", longer)
     assert not error
 
-    assert bounded_peak < full_peak / 4
+    assert peaks[1] < 1.5 * peaks[0] and peaks[1] < full_peak / 4
     assert read_csv_bounded(str(path), max_cells=10_000_000).shape == (60_000, 10)
 
 

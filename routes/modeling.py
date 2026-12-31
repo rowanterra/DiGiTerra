@@ -68,7 +68,7 @@ def _run_model_training(session_id: str, data: dict, storage_session_id: str, jo
 
 
 WAITING_RUN_ENDED_MESSAGE = (
-    "The table or the settings of this session changed while the run waited, so the run did not start. "
+    "The table or the settings of this session changed while the run waited, and the run did not start. "
     "Start the run again."
 )
 

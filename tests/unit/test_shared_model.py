@@ -1264,7 +1264,7 @@ def test_a_model_with_a_type_outside_the_list_is_not_written_as_a_file(client, m
     monkeypatch.setattr(artifact, "untrusted_types", lambda data: ["some.module.Type"])
     r = client.get("/export-bundle?share=1")
     assert r.status_code == 404, r.status_code
-    assert "No copy of DiGiTerra opens such a file" in r.get_json()["error"]
+    assert "no copy of DiGiTerra opens such a file" in r.get_json()["error"]
 
 
 def _fault(_model_bytes):
@@ -1726,4 +1726,4 @@ def test_the_graphics_of_a_model_file_for_classes_and_clusters(tmp_path):
 def test_the_page_draws_the_graphics_of_a_model_file_and_states_what_is_missing():
     text = Path("static/js/inference.js").read_text(encoding="utf-8")
     assert "data.file_model_graphics" in text
-    assert "The model file has no training rows, so no graphic shows them." in text
+    assert "No graphic shows training rows because the model file has none." in text

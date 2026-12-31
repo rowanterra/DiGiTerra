@@ -1,6 +1,6 @@
 #!/bin/bash
 # Open a disk image of DiGiTerra, copy the application out as a user does, and start it.
-# Run: build/check_macos_dmg.sh dist/DiGiTerra-0.4.1-Mac-AppleSilicon.dmg
+# Run: build/check_macos_dmg.sh dist/DiGiTerra-Mac-AppleSilicon.dmg
 
 set -e
 

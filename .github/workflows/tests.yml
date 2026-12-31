@@ -3,17 +3,17 @@ name: Tests
 
 on:
   push:
-    # post-0.4.0-merge-fixes is the branch of the version after 0.4.0. A push there runs the
-    # same jobs, so the branch is tested on Windows and macOS before a pull request.
-    branches: [main, master, post-0.4.0-merge-fixes]
+    # A branch such as version-0.4.2 holds the next version. A push there runs the same jobs,
+    # so the branch is tested on Windows and macOS before a pull request.
+    branches: [main, master, "version-*"]
   pull_request:
     branches: [main, master]
 
-# On post-0.4.0-merge-fixes one run is in progress and one waits. A newer push replaces the
+# On a version branch one run is in progress and one waits. A newer push replaces the
 # waiting run, and the run in progress finishes. A run for main or for a pull request
 # has its own group, so no such run is dropped.
 concurrency:
-  group: ${{ github.ref == 'refs/heads/post-0.4.0-merge-fixes' && 'tests-post-0.4.0-merge-fixes' || github.run_id }}
+  group: ${{ startsWith(github.ref, 'refs/heads/version-') && github.ref || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -61,7 +61,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-dev.txt
+          pip install -r requirements.txt -r requirements/dev.txt
 
       - name: Check that every package in requirements.txt imports
         run: python scripts/check_requirements.py
@@ -71,15 +71,16 @@ jobs:
         with:
           node-version: "20"
           cache: "npm"
+          cache-dependency-path: scripts/frontend/package-lock.json
 
       - name: Install npm dependencies
-        run: npm ci
+        run: npm --prefix scripts/frontend ci
 
       - name: Build and lint the frontend
-        run: npm run lint
+        run: npm --prefix scripts/frontend run lint
 
       - name: Check that the committed bundle matches the split files
-        run: npm run check-bundle
+        run: npm --prefix scripts/frontend run check-bundle
 
       - name: Run ruff
         run: |
@@ -102,7 +103,7 @@ jobs:
           PY
 
       - name: Audit the runtime npm dependencies
-        run: npm audit --omit=dev --audit-level=high
+        run: npm --prefix scripts/frontend audit --omit=dev --audit-level=high
 
       - name: Install Chromium for the browser and accessibility tests
         run: python -m playwright install --with-deps chromium
@@ -116,7 +117,7 @@ jobs:
           DIGITERRA_REQUIRE_BROWSER: "1"
 
   networks:
-    # The optional neural network models (requirements-nn.txt). The test job above runs
+    # The optional neural network models (requirements/nn.txt). The test job above runs
     # without PyTorch and so covers the 69 scikit-learn models with nothing of PyTorch
     # installed. This job installs the CPU-only PyTorch and tabicl, and runs the network
     # tests and the TabICL tests. The TabICL tests download the two weights files
@@ -132,7 +133,7 @@ jobs:
       - name: Install the dependencies and the CPU-only PyTorch
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-dev.txt
+          pip install -r requirements.txt -r requirements/dev.txt
           pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
           pip install tabicl==2.2.1
       - name: Install Chromium for the browser tests of the network models
@@ -152,7 +153,7 @@ jobs:
           DIGITERRA_REQUIRE_BROWSER: "1"
 
   boosting-addon:
-    # The optional install of requirements-boost.txt. The base test job above runs
+    # The optional install of requirements/boost.txt. The base test job above runs
     # without LightGBM and CatBoost, so this job is the only one that fits with them.
     # LightGBM on macOS loads the OpenMP library of Homebrew.
     runs-on: ${{ matrix.os }}
@@ -180,7 +181,7 @@ jobs:
       - name: Install the base packages and the add-on
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-dev.txt -r requirements-boost.txt
+          pip install -r requirements.txt -r requirements/dev.txt -r requirements/boost.txt
 
       - name: Run the add-on tests and the route tests of the add-on models
         # The step takes about 20 minutes. On 2026-12-24 the three Windows jobs ran for hours

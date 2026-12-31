@@ -90,7 +90,7 @@ def past_values():
         if step_has_unit and time_keys(base[time_name], time_name)[1] != "datetime":
             raise ValueError(
                 f"The time column '{time_name}' holds numbers. Enter the time between readings as a "
-                "number in the units of that column, without s, min, h or d."
+                "number in the units of that column, without s, min, h, or d."
             )
         frame, summary = add_past_values(base, spec, stop_when_empty=True)
     except (ValueError, TypeError) as e:

@@ -14,6 +14,7 @@ import shap
 import shap.explainers._kernel as _shap_kernel
 
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.graphics_pdf import title_model
 from python_scripts.plotting.plot_style import drawing
 
 logger = logging.getLogger(__name__)
@@ -181,7 +182,7 @@ def plot_shap_summary(
         _save_note_figure(
             f"SHAP values were not computed.\nThe model has {n_features:,} features after encoding, "
             f"and the limit for this plot is {limit:,}.",
-            f"{model_name} | SHAP Summary Plot {label_suffix}".strip(),
+            f"{title_model(model_name)} | SHAP Summary Plot {label_suffix}".strip(),
             file_suffix,
             pdf_pages,
         )
@@ -237,7 +238,7 @@ def plot_shap_summary(
                 f"SHAP values were not computed.\nThe estimated time for this plot is about "
                 f"{max(1, round(estimate / 60)):,} minutes for {n_features:,} features after encoding, "
                 f"and the limit is {max(1, round(seconds_limit / 60)):,} minutes.",
-                f"{model_name} | SHAP Summary Plot {label_suffix}".strip(),
+                f"{title_model(model_name)} | SHAP Summary Plot {label_suffix}".strip(),
                 file_suffix,
                 pdf_pages,
             )
@@ -325,7 +326,7 @@ def _draw_summary(
             # The values explain the output of the model. With a scaled or log target that
             # output is not in the units of the data, so the axis states the scale.
             ax.set_xlabel(f"Mean |SHAP value| ({output_scale})" if output_scale else "Mean |SHAP value|", fontsize=12)
-            title_base = f"{model_name} | SHAP Feature Importance (Mean Absolute)"
+            title_base = f"{title_model(model_name)} | SHAP Feature Importance (Mean Absolute)"
             title_with_label = f"{title_base} {label_suffix}" if label_suffix else title_base
             ax.set_title(title_with_label, fontsize=14, pad=20)
             ax.grid(axis="x", alpha=0.3)

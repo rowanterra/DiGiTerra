@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 from sklearn.tree import plot_tree
 
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.graphics_pdf import title_model
 from python_scripts.plotting.plot_style import drawing
 
 
@@ -83,7 +84,7 @@ def plot_decision_tree(
     )
 
     # Add title
-    title_base = f"{model_name} | Decision Tree"
+    title_base = f"{title_model(model_name)} | Decision Tree"
     title_with_label = f"{title_base} {label_suffix}" if label_suffix else title_base
     ax.set_title(title_with_label, fontsize=14, pad=20)
 

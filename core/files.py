@@ -283,7 +283,7 @@ _LIBRARY_MESSAGES = (
     ),
     (
         "array must not contain infs or NaNs",
-        "The model gave a value without a limit, so the fit has no result. Features or a target in large units are "
+        "The fit has no result because the model gave a value without a limit. Features or a target in large units are "
         "the usual cause, for example in Stochastic Gradient Descent. Select a scaler or a smaller learning rate, "
         "then train again.",
     ),
@@ -294,8 +294,8 @@ _LIBRARY_MESSAGES = (
     (
         "dual coefficients or intercepts are not finite",
         "The support vector machine found no boundary with these settings. In NuSVC, the usual cause is a Nu that is "
-        "too large for classes that overlap, so enter a smaller Nu or select other features. In the other models, the "
-        "usual cause is values in large units, so select a scaler or enter a smaller C.",
+        "too large for classes that overlap. Enter a smaller Nu or select other features. In the other models, the "
+        "usual cause is values in large units. Select a scaler or enter a smaller C.",
     ),
     (
         "covariance is ill defined",
@@ -337,7 +337,7 @@ _LIBRARY_MESSAGES = (
     ),
     (
         "Unsupported set of arguments",
-        "The selected Penalty, Loss and Dual do not work together. Set Dual to Auto or True, or select the "
+        "The selected Penalty, Loss, and Dual do not work together. Set Dual to Auto or True, or select the "
         "penalty l2, then train again.",
     ),
     (

@@ -558,7 +558,7 @@ def handle_sample_map(
     if Z.shape[1] < 2:
         message = "The map needs 2 or more numeric columns with more than one value."
         if len(Z) == 0:
-            message = "Each row has a blank in a map column, so no row is left for the map."
+            message = "No row is left for the map because each row has a blank in a map column."
         elif info["constant_columns"]:
             message += f" These columns have one value: {_quoted(info['constant_columns'][:10])}."
         return ({"error": message}, 400)
@@ -605,7 +605,7 @@ def handle_sample_map(
         if together < 0.5:
             text.append(
                 "The two axes show less than half of the variance, "
-                "so samples that are close on the map can differ in the other directions."
+                "and samples that are close on the map can differ in the other directions."
             )
         text.append(
             "The table lists the weight of each column on each axis. "
@@ -655,7 +655,7 @@ def handle_sample_map(
             f"with perplexity {perplexity:g}."
         )
         if seed is None:
-            text.append("t-SNE started from the PCA map, so the same data and perplexity give the same map.")
+            text.append("t-SNE started from the PCA map. A repeat with this data and perplexity gives the same map.")
         else:
             text.append(f"t-SNE started from random positions with seed {seed}.")
         if sampled:
@@ -666,7 +666,7 @@ def handle_sample_map(
             "The map changes with the perplexity and with a seed. "
             "A group that stays together for several values is more likely a property of the data."
         )
-        text.append("The axes have no units, so the map has no tick values.")
+        text.append("The map has no tick values because the axes have no units.")
 
     color_kind, color, color_note = "none", None, ""
     if color_by is not None:
@@ -676,7 +676,7 @@ def handle_sample_map(
             color_note = f"The column '{color_by}' {reason}. The map has no color."
         else:
             if color_by in info["columns"]:
-                text.append(f"The color column '{color_by}' is also a map column, so the map uses its values.")
+                text.append(f"The color column '{color_by}' is also a map column, and the map uses its values.")
             blank = int(color.isna().sum())
             if blank:
                 text.append(f"{_count(blank, 'sample has', 'samples have')} no value in '{color_by}' and are gray.")

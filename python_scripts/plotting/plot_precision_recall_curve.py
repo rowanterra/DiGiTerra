@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt
 from sklearn.metrics import PrecisionRecallDisplay
 
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.graphics_pdf import title_model
 from python_scripts.plotting.plot_roc_curve import binary_scores
 from python_scripts.plotting.plot_style import drawing
 
@@ -84,7 +85,7 @@ def plot_precision_recall_curve(
 
     # Add title
     avg_precision = getattr(disp, "average_precision", None)
-    title_base = f"{model_name} | Precision-Recall Curve"
+    title_base = f"{title_model(model_name)} | Precision-Recall Curve"
     if _finite_metric(avg_precision):
         title_base += f" (AP = {float(avg_precision):.3f})"
     elif avg_precision is not None:

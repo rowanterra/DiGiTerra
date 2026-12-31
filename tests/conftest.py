@@ -33,9 +33,9 @@ os.chdir(_root)
 _REQUIRE_BROWSER = os.environ.get("DIGITERRA_REQUIRE_BROWSER") == "1"
 
 
-# The browser test of the optional network models needs PyTorch (requirements-nn.txt).
+# The browser test of the optional network models needs PyTorch (requirements/nn.txt).
 # The test job installs requirements.txt only, so the skip of that file is expected there.
-# The LightGBM run of the boosting add-on needs requirements-boost.txt in the same way.
+# The LightGBM run of the boosting add-on needs requirements/boost.txt in the same way.
 # The other test of that file runs without the add-on and is not on this list.
 _OPTIONAL_INSTALL_BROWSER_TESTS = (
     "test_browser_nn_addon",

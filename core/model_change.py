@@ -25,7 +25,7 @@ from python_scripts.what_if import model_token
 
 RUN_HEADER = "X-DiGiTerra-Run"
 EARLIER_MODEL_MESSAGE = (
-    "The model of this session has changed, for example in another tab or window, so this page shows an "
+    "The model of this session has changed, for example in another tab or window, and this page shows an "
     "earlier model. Train the model again on this page, or reload the page to use the new model."
 )
 RESULTS_GONE_MESSAGE = (
@@ -33,7 +33,7 @@ RESULTS_GONE_MESSAGE = (
     "tab or window. Reload the page, then upload the file again."
 )
 FILE_MADE_AGAIN_MESSAGE = (
-    "DiGiTerra made this file again for a later request, for example in another tab or window, so the file "
+    "DiGiTerra made this file again for a later request, for example in another tab or window, and the file "
     "no longer belongs to this page. Repeat the step on this page to get its file."
 )
 

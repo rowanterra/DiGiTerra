@@ -381,7 +381,7 @@ def test_workbook_states_the_transform_the_split_and_the_detection_limit_rule(cl
     assert r.status_code == 200
     sheet = load_workbook(io.BytesIO(r.data))["Preprocessing"]
     rows = {row[0]: row[1] for row in sheet.iter_rows(values_only=True) if row[0]}
-    assert rows["Target transform"] == "log10"
+    assert rows["Target transform"] == "Log (base 10)"
     assert rows["Train/test split"] == "Random split."
     assert "half the limit" in rows["Values below a detection limit"]
 

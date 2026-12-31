@@ -7,7 +7,7 @@ const SAMPLE_MAP_HELP = {
     sampleMapType: 'PCA plots the two directions with the largest variance. t-SNE plots similar samples close together, and the distance between two groups has no meaning.',
     sampleMapColor: 'Colors the points by the values of one column, and the color does not move a point. The map uses the columns in Columns to explore.',
     sampleMapPerplexity: 'About how many neighbors t-SNE uses for each sample, usually 5 to 50. The value must be less than the number of samples. Empty uses 30, or less for a small table.',
-    sampleMapSeed: 'Empty starts t-SNE from the PCA map, so the same data gives the same map. A whole number starts t-SNE from random positions.',
+    sampleMapSeed: 'Empty starts t-SNE from the PCA map, and a repeat with this data gives the same map. A whole number starts t-SNE from random positions.',
 };
 
 /* eslint-disable-next-line no-unused-vars */

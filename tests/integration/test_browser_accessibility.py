@@ -12,7 +12,7 @@ import pytest
 from tests.integration.test_browser_advanced import browser  # noqa: F401
 from tests.integration.test_browser_shared_model import _page, _start
 
-AXE = Path(__file__).resolve().parents[2] / "node_modules" / "axe-core" / "axe.min.js"
+AXE = Path(__file__).resolve().parents[2] / "scripts" / "frontend" / "node_modules" / "axe-core" / "axe.min.js"
 FOCUS = "() => { const e = document.activeElement; return e.id || e.className || e.tagName; }"
 NEXT = """() => [...document.querySelectorAll('button')]
     .find((b) => b.getClientRects().length && /^\\s*Continue to/.test(b.textContent)).click()"""
@@ -53,7 +53,7 @@ def _next(page, times=1):
 
 def _axe(page, state):
     if not AXE.exists():
-        pytest.skip("axe-core not installed (npm install)")
+        pytest.skip("axe-core not installed (npm --prefix scripts/frontend ci)")
     page.evaluate(AXE.read_text(encoding="utf-8") + ";0")
     for theme in ("light", "dark"):
         if theme == "dark":

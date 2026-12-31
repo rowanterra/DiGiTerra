@@ -1,8 +1,11 @@
 """E8: one-at-a-time test of the results from the test rows, the list of runs, the learning curve, Elastic Net.
 
-Purpose: scripts/oat/E8_PLAN.txt. Input: a table made here from numpy seed 20261223 and
+Purpose: check that each optional result (score ranges, largest errors, file of test rows,
+scores by group, list of runs, learning curve) follows the one input that it reads and
+leaves the model and the test scores unchanged.
+Input: a table made here from numpy seed 20261223 and
 two example files. Test: each case changes one item of the base case, and the results are
-compared with the plan. Output: cases/, design.csv, values.csv, rate.csv, rate_summary.csv,
+compared with the expected responses. Output: cases/, design.csv, values.csv, rate.csv, rate_summary.csv,
 env.json, NOTEBOOK.txt, RESULT_<date>.txt.
 Run: python scripts/oat/oat_e8_test_row_results.py --out <folder>
 """

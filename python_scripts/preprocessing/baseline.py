@@ -89,8 +89,8 @@ def regression_baseline(y_train, y_test, model_r2: float | None, y_pred=None) ->
         beats = bool(model_r2 > max(r2, 0.0))
         if not beats and model_r2 > r2:
             verdict = (
-                "The model scores above the baseline and at or below 0, "
-                "so the model is not shown to predict better than a mean."
+                "The model scores above the baseline and at or below 0. "
+                "The score does not show that the model predicts better than a mean."
             )
         elif beats and y_pred is not None:
             p_value = _relation_p_value(yte, y_pred)
@@ -105,7 +105,7 @@ def regression_baseline(y_train, y_test, model_r2: float | None, y_pred=None) ->
                 else:
                     verdict = (
                         f"The model scores higher than the baseline by no more than chance gives on {rows}, "
-                        "so the difference could be chance."
+                        "and the difference could be chance."
                     )
     return {
         "verdict": verdict,
@@ -161,7 +161,7 @@ def classification_baseline(y_train, y_test, model_accuracy: float | None) -> di
             rows = "1 test row" if n_test == 1 else f"{n_test:,} test rows"
             verdict = (
                 f"The model scores higher than the baseline by no more than chance gives on {rows}, "
-                "so the difference could be chance."
+                "and the difference could be chance."
             )
     return {
         "verdict": verdict,
@@ -178,6 +178,7 @@ def classification_baseline(y_train, y_test, model_accuracy: float | None) -> di
         "model_exact": float(model_accuracy) if model_accuracy is not None and np.isfinite(model_accuracy) else None,
         "baseline_balanced_accuracy": round(bal, 4),
         "majority_class": majority,
+        "classes_not_in_test": sorted(set(ytr) - set(yte.tolist())),
         "model_beats_baseline": beats,
     }
 

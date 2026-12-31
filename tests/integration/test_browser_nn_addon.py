@@ -12,7 +12,7 @@ from python_scripts.nn import torch_installed
 from python_scripts.nn.tabicl_models import tabicl_installed
 from tests.integration.test_browser_advanced import Session, base_url, browser  # noqa: F401
 
-pytestmark = pytest.mark.skipif(not torch_installed(), reason="PyTorch is not installed (requirements-nn.txt)")
+pytestmark = pytest.mark.skipif(not torch_installed(), reason="PyTorch is not installed (requirements/nn.txt)")
 # TabICL is in the lists when the tabicl package is installed too.
 TABICL = tabicl_installed()
 
@@ -63,7 +63,7 @@ def test_the_classification_list_offers_the_network_classifiers(session):
     assert not session.errors, session.errors
 
 
-@pytest.mark.skipif(not TABICL, reason="tabicl is not installed (requirements-nn.txt)")
+@pytest.mark.skipif(not TABICL, reason="tabicl is not installed (requirements/nn.txt)")
 def test_the_advanced_list_offers_tabicl_with_its_note_and_sends_the_number_of_passes(session):
     page = session.page
     session.upload_and_preprocess("diabetes.csv", "Numeric", "A-J", "K")

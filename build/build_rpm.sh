@@ -21,7 +21,7 @@ echo "Writing the package (some minutes) ..."
 rpmbuild -bb --quiet --define "_topdir $work" --define "app_version $version" --define "app_folder $app" \
     build/digiterra.rpm.spec
 
-package="dist/DiGiTerra-$version-RedHat.x86_64.rpm"
+package="dist/DiGiTerra-RedHat.x86_64.rpm"
 cp "$work/RPMS/x86_64/digiterra-$version-1.x86_64.rpm" "$package"
 
 echo

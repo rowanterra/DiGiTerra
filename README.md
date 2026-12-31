@@ -1,26 +1,32 @@
-# DiGiTerra 0.4.1
+# DiGiTerra
+
+DiGiTerra is a graphical interface for data exploration and machine learning on tabular data (CSV, delimited text, Excel, and Parquet files). It is a desktop application for macOS, Windows, and Linux, and it also opens in a browser.
+
+## Download DiGiTerra
+
+Each link downloads the newest version. Python is included.
+
+| System | Download | Install |
+|--------|----------|------|
+| Windows 10 and 11 | [**Download .exe**](https://github.com/rowanterra/DiGiTerra/releases/latest/download/DiGiTerra-Windows-Setup.exe) | Open the file and follow the steps. |
+| Mac (M1 or later) | [**Download .dmg**](https://github.com/rowanterra/DiGiTerra/releases/latest/download/DiGiTerra-Mac-AppleSilicon.dmg) | Open the file and drag DiGiTerra to Applications. |
+| Ubuntu 22.04, 24.04, 26.04 | [**Download .deb**](https://github.com/rowanterra/DiGiTerra/releases/latest/download/DiGiTerra-Ubuntu.amd64.deb) | `sudo apt install ./DiGiTerra-Ubuntu.amd64.deb` |
+| Red Hat Enterprise Linux 9, 10 | [**Download .rpm**](https://github.com/rowanterra/DiGiTerra/releases/latest/download/DiGiTerra-RedHat.x86_64.rpm) | `sudo dnf install ./DiGiTerra-RedHat.x86_64.rpm` |
+
+On Linux, run the command in the folder with the downloaded file.
+
+Windows and macOS show a warning at the first start, because the files have no paid signature. On Windows, select More info, then Run anyway. On macOS, open System Settings, Privacy & Security, and select Open Anyway.
+
+The green Code button on this page downloads the source code and not the application. Older versions are on the [release page](https://github.com/rowanterra/DiGiTerra/releases).
+
+## About
 
 [![tests](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml/badge.svg)](https://github.com/rowanterra/DiGiTerra/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-forestgreen.svg)](https://github.com/rowanterra/DiGiTerra/blob/main/LICENSE)
 [![DOI: 10.5281/zenodo.25490756](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25490756-forestgreen.svg)](https://doi.org/10.5281/zenodo.25490756)
 ![Python 3.11 to 3.13](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-forestgreen.svg)
 
-DiGiTerra is a graphical interface for data exploration and machine learning on tabular data (CSV, delimited text, Excel, and Parquet files). It runs in a browser or as a desktop application on macOS, Windows, and Linux.
-
 DiGiTerra is written for researchers who would like to produce predictive models but do not have coding experience. It was originally written for biogeochemical researchers at the U.S. Department of Energy National Energy Technology Laboratory. A run is saved with a record of the input file, settings, data warnings, and package versions, so that the run can be repeated. `paper/paper.md` compares DiGiTerra with other interfaces.
-
-## Install the application
-
-The [release page](https://github.com/rowanterra/DiGiTerra/releases/latest) has one file for each system under Assets. The files include Python and need no terminal, except on Linux. "Source code (zip)" on that page is the code of DiGiTerra and not the application.
-
-| System | File | Install |
-|--------|------|---------|
-| Windows 10 and 11 | `Windows-Setup.exe` | Open the file and follow the steps. DiGiTerra is then in the Start menu. |
-| macOS on Apple silicon (M1 and later) | `Mac-AppleSilicon.dmg` | Open the file and drag DiGiTerra to Applications. |
-| Red Hat Enterprise Linux 9 and 10 | `RedHat.x86_64.rpm` | `sudo dnf install ./` and the file name. DiGiTerra is then in the application menu. |
-| Ubuntu 22.04, 24.04, and 26.04 | `Ubuntu.amd64.deb` | `sudo apt install ./` and the file name. DiGiTerra is then in the application menu. |
-
-The files have no paid signature, so Windows and macOS show a warning at the first start. On Windows, select More info, then Run anyway. On macOS, open System Settings, Privacy & Security, and select Open Anyway.
 
 ## Install and run from the source code
 
@@ -58,9 +64,9 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-These commands call the Python of the environment by path, because a default PowerShell does not run the activation script. On Windows the commands in the table below start the same way, for example `.venv\Scripts\python app.py`.
+These commands call the Python of the environment by path, because a default PowerShell does not run the activation script. On Windows, the commands in the table below also start with this path, for example `.venv\Scripts\python app.py`.
 
-Ubuntu 26.04 includes Python 3.14 and no pip, so the commands above fail there. [uv](https://docs.astral.sh/uv/) installs Python 3.12 and the packages beside the system Python:
+The commands above fail on Ubuntu 26.04, which includes Python 3.14 and no pip. [uv](https://docs.astral.sh/uv/) installs Python 3.12 and the packages beside the system Python:
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -93,7 +99,7 @@ The guided page has four steps: upload a table, choose the target, train a model
 The base install has 69 models and does not include LightGBM or CatBoost. A second requirements file adds both libraries to the same environment:
 
 ```bash
-pip install -r requirements-boost.txt
+pip install -r requirements/boost.txt
 ```
 
 After a restart of the application, the model lists of Advanced mode have a group "Boosting Add-on" with LightGBM and CatBoost for regression and for classification. The add-on models are not in Simple mode, the guided page, the AutoML comparison, or "Code for this run".
@@ -101,18 +107,18 @@ After a restart of the application, the model lists of Advanced mode have a grou
 - macOS: LightGBM needs the OpenMP library, which the LightGBM package does not contain. `brew install libomp` installs the library. Without the library, a LightGBM run stops with a message that states this command.
 - Windows: LightGBM needs the Microsoft Visual C++ Redistributable (2015 or later), which most Windows computers have.
 - Size: the CatBoost package is about 100 MB on Windows and Linux and about 30 MB on macOS, and installs plotly and graphviz with it. The LightGBM package is 1.5 to 3.5 MB.
-- The desktop build files exclude LightGBM and CatBoost, so a desktop application does not contain the add-on.
+- Desktop applications do not contain the add-on because the build files exclude LightGBM and CatBoost.
 
-LightGBM and CatBoost fit in a worker process, one for each fit, and are not loaded into the DiGiTerra process, which adds about one second to a fit. DiGiTerra copies the fitted trees into number arrays and computes predictions from the arrays with NumPy, so a model file of an add-on model also opens on a copy of DiGiTerra without the add-on. `docs/SECURITY_REVIEW.md` describes the copy and the checks.
+LightGBM and CatBoost fit in a worker process, one for each fit, and are not loaded into the DiGiTerra process, which adds about one second to a fit. DiGiTerra copies the fitted trees into number arrays and computes predictions from the arrays with NumPy. A model file of an add-on model therefore also opens on a copy of DiGiTerra without the add-on. `docs/SECURITY_REVIEW.md` describes the copy and the checks.
 
 On 14 tables with default settings, the add-on models scored about the same as the best of Gradient Boosting, Histogram Gradient Boosting, AdaBoost, and Random Forest. CatBoost was higher on 4 tables (by 0.005 to 0.018 in R² or accuracy), lower on 1, and within the spread of the folds on 9. LightGBM was higher on 1 (by 0.001) and within the spread on 13. `docs/boosting_addon_comparison_2026-12-24/REPORT.txt` has the record.
 
-Tests need the packages in `requirements-dev.txt`, which include pytest. On macOS and Linux, tests run with `pip install -r requirements-dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`, or with `make test`. `make check` runs lint, tests, bundle check, and requirements check.
+Tests need the packages in `requirements/dev.txt`, which include pytest. On macOS and Linux, tests run with `pip install -r requirements/dev.txt` and then `MPLBACKEND=Agg pytest tests/ -q`. `.github/CONTRIBUTING.md` lists the other checks.
 
-In Windows PowerShell, which has no `make`:
+In Windows PowerShell:
 
 ```powershell
-.venv\Scripts\python -m pip install -r requirements-dev.txt
+.venv\Scripts\python -m pip install -r requirements/dev.txt
 $env:MPLBACKEND = "Agg"
 .venv\Scripts\python -m pytest tests/ -q
 ```
@@ -122,7 +128,7 @@ $env:MPLBACKEND = "Agg"
 A dense network and a residual network need PyTorch, which is an optional install. After the command below, Advanced mode lists the two networks for regression and for classification under Neural Networks.
 
 ```bash
-pip install -r requirements-nn.txt
+pip install -r requirements/nn.txt
 ```
 
 The same command installs TabICL 2, a pretrained model for tables. Advanced mode lists TabICL for regression and for classification. The first TabICL run downloads a weights file of about 110 MB from huggingface.co.
@@ -142,7 +148,7 @@ The Documentation tab in the application has a screen recording of these steps.
 
 ## Desktop application without a terminal
 
-A built desktop application includes Python and the packages that DiGiTerra uses, so it opens without a terminal. The build scripts below make the application from this repository, and `docs/BUILD_INSTRUCTIONS.md` has the details. The web view requirements under Install and run still apply.
+A built desktop application includes Python and the packages that DiGiTerra uses, and opens without a terminal. The build scripts below make the application from this repository, and `docs/BUILD_INSTRUCTIONS.md` has the details. The web view requirements under Install and run still apply.
 
 | Platform | Build command | Result |
 |----------|---------------|--------|
@@ -151,7 +157,7 @@ A built desktop application includes Python and the packages that DiGiTerra uses
 | Linux | `./build/build_linux.sh` | `dist/DiGiTerra/DiGiTerra` |
 | Red Hat Enterprise Linux 9 and 10, AlmaLinux, Rocky Linux | `./build/build_redhat.sh` | `dist/DiGiTerra-<version>-RedHat-x86_64.tar.xz` |
 
-The Red Hat application has its own window library, so the computer needs no other install. Extract the file, open the folder, and double-click `DiGiTerra`. The first start also puts DiGiTerra in the application menu.
+The Red Hat application has its own window library and needs no other install. Extract the file, open the folder, and double-click `DiGiTerra`. The first start also puts DiGiTerra in the application menu.
 
 ## Example datasets
 

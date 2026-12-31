@@ -198,7 +198,7 @@
     <h2 id="h1s" tabindex="-1">1. Upload a table</h2>
     <div class="body">
       <form id="uploadForm">
-        <label class="block" for="file">CSV, TSV, TXT, Excel or Parquet file</label>
+        <label class="block" for="file">CSV, TSV, TXT, Excel, or Parquet file</label>
         <input type="file" id="file" name="file" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.parquet" required>
         <div id="detectionLimitBox" class="hidden">
         <label class="block" for="detectionLimitRule">Values below a detection limit, such as &lt;0.5</label>
@@ -287,7 +287,7 @@
           <div><label class="block" for="seed">Random seed</label><input type="number" id="seed" value="33" min="0" max="4294967295" step="1"></div>
           <div><label class="block" for="sigfig">Decimal places</label><input type="number" id="sigfig" value="3" min="1" max="10"></div>
         </div>
-        <h3 data-show-when="task:classification regression">Feature selection, outliers and validation</h3>
+        <h3 data-show-when="task:classification regression">Feature selection, outliers, and validation</h3>
         <h3 class="hidden" data-show-when="task:cluster">Outliers</h3>
         <div class="grid">
           <div data-show-when="task:classification regression"><label class="block" for="featureSelection">Feature selection</label>
@@ -301,7 +301,7 @@
           <div data-show-when="task:classification regression"><label class="block" for="search">Hyperparameter search</label>
             <select id="search"><option value="none">None</option><option value="randomized">Randomized search</option><option value="grid">Grid search</option></select></div>
         </div>
-        <p id="clusterNote" class="hidden" data-show-when="task:cluster">Clustering has no target, so feature selection, hyperparameter search and cross-validation do not apply.</p>
+        <p id="clusterNote" class="hidden" data-show-when="task:cluster">Clustering has no target. Feature selection, hyperparameter search, and cross-validation do not apply.</p>
       </div>
     </div>
     <div class="actions"><button type="button" class="back" data-go="2">Back</button><span class="spacer"></span><button id="runBtn" class="primary" disabled>Fit the model</button></div>

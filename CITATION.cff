@@ -6,9 +6,9 @@ title: >-
 abstract: >-
   DiGiTerra is a Flask application for exploring a tabular dataset, training a
   scikit-learn model on the dataset, and running inference on new rows. The
-  application offers 69 trainable estimators (33 regression, 24
+  application has 69 trainable estimators (33 regression, 24
   classification, and 12 clustering), with optional feature selection,
-  outlier handling, hyperparameter search, and cross-validation, and is
+  outlier removal, hyperparameter search, and cross-validation, and is
   packaged as a desktop application for macOS, Windows, and Linux.
 type: software
 authors:
@@ -32,7 +32,7 @@ authors:
     affiliation: Duquesne University
     orcid: 'https://orcid.org/0000-0003-0149-3874'
 doi: 10.5281/zenodo.25490756
-version: 0.4.1
+version: 0.4.2
 date-released: '2026-12-31'
 license: MIT
 repository-code: 'https://github.com/rowanterra/DiGiTerra'

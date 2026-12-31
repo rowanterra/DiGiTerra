@@ -20,6 +20,7 @@ from python_scripts.helpers import (
     write_cross_validation_results,
     write_to_excelClassifier,
 )
+from python_scripts.reporting.bundle import package_versions
 from python_scripts.reporting.workbook_style import (
     ABOUT_LINE,
     ABOUT_SHEET,
@@ -57,13 +58,16 @@ def _assert_look(book, settings_sheets=()):
             assert sheet.freeze_panes == ("A2" if sheet["A1"].value is not None else "B2"), sheet.title
 
 
+VERSION_LINE = f"DiGiTerra version: {package_versions()['digiterra']}"
+
+
 def _assert_note(book, *facts):
     """The note is the first cell that a person sees, and the lines below it are the known facts."""
     sheet = book.worksheets[0]
     assert sheet.title == ABOUT_SHEET and book.active is sheet and sheet["A1"].value == ABOUT_LINE
     assert [s.title for s in book if s.sheet_view.tabSelected] == [ABOUT_SHEET]
     lines = [row[0] for row in sheet.iter_rows(min_row=2, values_only=True)]
-    assert lines[:-1] == list(facts)
+    assert lines[:-1] == [*facts, VERSION_LINE]
     assert re.fullmatch(r"Created: \d{4}-\d\d-\d\d \d\d:\d\d UTC", lines[-1])
 
 
@@ -204,8 +208,8 @@ def test_the_exploration_and_predictions_workbooks_have_the_look(client):
 def test_the_note_has_the_facts_that_are_known():
     record = {"filename": "=1+1\x07.csv", "joins": [{"second_file": {"filename": "sites.csv"}}, {}]}
     lines = table_facts(record, "Random forest")
-    assert lines[:-1] == ["Data file: =1+1\ufffd.csv", "Joined file: sites.csv", "Model: Random forest"]
-    assert len(table_facts(None)) == 1
+    assert lines[:-1] == ["Data file: =1+1\ufffd.csv", "Joined file: sites.csv", "Model: Random forest", VERSION_LINE]
+    assert len(table_facts(None)) == 2
     book = openpyxl.Workbook()
     add_about_sheet(book, lines)
     add_about_sheet(book, about_facts("other.csv"))  # New facts replace the earlier ones.
@@ -230,8 +234,8 @@ def test_the_workbooks_of_a_run_start_with_the_note_and_can_be_uploaded_again(cl
         _assert_look(book, SETTINGS_SHEETS)
         assert book.worksheets[0].title == ABOUT_SHEET
         lines = [row[0] for row in book.worksheets[0].iter_rows(min_row=2, values_only=True)]
-        _assert_note(book, *lines[:-1])
-        assert lines[0].startswith("Data file: ") and lines[1] == "Model: Linear regression"
+        _assert_note(book, *lines[:-2])
+        assert lines[0].startswith("Data file: ") and lines[1] == "Model: Linear"
 
     answers = []
     for rows in (4, 6):
@@ -244,9 +248,7 @@ def test_the_workbooks_of_a_run_start_with_the_note_and_can_be_uploaded_again(cl
     links = [("?file=" + answers[0], 4), ("?file=" + answers[1], 6), ("", 6)]
     for query, rows in links:
         content = client.get("/download/predictions.xlsx" + query).data
-        _assert_note(
-            openpyxl.load_workbook(io.BytesIO(content)), f"Data file: new_{rows}.csv", "Model: Linear regression"
-        )
+        _assert_note(openpyxl.load_workbook(io.BytesIO(content)), f"Data file: new_{rows}.csv", "Model: Linear")
     csv = pd.read_csv(io.BytesIO(client.get("/download/predictions.csv").data))
     _upload_workbook(client, content)
     session = client.get_cookie("digiterra_session").value

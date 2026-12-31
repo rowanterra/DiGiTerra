@@ -20,7 +20,7 @@ case "$(uname -m)" in
     arm64) chip="AppleSilicon" ;;
     *) chip="Intel" ;;
 esac
-image="dist/DiGiTerra-$version-Mac-$chip.dmg"
+image="dist/DiGiTerra-Mac-$chip.dmg"
 
 folder="$(mktemp -d)"
 trap 'rm -rf "$folder"' EXIT

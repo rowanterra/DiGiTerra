@@ -1,8 +1,10 @@
 """E9: one-at-a-time test of past-value columns (forecast from earlier readings).
 
-Purpose: scripts/oat/E9_PLAN.txt. Input: a table made here from numpy seed 20261223.
+Purpose: check that each past-value setting changes the new columns as its help text states,
+and that no reading of the same time, a later time or another site reaches them.
+Input: a table made here from numpy seed 20261223.
 Test: each case changes one item of the base case, and the new columns, the scores and
-the forecast row are compared with the plan. Output: cases/, design.csv, values.csv,
+the forecast row are compared with the expected responses. Output: cases/, design.csv, values.csv,
 env.json, NOTEBOOK.txt, RESULT_<date>.txt.
 Run: python scripts/oat/oat_e7_past_values.py --out <folder>
 """

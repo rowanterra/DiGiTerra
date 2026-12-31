@@ -1,12 +1,12 @@
 # Example datasets
 
-Example datasets as CSV files for end-to-end checks of DiGiTerra (16 CSV files). The desktop builds include this folder, so the welcome screen examples work offline.
+Example datasets as CSV files for end-to-end checks of DiGiTerra (16 CSV files). The welcome screen examples work offline because the desktop builds include this folder.
 
-Eight files are static copies of scikit-learn datasets ([scikit-learn.org/stable/datasets.html](https://scikit-learn.org/stable/datasets.html), BSD license). `synthetic_regression.csv` was produced once with `sklearn.datasets.make_regression`. `penguins.csv` is the Palmer Archipelago penguin data of Gorman, Williams and Fraser (2014), distributed under CC0 through the palmerpenguins package and copied here unmodified. No generator script for these ten files is in the repository; `make_penguins_new.py` writes the two inference files described below.
+Eight files are static copies of scikit-learn datasets ([scikit-learn.org/stable/datasets.html](https://scikit-learn.org/stable/datasets.html), BSD license). `synthetic_regression.csv` was produced once with `sklearn.datasets.make_regression`. `penguins.csv` is the Palmer Archipelago penguin data of Gorman, Williams, and Fraser (2014), distributed under CC0 through the palmerpenguins package and copied here unmodified. No generator script for these ten files is in the repository; `make_penguins_new.py` writes the two inference files described below.
 
 ## Welcome screen examples
 
-The Try an Example menu on the welcome screen loads one example per task, sets the columns, seed and model, and offers a file of new rows, which are not in the training file, on the Inference page.
+The Try an Example menu on the welcome screen loads one example per task, sets the columns, seed, and model, and offers a file of new rows, which are not in the training file, on the Inference page.
 
 | Task | Training file | New rows | Model |
 |------|---------------|----------|-------|
@@ -14,7 +14,7 @@ The Try an Example menu on the welcome screen loads one example per task, sets t
 | Regression | `diabetes_example.csv` (422 rows) | `diabetes_new.csv` (20 rows, with `progression_measured`) | Random Forest |
 | Clustering | `iris_clustering_example.csv` (135 rows) | `iris_clustering_new.csv` (15 rows) | K-Means, 3 clusters |
 
-`diabetes_example.csv` and `diabetes_new.csv` are the unscaled diabetes data of Efron, Hastie, Johnstone and Tibshirani (2004), read with `sklearn.datasets.load_diabetes(scaled=False)` (BSD license). The columns are age, sex, body mass index (`bmi`), mean blood pressure (`bp`), six blood serum measurements (`tc` total cholesterol, `ldl`, `hdl`, `tch` total cholesterol over HDL, `ltg` log of serum triglycerides, `glu` blood sugar) and `progression`, a measure of disease progression one year after baseline. `iris_clustering_example.csv` and `iris_clustering_new.csv` are the four iris measurements of Fisher (1936) from `sklearn.datasets.load_iris`, with the species column removed. Both pairs were split once with NumPy seed 33; the rows of the new-rows files are not in the training files.
+`diabetes_example.csv` and `diabetes_new.csv` are the unscaled diabetes data of Efron, Hastie, Johnstone, and Tibshirani (2004), read with `sklearn.datasets.load_diabetes(scaled=False)` (BSD license). The columns are age, sex, body mass index (`bmi`), mean blood pressure (`bp`), six blood serum measurements (`tc` total cholesterol, `ldl`, `hdl`, `tch` total cholesterol over HDL, `ltg` log of serum triglycerides, `glu` blood sugar) and `progression`, a measure of disease progression one year after baseline. `iris_clustering_example.csv` and `iris_clustering_new.csv` are the four iris measurements of Fisher (1936) from `sklearn.datasets.load_iris`, with the species column removed. Both pairs were split once with NumPy seed 33; the rows of the new-rows files are not in the training files.
 
 Efron, B., Hastie, T., Johnstone, I., and Tibshirani, R. (2004). Least angle regression. Annals of Statistics 32(2), 407-499. https://doi.org/10.1214/009053604000000067
 
@@ -67,7 +67,7 @@ Feature-only files with no target column. Every column is an indicator.
 | `linnerud.csv` | `A-C` (Chins, Situps, Jumps) | `D-F` (Weight, Waist, Pulse), multi-target |
 | `*_clustering.csv` | all columns | none (choose the Clustering task and a model such as K-Means or GMM) |
 
-Column letters depend on the column order in the file, so the headers of the uploaded file are the reference.
+Column letters depend on the column order in the file. The headers of the uploaded file are the reference.
 
 ## penguins.csv
 
@@ -86,7 +86,7 @@ tutorial uses it.
 
 Eleven of the 344 rows have at least one missing value. Entering `B-G` as the
 indicators and `A` as the target exercises one-hot encoding, missing-value
-handling, a stratified split and three-class classification in one run.
+handling, a stratified split, and three-class classification in one run.
 
 ## penguins_new.csv
 

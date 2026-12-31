@@ -1,6 +1,6 @@
 #!/bin/bash
 # Install the package, start DiGiTerra, and remove it. For a test container, as root.
-# Run: build/check_rpm.sh dist/DiGiTerra-0.4.1-RedHat.x86_64.rpm
+# Run: build/check_rpm.sh dist/DiGiTerra-RedHat.x86_64.rpm
 
 set -e
 

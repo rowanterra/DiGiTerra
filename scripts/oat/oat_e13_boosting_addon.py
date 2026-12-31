@@ -1,11 +1,13 @@
 """E13: one-at-a-time test of the LightGBM and CatBoost models of the boosting add-on.
 
-Purpose: scripts/oat/E13_PLAN.txt. Input: a table made here from numpy seed 20261224.
+Purpose: check that each setting of LightGBM and CatBoost reaches the model, and that a model
+file gives the predictions of the run on an installation without the library.
+Input: a table made here from numpy seed 20261224.
 Test: each case changes one item of the base case of its library, and the results are
-compared with the plan. Output: cases/, design.csv, values.csv, env.json, NOTEBOOK.txt,
+compared with the expected responses. Output: cases/, design.csv, values.csv, env.json, NOTEBOOK.txt,
 RESULT_<date>.txt.
 Run: python scripts/oat/oat_e13_boosting_addon.py --out <folder>
-Needs the boosting add-on: pip install -r requirements-boost.txt
+Needs the boosting add-on: pip install -r requirements/boost.txt
 """
 
 import argparse
@@ -106,7 +108,7 @@ def cases():
     add("C015_random_strength", "random_strength 1 to 1.1", {"random_strength": 1.1})
     add("C016_border_count", "border_count 254 to 280", {"border_count": 280}, expect="equal")
     add("C017_loss", "loss_function RMSE to MAE", {"loss_function": "MAE"})
-    # Not in the plan. Added after run 1, where C016 left every prediction unchanged: the base
+    # Added after run 1, where C016 left every prediction unchanged: the base
     # table has 240 training rows, so each feature has fewer than 254 values to split between.
     add("C018_border_count_down", "border_count 254 to 32 (added after run 1)", {"border_count": 32})
     add("C030_cores", "n_jobs 1 to 2", {"n_jobs": 2}, expect="equal")
@@ -275,7 +277,7 @@ def main():
         (folder / "done.txt").write_text(now())
         note(f"{name} score {table[name]['test_score']} error {table[name]['error'][:80]!r}")
 
-    # --- Comparison with the plan -------------------------------------------------
+    # --- Comparison with the expected responses -------------------------------------------------
     lines, failed, design, value_rows = [], [], [], []
 
     def check(name, passed, text):
@@ -384,7 +386,7 @@ def main():
 
     date = datetime.now(UTC).strftime("%Y-%m-%d")
     head = [
-        f"E13 RESULT {date} (UTC). Plan: scripts/oat/E13_PLAN.txt. Commit {commit}, working tree changed {dirty}.",
+        f"E13 RESULT {date} (UTC). Commit {commit}, working tree changed {dirty}.",
         f"Python {env['python']}, scikit-learn {env['scikit-learn']}, LightGBM {env['lightgbm']}, "
         f"CatBoost {env['catboost']}, {env['platform']}.",
         f"Cases: {len(all_cases)}. Checks: {len([x for x in lines if x.startswith(('  pass', '  FAIL'))])}, "

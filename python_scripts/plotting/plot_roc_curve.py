@@ -15,6 +15,7 @@ import matplotlib.pyplot as plt
 from sklearn.metrics import RocCurveDisplay
 
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.graphics_pdf import title_model
 from python_scripts.plotting.plot_style import drawing
 
 logger = logging.getLogger(__name__)
@@ -122,7 +123,7 @@ def plot_roc_curve(
 
     # Add title (NaN is not None — only show AUC when finite)
     roc_auc = getattr(disp, "roc_auc", None)
-    title_base = f"{model_name} | ROC Curve"
+    title_base = f"{title_model(model_name)} | ROC Curve"
     if _finite_metric(roc_auc):
         title_base += f" (AUC = {float(roc_auc):.3f})"
     elif roc_auc is not None:

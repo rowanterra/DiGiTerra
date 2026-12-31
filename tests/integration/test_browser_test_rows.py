@@ -27,7 +27,8 @@ def test_a_regression_result_shows_the_ranges_the_largest_errors_and_the_file(br
             ".map(r => [...r.cells].map(c => c.textContent))"
         )
         assert len(rows) == 10
-        errors = [abs(float(r[3])) for r in rows]
+        assert any(r[3].startswith("−") for r in rows) and not any("-" in cell for r in rows for cell in r[1:])
+        errors = [abs(float(r[3].replace("−", "-"))) for r in rows]
         assert errors == sorted(errors, reverse=True)
         # The table is closed until the summary is selected.
         assert page.evaluate("() => document.querySelector('#NumericResultDiv .run-rows details').open") is False

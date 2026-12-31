@@ -110,7 +110,7 @@ def _row_order_note(read: pd.Series, other: pd.Series, text: pd.Series, column: 
     that is sorted by time apart from such dates. A table in another order gets no note.
     """
     known = read.notna().to_numpy() & other.notna().to_numpy()
-    times, exchanged = read[known].astype("int64").to_numpy(), other[known].astype("int64").to_numpy()
+    times, exchanged = (s[known].dt.as_unit("us").astype("int64").to_numpy() for s in (read, other))
     if len(times) < 3:
         return ""
     steps = np.diff(times)

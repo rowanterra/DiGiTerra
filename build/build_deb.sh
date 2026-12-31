@@ -30,7 +30,7 @@ size="$(du -sk "$work" | cut -f1)"
 sed -e "s/@VERSION@/$version/" -e "s/@SIZE@/$size/" build/deb/control > "$work/DEBIAN/control"
 install -m 755 build/deb/postinst build/deb/postrm "$work/DEBIAN/"
 
-package="dist/DiGiTerra-$version-Ubuntu.amd64.deb"
+package="dist/DiGiTerra-Ubuntu.amd64.deb"
 echo "Writing the package (some minutes) ..."
 dpkg-deb --root-owner-group -Zxz --build "$work" "$package"
 

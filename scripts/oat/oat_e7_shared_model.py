@@ -3,7 +3,7 @@
 Purpose: show that a shared model predicts in a second installation as it predicts for its sender,
 which items of the share step leave the predictions unchanged, and which files are refused.
 Input: none. The script writes the base file from the E3 table (numpy seed 20261221).
-Test: the plan is scripts/oat/E7_PLAN.txt. Three base runs, twelve cases, nine refusals, one negative control.
+Test: three base runs, twelve cases, nine refusals, one negative control.
 Output: <out>/cases/<case>/ with every response and file, design.csv, values.csv, comparison.csv,
 env.json, NOTEBOOK.txt, RESULT_<date>.txt.
 Run: python scripts/oat/oat_e7_shared_model.py --out <folder>   (about 5 minutes)
@@ -663,7 +663,7 @@ def main():
     passed = sum(1 for _n, ok, _d in checks if ok)
     date = e1.utc()[:10]
     lines = [
-        f"{EXP} RESULT {date} (UTC). Plan: scripts/oat/E7_PLAN.txt.",
+        f"{EXP} RESULT {date} (UTC).",
         f"Program: commit {env['commit'][:7]}, working tree changed {env['working_tree_changed']}. "
         f"Python {env['python']}, scikit-learn {env['scikit_learn']}, {env['platform']}.",
         f"Data: E7_sites.csv md5 {env['E7_sites_md5']}, E7_new_rows.csv md5 {env['E7_new_rows_md5']}.",

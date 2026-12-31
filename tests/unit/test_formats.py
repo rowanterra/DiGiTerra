@@ -94,15 +94,19 @@ def test_bounded_parquet_reader_stops_at_the_budget(tmp_path):
     """A Parquet file over the budget is refused from the schema, not after a full read."""
     from core.helpers import read_table_bounded
 
-    path = tmp_path / "wide.parquet"
+    # The peak of a refused file does not grow with its rows. A comparison with a full read does not
+    # show this in pandas 3, whose full read keeps the cells in memory that tracemalloc does not see.
+    path, longer = tmp_path / "wide.parquet", tmp_path / "longer.parquet"
     _frame(60_000, 10).to_parquet(path, index=False, engine="pyarrow", row_group_size=5_000)
+    _frame(300_000, 10).to_parquet(longer, index=False, engine="pyarrow", row_group_size=5_000)
 
-    bounded_peak, error = traced(READER, "read_table_bounded(path, max_cells=10_000)", path)
-    assert error.startswith("FrameTooLarge") and "more than" in error
-    full_peak, error = traced("import pandas as pd", "pd.read_parquet(path, engine='pyarrow')", path)
-    assert not error
+    peaks = []
+    for name in (path, longer):
+        peak, error = traced(READER, "read_table_bounded(path, max_cells=10_000)", name)
+        assert error.startswith("FrameTooLarge") and "more than" in error
+        peaks.append(peak)
 
-    assert bounded_peak < full_peak / 4
+    assert peaks[1] < 1.5 * peaks[0] and peaks[1] < 1_000_000
     assert read_table_bounded(str(path), max_cells=10_000_000).shape == (60_000, 10)
 
 

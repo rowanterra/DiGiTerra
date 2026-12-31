@@ -1,4 +1,4 @@
-"""LightGBM and CatBoost models of the boosting add-on (requirements-boost.txt).
+"""LightGBM and CatBoost models of the boosting add-on (requirements/boost.txt).
 
 LightGBM or CatBoost trains the trees. The estimator then copies the trees into
 number arrays, checks that predictions computed from the arrays equal the predictions
@@ -41,7 +41,7 @@ from python_scripts.models.addon_fit_worker import OWNER_FILE, remove_fit_folder
 
 logger = logging.getLogger(__name__)
 
-INSTALL_COMMAND = "pip install -r requirements-boost.txt"
+INSTALL_COMMAND = "pip install -r requirements/boost.txt"
 
 # Largest difference allowed between the predictions of the arrays and the predictions
 # of the library on the training rows, as a part of 1 + the largest raw prediction.
@@ -327,7 +327,7 @@ def _catboost_arrays(exported_text: str) -> tuple[dict, dict]:
         raise ValueError("Only CatBoost models with symmetric trees are supported.")
     info = exported.get("features_info", {})
     if info.get("categorical_features") or info.get("text_features") or info.get("embedding_features"):
-        raise ValueError("CatBoost models with categorical, text or embedding features are not supported.")
+        raise ValueError("CatBoost models with categorical, text, or embedding features are not supported.")
     floats = info.get("float_features", [])
     width = 1 + max((int(f["flat_feature_index"]) for f in floats), default=-1)
     nan_true = np.zeros(width, dtype=np.bool_)

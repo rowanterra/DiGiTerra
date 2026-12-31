@@ -66,7 +66,7 @@ predictionForm.addEventListener('submit', async (e) => {
                             <thead><tr>${numericKeys.map(k => `<th>${k === '50' ? 'median' : k}</th>`).join('')}</tr></thead>
                             <tbody>
                                 ${summary.filter(r => r.mean != null || r.min != null).map(row => `
-                                    <tr>${numericKeys.map(k => `<td>${row[k] != null ? (typeof row[k] === 'number' ? (k === 'n' ? String(Math.round(row[k])) : Number(row[k]).toFixed(3)) : escapeHtml(String(row[k]))) : ''}</td>`).join('')}</tr>
+                                    <tr>${numericKeys.map(k => `<td>${row[k] != null ? (typeof row[k] === 'number' ? (k === 'n' ? String(Math.round(row[k])) : minusSign(Number(row[k]).toFixed(3))) : escapeHtml(String(row[k]))) : ''}</td>`).join('')}</tr>
                                 `).join('')}
                             </tbody>
                         </table>`;
@@ -95,7 +95,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 if (hasNumeric) {
                     return `<table class="stats-table model-stats-table"><thead><tr>${numericKeys.map(k => `<th>${k === '50' ? 'median' : k}</th>`).join('')}</tr></thead><tbody>
                         ${rows.filter(r => r.mean != null || r.min != null).map(row => `
-                            <tr>${numericKeys.map(k => `<td>${row[k] != null ? (typeof row[k] === 'number' ? (k === 'n' ? String(Math.round(row[k])) : Number(row[k]).toFixed(3)) : escapeHtml(String(row[k]))) : ''}</td>`).join('')}</tr>
+                            <tr>${numericKeys.map(k => `<td>${row[k] != null ? (typeof row[k] === 'number' ? (k === 'n' ? String(Math.round(row[k])) : minusSign(Number(row[k]).toFixed(3))) : escapeHtml(String(row[k]))) : ''}</td>`).join('')}</tr>
                         `).join('')}
                     </tbody></table>`;
                 }
@@ -134,7 +134,7 @@ predictionForm.addEventListener('submit', async (e) => {
                 }
             });
             const fileModelLine = fileModelGraphics.length && graphicChoices.length
-                ? '<p class="field-note" id="inferenceFileModelLine">The model file has no training rows, so no graphic shows them.</p>' : '';
+                ? '<p class="field-note" id="inferenceFileModelLine">No graphic shows training rows because the model file has none.</p>' : '';
             const graphicHtml = graphicChoices.length ? `
                 <label for="inferenceGraphicSelect" class="sr-only">Graphic</label>
                 <select id="inferenceGraphicSelect">
@@ -397,7 +397,7 @@ function sharedModelSenderHtml(summary, loaded) {
         return `Not confirmed, because sender code <strong>${code}</strong> is not on the trusted list. ${stated} ${scope.are} unchanged since the file was signed.${scope.tail}${trust}`;
     }
     if (sender.state === 'invalid') {
-        return 'The sender signature does not match, so the file was changed after signing.';
+        return 'The sender signature does not match because the file was changed after signing.';
     }
     if (sender.state === 'unavailable') return 'This copy cannot check sender signatures, because the cryptography package is not installed.';
     return 'Without a sender signature, DiGiTerra cannot confirm who wrote the file or that the contents are unchanged.';
@@ -447,11 +447,11 @@ function sharedModelSummaryHtml(summary, loaded) {
         const state = summary.sender ? summary.sender.state : 'none';
         const verified = summary.origin === 'this' || state === 'trusted' || state === 'own';
         const claim = verified ? '' : ' <strong>These scores are only what the file claims, because the sender is not verified.</strong>';
-        row('Scores of the run', escapeHtml(scores.map((m) => `${m.label} ${m.value}`).join('; ')) + claim);
+        row('Scores of the run', escapeHtml(scores.map((m) => `${m.label} ${minusSign(m.value)}`).join('; ')) + claim);
     }
     const base = summary.baseline;
     if (base && base.metric) {
-        row('Baseline', `${escapeHtml(String(base.description || 'The baseline'))} scores ${escapeHtml(String(base.baseline_value))} ${escapeHtml(String(base.metric))} on the test set, and the model scores ${escapeHtml(String(base.model_value))}.`);
+        row('Baseline', `${escapeHtml(String(base.description || 'The baseline'))} scores ${escapeHtml(minusSign(base.baseline_value))} ${escapeHtml(String(base.metric))} on the test set, and the model scores ${escapeHtml(minusSign(base.model_value))}.`);
     }
     if (summary.target_transform && summary.target_transform !== 'none') {
         row('Target scale', `The model was fitted to the ${escapeHtml(String(summary.target_transform))} of the target, but the predictions are in the units of the target.`);
@@ -485,7 +485,7 @@ function sharedModelSummaryHtml(summary, loaded) {
         </table></div>
         <p class="field-note">${stated ? 'The column names must match, and other columns are ignored. A row outside these ranges is still predicted, but marked.' : 'The column names must match, and other columns are ignored. The version of DiGiTerra that wrote this file did not record the ranges.'}</p></details>` : '';
     const origin = summary.origin === 'other'
-        ? `<p class="shared-model-origin">From another copy of DiGiTerra, so this summary is only what the file states.${senderRow ? '' : ' DiGiTerra cannot confirm who wrote the file.'} Model types outside the allowed list are refused.</p>`
+        ? `<p class="shared-model-origin">From another copy of DiGiTerra. This summary is only what the file states.${senderRow ? '' : ' DiGiTerra cannot confirm who wrote the file.'} Model types outside the allowed list are refused.</p>`
         : (summary.origin === 'this' && !(summary.members && summary.members.problem)
             ? `<p class="shared-model-origin">This copy of DiGiTerra wrote the file, and ${sharedModelScope(summary).are} unchanged.${sharedModelScope(summary).tail}</p>`
             : '');
@@ -963,13 +963,13 @@ function showCheckBlock(check) {
     if (check.error) {
         body = `<p class="field-note">${esc(check.error)}</p>`
     } else if (check.kind === 'regression') {
-        const f = (v, d = 3) => (v === null || v === undefined ? 'n/a' : Number(v).toFixed(d))
+        const f = (v, d = 3) => (v === null || v === undefined ? 'n/a' : minusSign(Number(v).toFixed(d)))
         body = `<table class="inference-check-table"><tbody>
             <tr><th>n</th><td>${check.n}</td></tr>
             <tr><th>R&sup2;</th><td>${f(check.r2)}</td></tr>
             <tr><th>RMSE</th><td>${f(check.rmse)}</td></tr>
             <tr><th>MAE</th><td>${f(check.mae)}</td></tr>
-            <tr><th>Mean bias (predicted minus measured)</th><td>${f(check.bias)}</td></tr>
+            <tr><th>Mean bias (predicted − measured)</th><td>${f(check.bias)}</td></tr>
         </tbody></table>`
     } else {
         const labels = check.labels || []

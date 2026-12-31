@@ -1,6 +1,6 @@
 #!/bin/bash
 # Install the package, start DiGiTerra, and remove it. For a test system, as root.
-# Run: build/check_deb.sh dist/DiGiTerra-0.4.1-Ubuntu.amd64.deb
+# Run: build/check_deb.sh dist/DiGiTerra-Ubuntu.amd64.deb
 
 set -e
 

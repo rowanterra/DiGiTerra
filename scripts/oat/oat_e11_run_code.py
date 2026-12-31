@@ -1,6 +1,8 @@
 """E11: one-at-a-time test of the code that the Results page shows for a run.
 
-Purpose: scripts/oat/E11_PLAN.txt. Input: examples/diabetes.csv. Test: each case changes
+Purpose: check that the code of a run changes with each setting that the run reads, stays
+equal for the other settings, and gives the scores of the application.
+Input: examples/diabetes.csv. Test: each case changes
 one setting of the base run; the code of the case is run and its scores are compared with
 the scores of the application, and the code is compared with the code of the base case.
 Output: cases/, design.csv, values.csv, env.json, NOTEBOOK.txt, RESULT_<date>.txt.
@@ -328,7 +330,7 @@ def main():
     lines = [
         f"E11 RESULT {date} (UTC). One-at-a-time test of the code of a run.",
         f"Program commit {commit}, with {len(dirty.splitlines())} changed or new files in the working tree (env.json).",
-        "Test: scripts/oat/E11_PLAN.txt. Data: examples/diabetes.csv. Values: values.csv.",
+        "Data: examples/diabetes.csv. Values: values.csv.",
         "",
         "Controls",
         f"  Three base runs, code text and application scores equal: {'pass' if control_ok else 'FAIL'}.",
@@ -346,7 +348,7 @@ def main():
         )
     lines += [
         "",
-        f"Result: {len(rows) - len(failures)} of {len(rows)} cases agree with the plan."
+        f"Result: {len(rows) - len(failures)} of {len(rows)} cases agree with the expected responses."
         + (f" Cases that do not: {', '.join(failures)}." if failures else ""),
     ]
     (out / f"RESULT_{date}.txt").write_text("\n".join(lines) + "\n")

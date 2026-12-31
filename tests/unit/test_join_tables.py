@@ -155,7 +155,7 @@ def test_requests_that_name_no_join_are_refused_with_the_reason():
         jt.check_join(_samples(), _sites(), ["site", "sample"], ["site"])
     with pytest.raises(jt.JoinRefused, match="Select a matching column"):
         jt.check_join(_samples(), _sites(), [], [])
-    with pytest.raises(jt.JoinRefused, match="No row of the first file"):
+    with pytest.raises(jt.JoinRefused, match="no row of the first file"):
         jt.join_tables(_samples(), _sites(), ["sample"], ["site"])
     with pytest.raises(jt.JoinRefused, match="rows to keep"):
         jt.join_tables(_samples(), _sites(), ["site"], ["site"], keep="outer")
@@ -789,6 +789,6 @@ def test_a_join_that_leaves_out_the_last_text_cell_gives_a_column_of_numbers():
     assert joined["flow"].dtype == float and joined["flow"].fillna(-1).tolist() == [1.5, -1, 2]
     assert pd.api.types.is_numeric_dtype(joined["lab"])
     assert joined["code"].tolist() == ["007", "7", "8"] and joined["typed"].tolist() == ["2", "3", "4"]
-    assert joined["rock"].dtype == object and joined["note"].dtype == object
+    assert not any(pd.api.types.is_numeric_dtype(joined[name]) for name in ("rock", "note"))
     kept, _record = join_tables(first, second, ["id"], ["id"], keep="all")
-    assert kept["flow"].tolist()[0] == "<30" and kept["code"].dtype == object
+    assert kept["flow"].tolist()[0] == "<30" and not pd.api.types.is_numeric_dtype(kept["code"])

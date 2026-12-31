@@ -1,4 +1,4 @@
-"""The optional neural network models (requirements-nn.txt).
+"""The optional neural network models (requirements/nn.txt).
 
 The first tests run on every installation and state what holds without PyTorch: the
 registry has its 69 models and no module imports torch. The other tests need PyTorch
@@ -20,7 +20,7 @@ from python_scripts.nn import INSTALL_COMMAND, torch_installed
 from python_scripts.nn.trainers import NN_MODEL_INFO, SMALL_TABLE_ROWS, registry_entries, small_table_message
 
 ROOT = Path(__file__).resolve().parents[2]
-needs_torch = pytest.mark.skipif(not torch_installed(), reason="PyTorch is not installed (requirements-nn.txt)")
+needs_torch = pytest.mark.skipif(not torch_installed(), reason="PyTorch is not installed (requirements/nn.txt)")
 
 # A child process in which `import torch` fails, as on an installation without the add-on.
 _NO_TORCH = textwrap.dedent(
@@ -39,7 +39,7 @@ _NO_TORCH = textwrap.dedent(
     client = app.test_client()
     listed = client.get("/nn-models").get_json()
     print(json.dumps({
-        # The models of the boosting add-on are counted apart (requirements-boost.txt).
+        # The models of the boosting add-on are counted apart (requirements/boost.txt).
         "models": len(MODEL_REGISTRY) - len(ADDON_MODELS_INSTALLED),
         "networks": sorted(NN_MODELS),
         "listed": listed,
@@ -213,7 +213,7 @@ def test_a_network_file_opened_without_pytorch_names_the_install_command(monkeyp
         raise RuntimeError(f"needs PyTorch. Run `{INSTALL_COMMAND}`")
 
     monkeypatch.setattr("python_scripts.nn.estimators.require_torch", missing)
-    with pytest.raises(artifact.ArtifactError, match="requirements-nn.txt"):
+    with pytest.raises(artifact.ArtifactError, match="requirements/nn.txt"):
         artifact.loads(data)
 
 

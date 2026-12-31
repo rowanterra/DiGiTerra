@@ -1,4 +1,4 @@
-"""Optional neural network models. They need PyTorch, which requirements-nn.txt installs.
+"""Optional neural network models. They need PyTorch, which requirements/nn.txt installs.
 
 No module outside this package imports PyTorch. The estimator classes import it inside
 fit and predict, so the package itself is importable on an installation without PyTorch.
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 
-INSTALL_COMMAND = "pip install -r requirements-nn.txt"
+INSTALL_COMMAND = "pip install -r requirements/nn.txt"
 
 
 def torch_installed() -> bool:

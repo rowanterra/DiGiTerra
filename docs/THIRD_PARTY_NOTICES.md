@@ -3,7 +3,7 @@
 DiGiTerra is MIT licensed (see `LICENSE`). The application imports the packages below at
 runtime, and a PyInstaller build copies them into the distributed application. The
 license column was read from each package's installed metadata on 2026-09-04 with
-`importlib.metadata`, and from the licence file in the distribution where the metadata
+`importlib.metadata`, and from the license file in the distribution where the metadata
 gave no expression; the full license text of each package is in its own distribution.
 
 | Package | Version | License | Source |
@@ -13,14 +13,14 @@ gave no expression; the full license text of each package is in its own distribu
 | matplotlib | 3.11.1 | Python Software Foundation License | https://matplotlib.org |
 | numpy | 2.4.6 | BSD License | https://numpy.org |
 | openpyxl | 3.1.5 | MIT | https://openpyxl.readthedocs.io |
-| pandas | 2.3.3 | BSD License | https://pandas.pydata.org |
-| scikit-learn | 1.9.0 | BSD-3-Clause | https://scikit-learn.org |
+| pandas | 3.1.2 | BSD License | https://pandas.pydata.org |
+| scikit-learn | 1.9.1 | BSD-3-Clause | https://scikit-learn.org |
 | scipy | 1.17.1 | BSD License | https://scipy.org/ |
 | scikit-optimize | 0.10.2 | BSD 3-clause | https://scikit-optimize.readthedocs.io/en/latest/contents.html |
 | seaborn | 0.13.2 | BSD License | https://github.com/mwaskom/seaborn |
 | shap | 0.49.1 | MIT License | http://github.com/shap/shap |
 | werkzeug | 3.1.9 | BSD-3-Clause | https://github.com/pallets/werkzeug/ |
-| xlsxwriter | 3.2.9 | BSD-2-Clause | https://github.com/jmcnamara/XlsxWriter |
+| xlsxwriter | 3.3.7 | BSD-2-Clause | https://github.com/jmcnamara/XlsxWriter |
 | pywebview | 5.4 | BSD License | https://pywebview.flowrl.com/ |
 | pyarrow | 25.0.1 | Apache-2.0 | https://arrow.apache.org/ |
 | prettytable | 3.18.0 | BSD-3-Clause | https://github.com/prettytable/prettytable |
@@ -37,12 +37,12 @@ source install and the other builds do not include. License read from the packag
 | XCB utility libraries | those of AlmaLinux 9 | MIT | https://xcb.freedesktop.org |
 
 DiGiTerra keeps its MIT license and uses Qt under the LGPL version 3. The Qt libraries are unchanged and stay separate
-files in `_internal/PySide6`, so a user can replace them. The folder `licenses` of the application has the license texts,
+files in `_internal/PySide6`, where a user can replace them. The folder `licenses` of the application has the license texts,
 the licenses of all packages, and the addresses of the Qt source code. Qt offers some of its parts, such as Qt Virtual
 Keyboard, under the GPL only. `build/DiGiTerra_Linux.spec` names the parts that go into the application, and those are
 not among them.
 
-The optional network models and TabICL 2 (`requirements-nn.txt`, `docs/NEURAL_NETWORKS.md`) use two more packages,
+The optional network models and TabICL 2 (`requirements/nn.txt`, `docs/NEURAL_NETWORKS.md`) use two more packages,
 which the base install does not include. The tabicl package installs huggingface-hub (Apache-2.0),
 tokenizers (Apache-2.0), einops (MIT), psutil (BSD-3-Clause), and tqdm (MPL-2.0 and MIT) at the versions that pip
 selects. Licenses of tabicl and of the weights were read from the package and from the repository page on 2026-12-24.
@@ -56,7 +56,7 @@ The TabICL weights files (`tabicl-regressor-v2-20260212.ckpt`, `tabicl-classifie
 DiGiTerra or of the tabicl package. A TabICL run downloads the file of its task from the Hugging Face repository
 `jingang/TabICL`, which states the BSD-3-Clause license and asks for no account.
 
-The optional boosting add-on (`requirements-boost.txt`) is not part of the base install
+The optional boosting add-on (`requirements/boost.txt`) is not part of the base install
 and is not copied into a PyInstaller build. License read from the package metadata on
 2026-12-23.
 
@@ -66,4 +66,4 @@ and is not copied into a PyInstaller build. License read from the package metada
 | catboost | 1.2.10 | Apache-2.0 | https://catboost.ai |
 
 The frontend has no runtime JavaScript dependency. ESLint is a development
-dependency only (see `package.json`).
+dependency only (see `scripts/frontend/package.json`).

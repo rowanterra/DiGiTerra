@@ -2,7 +2,7 @@
 
 Purpose: show that a table saved as .tsv or .txt gives the results of the same table saved as .csv.
 Input: none. The script writes the base file from the E2 table (numpy seed 20261221).
-Test: the plan is scripts/oat/E3_PLAN.txt. Three base runs, five format cases, one negative control.
+Test: three base runs, five format cases, one negative control.
 Output: <out>/cases/<case>/ with every response and file, design.csv, values.csv, comparison.csv,
 env.json, NOTEBOOK.txt, RESULT_<date>.txt.
 Run: python scripts/oat/oat_e3_text_formats.py --out <folder>   (about 1 minute)
@@ -302,7 +302,7 @@ def main():
     passed = sum(1 for _n, ok, _d in checks if ok)
     date = e1.utc()[:10]
     lines = [
-        f"{EXP} RESULT {date} (UTC). Plan: scripts/oat/E3_PLAN.txt.",
+        f"{EXP} RESULT {date} (UTC).",
         f"Program: commit {env['commit'][:7]}, working tree changed {env['working_tree_changed']}. "
         f"Python {env['python']}, scikit-learn {env['scikit_learn']}, {env['platform']}.",
         f"Data: E3_sites.csv md5 {env['E3_sites_md5']}, E3_new_rows.csv md5 {env['E3_new_rows_md5']}.",

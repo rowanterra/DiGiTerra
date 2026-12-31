@@ -84,12 +84,12 @@ class PastValuesSpec:
         if self.site_column and self.site_column in self.columns:
             raise ValueError("The site column cannot also be a column for past values.")
         if self.site_column and self.site_column == self.time_column:
-            raise ValueError("The time column and the site column are the same column. Select two columns.")
+            raise ValueError("One column is selected as the time column and as the site column. Select two columns.")
         count = len(self.columns) * (len(self.lags) + len(self.windows))
         if count > MAX_NEW_COLUMNS:
             raise ValueError(
                 f"This request adds {count} columns, and the limit is {MAX_NEW_COLUMNS}. "
-                "Select fewer columns, steps or means."
+                "Select fewer columns, steps, or means."
             )
         if self.step is not None:
             self.step = float(self.step)
@@ -224,7 +224,7 @@ def check_time_zones(values: pd.Series, column: str) -> str:
     if len(zones) > 1:
         return (
             f" The times of the column state {len(zones)} offsets from UTC ({', '.join(zones)}), as two time "
-            "zones or a daylight-saving change give. DiGiTerra places each time by its offset, so readings "
+            "zones or a daylight-saving change give. DiGiTerra places each time by its offset, and readings "
             "at one local hour are not always one step apart."
         )
     return ""
@@ -254,7 +254,7 @@ def parse_time_step(value) -> tuple[float | None, bool]:
             return float(match.group(1)) * units[unit], True
     raise ValueError(
         f"The time between readings '{text[:40]}' was not understood. Enter a number, or a number with "
-        "s, min, h or d, such as 15 min or 1 d. Leave the field empty to use the most common time between readings."
+        "s, min, h, or d, such as 15 min or 1 d. Leave the field empty to use the most common time between readings."
     )
 
 
@@ -297,7 +297,7 @@ def measure_step(keys: np.ndarray, sites: np.ndarray) -> float:
     gaps = np.concatenate(gaps) if gaps else np.array([])
     gaps = gaps[gaps > 0]
     if gaps.size == 0:
-        raise ValueError("The table has fewer than 2 times for each site, so there is no earlier reading to use.")
+        raise ValueError("There is no earlier reading to use because the table has fewer than 2 times for each site.")
     # Times written with rounding differ by small amounts. Gaps are counted in bins of
     # one thousandth of the median gap, and the step is the median of the fullest bin.
     median = float(np.median(gaps))
@@ -476,7 +476,7 @@ def add_past_values(df: pd.DataFrame, spec: PastValuesSpec, stop_when_empty: boo
         typed = " Leave the time between readings empty to use the most common one." if typed_step else ""
         raise ValueError(
             f"No row has an earlier reading for every new column with {summary['step_text']} between readings. "
-            f"Check the time column, the site column and the steps back.{typed}{zone_note}"
+            f"Check the time column, the site column, and the steps back.{typed}{zone_note}"
         )
     summary["time_zone_note"] = zone_note.strip() or None
     summary["note"] = describe(summary)
@@ -671,7 +671,7 @@ def prepare_prediction_table(data: pd.DataFrame, config: dict, features: list[st
         where = (
             (" for each site" if not no_forecast else ", one for each site with a forecast") if spec.site_column else ""
         )
-        parts.append(f"{rows} for the time {horizon} after the last reading{where}, so the file has a forecast.")
+        parts.append(f"{rows} for the time {horizon} after the last reading{where}, and the file has a forecast.")
     if no_forecast:
         reason = "because an earlier reading that the model needs is not in the file"
         if no_forecast_sites:
@@ -740,7 +740,7 @@ def last_value_score(y_test, y_pred, last_value: pd.Series, horizon_text: str = 
     better = bool(model_rmse < last_rmse)
     ahead = f" {horizon_text} ahead" if horizon_text else ""
     if change is None:
-        sentence = "Repeating the last value has no error on the test rows, so no model can score higher."
+        sentence = "Repeating the last value has no error on the test rows, and no model can score higher."
     elif better:
         sentence = (
             f"The error of the model (RMSE {model_rmse:.4g}) is {abs(change):.0f}% smaller than the error of "

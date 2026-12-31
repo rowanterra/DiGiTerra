@@ -175,7 +175,7 @@ def test_the_records_state_the_scaler_that_a_naive_bayes_run_used(name, monkeypa
     assert result["cross_validation_file"] and (config.VIS_DIR / result["cross_validation_file"]).is_file()
     sheet = openpyxl.load_workbook(config.VIS_DIR / "model_performance.xlsx")["Preprocessing"]
     cells = " ".join(str(c.value) for row in sheet.iter_rows() for c in row if c.value is not None).lower()
-    assert "minmax" in cells and "standard" not in cells
+    assert "min-max" in cells and "standard" not in cells
 
 
 def test_categorical_naive_bayes_predicts_rows_above_the_training_range(monkeypatch):

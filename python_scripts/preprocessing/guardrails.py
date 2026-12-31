@@ -59,6 +59,8 @@ OVERFIT_GAP = 0.3
 # data seldom gives such a score, and a feature computed from the target often does.
 NEAR_PERFECT_R2 = 0.95
 NEAR_PERFECT_ACCURACY = 0.99
+# The warning about classes without test rows names this number of classes and counts the others.
+CLASSES_NAMED = 5
 # A column whose values repeat in small sets of rows can name the site or sample of
 # each row. The mean count of rows per value is between these limits, and the column
 # has at least this many values.
@@ -100,6 +102,7 @@ FINDING_TITLES = {
     "categorical_nb_continuous": "Decimals as categories",
     "category_not_a_feature": "Category not used",
     "class_imbalance": "Uneven classes",
+    "class_not_in_test_set": "Class not tested",
     "class_smaller_than_folds": "Small class",
     "constant_columns": "Constant columns",
     "cross_validation_failed": "Cross-validation failed",
@@ -246,7 +249,7 @@ def duplicate_rows_finding(n_dup: int, n: int, test_rows: int) -> Finding | None
             "duplicate_rows",
             "note",
             f"{n_dup:,} of {n:,} rows {'is an exact duplicate' if n_dup == 1 else 'are exact duplicates'} across the "
-            f"modeling columns, so at most {_count_phrase(n_dup, 'test row', 'test rows')} can be a copy of a "
+            f"modeling columns. At most {_count_phrase(n_dup, 'test row', 'test rows')} can be a copy of a "
             "training row.",
         )
     return Finding(
@@ -275,13 +278,35 @@ def small_test_set_finding(test_rows: int, problem_type: str) -> Finding | None:
     if problem_type == "cluster" or not 0 < test_rows < MIN_TEST_ROWS:
         return None
     if test_rows == 1 and problem_type == "regression":
-        reason = "and R² needs two or more test rows, so the run has no test R²"
+        reason = "and the run has no test R² because R² needs two or more test rows"
     else:
         reason = f"and a test metric on fewer than {MIN_TEST_ROWS} rows is not reliable"
     return Finding(
         "small_test_set",
         "warn",
         f"The test set has {_count_phrase(test_rows, 'row', 'rows')}, {reason}. Increase Test Size, or keep more rows.",
+    )
+
+
+def class_not_in_test_set_finding(baseline: dict | None) -> Finding | None:
+    """A warning when a class of the training rows has no row in the test set.
+
+    Two of 200 rows can both be training rows, also in a stratified split. The accuracy and the
+    macro F1 can then be 1.000 for a model that was not tested on that class.
+    """
+    classes = (baseline or {}).get("classes_not_in_test") or []
+    if not classes:
+        return None
+    shown = ", ".join(f"'{c}'" for c in classes[:CLASSES_NAMED])
+    if len(classes) > CLASSES_NAMED:
+        shown += f", and {len(classes) - CLASSES_NAMED:,} more"
+    one = len(classes) == 1
+    return Finding(
+        "class_not_in_test_set",
+        "warn",
+        f"The test set has no rows of the {'class' if one else 'classes'} {shown}. The scores do not show how well "
+        f"the model predicts {'it' if one else 'them'}. Increase Test Size, or add rows of "
+        f"{'this class' if one else 'these classes'}.",
     )
 
 
@@ -304,8 +329,8 @@ def overfit_finding(train_score, test_score, problem_type: str) -> Finding | Non
     return Finding(
         "train_test_gap",
         "warn",
-        f"The training R² is {train:.3f} and the test R² is {test:.3f}, "
-        "so the model fits the training rows much better than new rows, which is overfitting. "
+        f"The training R² is {train:.3f} and the test R² is {test:.3f}. "
+        "The model fits the training rows much better than new rows, which is overfitting. "
         "Use fewer features, a simpler model, or more rows.",
     )
 
@@ -359,7 +384,7 @@ def not_converged_finding(model, scaler) -> Finding | None:
             "not_converged",
             "warn",
             f"The model stopped before it converged, at the limit of {limit:,} iterations that a hyperparameter "
-            "search sets for each fit of an SVM, so its scores and predictions are not final. "
+            "search sets for each fit of an SVM. Its scores and predictions are not final. "
             + (
                 "Select the standard scaler, which also makes the search much shorter."
                 if unscaled
@@ -372,7 +397,7 @@ def not_converged_finding(model, scaler) -> Finding | None:
     return Finding(
         "not_converged",
         "warn",
-        f"The model stopped at its limit of {limit:,} iterations before it converged, so more iterations can "
+        f"The model stopped at its limit of {limit:,} iterations before it converged, and more iterations can "
         f"change its scores and predictions. {advice}.",
     )
 
@@ -389,7 +414,7 @@ def no_coefficients_finding(model) -> Finding | None:
             return Finding(
                 "no_coefficients",
                 "warn",
-                "The penalty of the model set every coefficient to 0, so the model uses no feature and predicts one "
+                "The penalty of the model set every coefficient to 0. The model uses no feature and predicts one "
                 f"value for every row. The Alpha of this run is {float(alpha):g}. Select a smaller Alpha in Advanced, "
                 "or a model that finds its own penalty, such as LassoCV or ElasticNetCV.",
             )
@@ -423,7 +448,7 @@ def dated_rows_finding(df: pd.DataFrame, features: list[str], split_method: str 
     if not dated:
         return None
     message = (
-        f"The rows have dates in the column '{dated[0]}', and the split is random, so test rows can lie between "
+        f"The rows have dates in the column '{dated[0]}', and the split is random. Test rows can lie between "
         "training rows in time. The test score can then be higher than the score on later samples. For later samples, "
         "select Time-ordered holdout with this column under Split Method in Advanced."
     )
@@ -609,7 +634,7 @@ def _numbers_as_text_message(column: str, info: dict) -> str:
     formatted = int(info.get("formatted", 0))
     tokens = int(info.get("tokens", 0))
     unknown = int(info.get("unknown", 0))
-    as_text = "DiGiTerra reads the column as text, so each value would become a category."
+    as_text = "DiGiTerra reads the column as text, and each value would become a category."
     if formatted and not unknown:
         cells = _count_phrase(
             formatted,
@@ -711,7 +736,7 @@ def run_guardrails(
             "non_finite_values",
             "block",
             f"These columns have values that are infinite or larger than 1e100: {desc}. "
-            "A model cannot be fitted to such a value, so remove or correct the values, then train again.",
+            "A model cannot be fitted to such a value. Remove or correct the values, then train again.",
             list(bad_values),
         )
     dup_cols = features + targets
@@ -753,7 +778,7 @@ def run_guardrails(
             "tiny_values",
             "warn",
             f"Every value of these columns is smaller than 1e-38: {names}. "
-            "Tree models read such a value as 0, so the column adds nothing to them. "
+            "Tree models read such a value as 0, and the column adds nothing to them. "
             "Multiply the column by a constant, then train again.",
             tiny,
         )
@@ -766,7 +791,7 @@ def run_guardrails(
         report.add(
             "identifier_columns",
             "warn",
-            f"These columns have one distinct integer per row, so a tree model can memorize them: "
+            f"These columns have one distinct integer per row, and a tree model can memorize them: "
             f"{', '.join(id_like)}.",
             id_like,
         )
@@ -807,7 +832,7 @@ def run_guardrails(
                 "warn",
                 f"The column '{c}' has {cells} with digits and other characters, such as "
                 f"{', '.join(info['examples'])}. "
-                "DiGiTerra reads the column as text, so each value is a category. If the cells are measurements, "
+                "DiGiTerra reads the column as text, and each value is a category. If the cells are measurements, "
                 "write each number with digits and a period as the decimal mark, then upload the file again.",
                 [c],
             )
@@ -826,8 +851,8 @@ def run_guardrails(
             "long_text_values",
             "block",
             f"These text columns have a value longer than {MAX_CATEGORY_CHARS} characters. {desc}. "
-            "A value that long is free text and not a category, "
-            "so leave the column out of the features, then train again.",
+            "A value that long is free text and not a category. "
+            "Leave the column out of the features, then train again.",
             list(long_text),
         )
     missing = {c: float(df[c].isna().mean()) for c in features + targets if df[c].isna().mean() > MISSING_WARN_FRAC}
@@ -845,7 +870,7 @@ def run_guardrails(
                 report.add(
                     "constant_target",
                     "block",
-                    f"The target '{t}' has one value in every row, so there is nothing to predict and R² is "
+                    f"The target '{t}' has one value in every row. There is nothing to predict, and R² is "
                     "undefined. Choose a target that varies, then train again.",
                     [t],
                 )
@@ -865,7 +890,7 @@ def run_guardrails(
                         "skewed_target",
                         "warn",
                         f"The target '{t}' is strongly skewed to the right (skewness {skew:.1f}), "
-                        "so the few largest values control the model and the R². "
+                        "and the few largest values determine the model and the R². "
                         "Set Target transform to Log to fit the logarithm of the target.",
                         [t],
                     )
@@ -888,8 +913,8 @@ def run_guardrails(
                     report.add(
                         "target_leakage",
                         "block",
-                        f"'{c}' has |r| = {abs(r):.4f} with the target '{t}', "
-                        "so the column is the target in another form. "
+                        f"'{c}' has |r| = {abs(r):.4f} with the target '{t}'. "
+                        "The column is the target in another form. "
                         "Remove the column, then train again.",
                         [c],
                     )
@@ -897,8 +922,8 @@ def run_guardrails(
                     report.add(
                         "near_target_leakage",
                         "warn",
-                        f"'{c}' has |r| = {abs(r):.3f} with the target '{t}', "
-                        "so check that the column is available before the "
+                        f"'{c}' has |r| = {abs(r):.3f} with the target '{t}'. "
+                        "Check that the column is available before the "
                         "target is known.",
                         [c],
                     )
@@ -914,8 +939,8 @@ def run_guardrails(
                         "target_leakage",
                         "block",
                         f"'{c}' has a rank correlation of {abs(rho):.4f} with the target '{t}', "
-                        "and the column puts the rows in the same order as the target, "
-                        "so it is the target in another form. "
+                        "and the column puts the rows in the same order as the target. "
+                        "The column is the target in another form. "
                         "Remove the column, then train again.",
                         [c],
                     )
@@ -923,8 +948,8 @@ def run_guardrails(
                     report.add(
                         "near_target_leakage",
                         "warn",
-                        f"'{c}' has a rank correlation of {abs(rho):.3f} with the target '{t}', "
-                        "so check that the column is available before the "
+                        f"'{c}' has a rank correlation of {abs(rho):.3f} with the target '{t}'. "
+                        "Check that the column is available before the "
                         "target is known.",
                         [c],
                     )
@@ -938,7 +963,7 @@ def run_guardrails(
             report.add(
                 "single_class",
                 "block",
-                f"The target '{t}' has one class, so a classifier has nothing to tell apart. "
+                f"The target '{t}' has one class, and a classifier has nothing to tell apart. "
                 "Choose a target with two or more classes, then train again.",
                 [t],
             )
@@ -951,7 +976,7 @@ def run_guardrails(
             report.add(
                 "continuous_target_as_classes",
                 "block",
-                f"The target '{t}' is numeric with {n_classes} distinct values in {n} rows, so each value would be "
+                f"The target '{t}' is numeric with {n_classes} distinct values in {n} rows. Each value would be "
                 "its own class and most test classes would never appear in training. Choose Regression for a "
                 "measured quantity, or bin the target into classes, then train again.",
                 [t],
@@ -964,7 +989,7 @@ def run_guardrails(
                     "class_imbalance",
                     "warn",
                     f"The smallest class '{counts.index[-1]}' is {frac:.1%} of rows ({int(minority)} of {len(y)}), "
-                    "so accuracy alone looks good for a model that never predicts it.",
+                    "and accuracy alone looks good for a model that never predicts it.",
                     [t],
                 )
             if cv_folds and int(minority) < cv_folds:
@@ -972,7 +997,7 @@ def run_guardrails(
                     "class_smaller_than_folds",
                     "warn",
                     f"Class '{counts.index[-1]}' has {int(minority)} rows, fewer than the {cv_folds} folds requested, "
-                    "so stratified folds cannot each contain it.",
+                    "and stratified folds cannot each contain it.",
                     [t],
                 )
             if int(minority) < 2:
@@ -997,7 +1022,7 @@ def run_guardrails(
                 report.add(
                     "target_leakage",
                     "block",
-                    f"'{c}' is identical to the target '{t}', so remove the column, then train again.",
+                    f"'{c}' is identical to the target '{t}'. Remove the column, then train again.",
                     [c],
                 )
                 continue
@@ -1010,8 +1035,8 @@ def run_guardrails(
                     report.add(
                         "target_leakage",
                         "block",
-                        f"Every value of '{c}' maps to exactly one class of '{t}', "
-                        "so the column is the target in another form. "
+                        f"Every value of '{c}' maps to exactly one class of '{t}'. "
+                        "The column is the target in another form. "
                         "Remove the column, then train again.",
                         [c],
                     )

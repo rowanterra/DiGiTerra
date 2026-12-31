@@ -201,7 +201,7 @@ processForm.addEventListener('submit', async (e) => {
         selectedOutputType !== 'Classifier' &&
         predictorCols.indexOf(stratifyColumnNumber) !== -1
     ) {
-        showError(NumericResultDiv, 'Stratifying by the target column leaks target information into the train/test split, so a different stratify column is required.', false);
+        showError(NumericResultDiv, 'Stratifying by the target column leaks target information into the train/test split. Select a different stratify column.', false);
         runRefused();
         if (loadingDiv) loadingDiv.classList.add('hidden');
         return;
@@ -2816,7 +2816,7 @@ function renderRunNotes(data) {
     const boxes = [];
     const rows = [];
     const row = (term, html) => rows.push(`<dt>${escapeHtml(term)}</dt><dd>${html}</dd>`);
-    const fmt3 = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v).toFixed(3) : String(v));
+    const fmt3 = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? minusSign(Number(v).toFixed(3)) : String(v));
     const checks = data && data.data_checks;
     if (checks) {
         const blocking = Array.isArray(checks.blocking) ? checks.blocking : [];
@@ -2859,7 +2859,7 @@ function renderRunNotes(data) {
         boxes.push(`<p class="run-note run-note-warn"><strong>Model not kept.</strong> ${escapeHtml(String(data.capacity_note))}</p>`);
     }
     if (data && data.target_transform === 'log10') {
-        row('Target', 'Fitted on the base 10 logarithm, with metrics, figures and predictions in data units.');
+        row('Target', 'Fitted on the base 10 logarithm, with metrics, figures, and predictions in data units.');
     }
     if (data && data.detection_limits_note) {
         row('Detection limits', columnNamesHtml(data.detection_limits_note));
@@ -2887,7 +2887,7 @@ function renderRunNotes(data) {
     if (base && base.metric) {
         const better = base.model_beats_baseline;
         if (better === false) {
-            boxes.push(`<p class="run-note run-note-warn"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(baseScore))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(modelScore))} for the model. ${escapeHtml(base.verdict || 'The model scores no better than the baseline, so the score contains no information beyond the target distribution.')}</p>`);
+            boxes.push(`<p class="run-note run-note-warn"><strong>Baseline.</strong> ${escapeHtml(base.description)} scores ${escapeHtml(fmt3(baseScore))} ${escapeHtml(base.metric)} on the test set, compared with ${escapeHtml(fmt3(modelScore))} for the model. ${escapeHtml(base.verdict || 'The model scores no better than the baseline, and the score contains no information beyond the target distribution.')}</p>`);
         } else {
             const what = base.kind === 'classification' && base.majority_class !== undefined
                 ? `most common class (${escapeHtml(String(base.majority_class))})`
@@ -2973,7 +2973,7 @@ function runHistoryHtml(runs, file) {
     const body = runs.slice().reverse().map((r) => {
         const scores = Array.isArray(r.scores) ? r.scores : [];
         // Every score but the training score is a test score, which the column heads state.
-        const short = (s) => `${String(s.label).replace(' (test)', '')} ${s.value}`;
+        const short = (s) => `${String(s.label).replace(' (test)', '')} ${minusSign(s.value)}`;
         const first = scores[0] ? short(scores[0]) : '';
         const others = scores.slice(1).map(short).join(', ');
         const settings = [
@@ -3022,16 +3022,18 @@ function sessionFileLink(file, text) {
 // A number of a result with the decimal places of the run.
 // A score without a limit arrives as the text inf or -inf.
 function fixedDigits(value, digits) {
-    if (value === 'inf' || value === '-inf') return value;
+    if (value === 'inf' || value === '-inf') return minusSign(value);
     const n = Number(value);
     if (value === null || value === undefined || value === '' || !Number.isFinite(n)) return 'not available';
-    return n.toFixed(Number.isInteger(digits) && digits >= 0 && digits <= 15 ? digits : 3);
+    return minusSign(n.toFixed(Number.isInteger(digits) && digits >= 0 && digits <= 15 ? digits : 3));
 }
 
 // One row of a hyperparameter table. The name of a model or a text setting can hold a sign of HTML.
 function hyperparameterRowHtml([key, value]) {
     const group = value && typeof value === 'object' && !Array.isArray(value);
-    const text = value === null || value === undefined ? 'N/A' : group ? JSON.stringify(value) : String(value);
+    // The report and the workbook have these words of scikit-learn too.
+    const words = { true: 'True', false: 'False' };
+    const text = value === null || value === undefined ? 'None' : group ? JSON.stringify(value) : words[value] || String(value);
     return `<tr><td>${escapeHtml(key)}</td><td>${escapeHtml(text)}</td></tr>`;
 }
 
@@ -3440,7 +3442,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                     <table class="stats-table model-stats-table performance-table">
                                         <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
                                         <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col"></td> </tr>
-                                        <tr> <td>R²</td> <td>${data.trainscore}</td> <td>${data.valscore}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
+                                        <tr> <td>R²</td> <td>${minusSign(data.trainscore)}</td> <td>${minusSign(data.valscore)}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
                                         <tr> <td>RMSE</td> <td>${data.trainrmse}  ${unitStr}</td> <td>${data.valrmse}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmse, data.valrmse, unitStr)}</td> </tr>
                                         ${data.trainrmsestd && data.trainrmsestd !== 'N/A' && data.valrmsestd && data.valrmsestd !== 'N/A' ? `<tr> <td>RMSE σ</td> <td>${data.trainrmsestd}  ${unitStr}</td> <td>${data.valrmsestd}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmsestd, data.valrmsestd, unitStr)}</td> </tr>` : ''}
                                         <tr> <td>MAE</td> <td>${data.trainmae}  ${unitStr}</td> <td>${data.valmae} ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainmae, data.valmae, unitStr)}</td> </tr>
@@ -3698,7 +3700,7 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                 <table class="stats-table model-stats-table performance-table">
                                     <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
                                     <tr> <td>n</td> <td>${data.train_n != null ? data.train_n : 'N/A'}</td> <td>${data.test_n != null ? data.test_n : 'N/A'}</td> <td class="delta-col"></td> </tr>
-                                    <tr> <td>R²</td> <td>${data.trainscore}</td> <td>${data.valscore}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
+                                    <tr> <td>R²</td> <td>${minusSign(data.trainscore)}</td> <td>${minusSign(data.valscore)}</td> <td class="delta-col">${formatDelta(data.trainscore, data.valscore)}</td> </tr>
                                     <tr> <td>RMSE</td> <td>${data.trainrmse} ${unitStr}</td> <td>${data.valrmse}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmse, data.valrmse, unitStr)}</td> </tr>
                                     ${data.trainrmsestd && data.trainrmsestd !== 'N/A' && data.valrmsestd && data.valrmsestd !== 'N/A' ? `<tr> <td>RMSE σ</td> <td>${data.trainrmsestd} ${unitStr}</td> <td>${data.valrmsestd}  ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainrmsestd, data.valrmsestd, unitStr)}</td> </tr>` : ''}
                                     <tr> <td>MAE</td> <td>${data.trainmae} ${unitStr}</td> <td>${data.valmae} ${unitStr}</td> <td class="delta-col">${formatDelta(data.trainmae, data.valmae, unitStr)}</td> </tr>
@@ -3908,12 +3910,12 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                     <tr><th>Value</th><th>Average</th></tr>
                                     <tr> <td>Precision (weighted)</td> <td>${data.precision}</td> </tr>
                                     <tr> <td>Recall (weighted)</td> <td>${data.recall}</td> </tr>
-                                    <tr> <td>F1 Score (weighted)</td> <td>${data.f1score}</td> </tr>
-                                    <tr> <td>Error Rate (1 - Recall)</td> <td>${Number.isFinite(parseFloat(data.recall)) ? (1 - parseFloat(data.recall)).toFixed(3) : ''}</td> </tr>
+                                    <tr> <td>F1 (weighted)</td> <td>${data.f1score}</td> </tr>
+                                    <tr> <td>Error Rate (1 − Recall)</td> <td>${Number.isFinite(parseFloat(data.recall)) ? (1 - parseFloat(data.recall)).toFixed(3) : ''}</td> </tr>
                                     <tr> <td>Support (weighted)</td> <td>${data.support}</td> </tr>
                                     <tr> <td>Precision (macro)</td> <td>${data.macro_precision}</td> </tr>
                                     <tr> <td>Recall (macro)</td> <td>${data.macro_recall}</td> </tr>
-                                    <tr> <td>F1 Score (macro)</td> <td>${data.macro_f1score}</td> </tr>
+                                    <tr> <td>F1 (macro)</td> <td>${data.macro_f1score}</td> </tr>
                                     <tr> <td>Support (macro)</td> <td>${data.macro_support}</td> </tr>
                                     <tr> <td>Accuracy</td> <td>${data.accuracy}</td> </tr>
                                 </table>
@@ -4072,9 +4074,9 @@ function processModelResult(data, unitStr, predictorCols, run) {
                                 <div class="model-stats-table-wrapper">
                                     <table class="stats-table model-stats-table performance-table">
                                         <tr><th>Value</th><th>Training</th><th>Test</th><th class="delta-col">Δ (Training − Test)</th></tr>
-                                        <tr> <td>Silhouette</td> <td>${data.train_silhouette}</td> <td>${data.test_silhouette}</td> <td class="delta-col">${formatDelta(data.train_silhouette, data.test_silhouette)}</td> </tr>
-                                        <tr> <td>Calinski Harabasz</td> <td>${data.train_calinski_harabasz}</td> <td>${data.test_calinski_harabasz}</td> <td class="delta-col">${formatDelta(data.train_calinski_harabasz, data.test_calinski_harabasz)}</td> </tr>
-                                        <tr> <td>Davies Bouldin</td> <td>${data.train_davies_bouldin}</td> <td>${data.test_davies_bouldin}</td> <td class="delta-col">${formatDelta(data.train_davies_bouldin, data.test_davies_bouldin)}</td> </tr>
+                                        <tr> <td>Silhouette</td> <td>${minusSign(data.train_silhouette)}</td> <td>${minusSign(data.test_silhouette)}</td> <td class="delta-col">${formatDelta(data.train_silhouette, data.test_silhouette)}</td> </tr>
+                                        <tr> <td>Calinski-Harabasz</td> <td>${data.train_calinski_harabasz}</td> <td>${data.test_calinski_harabasz}</td> <td class="delta-col">${formatDelta(data.train_calinski_harabasz, data.test_calinski_harabasz)}</td> </tr>
+                                        <tr> <td>Davies-Bouldin</td> <td>${data.train_davies_bouldin}</td> <td>${data.test_davies_bouldin}</td> <td class="delta-col">${formatDelta(data.train_davies_bouldin, data.test_davies_bouldin)}</td> </tr>
                                     </table>
                                 </div>
                                 <p style="margin-top: 12px;"><strong>Best K:</strong> ${data.best_k}</p>
@@ -4300,7 +4302,7 @@ async function drawEstimatorFields() {
 
 // --- Models of the boosting add-on ---------------------------------------------
 // LightGBM and CatBoost are in the Advanced lists only when the library is installed
-// (requirements-boost.txt). The server states which are, and the page adds one group
+// (requirements/boost.txt). The server states which are, and the page adds one group
 // to the regression list and one to the classification list.
 async function addAddonModels() {
     let listed = [];
@@ -4339,7 +4341,7 @@ document.addEventListener('click', (ev) => {
 
 
 // --- Optional neural network models -------------------------------------------
-// An installation with PyTorch (requirements-nn.txt) lists its network models at
+// An installation with PyTorch (requirements/nn.txt) lists its network models at
 // /nn-models. They are added to the Advanced model lists for regression and
 // classification, and their settings are drawn from /model-defaults like the
 // models above. Without PyTorch the lists are unchanged.

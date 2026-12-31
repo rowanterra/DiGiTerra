@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt
 from sklearn.inspection import permutation_importance
 
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.graphics_pdf import title_model
 from python_scripts.plotting.plot_style import drawing
 
 logger = logging.getLogger(__name__)
@@ -83,12 +84,12 @@ def plot_permutation_importance(
             ax = axes[idx]
             _plot_single_importance(scorer_result, feature_names, ax, scorer_name)
 
-        plt.suptitle(f"{model_name} | Permutation Importance {label_suffix}".strip(), fontsize=14, y=1.02)
+        plt.suptitle(f"{title_model(model_name)} | Permutation Importance {label_suffix}".strip(), fontsize=14, y=1.02)
     else:
         # Single scorer
         fig, ax = plt.subplots(figsize=(10, 6))
         _plot_single_importance(result, feature_names, ax, None)
-        title_base = f"{model_name} | Permutation Importance"
+        title_base = f"{title_model(model_name)} | Permutation Importance"
         title_with_label = f"{title_base} {label_suffix}" if label_suffix else title_base
         ax.set_title(title_with_label, fontsize=14, pad=20)
 

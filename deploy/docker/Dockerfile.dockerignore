@@ -1,0 +1,15 @@
+# Docker reads this file for deploy/docker/Dockerfile. The paths start at the project root.
+.git
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.log
+.DS_Store
+.dist/
+dist/
+build/
+.venv/
+.env
+*.egg-info/
+**/node_modules/

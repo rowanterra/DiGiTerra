@@ -30,6 +30,8 @@ from decimal import Decimal
 
 import pandas as pd
 
+from python_scripts.preprocessing.utilities import is_text_column
+
 KEEP_RULES = ("all", "matching")
 REPEAT_RULES = ("stop", "first", "all")
 MAX_KEY_COLUMNS = 5
@@ -143,7 +145,7 @@ def numbers_after_a_join(before: pd.Series, after: pd.Series) -> pd.Series:
     are numbers, as they are in a file that never had the cell. A column that was text for
     another reason, such as IDs with zeros in front, stays text.
     """
-    if after.dtype != object:
+    if not is_text_column(after):
         return after
     numbers = _cells_of_numbers(after)
     if numbers is None:
@@ -320,7 +322,7 @@ def describe_check(report: dict, keep: str = "all") -> list[str]:
         out.append(
             "A matching column has text with zeros in front (values such as "
             f"{_examples(report['leading_zero_values'])}). "
-            "Such text equals the same text only, so 007 does not equal 7."
+            "Such text is compared as written, and 007 does not equal 7."
         )
     if report["more_rows_if_case_ignored"]:
         out.append(
@@ -377,7 +379,7 @@ def join_tables(
     report = check_join(first, second, first_keys, second_keys, ignore_case)
     first_keys, second_keys = list(first_keys), list(second_keys)
     if not report["first_rows_matched"]:
-        raise JoinRefused("No row of the first file has a match in the second file, so no join was made.")
+        raise JoinRefused("No join was made because no row of the first file has a match in the second file.")
     if report["rows_multiply"] and repeated == "stop":
         raise JoinRefused(
             f"{_n(report['multiplying_values'], 'matching value')} of the first file "

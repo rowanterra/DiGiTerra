@@ -16,13 +16,13 @@ Run the container:
 docker run --rm -p 5000:5000 digiterra:local
 ```
 
-The image sets `DIGITERRA_PROFILE=server`, so identity, CSRF, and rate limits are on, and every request except `/health` and static files is refused with 401 until an identity source is configured (see "Sign-in" below). For a trial on one computer, the desktop profile turns those controls off:
+The image sets `DIGITERRA_PROFILE=server`. Identity, CSRF, and rate limits are on, and every request except `/health` and static files is refused with 401 until an identity source is configured (see "Sign-in" below). For a trial on one computer, the desktop profile turns those controls off:
 
 ```bash
 docker run --rm -p 127.0.0.1:5000:5000 -e DIGITERRA_PROFILE=desktop digiterra:local
 ```
 
-The app answers at `http://localhost:5000`. The image sets `URL_PREFIX=digiterra`, so the app also answers at `http://localhost:5000/digiterra/`. Both the root and the prefixed routes serve the page, so health checks and reverse proxies can use either.
+The app answers at `http://localhost:5000`. The image sets `URL_PREFIX=digiterra`, and the app also answers at `http://localhost:5000/digiterra/`. Both the root and the prefixed routes serve the page, and health checks and reverse proxies can use either.
 
 The Dockerfile `CMD` starts waitress on port 5000 with one process and eight threads.
 
@@ -59,7 +59,7 @@ helm upgrade --install digiterra deploy/helm/digiterra \
   --set existingSecret=digiterra-secrets
 ```
 
-`DIGITERRA_BUNDLE_KEY` signs exported model bundles. Without it the app writes a key file to its data directory, and that key changes on each restart unless persistence is on, so bundles exported before a restart no longer verify. `DIGITERRA_SHARED_SECRET` in the same Secret accepts a request whose `X-DiGiTerra-Token` header has the same value, for a deployment without a proxy. The liveness and readiness probes use `/health`, which needs no identity.
+`DIGITERRA_BUNDLE_KEY` signs exported model bundles. Without it the app writes a key file to its data directory, and that key changes on each restart unless persistence is on. Bundles exported before a restart then no longer verify. `DIGITERRA_SHARED_SECRET` in the same Secret accepts a request whose `X-DiGiTerra-Token` header has the same value, for a deployment without a proxy. The liveness and readiness probes use `/health`, which needs no identity.
 
 `DIGITERRA_SESSION_KEY` in the same Secret signs the session cookie and the CSRF token. Without it the app writes a key file to its data directory, and sessions end at a restart unless persistence is on.
 
@@ -69,7 +69,7 @@ For the rate limit to count each client behind the proxy, the proxy address must
 
 ### Reverse proxy
 
-The container is meant to run behind a reverse proxy. waitress reads a request in its input loop and gives a thread only to a complete request, so a connection that sends its request slowly does not occupy one of the eight threads. Such a connection still counts toward `--connection-limit` (1000 in the Dockerfile), and waitress closes a connection with no activity after `--channel-timeout` (60 seconds). A proxy that buffers the request and sets header and body time limits removes the remaining exposure. nginx and the nginx Ingress controller buffer requests by default. For nginx, the settings are `proxy_request_buffering on`, `client_header_timeout`, and `client_body_timeout`.
+The container is meant to run behind a reverse proxy. waitress reads a request in its input loop and gives a thread only to a complete request. A connection that sends its request slowly does not occupy one of the eight threads. Such a connection still counts toward `--connection-limit` (1000 in the Dockerfile), and waitress closes a connection with no activity after `--channel-timeout` (60 seconds). A proxy that buffers the request and sets header and body time limits removes the remaining exposure. nginx and the nginx Ingress controller buffer requests by default. For nginx, the settings are `proxy_request_buffering on`, `client_header_timeout`, and `client_body_timeout`.
 
 ### Persistence
 
@@ -106,9 +106,9 @@ helm upgrade --install digiterra deploy/helm/digiterra \
 
 `deploy/helm/digiterra/values.yaml` defines:
 
-- `replicaCount`: number of pods. Keep the default of 1. Sessions, trained models, and rate-limit counters are in process memory, so a second replica does not see the first one's sessions.
+- `replicaCount`: number of pods. Keep the default of 1. Sessions, trained models, and rate-limit counters are in process memory, and a second replica does not see the sessions of the first.
 - `image.repository`, `image.tag`: image to run. The repository has no default.
-- `service.port`: Service port and `containerPort` (default 5000). The Dockerfile `CMD` starts waitress on 5000, so a different value needs a matching change to the Dockerfile.
+- `service.port`: Service port and `containerPort` (default 5000). The Dockerfile `CMD` starts waitress on 5000, and a different value needs a matching change to the Dockerfile.
 - `persistence.enabled`, `persistence.size`, `persistence.storageClassName`: PVC settings.
 - `ingress.enabled`, `ingress.className`, `ingress.hosts`, `ingress.tls`: Ingress settings.
 - `resources`: CPU and memory requests and limits (default request 500m and 2Gi, limit 2 CPUs and 4Gi).
@@ -117,7 +117,7 @@ helm upgrade --install digiterra deploy/helm/digiterra \
 
 ## Production settings
 
-- Workers: one waitress process, because session state is in process memory, with `--threads=8` so an open progress stream does not hold up other requests. The thread count is the ceiling on concurrent requests, including open streams.
+- Workers: one waitress process, because session state is in process memory, with `--threads=8` to keep an open progress stream from delaying other requests. The thread count is the ceiling on concurrent requests, including open streams.
 - HTTPS: a reverse proxy or an Ingress with TLS in front of the app.
 - Secrets: none in the repository. `DIGITERRA_BUNDLE_KEY` and `DIGITERRA_SHARED_SECRET` come from a Kubernetes Secret (`existingSecret`) or the environment.
 - Response headers: every response has Content-Security-Policy, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, and Permissions-Policy, set in `core/security.py`.

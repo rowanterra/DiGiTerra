@@ -329,8 +329,9 @@ def apply_hyperparameter_search(
         return model
 
     # Convert y_train to array if needed
-    if hasattr(y_train, "values"):
-        y_train_array = y_train.values
+    if hasattr(y_train, "to_numpy"):
+        # to_numpy, because .values of a text column of pandas 3 is not a NumPy array.
+        y_train_array = y_train.to_numpy()
     else:
         y_train_array = y_train
 
@@ -454,7 +455,7 @@ def apply_hyperparameter_search(
         search_type = "randomized"
         bayes_note = (
             " The Bayesian search does not take a setting with several numbers, such as the hidden layer "
-            "sizes, so a randomized search was used."
+            "sizes. A randomized search was used instead."
         )
         logger.warning(bayes_note.strip())
         if plan is not None and bayes_note not in plan.note:

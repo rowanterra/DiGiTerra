@@ -1,4 +1,4 @@
-"""TabICL 2, the pretrained model of the optional install (requirements-nn.txt).
+"""TabICL 2, the pretrained model of the optional install (requirements/nn.txt).
 
 The first tests run on every installation. The tests marked needs_tabicl need the
 tabicl package and PyTorch. The tests marked needs_weights also read the weights
@@ -37,7 +37,7 @@ _WEIGHTS = _INSTALLED and (
     os.environ.get("DIGITERRA_TEST_TABICL_DOWNLOAD") == "1"
     or all(tm.weights_on_this_computer(task) for task in tm.WEIGHTS_FILES)
 )
-needs_tabicl = pytest.mark.skipif(not _INSTALLED, reason="tabicl is not installed (requirements-nn.txt)")
+needs_tabicl = pytest.mark.skipif(not _INSTALLED, reason="tabicl is not installed (requirements/nn.txt)")
 needs_weights = pytest.mark.skipif(not _WEIGHTS, reason="the TabICL weights files are not on this computer")
 
 # A child process in which `import tabicl` fails, as on an installation with PyTorch alone.
@@ -73,7 +73,7 @@ def _frame(rows=160, seed=3):
 
 def _xy(rows=160):
     frame = _frame(rows)
-    return frame[list("abc")].to_numpy(), frame["y"].to_numpy()
+    return frame[list("abc")].to_numpy(copy=True), frame["y"].to_numpy(copy=True)
 
 
 # --- on every installation ---------------------------------------------------------
@@ -275,7 +275,7 @@ def test_a_tabicl_file_opened_without_the_package_names_the_install_command(monk
         raise RuntimeError(f"needs the tabicl package. Run `{INSTALL_COMMAND}`")
 
     monkeypatch.setattr(tm, "require_tabicl", missing)
-    with pytest.raises(artifact.ArtifactError, match="requirements-nn.txt"):
+    with pytest.raises(artifact.ArtifactError, match="requirements/nn.txt"):
         artifact.loads(data)
 
 

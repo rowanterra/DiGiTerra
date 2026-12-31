@@ -10,10 +10,10 @@ import pandas as pd
 
 from core.model_change import file_mark
 from python_scripts.helpers import excel_table
-from python_scripts.preprocessing.model_comparison import label as model_label
 from python_scripts.reporting.report import Report
 from python_scripts.reporting.report_pdf import write_pdf
 from python_scripts.reporting.report_tex import plot_files, write_tex
+from python_scripts.reporting.run_history import model_label
 from python_scripts.reporting.workbook_style import about_facts, add_about_sheet, style_workbook
 
 logger = logging.getLogger(__name__)

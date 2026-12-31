@@ -2,7 +2,7 @@
 
 Purpose: show that each fix changes the output that the audit finding names.
 Input: none. The script writes the base file from the E2 table (numpy seed 20261221).
-Test: the plan is scripts/oat/E4_PLAN.txt. Three base runs, ten cases, one negative control.
+Test: three base runs, ten cases, one negative control.
 Output: <out>/cases/<case>/ with every response and file, design.csv, values.csv, comparison.csv,
 env.json, NOTEBOOK.txt, RESULT_<date>.txt.
 Run: python scripts/oat/oat_e4_second_audit.py --out <folder>   (about 1 minute)
@@ -320,7 +320,7 @@ def main():
     passed = sum(1 for _n, ok, _d in checks if ok)
     date = e1.utc()[:10]
     lines = [
-        f"{EXP} RESULT {date} (UTC). Plan: scripts/oat/E4_PLAN.txt.",
+        f"{EXP} RESULT {date} (UTC).",
         f"Program: commit {env['commit'][:7]}, working tree changed {env['working_tree_changed']}. "
         f"Python {env['python']}, scikit-learn {env['scikit_learn']}, {env['platform']}.",
         f"Data: E4_sites.csv md5 {env['E4_sites_md5']}, E4_new_rows.csv md5 {env['E4_new_rows_md5']}.",

@@ -1,4 +1,4 @@
-"""Trainer of the LightGBM classification model of the boosting add-on (requirements-boost.txt)."""
+"""Trainer of the LightGBM classification model of the boosting add-on (requirements/boost.txt)."""
 
 from python_scripts.models.addon_boosting import LightGBMClassifierModel
 from python_scripts.preprocessing.run_classification_pipeline import run_classification

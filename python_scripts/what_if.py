@@ -540,7 +540,7 @@ def _curve(store: dict, fields: list[dict], row: dict, column: str, problem_type
     """The prediction across the slider range of one number column, the other columns unchanged."""
     field = next((f for f in fields if f["name"] == column), None)
     if field is None or field["kind"] != "number" or field.get("slider_min") is None:
-        raise WhatIfError(f"The model has no number column '{column[:80]}' with a range, so no curve is plotted.")
+        raise WhatIfError(f"The model has no number column '{column[:80]}' with a range, and no curve is plotted.")
     low, high = field["slider_min"], field["slider_max"]
     xs = np.linspace(low, high, CURVE_POINTS)
     if field.get("integer"):
@@ -600,8 +600,7 @@ def predict_row(
         )
     if fallback_count(store.get("model")):
         notes.append(
-            "No training row is inside the radius of this row, "
-            "so the prediction is the value of the nearest training row."
+            "No training row is inside the radius of this row. The prediction is the value of the nearest training row."
         )
     capped = []
     if get_last_capped_cells() and "capped_columns" in pred.columns:

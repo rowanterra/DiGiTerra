@@ -13,7 +13,7 @@ The AMD REE tables (acid drainage of coal sites) are not in the repository. With
 leaves them out. California housing and forest cover type are downloaded by
 scikit-learn on first use. --no-download leaves them out.
 
-Needs the boosting add-on: pip install -r requirements-boost.txt
+Needs the boosting add-on: pip install -r requirements/boost.txt
 """
 
 from __future__ import annotations

@@ -6,6 +6,7 @@ import pandas as pd
 import seaborn as sns
 
 from python_scripts.config import VIS_DIR
+from python_scripts.plotting.graphics_pdf import title_model
 from python_scripts.plotting.plot_style import drawing, graphic
 
 
@@ -82,10 +83,10 @@ def visualize_predictions(
 
         min_val = min(y_train_aligned.min(), y_test_aligned.min())
         max_val = max(y_train_aligned.max(), y_test_aligned.max())
-        title_base = f"{model_name} | {target}\nPredicted vs Actual"
+        title_base = f"{title_model(model_name)} | {target}\nPredicted vs Actual"
         title_with_label = f"{title_base} {label_suffix}" if label_suffix else title_base
         residuals_test = y_test_aligned - y_test_pred_array[:, i]
-        residuals_title_base = f"{model_name} | {target}\nTest Residuals"
+        residuals_title_base = f"{title_model(model_name)} | {target}\nTest Residuals"
         residuals_title_with_label = f"{residuals_title_base} {label_suffix}" if label_suffix else residuals_title_base
         if plot_run_id is not None:
             plot_filename = f"target_plot_{i + 1}{file_suffix}_{plot_run_id}.png"
@@ -284,7 +285,7 @@ def plot_inference_pred_vs_actual(
     ax.plot([lo, hi], [lo, hi], "--", color=".45", lw=1.3)
     ax.set_xlabel(f"Measured{unitstr}")
     ax.set_ylabel(f"Predicted{unitstr}")
-    ax.set_title(f"{model_name} | {target_name}\nPredicted and measured values", fontsize=9)
+    ax.set_title(f"{title_model(model_name)} | {target_name}\nPredicted and measured values", fontsize=9)
     ax.legend(fontsize=7)
     ax.grid(True, alpha=0.5)
 

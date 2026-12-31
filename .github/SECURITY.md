@@ -15,7 +15,7 @@ DiGiTerra runs on a desktop computer or on a server that an operator controls. `
 - `desktop` (the default) has no sign-in, CSRF token, or rate limit, because the only user is the person at the computer.
 - `server` requires all three. The user name comes from a trusted proxy header. Uploads are size-checked before parsing, data checks run before a model is fit, and a model bundle that is unsigned, altered, or signed by another installation is refused.
 
-The `server` profile runs upload parsing in a child process with a memory limit set through `RLIMIT_AS`. Linux and the BSDs enforce that limit, and macOS and Windows do not, so the `server` profile refuses uploads on macOS and Windows.
+The `server` profile runs upload parsing in a child process with a memory limit set through `RLIMIT_AS`. Linux and the BSDs enforce that limit. macOS and Windows do not, and the `server` profile refuses uploads there.
 
 DiGiTerra has no account system. Session data is stored under the session cookie of a browser, and the cookie is bound to the proxy identity where authentication is required. Two browsers with one proxy identity have separate sessions. A deployment for untrusted users needs per-person accounts first.
 

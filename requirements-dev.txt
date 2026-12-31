@@ -1,6 +1,0 @@
-# DiGiTerra development and test dependencies. Install with: pip install -r requirements.txt -r requirements-dev.txt
--r requirements.txt
-pytest==8.4.2
-ruff==0.16.6
-playwright==1.66.0
-pypdf==7.4.2

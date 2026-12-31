@@ -23,8 +23,8 @@ function whatIfNumber(value) {
     if (!Number.isFinite(number)) return String(value);
     if (number === 0) return '0';
     const size = Math.abs(number);
-    if (size >= 1e7 || size < 1e-4) return number.toExponential(3);
-    return String(Number(number.toPrecision(5)));
+    if (size >= 1e7 || size < 1e-4) return minusSign(number.toExponential(3));
+    return minusSign(Number(number.toPrecision(5)));
 }
 
 // The value with 12 digits, or with the stated count. A value at the edge of the range is not
@@ -230,7 +230,7 @@ function whatIfChart(options) {
             line.appendChild(strong);
             resultHost.appendChild(line);
             if (entry.lower !== undefined && entry.lower !== null && entry.upper !== null) {
-                resultHost.appendChild(whatIfElement('p', 'what-if-detail', `90 percent interval: ${whatIfNumber(entry.lower)} to ${whatIfNumber(entry.upper)}${units}`));
+                resultHost.appendChild(whatIfElement('p', 'what-if-detail', `90% interval: ${whatIfNumber(entry.lower)} to ${whatIfNumber(entry.upper)}${units}`));
             }
             const start = (startOutputs || [])[index];
             if (problem === 'regression' && start && Number.isFinite(start.value) && Number.isFinite(entry.value)) {
@@ -262,17 +262,17 @@ function whatIfChart(options) {
         }
         const cautions = [];
         if ((data.outside || []).length) {
-            cautions.push(`Outside the range of the model development file: ${data.outside.join(', ')}, so the prediction is an extrapolation.`);
+            cautions.push(`Outside the range of the model development file: ${data.outside.join(', ')}. The prediction is an extrapolation.`);
         }
         if ((data.unseen_categories || []).length) {
-            cautions.push(`Category not in the training rows: ${data.unseen_categories.join(', ')}, so the model reads the value as none of its categories.`);
+            cautions.push(`Category not in the training rows: ${data.unseen_categories.join(', ')}. The model reads the value as none of its categories.`);
         }
         (data.outside_target || []).forEach((t) => {
             cautions.push(`The prediction of ${t.name} is outside the range of the model development file (${whatIfNumber(t.min)} to ${whatIfNumber(t.max)}).`);
         });
         if (data.novel_row) cautions.push('The novelty detector marks this row as unlike the training rows.');
         if ((data.capped_columns || []).length) {
-            cautions.push(`Outlier capping limited the value of: ${data.capped_columns.join(', ')}, so the model uses the limit in place of the typed value.`);
+            cautions.push(`Outlier capping limited the value of: ${data.capped_columns.join(', ')}. The model uses the limit in place of the typed value.`);
         }
         (data.notes || []).forEach((note) => cautions.push(note));
         if (cautions.length) {
@@ -301,7 +301,7 @@ function whatIfChart(options) {
                     xTitle: curve.column,
                     label: `Predicted ${entry.name} across the range of ${curve.column}`,
                 }));
-                caption = `Predicted ${entry.name} across ${curve.column}, with the other columns unchanged.${entry.lower ? ' The band is the 90 percent interval.' : ''}`;
+                caption = `Predicted ${entry.name} across ${curve.column}, with the other columns unchanged.${entry.lower ? ' The band is the 90% interval.' : ''}`;
             } else if (entry.probabilities && entry.probabilities.length) {
                 const series = entry.probabilities.map((p, i) => ({
                     label: p.label, y: p.values,
@@ -365,7 +365,7 @@ function whatIfChart(options) {
             });
             const data = await response.json();
             if (response.status === 429) {
-                showError('The server limits the requests of one minute, so the prediction updates in a few seconds.');
+                showError('The prediction updates in a few seconds because the server limits the requests of one minute.');
                 window.setTimeout(() => send(asStart), 3000);
             } else if (data.model_changed) {
                 // Another tab trained or opened a model. The fields are read again.
@@ -488,7 +488,7 @@ function whatIfChart(options) {
             if (startNote) startNote.textContent = `The sliders start at the values of file row ${number}, and the prediction updates after each change.`;
             Object.keys(data.row.values).forEach((name) => setValue(name, data.row.values[name]));
             if ((data.row.blank_columns || []).length) {
-                showError(`File row ${number} has a blank in: ${data.row.blank_columns.join(', ')}, so these columns keep the start value.`);
+                showError(`File row ${number} has a blank in: ${data.row.blank_columns.join(', ')}. These columns keep the start value.`);
             }
             await send(true);
         } catch (error) {

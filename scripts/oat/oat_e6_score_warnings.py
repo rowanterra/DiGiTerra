@@ -1,8 +1,10 @@
 """E6: one-at-a-time test of the warnings score_near_perfect and repeated_samples.
 
-Purpose: scripts/oat/E6_PLAN.txt. Input: a table made here from numpy seed 20261222 and
+Purpose: check when the two warnings appear on each side of their limits (test R2 0.95, test
+accuracy 0.99), and how often they appear on example files without a known leak.
+Input: a table made here from numpy seed 20261222 and
 the example files. Test: each case changes one item of the base case, and the test score
-and data-check codes are compared with the plan. Output: cases/, design.csv, values.csv,
+and data-check codes are compared with the expected responses. Output: cases/, design.csv, values.csv,
 rate.csv, rate_summary.csv, env.json, NOTEBOOK.txt, RESULT_<date>.txt.
 Run: python scripts/oat/oat_e6_score_warnings.py --out <folder>
 """

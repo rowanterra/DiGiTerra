@@ -14,7 +14,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 from python_scripts.config import VIS_DIR
 from python_scripts.estimator_params import apply_estimator_params
 from python_scripts.plotting.bundles import REGRESSION_PARTS, SHAP_PART, export_plots
-from python_scripts.plotting.graphics_pdf import open_run_pdf
+from python_scripts.plotting.graphics_pdf import open_run_pdf, title_model
 from python_scripts.plotting.plot_feature_map import write_training_map
 from python_scripts.plotting.plot_predictor_spread import write_training_spread
 from python_scripts.plotting.plot_shap_summary_graphic import plot_shap_summary
@@ -911,7 +911,7 @@ def run_regression(
             return np.asarray(a)[idx].tolist()
 
         plot_data = {
-            "model_name": f"{model_name} ({mode_label})",
+            "model_name": title_model(f"{model_name} ({mode_label})"),
             "target_name": str(tname),
             "units": units or "",
             "y_train_actual": _downsample(y_ta, max_pts),

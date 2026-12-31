@@ -2,7 +2,6 @@
 
 Purpose  Change one item at a time from a base case and check the response that each fix
          is expected to give, with base-run controls and a negative control.
-         The plan is scripts/oat/E2_PLAN.txt, written before the first run.
 Input    A checkout of rowanterra/DiGiTerra and its Python environment. The data files are
          made by this script with a fixed seed.
 Test     The program runs through its routes (/upload, /preprocess, /process, /predict,
@@ -473,7 +472,7 @@ def main():
     passed = sum(1 for _n, ok, _d in checks if ok)
     date = e1.utc()[:10]
     lines = [
-        f"{EXP} RESULT {date} (UTC). Plan: scripts/oat/E2_PLAN.txt.",
+        f"{EXP} RESULT {date} (UTC).",
         f"Program: commit {env['commit'][:7]}, working tree changed {env['working_tree_changed']}. "
         f"Python {env['python']}, scikit-learn {env['scikit_learn']}, {env['platform']}.",
         f"Data: E2_sites.csv md5 {env['E2_sites_md5']}, E2_new_rows.csv md5 {env['E2_new_rows_md5']}.",

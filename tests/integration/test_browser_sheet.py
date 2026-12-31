@@ -82,7 +82,7 @@ def test_the_page_stays_open_with_the_sheet_under_the_upload_area(session, table
     ]  # fmt: skip
     assert page.inner_text("#sheetNextOdd") == "4 columns to check ›"
     page.click("#sheetNextOdd")
-    assert "different value in almost every row, so the models skip" in _reason(page, "sample")
+    assert "different value in almost every row, and the models skip" in _reason(page, "sample")
     # The page of the file is one click away, and no question is asked.
     page.click("#narrativeNext")
     page.wait_for_selector("#columnsection", state="visible")

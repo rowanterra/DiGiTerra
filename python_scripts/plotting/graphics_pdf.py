@@ -66,9 +66,25 @@ def _draw_first_page(pages, about) -> None:
         plt.close(fig)
 
 
-def begin_run_pdf(about):
-    """Start the PDF of a run. about: (name, value) pairs of the first page. The file is made with the first graphic."""
-    return _run.set({"about": [(n, v) for n, v in about if v], "pdf": None})
+def begin_run_pdf(about, model=None):
+    """Start the PDF of a run. The file is made with the first graphic.
+
+    about: (name, value) pairs of the first page. model: the name that the pages show for the model of the run.
+    """
+    from python_scripts.reporting.bundle import package_versions
+
+    facts = [("Model", model), *about, ("DiGiTerra version", package_versions().get("digiterra"))]
+    return _run.set({"about": [(n, v) for n, v in facts if v], "pdf": None, "model": model})
+
+
+def title_model(name) -> str:
+    """The name of the model in the title of a graphic: the name of the page, with the mode of the run behind it.
+
+    A pipeline has the name that its trainer uses, such as RandomForest. Outside a run that name stays.
+    """
+    shown = (_run.get() or {}).get("model")
+    _, mode, rest = str(name).partition(" (DiGiTerra")
+    return f"{shown}{mode}{rest}" if shown else str(name)
 
 
 def open_run_pdf() -> RunPdf:

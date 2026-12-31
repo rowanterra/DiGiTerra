@@ -2,7 +2,7 @@
 ; The setup installs for one user and needs no administrator. An administrator can install for all users.
 
 #ifndef AppVersion
-  #error Give the version: ISCC /DAppVersion=0.4.1 build\windows_setup.iss
+  #error Give the version: ISCC /DAppVersion=0.4.2 build\windows_setup.iss
 #endif
 
 [Setup]
@@ -34,7 +34,8 @@ WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
 OutputDir=..\dist
-OutputBaseFilename=DiGiTerra-{#AppVersion}-Windows-Setup
+; The README links to this name in the newest release, so the name has no version.
+OutputBaseFilename=DiGiTerra-Windows-Setup
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

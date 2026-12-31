@@ -19,8 +19,8 @@ from python_scripts.reporting import artifact
 
 HAS_LIGHTGBM = importlib.util.find_spec("lightgbm") is not None
 HAS_CATBOOST = importlib.util.find_spec("catboost") is not None
-needs_lightgbm = pytest.mark.skipif(not HAS_LIGHTGBM, reason="LightGBM is not installed (requirements-boost.txt)")
-needs_catboost = pytest.mark.skipif(not HAS_CATBOOST, reason="CatBoost is not installed (requirements-boost.txt)")
+needs_lightgbm = pytest.mark.skipif(not HAS_LIGHTGBM, reason="LightGBM is not installed (requirements/boost.txt)")
+needs_catboost = pytest.mark.skipif(not HAS_CATBOOST, reason="CatBoost is not installed (requirements/boost.txt)")
 
 
 # ---------------------------------------------------------------------------
@@ -232,7 +232,7 @@ def test_the_add_on_route_states_what_is_installed():
     app.config["TESTING"] = True
     with app.test_client() as client:
         answer = client.get("/addon-models").get_json()
-    assert answer["install"] == "pip install -r requirements-boost.txt"
+    assert answer["install"] == "pip install -r requirements/boost.txt"
     by_name = {m["name"]: m for m in answer["models"]}
     assert set(by_name) == {"LightGBM", "CatBoost", "LightGBM_classifier", "CatBoost_classifier"}
     assert by_name["LightGBM"]["installed"] is HAS_LIGHTGBM
@@ -246,7 +246,7 @@ def test_training_without_the_library_gives_the_install_command(monkeypatch):
     monkeypatch.setitem(sys.modules, "catboost", None)
     X, y = np.random.default_rng(0).normal(size=(40, 2)), np.arange(40.0)
     for model in (ab.LightGBMRegressorModel(), ab.CatBoostRegressorModel()):
-        with pytest.raises(ab.AddonNotInstalled, match="pip install -r requirements-boost.txt"):
+        with pytest.raises(ab.AddonNotInstalled, match="pip install -r requirements/boost.txt"):
             model.fit(X, y)
 
 
