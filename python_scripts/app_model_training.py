@@ -42,6 +42,7 @@ from python_scripts.preprocessing.feature_selection import set_selection_targets
 from python_scripts.preprocessing.few_rows import note_training_rows, with_training_rows
 from python_scripts.preprocessing.guardrails import (
     Finding,
+    class_not_in_test_set_finding,
     dated_rows_finding,
     log_back_transform_finding,
     near_perfect_finding,
@@ -2111,6 +2112,7 @@ def run_model_training(session_id: str, data: dict, storage_session_id: str, get
             guardrail_report.findings = [f for f in guardrail_report.findings if f.code != "small_test_set"]
         for finding in (
             few_test_rows,
+            class_not_in_test_set_finding(baseline_info),
             search_note,
             network_note,
             not_converged,

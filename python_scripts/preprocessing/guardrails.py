@@ -59,6 +59,8 @@ OVERFIT_GAP = 0.3
 # data seldom gives such a score, and a feature computed from the target often does.
 NEAR_PERFECT_R2 = 0.95
 NEAR_PERFECT_ACCURACY = 0.99
+# The warning about classes without test rows names this number of classes and counts the others.
+CLASSES_NAMED = 5
 # A column whose values repeat in small sets of rows can name the site or sample of
 # each row. The mean count of rows per value is between these limits, and the column
 # has at least this many values.
@@ -100,6 +102,7 @@ FINDING_TITLES = {
     "categorical_nb_continuous": "Decimals as categories",
     "category_not_a_feature": "Category not used",
     "class_imbalance": "Uneven classes",
+    "class_not_in_test_set": "Class not tested",
     "class_smaller_than_folds": "Small class",
     "constant_columns": "Constant columns",
     "cross_validation_failed": "Cross-validation failed",
@@ -282,6 +285,28 @@ def small_test_set_finding(test_rows: int, problem_type: str) -> Finding | None:
         "small_test_set",
         "warn",
         f"The test set has {_count_phrase(test_rows, 'row', 'rows')}, {reason}. Increase Test Size, or keep more rows.",
+    )
+
+
+def class_not_in_test_set_finding(baseline: dict | None) -> Finding | None:
+    """A warning when a class of the training rows has no row in the test set.
+
+    Two of 200 rows can both be training rows, also in a stratified split. The accuracy and the
+    macro F1 can then be 1.000 for a model that was not tested on that class.
+    """
+    classes = (baseline or {}).get("classes_not_in_test") or []
+    if not classes:
+        return None
+    shown = ", ".join(f"'{c}'" for c in classes[:CLASSES_NAMED])
+    if len(classes) > CLASSES_NAMED:
+        shown += f", and {len(classes) - CLASSES_NAMED:,} more"
+    one = len(classes) == 1
+    return Finding(
+        "class_not_in_test_set",
+        "warn",
+        f"The test set has no rows of the {'class' if one else 'classes'} {shown}. The scores do not show how well "
+        f"the model predicts {'it' if one else 'them'}. Increase Test Size, or add rows of "
+        f"{'this class' if one else 'these classes'}.",
     )
 
 

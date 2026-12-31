@@ -178,6 +178,7 @@ def classification_baseline(y_train, y_test, model_accuracy: float | None) -> di
         "model_exact": float(model_accuracy) if model_accuracy is not None and np.isfinite(model_accuracy) else None,
         "baseline_balanced_accuracy": round(bal, 4),
         "majority_class": majority,
+        "classes_not_in_test": sorted(set(ytr) - set(yte.tolist())),
         "model_beats_baseline": beats,
     }
 

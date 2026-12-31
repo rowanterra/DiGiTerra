@@ -9,7 +9,8 @@ import pytest
 
 from python_scripts.helpers import _build_cv_summary
 from python_scripts.preprocessing import holdout_rows as hr
-from python_scripts.preprocessing.guardrails import small_test_set_finding
+from python_scripts.preprocessing.baseline import classification_baseline
+from python_scripts.preprocessing.guardrails import class_not_in_test_set_finding, small_test_set_finding
 from tests.unit.test_cleaning_agrees import _run
 
 
@@ -105,3 +106,45 @@ def test_ransac_with_more_features_than_training_rows_states_the_reason():
     result = _run(frame, [f"x{i}" for i in range(50)], ["y"], "RANSAC", testSize="0.2")[2]
     assert result["error"].startswith("RANSAC draws more rows for each of its trials than the 48 training rows")
     assert "Select fewer features" in result["error"]
+
+
+def _two_classes(small, rows=200):
+    draw = np.random.default_rng(0)
+    frame = pd.DataFrame(draw.normal(size=(rows, 3)), columns=list("abc"))
+    frame["k"] = ["yes"] * small + ["no"] * (rows - small)
+    return frame
+
+
+def _class_warnings(result):
+    return [f for f in result["data_checks"]["warnings"] if f["code"] == "class_not_in_test_set"]
+
+
+def test_a_class_without_test_rows_gives_a_warning_and_is_in_the_run_record():
+    settings = dict(testSize="0.2", stratifyBool=True, stratifyColumn=3, outputType="Classifier")
+    result = _run(_two_classes(2), ["a", "b", "c"], ["k"], "RF_classifier", **settings)[2]
+    assert result["baseline"]["classes_not_in_test"] == ["yes"]
+    (warning,) = _class_warnings(result)
+    assert warning["title"] == "Class not tested"
+    assert warning["message"] == (
+        "The test set has no rows of the class 'yes'. The scores do not show how well the model predicts it. "
+        "Increase Test Size, or add rows of this class."
+    )
+
+
+def test_classes_that_all_have_test_rows_give_no_warning():
+    settings = dict(testSize="0.2", stratifyBool=True, stratifyColumn=3, outputType="Classifier")
+    result = _run(_two_classes(20), ["a", "b", "c"], ["k"], "RF_classifier", **settings)[2]
+    assert result["baseline"]["classes_not_in_test"] == []
+    assert not _class_warnings(result)
+
+
+def test_the_warning_names_five_classes_and_counts_the_others():
+    baseline = classification_baseline([str(i) for i in range(8)] * 2, ["0"] * 4, 1.0)
+    message = class_not_in_test_set_finding(baseline).message
+    assert "the classes '1', '2', '3', '4', '5', and 2 more. The scores" in message
+    assert "how well the model predicts them" in message and message.endswith("add rows of these classes.")
+
+
+@pytest.mark.parametrize("baseline", [None, {}, {"kind": "regression"}])
+def test_a_run_without_classes_gives_no_class_warning(baseline):
+    assert class_not_in_test_set_finding(baseline) is None
