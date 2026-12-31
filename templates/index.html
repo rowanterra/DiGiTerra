@@ -94,6 +94,7 @@
                 {% include "_cite.html" %}
             </div>
             <div id="welcomeDisclaimerContent" class="welcome-disclaimer-box" style="margin: 0;">
+                <p class="caution-note" id="authorDisclaimer" style="margin: 0 0 8px; font-size: 0.9em; text-align: justify;">Disclaimer: {% include "_disclaimer.html" %}</p>
                 <p class="caution-note" style="margin: 0; font-size: 0.9em; text-align: justify;">Disclaimer: This project was funded by the Department of Energy, National Energy Technology Laboratory an agency of the United States Government, through an appointment administered by the Oak Ridge Institute for Science and Education. Neither the United States Government nor any agency thereof, nor any of its employees, nor the support contractor, nor any of their employees, makes any warranty, express or implied, or assumes any legal liability or responsibility for the accuracy, completeness, or usefulness of any information, apparatus, product, or process disclosed, or represents that its use would not infringe privately owned rights. Reference herein to any specific commercial product, process, or service by trade name, trademark, manufacturer, or otherwise does not necessarily constitute or imply its endorsement, recommendation, or favoring by the United States Government or any agency thereof. The views and opinions of authors expressed herein do not necessarily state or reflect those of the United States Government or any agency thereof.</p>
             </div>
         </div>
@@ -137,7 +138,7 @@
             <p>DiGiTerra has five pages: Upload and View File, Data Exploration, Model Preprocessing, Modeling, and Inference on New Data. After upload, the left sidebar lists the pages in that order.</p>
             <p>Upload and View File shows the uploaded table as a sheet, with a menu for the type of each column. A yellow column has something to check, and a click on its name shows the reason under the sheet. The type Category one-hot encodes the column, as the setting on Model Preprocessing does. The models skip a feature with the type Date or Text until the type is changed. The type Number turns a cell that is not a number into a blank.</p>
             <div class="doc-warning-content welcome-disclaimer-box">
-                <p class="caution-note"><strong>Disclaimer:</strong> DiGiTerra is an exploration tool and is not intended for production use. Results from the application are not claimed to be reliable for decision making. A statistician should check the model assumptions, performance in context, and interpretation of the findings. DiGiTerra is intended to support expert analysis.</p>
+                <p class="caution-note"><strong>Disclaimer:</strong> {% include "_disclaimer.html" %}</p>
             </div>
         </div>
             </details>

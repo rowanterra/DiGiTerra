@@ -7185,8 +7185,8 @@ body.dark-mode .shared-model .shared-model-block { background: #452525; color: #
 .cite-dialog::backdrop { background: rgba(7, 34, 20, 0.35); }
 .cite-dialog h2 { margin: 0 0 8px; font-size: 1.2rem; }
 .cite-text { margin: 0 0 8px; line-height: 1.45; overflow-wrap: anywhere; user-select: text; }
-.cite-text a { color: var(--app-accent-deep); }
-body.dark-mode .cite-text a { color: inherit; }
+.cite-text a, .caution-note a { color: var(--app-accent-deep); text-decoration: underline; }
+body.dark-mode .cite-text a, body.dark-mode .caution-note a { color: inherit; }
 .header .documentation-button { align-self: stretch; }
 .header .cite-button { padding: 0 18px; font-weight: 600; border-radius: var(--app-radius-sm); }
 .cite-note { margin: 8px 0 12px; font-size: 0.88rem; color: var(--app-muted); }
@@ -7224,6 +7224,13 @@ body.dark-mode .welcome-cite { padding: 10px 14px 0; }
 }
 .welcome > .welcomesection:first-child { padding-top: 0; padding-bottom: 4px; }
 .welcome .welcome-header .logo-inline { width: auto; height: 132px; }
+/* A short window needs the height for the text of both disclaimers. */
+@media (max-height: 780px) {
+    .welcome .welcome-header .logo-inline { height: 96px; }
+    body.dark-mode .welcome .welcomesection.logos { padding-top: 4px; padding-bottom: 4px; }
+    body.dark-mode .welcomesection.disclaimer .welcome-disclaimer-box { padding-top: 4px; padding-bottom: 4px; }
+    body.dark-mode .welcome-cite { padding-top: 4px; margin-bottom: 4px; }
+}
 .welcomesection.logos { margin-top: 0; }
 .welcome-cite-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .welcome-cite { margin-bottom: 10px; }

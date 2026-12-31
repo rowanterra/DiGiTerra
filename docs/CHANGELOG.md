@@ -14,6 +14,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The text of the application, its messages, the README, and the documentation has plainer sentences, and each list has a comma before its last item. No setting, calculation, or file format changed.
 - `README.md` starts with a download link for each system. The names of the four installer files have no version, so that each link opens the file of the newest release.
 - The main page of the repository has fewer files. The optional packages are in `requirements/` (`pip install -r requirements/boost.txt`, `requirements/nn.txt`, `requirements/dev.txt`), the npm files in `scripts/frontend/`, this changelog in `docs/`, and the Docker ignore list beside the Dockerfile. The Makefile is gone, and `.github/CONTRIBUTING.md` lists the commands.
+- The first page has a disclaimer of the authors above the one of the Department of Energy, and the Documentation page has the same text: results can have errors, errors can be reported on GitHub, decisions should be verified with a collaborator, and the authors are not liable.
 
 ### Removed
 
