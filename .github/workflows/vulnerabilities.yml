@@ -1,0 +1,24 @@
+# Check the pinned packages for known vulnerabilities on push and pull requests.
+# This workflow is separate from the tests, so an advisory with no fixed release yet
+# is reported here and the tests badge of README.md shows the tests alone.
+name: Known vulnerabilities
+
+on:
+  push:
+    branches: [main, master, "version-*"]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  audit:
+    # The job fails until the advisory has a fixed version in requirements.txt.
+    name: Known vulnerabilities in the pinned dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: |
+          python -m pip install --upgrade pip pip-audit
+          pip-audit -r requirements.txt
