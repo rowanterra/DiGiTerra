@@ -271,7 +271,7 @@ Each fit runs in a worker process (`python_scripts/models/addon_fit_worker.py`),
 
 ## Dependency monitoring
 
-CI runs `pip-audit -r requirements.txt` on each push (`requirements/boost.txt` is not audited there, and the LightGBM advisory above has no fixed version), and `.github/dependabot.yml` opens weekly update pull requests for pip, npm, GitHub Actions, and the Docker base image.
+CI runs `pip-audit -r requirements.txt` on each pull request that changes `requirements.txt`, and by hand before a release (`requirements/boost.txt` is not audited there, and the LightGBM advisory above has no fixed version), and `.github/dependabot.yml` opens weekly update pull requests for pip, npm, GitHub Actions, and the Docker base image.
 
 ## Open items
 

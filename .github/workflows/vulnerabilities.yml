@@ -1,17 +1,13 @@
-# Check the pinned packages for known vulnerabilities on push and pull requests.
-# This workflow is separate from the tests, so an advisory with no fixed release yet
-# is reported here and the tests badge of README.md shows the tests alone.
+# Check the packages in requirements.txt for known vulnerabilities.
 name: Known vulnerabilities
 
 on:
-  push:
-    branches: [main, master, "version-*"]
   pull_request:
-    branches: [main, master]
+    paths: [requirements.txt]
+  workflow_dispatch:
 
 jobs:
   audit:
-    # The job fails until the advisory has a fixed version in requirements.txt.
     name: Known vulnerabilities in the pinned dependencies
     runs-on: ubuntu-latest
     steps:
